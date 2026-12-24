@@ -19,6 +19,9 @@ impl Permit {
     }
 }
 pub trait PolicyGate {
+    fn library(&self) -> Result<Permit> {
+        anyhow::bail!("Denied")
+    }
     fn require(&self, command: &HostCommand, action: &str) -> Result<Permit>;
 }
 pub trait OriginalStore {
@@ -157,3 +160,4 @@ pub fn validate_answer(
     ensure!(seen.len() == 2, "invalid");
     Ok(())
 }
+pub mod local;

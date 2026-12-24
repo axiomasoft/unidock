@@ -12,7 +12,9 @@ pub use host_refs::*;
 pub mod analysis;
 pub mod blocks;
 pub mod delivery;
+pub mod local;
 pub mod pages;
+pub mod search;
 
 pub fn version(number: i32, encoding: &str) -> Result<()> {
     ensure!(
@@ -41,7 +43,7 @@ pub async fn connect(socket: &Path, database: &str, user: &str) -> Result<PgConn
     Ok(db)
 }
 pub fn profile() -> Value {
-    json!({"family":"literal","targets":["E3","F3"],"context":["D3"],"mode":"DerivedGrid","training":true})
+    json!({"family":"literal","targets":["E3","F3"],"context":["D3"],"mode":"DerivedGrid","training":false})
 }
 pub fn channel() -> Value {
     json!({"family":"simulator","model":"mock","unit":"USD-8","network":false})

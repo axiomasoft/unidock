@@ -37,10 +37,19 @@ async fn roles_and_ready() -> Result<()> {
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs'")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('index_member','search_cursor','contribution')")
             .await?,
         48
     );
+    for table in ["index_member", "search_cursor", "contribution"] {
+        assert!(
+            sqlx::query(&format!("SELECT * FROM {table}"))
+                .execute(&mut ingress)
+                .await
+                .is_err()
+        );
+        assert_eq!(l.count(&format!("SELECT count(*) FROM {table}")).await?, 0);
+    }
     assert_eq!(l.count("SELECT count(*) FROM pg_proc WHERE proname='receive' AND has_function_privilege(oid,'EXECUTE')").await?,0);
     let manifest = l.worker.ready()?;
     for field in ["nonce", "binary_sha", "rss"] {

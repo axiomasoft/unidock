@@ -1,0 +1,170 @@
+//! G10. The caller holds the authority's shared lock through delivery.
+//! The actor is the authenticated source in this offline installation.
+use super::*;
+use anyhow::Context;
+use fasynthes_core::{Permit, PolicyGate};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+mod index;
+mod projection;
+mod scan;
+pub use index::{Lookup, Mode, stage};
+pub use scan::Question;
+
+pub struct Library<'a> {
+    pub permit: &'a Permit,
+    pub policy: &'a dyn PolicyGate,
+}
+
+struct Scope {
+    cut: i64,
+    generation: Option<i64>,
+    fingerprint: Vec<u8>,
+    space: String,
+    revisions: Vec<String>,
+    // All approved heads, including empty snapshots. Only the newest
+    // indexed version of each current document may participate in lookup.
+    heads: Vec<String>,
+    current: BTreeMap<String, Value>,
+    unknown: bool,
+}
+
+impl Library<'_> {
+    async fn scope(&self, db: &mut PgConnection, tag: Option<&[String; 2]>) -> Result<Scope> {
+        let p = self.permit;
+        p.check()?;
+        query("SELECT guard($1)")
+            .bind(p.epoch)
+            .execute(&mut *db)
+            .await?;
+        let (space, cut, generation): (String, i64, Option<i64>) = sqlx::query_as(
+            "SELECT space::text,catalog_epoch,active_index FROM gate WHERE watermark=$1 AND ready",
+        )
+        .bind(&p.watermark)
+        .fetch_one(&mut *db)
+        .await?;
+        let rows = query(include_str!("../../sql/scope.sql"))
+            .bind(&p.source)
+            .bind(tag.map(|t| &t[0]))
+            .bind(tag.map(|t| &t[1]))
+            .fetch_all(&mut *db)
+            .await?;
+        let mut revisions = Vec::new();
+        let mut heads = Vec::new();
+        let mut current = BTreeMap::new();
+        let mut latest = BTreeMap::new();
+        let mut unknown = !p.denied_anchors.is_empty();
+        for row in rows {
+            let doc: String = row.try_get("doc")?;
+            let rev: String = row.try_get("rev")?;
+            let top: bool = row.try_get("latest")?;
+            let approved: bool = row.try_get("approved")?;
+            if !approved {
+                continue;
+            }
+            // Missing bytes still need a genuine host identity. Only a
+            // pre-authorized direct inventory entry can supply it.
+            let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
+            c.validate_bounded(EXPANDED)?;
+            let grant = self.policy.require(&c, "search")?;
+            ensure!(
+                grant.epoch == p.epoch
+                    && grant.watermark == p.watermark
+                    && grant.source == p.source
+                    && grant.denied_anchors == p.denied_anchors,
+                "Denied"
+            );
+            grant.check()?;
+
+            let tagged: bool = row.try_get("tagged")?;
+            if tagged {
+                revisions.push(rev.clone());
+            }
+            if !row.try_get::<bool, _>("usable")? {
+                unknown |= tagged;
+                latest.remove(&doc);
+                continue;
+            }
+            if top {
+                latest.insert(doc.clone(), rev.clone());
+            }
+            let Some(snap) = row.try_get::<Option<String>, _>("snap")? else {
+                continue;
+            };
+            if tagged {
+                heads.push(snap.clone());
+            }
+            if !row.try_get::<bool, _>("indexed")? {
+                continue;
+            }
+            // Choose before filtering by term or tag.
+            if let Some(newest) = latest.remove(&doc)
+                && tagged
+            {
+                let stale = newest != rev;
+                unknown |= stale || row.try_get::<bool, _>("incomplete")?;
+                current.insert(
+                    snap,
+                    json!({"rev":rev,"title":c.external.object_key,"unindexed_latest":stale}),
+                );
+            }
+        }
+        unknown |= latest.values().any(|r| revisions.contains(r));
+        let fingerprint = digest(&json!([
+            "library/1",
+            space,
+            p.source,
+            p.epoch,
+            p.watermark,
+            p.denied_anchors,
+            cut,
+            generation,
+            revisions,
+            heads
+        ]));
+        p.check()?;
+        Ok(Scope {
+            cut,
+            generation,
+            fingerprint,
+            space,
+            revisions,
+            heads,
+            current,
+            unknown,
+        })
+    }
+
+    pub async fn tag(
+        &self,
+        db: &mut PgConnection,
+        rev: &str,
+        tag: [String; 2],
+        shared: bool,
+        key: &str,
+        present: bool,
+    ) -> Result<()> {
+        ensure!(tag.iter().all(|v| id(v)) && id(key), "BadSchema");
+        let mut tx = db.begin().await?;
+        query("SELECT epoch FROM gate FOR UPDATE")
+            .execute(&mut *tx)
+            .await?;
+        let scope = self.scope(&mut tx, None).await?;
+        ensure!(scope.revisions.iter().any(|r| r == rev), "Denied");
+        query("SELECT tag_set($1,doc,rev,$3,$4,$5,$6,$7,$8) FROM revision WHERE rev=$2")
+            .bind(self.permit.epoch)
+            .bind(rev)
+            .bind(&tag[0])
+            .bind(&tag[1])
+            .bind(&self.permit.source)
+            .bind(if shared { "shared" } else { "private" })
+            .bind(hash(json!([self.permit.source, key]).to_string()))
+            .bind(present)
+            .execute(&mut *tx)
+            .await?;
+        self.permit.check()?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

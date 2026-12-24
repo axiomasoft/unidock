@@ -20,6 +20,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+pub mod library;
 mod peer;
 mod state;
 use state::*;
@@ -237,6 +238,7 @@ pub fn reason(e: &anyhow::Error) -> &'static str {
         "originals" => "originals",
         "offline" => "offline",
         "BadSchema" => "BadSchema",
+        "Stale" => "Stale",
         "Conflict" => "Conflict",
         _ => "Unavailable",
     }
@@ -269,6 +271,11 @@ pub async fn run(op: &str) -> Result<Value> {
             let mut db = connection("coordinator").await?;
             let space = check(&mut db).await?;
             match op {
+                "library" => {
+                    let source = args.first().context("BadSchema")?;
+                    ensure!(peer::peers()?.iter().any(|p| p.source == *source), "Denied");
+                    library::command(&mut db, &Policy::remote(source), &args[1..]).await
+                }
                 "ready" => metrics(&mut db, &space).await,
                 "snapshot" | "record" | "read" | "search" => {
                     inspect(&mut db, &space, op, &args).await

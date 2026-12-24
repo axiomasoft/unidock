@@ -1,0 +1,256 @@
+use super::*;
+use projection::{MAX_QUERY, Task};
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Literal,
+    FullText,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Lookup {
+    pub term: String,
+    pub mode: Mode,
+    pub tag: Option<[String; 2]>,
+    pub limit: i32,
+}
+
+// No caller-supplied generation number or checksum is accepted for publication.
+pub struct Staged {
+    generation: i64,
+    scope: Vec<u8>,
+    proof: Vec<u8>,
+}
+
+// A partial build is never selected. Release the authority lock and PG
+// guard between batches, then compare the cut before reusing the text tail.
+pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Staged> {
+    let (scope, generation) = {
+        let permit = policy.library()?;
+        ensure!(permit.denied_anchors.is_empty(), "Denied");
+        let mut tx = db.begin().await?;
+        let scope = Library {
+            permit: &permit,
+            policy,
+        }
+        .scope(&mut tx, None)
+        .await?;
+        let generation: i64 = query_scalar(
+            "INSERT INTO generation(recipe,cut,state) VALUES($1,$2,'building') RETURNING gen",
+        )
+        .bind(sha("simple/1:literal-256:utf8:cell-or-text"))
+        .bind(scope.cut)
+        .fetch_one(&mut *tx)
+        .await?;
+        // Carry only references for other bindings, never their payloads.
+        query(
+            "INSERT INTO index_member SELECT $1,m.snap,m.entries,m.incomplete,m.proof,m.entry_gen
+            FROM index_member m JOIN head h USING(snap) JOIN host_refs x USING(rev)
+            WHERE m.gen=$2 AND x.source<>$3 AND path_ok(x.rev) AND readable(h.snap)",
+        )
+        .bind(generation)
+        .bind(scope.generation)
+        .bind(&permit.source)
+        .execute(&mut *tx)
+        .await?;
+        permit.check()?;
+        tx.commit().await?;
+        (scope, generation)
+    };
+    let mut proofs = Vec::new();
+    for snap in &scope.heads {
+        let mut index = 0i64;
+        let mut out = projection::Projection::default();
+        loop {
+            let permit = policy.library()?;
+            let mut tx = db.begin().await?;
+            query("SELECT guard($1)")
+                .bind(permit.epoch)
+                .execute(&mut *tx)
+                .await?;
+            let (rev,manifest,partial):(String,String,bool)=sqlx::query_as(
+                "SELECT s.rev::text,encode(s.manifest,'hex'),s.inventory<>'complete' FROM snapshot s
+                 JOIN head USING(snap,rev) CROSS JOIN gate g WHERE s.snap=$1 AND g.catalog_epoch=$2
+                 AND g.active_index IS NOT DISTINCT FROM $3 AND g.watermark=$4 AND g.space::text=$5
+                 AND readable(s.snap) AND path_ok(s.rev)")
+                .bind(snap).bind(scope.cut).bind(scope.generation).bind(&permit.watermark).bind(&scope.space)
+                .fetch_optional(&mut *tx).await?.context("Stale")?;
+            let (source, c, _) = installation::binding(&mut tx, &rev).await?;
+            let p = policy.require(&c, "search")?;
+            ensure!(
+                p.source == source
+                    && p.source == permit.source
+                    && p.epoch == permit.epoch
+                    && p.watermark == permit.watermark
+                    && p.denied_anchors.is_empty()
+                    && permit.denied_anchors.is_empty(),
+                "Denied"
+            );
+            let parts:Vec<(String,String)>=sqlx::query_as(
+                "SELECT part::text,state FROM part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
+                .bind(snap).bind(index).fetch_all(&mut *tx).await?;
+            let mut finished = parts.len() < 128;
+            let mut budget = 128;
+            for (part, state) in parts {
+                if budget <= 0 {
+                    finished = false;
+                    break;
+                }
+                let before = out.blocks;
+                if !out
+                    .advance(&mut tx, &scope, &p, snap, &part, Task::Index(generation))
+                    .await?
+                {
+                    finished = false;
+                    break;
+                }
+                budget -= (out.blocks - before).max(1);
+                out.end_part();
+                out.incomplete |= state == "gap";
+                index += 1;
+            }
+            if finished {
+                let incomplete = out.incomplete || partial;
+                let proof = digest(&json!([snap, manifest, out.count, incomplete, generation]));
+                query("INSERT INTO index_member VALUES($1,$2,$3,$4,$5,$1)")
+                    .bind(generation)
+                    .bind(snap)
+                    .bind(out.count)
+                    .bind(incomplete)
+                    .bind(&proof)
+                    .execute(&mut *tx)
+                    .await?;
+                proofs.push(proof);
+            }
+            p.check()?;
+            permit.check()?;
+            tx.commit().await?;
+            if finished {
+                break;
+            }
+        }
+    }
+    Ok(Staged {
+        generation,
+        scope: scope.fingerprint,
+        proof: digest(&json!([generation, scope.generation, scope.cut, proofs])),
+    })
+}
+
+impl Library<'_> {
+    pub async fn publish(&self, db: &mut PgConnection, staged: Staged) -> Result<i64> {
+        let mut tx = db.begin().await?;
+        query("SELECT epoch FROM gate FOR UPDATE")
+            .execute(&mut *tx)
+            .await?;
+        let scope = self.scope(&mut tx, None).await?;
+        ensure!(scope.fingerprint == staged.scope, "Stale");
+        query("SELECT gen FROM generation WHERE gen=$1 AND state='building' FOR UPDATE")
+            .bind(staged.generation)
+            .fetch_one(&mut *tx)
+            .await?;
+        let valid:bool=query_scalar("WITH expected AS (SELECT snap,entries FROM index_member WHERE gen=$1 AND entry_gen=gen),
+            actual AS (SELECT snap,count(*) AS n FROM search_entry WHERE gen=$1 GROUP BY snap)
+            SELECT (SELECT count(*) FROM expected)=$2 AND NOT EXISTS(
+             SELECT FROM expected FULL JOIN actual USING(snap) WHERE entries IS DISTINCT FROM coalesce(n,0))")
+            .bind(staged.generation).bind(scope.heads.len() as i64).fetch_one(&mut *tx).await?;
+        ensure!(valid, "Corrupt");
+        query("SELECT switch_index($1,$2,$3)")
+            .bind(self.permit.epoch)
+            .bind(staged.generation)
+            .bind(staged.proof)
+            .execute(&mut *tx)
+            .await?;
+        self.permit.check()?;
+        tx.commit().await?;
+        Ok(staged.generation)
+    }
+
+    pub async fn lookup(
+        &self,
+        db: &mut PgConnection,
+        q: &Lookup,
+        cursor: Option<&str>,
+    ) -> Result<Value> {
+        ensure!(
+            !q.term.is_empty()
+                && q.term.len() <= MAX_QUERY
+                && !q.term.contains('\0')
+                && (1..=50).contains(&q.limit)
+                && q.tag.iter().flatten().all(|v| id(v)),
+            "BadSchema"
+        );
+        let mut tx = db.begin().await?;
+        let scope = self.scope(&mut tx, q.tag.as_ref()).await?;
+        let fp = digest(&json!(["lookup/1", q]));
+        let mut last = (String::new(), String::new(), -1i32);
+        if let Some(token) = cursor {
+            last=sqlx::query_as("SELECT snap::text,ref::text,fragment FROM search_cursor
+                WHERE token=$1::text::uuid AND scope_sha=$2 AND query_sha=$3 AND expires>clock_timestamp()")
+                .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context("Stale")?;
+        }
+        let snaps: Vec<_> = scope.current.keys().collect();
+        let sql = match q.mode {
+            Mode::Literal => {
+                "position(convert_to($2,'UTF8') in substring(convert_to(body,'UTF8') FROM greatest(1,(mapping->>'prefix')::int-octet_length($2::text)+2)))>0"
+            }
+            Mode::FullText => {
+                "to_tsvector('simple',mapping->>'normalized') @@ phraseto_tsquery('simple',$2) AND
+             (NOT (to_tsvector('simple',mapping->>'before') @@ phraseto_tsquery('simple',$2))
+             OR to_tsvector('simple',mapping->>'after') @@ phraseto_tsquery('simple',$2))"
+            }
+        };
+        let statement = include_str!("../../sql/lookup.sql").replace("/*match*/", sql);
+        let rows = query(&statement)
+            .bind(scope.generation)
+            .bind(match q.mode {
+                Mode::Literal => q.term.clone(),
+                Mode::FullText => q.term.to_lowercase(),
+            })
+            .bind(&snaps)
+            .bind(&last.0)
+            .bind(&last.1)
+            .bind(last.2)
+            .bind(q.limit + 1)
+            .bind(&self.permit.denied_anchors)
+            .fetch_all(&mut *tx)
+            .await?;
+        let more = rows.len() > q.limit as usize;
+        let mut hits = Vec::new();
+        for r in rows.iter().take(q.limit as usize) {
+            last = (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?);
+            let mut item = scope.current[&last.0].clone();
+            item["mapping"] = r.try_get(3)?;
+            item["fragment"] = json!(r.try_get::<String, _>(4)?);
+            hits.push(item);
+        }
+        let token: Option<String> = if more {
+            query("DELETE FROM search_cursor WHERE expires<=clock_timestamp()")
+                .execute(&mut *tx)
+                .await?;
+            Some(
+                query_scalar(
+                    "INSERT INTO search_cursor(scope_sha,query_sha,snap,ref,fragment)
+                VALUES($1,$2,$3,$4,$5) RETURNING token::text",
+                )
+                .bind(&scope.fingerprint)
+                .bind(fp)
+                .bind(last.0)
+                .bind(last.1)
+                .bind(last.2)
+                .fetch_one(&mut *tx)
+                .await?,
+            )
+        } else {
+            None
+        };
+        let answer = json!({"found":hits.len(),"hits":hits,"cursor":token,"generation":scope.generation,
+            "unknown_remainder":scope.unknown,"redacted":false,"more":more});
+        self.permit.check()?;
+        tx.commit().await?;
+        self.permit.check()?;
+        Ok(answer)
+    }
+}

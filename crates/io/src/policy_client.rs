@@ -52,21 +52,24 @@ impl Policy {
         Ok(())
     }
 }
-impl PolicyGate for Policy {
-    fn require(&self, c: &HostCommand, action: &str) -> Result<Permit> {
+impl Policy {
+    pub fn library(&self) -> Result<Permit> {
+        self.acquire(None, "ready")
+    }
+    fn acquire(&self, command: Option<&HostCommand>, action: &str) -> Result<Permit> {
         let lock = std::fs::File::open(self.0.join("denials"))?;
         lock.lock_shared()?;
         let (epoch, watermark) = self.barrier()?;
         ensure!(
             epoch == 1
-                || !(c
+                || command.is_none_or(|c| !(c
                     .origin
                     .iter()
                     .any(|a| a.kind == "document" && a.id == "17" && a.version == "51")
-                    || (c.external.object_key == "17" && c.external.version_key == "51")),
+                    || (c.external.object_key == "17" && c.external.version_key == "51"))),
             "Denied"
         );
-        let proof = self.probe(action, Some(c))?;
+        let proof = self.probe(action, command)?;
         let denied_anchors = match std::fs::read_to_string(self.0.join("restricted")) {
             Ok(data) => data.lines().map(str::to_owned).collect(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
@@ -81,5 +84,14 @@ impl PolicyGate for Policy {
             expires: Instant::now() + Duration::from_secs(4),
             barrier: Box::new(lock),
         })
+    }
+}
+
+impl PolicyGate for Policy {
+    fn library(&self) -> Result<Permit> {
+        Policy::library(self)
+    }
+    fn require(&self, c: &HostCommand, action: &str) -> Result<Permit> {
+        self.acquire(Some(c), action)
     }
 }

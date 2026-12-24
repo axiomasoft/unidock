@@ -35,6 +35,15 @@ async fn main() -> Result<()> {
     let manifest = worker.ready()?;
     ready(&mut coordinator, policy.barrier()?, &manifest).await?;
     let command = env::args().nth(1).context("offline operation")?;
+    if command == "library" {
+        service::library::command(
+            &mut coordinator,
+            &policy,
+            &env::args().skip(2).collect::<Vec<_>>(),
+        )
+        .await?;
+        return Ok(());
+    }
     let simulator = fasynthes_fasynthes::runtime::Simulator {
         steps: root.join("steps"),
         executor: root.join("executor"),

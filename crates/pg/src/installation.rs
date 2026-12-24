@@ -14,6 +14,7 @@ pub async fn migrations(db: &mut PgConnection) -> Result<()> {
         include_str!("../../../migrations/pg19/005_operations.sql"),
         include_str!("../../../migrations/pg19/006_policy.sql"),
         include_str!("../../../migrations/pg19/007_host_refs.sql"),
+        include_str!("../../../migrations/pg19/008_search.sql"),
     ];
     ensure!(
         history.len() == scripts.len()

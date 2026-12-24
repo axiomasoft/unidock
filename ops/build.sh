@@ -12,7 +12,7 @@ mkdir "$stage"/{runtime,private,shared,pg}
 chmod 700 "$stage/private"
 chmod 750 "$stage/shared"
 cp deploy/Dockerfile "$stage/"
-cp deploy/start.sh ops/roles.sql migrations/pg19/00[1-7]_*.sql "$stage/pg/"
+cp deploy/start.sh ops/roles.sql migrations/pg19/00[1-8]_*.sql "$stage/pg/"
 for bin in fasynthes reader-worker; do
     cp "target/release/$bin" "$stage/runtime/"
     ldd "target/release/$bin" | awk '/=> not found/{exit 1} {for(i=1;i<=NF;i++) if($i ~ /^\//) print $i}' |
@@ -24,6 +24,6 @@ while read -r sha schema; do
     install -D -m644 "$schema" "$stage/runtime/$schema"
 done <schemas/SHA256SUMS
 for target in database application; do
-    docker build --network none --pull=false --target "$target" -t "fasynthes/$target:0.5.0" "$stage"
-    docker image inspect "fasynthes/$target:0.5.0" --format '{{.Id}}'
+    docker build --network none --pull=false --target "$target" -t "fasynthes/$target:0.6.0" "$stage"
+    docker image inspect "fasynthes/$target:0.6.0" --format '{{.Id}}'
 done

@@ -39,12 +39,12 @@ CREATE TABLE IF NOT EXISTS install.history(version int PRIMARY KEY, sha text NOT
 GRANT USAGE ON SCHEMA install TO coordinator;
 GRANT SELECT ON install.history TO coordinator;
 DO $$ BEGIN
- IF EXISTS(SELECT FROM install.history WHERE version NOT BETWEEN 1 AND 7)
+ IF EXISTS(SELECT FROM install.history WHERE version NOT BETWEEN 1 AND 8)
  OR (SELECT count(*)<>coalesce(max(version),0) FROM install.history)
  THEN RAISE EXCEPTION 'incompatible migration history'; END IF;
 END $$;
 SQL
-    for sql in 00[1-7]_*.sql; do
+    for sql in 00[1-8]_*.sql; do
         n=${sql:2:1}
         sum=$(sha256sum "$sql" | cut -d' ' -f1)
         echo "SELECT EXISTS(SELECT FROM install.history WHERE version=$n AND sha='$sum') AS applied \gset"

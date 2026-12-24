@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stages 02, 04 and 05. Use only disposable, uniquely named Compose projects."""
+"""Stages 02, 04, 05 and 06. Use only disposable, uniquely named Compose projects."""
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ import zipfile
 
 from fixture import fixture
 from corpus import RUNS, private
-os.environ["FS_VERSION"] = "0.5.0"
+os.environ["FS_VERSION"] = "0.6.0"
 from volumes import ROOT, IMAGES, compose, digest, docker, fresh, images, restore, save, utility
 
 if not __debug__:
@@ -125,8 +125,8 @@ def interrupt(directory):
           "blocks", total, "anchors", 120000, "recovery seconds", round(duration, 3))
 
 
-def transition():
-    os.environ["FS_VERSION"] = "0.2.0"
+def transition(version):
+    os.environ["FS_VERSION"] = version
     try:
         run("up", "-d", "--wait", target=upgrade)
         receipt = json.loads(run("run", "--rm", "--no-deps", "client", "send",
@@ -136,18 +136,49 @@ def transition():
             if old["state"] == "sealed":
                 break
             time.sleep(.1)
-        assert len(old["gaps"]) == 2
+        assert len(old["gaps"]) == (2 if version == "0.2.0" else 0)
         run("stop", "app", target=upgrade)
     finally:
-        os.environ["FS_VERSION"] = "0.5.0"
-    assert "Denied" in run("run", "--rm", "--no-deps", "init", fail=True, target=upgrade)
+        os.environ["FS_VERSION"] = "0.6.0"
+    assert "migrations" in run("run", "--rm", "--no-deps", "init", fail=True, target=upgrade)
+    run("up", "-d", "--wait", "db", "policy", target=upgrade)
+    if version == "0.2.0":
+        assert "Denied" in run("run", "--rm", "--no-deps", "init", fail=True, target=upgrade)
     run("run", "--rm", "--no-deps", "init", "register", target=upgrade)
     run("up", "-d", "--wait", target=upgrade)
     opens = json.loads(app("ready", target=upgrade))["opens"]
     cell = json.loads(app("read", json.dumps(old["address"]), target=upgrade))
     assert cell["cache"]["lexeme"] == "600" and cell["formula"]["source"] == "D3*E3"
     assert json.loads(app("ready", target=upgrade))["opens"] == opens
-    print("0.2.0 -> 0.5.0 explicit registration, old F3 unchanged, no original opens")
+    print(version, "-> 0.6.0 explicit registration, old F3 unchanged, no original opens")
+
+
+def library_check(address):
+    def library(*args):
+        return json.loads(app("library", "local", *args))
+    before = json.loads(app("ready"))
+    generation = library("index")["generation"]
+    question = json.dumps({"term": "600"})
+    literal = json.dumps({"term": "600", "mode": "literal", "limit": 1})
+    page = library("lookup", literal)
+    assert page["generation"] == generation and page["more"]
+    assert library("lookup", literal, page["cursor"])["hits"] != page["hits"]
+    scan = library("start", question)["scan"]
+    assert library("next", scan, "1")["pending"] > 0
+    done = library("next", scan, "64")
+    assert done["closed"] and done["matches"] >= 3
+    assert library("report", scan, "0")["pending"] == 0
+    target = {"item": "F3", "address": json.loads(address)}
+    plan = {"windows": [{"targets": [target], "context": [], "prior": []}], "default": "decimal"}
+    result = library("analyze", "replay6", json.dumps(plan))["run"]
+    assert library("outcome", result)["windows"][0]["outcomes"][0]["proposal"]["decimal"] == "600"
+    # Switching the host generation must preserve the separate local scope.
+    json.loads(app("library", "host", "index"))
+    assert library("lookup", literal)["found"] == 1
+    assert "Stale" in app("library", "local", "lookup", literal, page["cursor"], fail=True)
+    assert "Stale" in app("library", "host", "report", scan, "0", fail=True)
+    assert before == json.loads(app("ready"))
+    print("G10 operator", generation, done, "F3 decimal, no calls or opens")
 
 
 def test(root):
@@ -164,7 +195,7 @@ def test(root):
     again = json.loads(run("run", "--rm", "--no-deps", "init"))
     assert not again["fresh"] and again["space"] == before["space"]
     assert sql("SELECT count(*) FROM gate") == "1"
-    assert sql("SELECT count(*) FROM install.history") == "7"
+    assert sql("SELECT count(*) FROM install.history") == "8"
     assert sql("SELECT current_setting('listen_addresses')='' AND current_setting('server_encoding')='UTF8'") == "t"
     assert "writer" in run("run", "--rm", "--no-deps", "init", "serve", fail=True)
     sql("UPDATE install.history SET sha='broken' WHERE version=7")
@@ -172,7 +203,7 @@ def test(root):
     checksum = digest(ROOT / "migrations/pg19/007_host_refs.sql")
     sql(f"UPDATE install.history SET sha='{checksum}' WHERE version=7")
     assert json.loads(app("ready")) == before
-    print("one writer, migrations=7, SHA mismatch blocked, no TCP, init", again)
+    print("one writer, migrations=8, SHA mismatch blocked, no TCP, init", again)
     direct = send()["data"]
     s = snapshot(direct["rev"])
     assert direct["state"] == "accepted" and s["doc"] == direct["doc"]
@@ -235,8 +266,23 @@ def test(root):
         addr["selector"]["path"] = ["3"]
         app("read", json.dumps(addr), fail=True)
     assert json.loads(app("ready"))["opens"] == before
+    library_check(address)
     print("sheet2 and XML records, BOM, namespace and physical ranges verified")
     interrupt(directory)
+    started = time.monotonic()
+    json.loads(app("library", "local", "index"))
+    print("large generation", round(time.monotonic() - started, 3))
+    term = json.dumps({"mode": "literal", "limit": 1, "term": "120000"})
+    hit = json.loads(app("library", "local", "lookup", term))
+    assert hit["found"] == 1
+    assert hit["hits"][0]["mapping"]["ranges"][0]["address"]["selector"]["cell"] == "A120000"
+    scan = json.loads(app("library", "local", "start", json.dumps({"term": "120000"})))["scan"]
+    for _ in range(10):
+        done = json.loads(app("library", "local", "next", scan, "16"))
+        if done["closed"]:
+            break
+    assert done["closed"] and done["matches"] == 1
+    print("large scan", done)
     old = utility(project, "journal", "cat", "/store/denials", capture_output=True).stdout
     assert old == b""
     run("exec", "-T", "policy", "/fasynthes", "revoke")
@@ -277,7 +323,9 @@ def test(root):
     assert "originals" in app("verify-store", fail=True, target=clone)
     check_cell(address, target=clone)
     print("same-size corruption isolated on copy, verified head readable")
-    transition()
+    transition("0.2.0")
+    compose(upgrade, "down", "-v")
+    transition("0.5.0")
     print("PASS", project)
 
 
