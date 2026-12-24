@@ -271,4 +271,32 @@ mod tests {
         ensure!(layers(&json!({"format":"xlsx"}), &[json!({})]).is_empty());
         Ok(())
     }
+
+    #[test]
+    fn reject_invalid_records_and_cap_layers() -> Result<()> {
+        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
+        // Empty records rejected
+        let empty = json!({"request":req,"records":[]});
+        ensure!(decode(&serde_json::to_vec(&empty)?, &req).is_err());
+        // Unknown profile rejected
+        let bad_profile = json!({"request":req,"records":[
+            {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
+            {"kind":"word","profile":"unknown","text":"1","pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}
+        ]});
+        ensure!(decode(&serde_json::to_vec(&bad_profile)?, &req).is_err());
+        // Out-of-range coordinate rejected
+        let bad_coord = json!({"request":req,"records":[
+            {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
+            {"kind":"word","profile":"ocr","text":"1","pdf_mpt":[[2_000_000_000,0],[1,0],[1,1],[0,1]]}
+        ]});
+        ensure!(decode(&serde_json::to_vec(&bad_coord)?, &req).is_err());
+        // 40-page PDF caps at 32 deterministic ocr parts sharing method SHA
+        let pages: Vec<Value> = (1..=40).map(|n| json!({"part":format!("part{n}")})).collect();
+        let out = layers(&json!({"format":"pdf"}), &pages);
+        ensure!(out.len() == 32);
+        ensure!(out[0]["part"] == "ocr1" && out[31]["part"] == "ocr32");
+        let expected_method = hash(METHOD);
+        ensure!(out.iter().all(|v| v["method"] == expected_method));
+        Ok(())
+    }
 }

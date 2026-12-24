@@ -191,3 +191,56 @@ def shadow(read, receipt, address, *, enabled=False):
     require(result["state"] == "item" and result["item"]["address"] == address and
             all(result[k] == address[k] for k in ("rev", "snap", "space")), "point read mismatch")
     return compare(result["item"])
+
+
+class ShadowQueue:
+    """In-memory shadow comparison queue (disabled by default; never publishes to legacy)."""
+
+    def __init__(self, *, enabled=False):
+        self.enabled = bool(enabled)
+        self._jobs = {}
+        self.outcomes = {}
+
+    def enqueue(self, delivery_key, receipt, address, occurrence_chain=()):
+        """Idempotently enqueue one shadow comparison keyed by delivery_key."""
+        require(isinstance(delivery_key, str) and delivery_key, "delivery key")
+        chain = tuple(occurrence_chain)
+        if delivery_key in self._jobs:
+            existing = self._jobs[delivery_key]
+            if (existing["receipt"], existing["address"], existing["chain"]) != (receipt, address, chain):
+                self.outcomes[delivery_key] = dict(state="conflict", result=None)
+                return "conflict"
+            return "duplicate"
+        self._jobs[delivery_key] = dict(receipt=receipt, address=address, chain=chain)
+        return "enqueued"
+
+    def rollback(self):
+        """Immediately halt future shadow reads without touching legacy publication."""
+        self.enabled = False
+
+    def process(self, read, authorize, status_check=None):
+        """Drain pending shadow jobs with per-chain authorization and lost-response reconciliation."""
+        for key, job in list(self._jobs.items()):
+            if key in self.outcomes:
+                continue
+            if not self.enabled:
+                self.outcomes[key] = dict(state="skipped_disabled", result=None)
+                continue
+            if not authorize(job["chain"]):
+                self.outcomes[key] = dict(state="denied", result=None)
+                continue
+            if status_check is not None:
+                prior = status_check(key)
+                if prior == "accepted_reconciled":
+                    self.outcomes[key] = dict(state="reconciled", result=None)
+                    continue
+                if prior == "conflict":
+                    self.outcomes[key] = dict(state="conflict", result=None)
+                    continue
+            try:
+                comp = shadow(read, job["receipt"], job["address"], enabled=True)
+            except (TimeoutError, ConnectionError):
+                self.outcomes[key] = dict(state="unknown_pending_reconcile", result=None)
+                continue
+            self.outcomes[key] = dict(state="compared", result=comp)
+        return dict(self.outcomes)
