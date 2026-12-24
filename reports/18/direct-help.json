@@ -1,0 +1,52 @@
+{
+  "mode": "isolated_help",
+  "external_calls": 0,
+  "codex": {
+    "status": "help_only",
+    "version": "codex-cli 0.180.0",
+    "executable_sha256": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
+    "help_sha256": "949f8cbf0b21459edf269df2be9ea7bc6f4896f0e2374d3ba1aafa2a848d657a",
+    "options": [
+      "--ephemeral",
+      "--ignore-user-config",
+      "--image",
+      "--json",
+      "--model",
+      "--no-read-memories",
+      "--no-subagents",
+      "--output-schema",
+      "--sandbox",
+      "--skip-git-repo-check",
+      "--web-search",
+      "-o"
+    ],
+    "missing_options": [],
+    "image_flag": true,
+    "model_identity": null,
+    "token_quota": null,
+    "transport_verified": false
+  },
+  "agy": {
+    "status": "help_only",
+    "version": "1.6.4",
+    "executable_sha256": "e9195d686246fd2e8344ab32a2be2140cda6c16c27306e077ba135c2108030b3",
+    "help_sha256": "4d827f9b9a317cb146f967404b07c66cc2feb980335354d2030d07ab77ed6365",
+    "options": [
+      "--add-dir",
+      "--disable-slash-commands",
+      "--json-schema",
+      "--mode",
+      "--model",
+      "--no-server",
+      "--output-format",
+      "--print-timeout",
+      "--sandbox",
+      "-p"
+    ],
+    "missing_options": [],
+    "image_flag": false,
+    "model_identity": null,
+    "token_quota": null,
+    "transport_verified": false
+  }
+}
