@@ -16,14 +16,14 @@ CONTROL = {
     "17/files.csv": "111da5c9e67322820a2d0b0da53ba21abd3e97953f19fdaf53edb1c03cb80352",
     "17/regression.json": "3b73fb074c9183f701a3e29014357e579067e127884c3d249f2abbb50ed9a261",
 }
-MODES = "code ocr prepared tuned paddle llm vlm gpu codex agy".split()
+MODES = "code ocr prepared combined retry tuned paddle llm vlm gpu codex agy".split()
 STATES = ("pair", "value", "wrong", "missing", "unknown")
 PEAKS = {"ram_bytes", "vram_bytes", "disk_bytes", "worker_peak_kib", "parent_peak_kib"}
 TIMES = {"seconds", "cpu_s"}
 COUNTERS = PEAKS | TIMES | {
     "items", "cells", "biff", "positions", "d18_pages", "pages", "words", "orientation_known",
     "orientation_errors", "digit_errors", "false_confirmations", "external_calls", "usd8", "tokens",
-    "training_examples",
+    "training_examples", "address_correct", "address_wrong", "conflicts",
 }
 
 
@@ -80,6 +80,9 @@ def validate(rows, control):
         require(row.get("accepted") is not False or all(s in ("missing", "unknown") for s in targets),
                 "refusal with results")
         result[code] = dict(row, targets=targets)
+        if row.get("address_correct") is not None and row.get("address_wrong") is not None:
+            checked = row["address_correct"] + row["address_wrong"]
+            require(targets.count("pair") <= row["address_correct"] and checked <= n, "address coverage")
         if row.get("accepted") is False:
             result[code]["complete"] = False
     return result
@@ -194,6 +197,8 @@ def series(data, control, groups, history, placement):
             scores["vs_ocr"] = compare(measurements["ocr"], rows)
         if mode not in ("code", "ocr", "prepared") and "prepared" in measurements:
             scores["vs_prepared"] = compare(measurements["prepared"], rows)
+        if mode == "retry" and "combined" in measurements:
+            scores["vs_combined"] = compare(measurements["combined"], rows)
         scores["vs_thumbnail"] = orientation_delta(rows, placement)
         if scope == "package":
             scores["vs_stage17"] = compare(reference, rows)
