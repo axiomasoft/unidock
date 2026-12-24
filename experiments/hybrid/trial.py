@@ -11,6 +11,8 @@ import sqlite3
 import subprocess
 import time
 
+from adapters.providers.direct import Direct
+from adapters.providers.hybrid import classify
 from adapters.providers.attempt import Ledger, Profile, execute
 from adapters.wire import encode, require, sha, strict
 
@@ -30,8 +32,16 @@ class Denied(Exception):
     """No new effect. A complete run needs a fresh read before disclosure."""
 
 
+def record(decision):
+    data = decision.record()
+    if decision.packet and decision.packet.png:
+        data["image_sha"] = sha(decision.packet.png)
+    return data
+
+
 class Permit:
-    def __init__(self, decision, grant, guard):
+    def __init__(self, decision, grant, guard, direct=None):
+        self.direct = direct
         self.guard = guard
         self.decision = decision
         self.grant = grant
@@ -41,26 +51,40 @@ class Permit:
         self.epoch, self.budget = grant.epoch, grant.budget
         route = grant.channel
         self.profile = Profile(route, "integer-double", "synthetic", "1", True,
-                               frozenset({"text"}), frozenset(), grant.expires,
-                               max_bytes=1024, cap=2, synthetic=True)
+                               frozenset({"text", "pixels"} if direct else {"text"}),
+                               frozenset(), grant.expires, max_bytes=4096 if direct else 1024,
+                               cap=1 if direct else 2, synthetic=True)
         public = dict(route=route, model=self.profile.model, account=self.profile.account,
                       revision=self.profile.revision)
         self.scope = dict(evidence=grant.evidence, purpose="grid-review", budget=self.budget,
-                          bundle=sha([public, decision.packet.instruction(), sha(b""), sha(b""), []]))
+                          bundle=sha([public, decision.packet.instruction(),
+                                      sha(decision.packet.png), sha(decision.packet.pdf), []]))
 
     @contextmanager
     def check(self, action):
         with self.guard(action, self.decision) as epoch:
             if (type(self.epoch) is not int or epoch != self.epoch
-                    or self.grant.evidence != sha(self.decision.record())):
+                    or self.grant.evidence != sha(record(self.decision))):
                 raise Denied("scope")
             if self.data is not True or self.spend is not True:
                 raise Denied("permission")
-            if self.profile.route not in ("responses", "compatible"):
+            if self.direct:
+                try:
+                    self.direct.check(self.profile.route)
+                except ValueError as exc:
+                    raise Denied(str(exc)) from exc
+                # Independently reconstruct the permitted text from the source window.
+                d, e = self.decision, self.decision.evidence
+                fresh = classify(dict(job=e["job"], observations=e["observations"],
+                                      outcomes=[e["outcome"]]), e["method"])
+                if (not fresh.packet or d.record() != fresh.record() or d.packet.pdf
+                        or len(d.packet.png) > 2048):
+                    raise Denied("scope")
+            elif self.profile.route not in ("responses", "compatible"):
                 raise Denied("channel")
             if type(self.grant.expires) is not int or time.time() >= self.grant.expires:
                 raise Denied("expired")
-            if type(self.budget) is not int or self.budget < 2:
+            if type(self.budget) is not int or self.budget < self.profile.cap:
                 raise Denied("budget")
             yield
 
@@ -113,7 +137,7 @@ class Peer:
 
 
 @contextmanager
-def trial(root, *, create=False):
+def trial(root, *, create=False, direct=None):
     """Never recreate a missing journal on restart. Serialize both files as one owner."""
     if create:
         root.mkdir(mode=0o700)
@@ -126,7 +150,7 @@ def trial(root, *, create=False):
         stack.callback(ledger.db.close)
         journal = sqlite3.connect(root/"journal", isolation_level=None)
         stack.callback(journal.close)
-        session = Trial(ledger, journal)
+        session = Trial(ledger, journal, direct)
         if create:
             journal.executescript("""
                 CREATE TABLE effects(id,op,slot,proof UNIQUE,nonce UNIQUE,PRIMARY KEY(id,op,slot));
@@ -136,11 +160,15 @@ def trial(root, *, create=False):
             ledger.db.execute("CREATE TABLE decisions(id PRIMARY KEY,record,result)")
             journal.execute("INSERT INTO witness VALUES(?)", (session.digest(),))
         session.verify()
+        unit = "launch" if direct else "USD-8"
+        require(not ledger.db.execute("SELECT 1 FROM attempts WHERE unit<>?", (unit,)).fetchone(),
+                "mixed budgets")
         yield session
 
 
 class Trial:
-    def __init__(self, ledger, journal):
+    def __init__(self, ledger, journal, direct=None):
+        self.direct = direct
         self.ledger, self.journal = ledger, journal
         self.db = ledger.db
 
@@ -163,10 +191,10 @@ class Trial:
     def process(self, decision, grant, guard, *, fault=None):
         """Persist a decision only. No proposal is returned from the dispatch path."""
         self.verify()
-        key, record = decision.key, encode(decision.record()).decode()
+        key, encoded = decision.key, encode(record(decision)).decode()
         old = self.db.execute("SELECT record FROM decisions WHERE id=?", (key,)).fetchone()
         if old:
-            require(old == (record,), "conflict")
+            require(old == (encoded,), "conflict")
             return
         if not decision.packet:
             result = dict(state="local" if decision.local is not None else "gap",
@@ -174,14 +202,16 @@ class Trial:
         elif grant is None:
             result = dict(state="refused", reason="no_grant")
         else:
-            permit = Permit(decision, grant, guard)
+            permit = Permit(decision, grant, guard, self.direct)
             try:
                 with permit.check("reserve"):
                     if self.used() + permit.profile.cap > permit.budget:
                         raise Denied("budget")
                     permit.profile.prepare(decision.packet, ())
+                peer = (Direct(self.direct, permit.profile, decision.packet, self.journal, fault)
+                        if self.direct else Peer(self.journal, fault))
                 answer = execute(permit.profile, decision.packet, key, self.ledger, self.journal,
-                                 permit, permit.pin, Peer(self.journal, fault))
+                                 permit, permit.pin, peer)
                 if isinstance(answer, dict) and re.fullmatch(r"-?[0-9]{1,16}", answer["t"] or ""):
                     result = dict(state="proposal", value=answer["t"], reason=decision.cause)
                 else:
@@ -193,22 +223,22 @@ class Trial:
             result.update(channel=permit.profile.route, epoch=grant.epoch,
                           budget=grant.budget, expires=grant.expires)
         result.update(address=decision.evidence["observations"][decision.evidence["target"]]["address"],
-                      basis=sha(decision.record()), confirmed=False)
-        self.db.execute("INSERT INTO decisions VALUES(?,?,?)", (key, record, encode(result).decode()))
+                      basis=sha(record(decision)), confirmed=False)
+        self.db.execute("INSERT INTO decisions VALUES(?,?,?)", (key, encoded, encode(result).decode()))
         self._checkpoint()
 
     def issue(self, decision, grant, guard):
         self.verify()
-        record, raw = self.db.execute("SELECT record,result FROM decisions WHERE id=?",
+        encoded, raw = self.db.execute("SELECT record,result FROM decisions WHERE id=?",
                                       (decision.key,)).fetchone()
-        require(strict(record) == decision.record(), "conflict")
+        require(strict(encoded) == record(decision), "conflict")
         result = strict(raw)
         if result["state"] == "proposal":
             if (not grant or type(grant.budget) is not int or result["channel"] != grant.channel
                     or self.used() > grant.budget
                     or result["epoch"] != grant.epoch or time.time() >= result["expires"]):
                 raise Denied("release")
-            with Permit(decision, grant, guard).check("issue"):
+            with Permit(decision, grant, guard, self.direct).check("issue"):
                 if time.time() >= result["expires"]:
                     raise Denied("expired")
                 return result
@@ -233,9 +263,9 @@ class Trial:
 
     def settle(self, key):
         self.verify()
-        bundle, = self.db.execute("SELECT bundle FROM attempts WHERE id=?", (key,)).fetchone()
+        bundle, unit = self.db.execute("SELECT bundle,unit FROM attempts WHERE id=?", (key,)).fetchone()
         call = self.journal.execute("SELECT request_sha FROM calls WHERE id=?", (key,)).fetchone()
         require(call, "invoice")
-        self.ledger.settle(key, bundle, dict(id=key, confirmed=True, unit="USD-8",
+        self.ledger.settle(key, bundle, dict(id=key, confirmed=True, unit=unit,
                                              bundle=bundle, request_sha=call[0], amount=1))
         self._checkpoint()
