@@ -32,6 +32,13 @@ def read(user, receipt, query, *, error=None, lose=False, change=None, project=P
                            "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                            "--user", user, "-v", project + "_ipc:/ipc:ro", IMAGES[0],
                            "lose-read" if lose else "host-read"], input=raw, capture_output=True, timeout=45)
+    if error is None and proc.returncode != 0:
+        if not proc.stdout:
+            raise ValueError("authority_unavailable")
+        denied = json.loads(proc.stdout)
+        WIRE.validate(denied)
+        if proc.returncode == 2 and denied["error"] == "Denied" and denied["data"] is None:
+            raise ValueError("source_denied")
     if error == "offline":
         check(proc.returncode != 0 and not proc.stdout, "data during lag")
         return

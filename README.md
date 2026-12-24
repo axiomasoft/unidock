@@ -41,7 +41,7 @@ docker compose -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3 
 
 ## PDF и OCR
 
-[Испытание E05](docs/pdf.md) · [Отчёт по PDF и изображению](reports/05/pdf.csv)
+[Локальные профили OCR и отзыв](docs/ocr.md) · [Испытание E05](docs/pdf.md) · [Отчёт по PDF и изображению](reports/05/pdf.csv)
 
 Для проверки сохранённых результатов выполните `python3 -B ops/check-pdf.py`. Для полного опыта после [подготовки моделей](docs/pdf.md#профили-tesseract) запустите `./ops/verify-pdf.sh`. По умолчанию используется Tesseract `best`, прежние веса выбираются через `FS_TESSERACT_PROFILE=e05`. Опыт проверяет страницы, вложения, рендеры, OCR и восстановление после остановки. Штатный клиент сохраняет допуск Office. Для штатного PDF и OCR нужна независимая оценка D15.
 

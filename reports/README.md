@@ -18,6 +18,7 @@
 | 11 | [Два клиента и сверка с 10](11/host-read.json) | [Контракт](../docs/host-read.md), `python3 -Bu ops/verify-host-read.py` и `python3 -B ops/check_regression.py "$REPORT"` |
 | 12 | [Ступени и восстановление](12/capacity.json), [слои E04](12/layers.txt), [контроль](12/regression.json) | [Условия](../docs/storage.md) и `python3 -B ops/check-capacity.py` |
 | 13 | [Решения по целям и сравнение](13/hybrid.json), [регрессия](13/regression.json) | [Имитатор и повтор](../docs/hybrid.md), `python3 -B ops/check-hybrid.py` |
+| 14 | [Профили, наблюдения, адреса и отзыв](14/ocr.json), [регрессия](14/regression.json) | [Ограничения и повтор](../docs/ocr.md), `python3 -B ops/check-ocr.py` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)

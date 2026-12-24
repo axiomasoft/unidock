@@ -19,10 +19,6 @@ CASES = {
 
 
 def book(name):
-    def link(kind, target):
-        return (f'<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" '
-                f'Type="{REL}/{kind}" Target="{target}"/></Relationships>')
-
     rows = []
     for n, (x, y, inner) in enumerate(CASES[name], 1):
         visibility = ' hidden="1"' if n == 5 else ""
@@ -30,6 +26,14 @@ def book(name):
         rows.append(f'<row r="{n}"{visibility}><c r="A{n}"><v>{x}</v></c>'
                     f'<c r="B{n}"><v>{y}</v></c><c r="C{n}"{kind}>{inner}</c>'
                     f'<c r="D{n}"><v>8675309</v></c></row>')
+    return workbook(rows)
+
+
+def workbook(rows):
+    def link(kind, target):
+        return (f'<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" '
+                f'Type="{REL}/{kind}" Target="{target}"/></Relationships>')
+
     data = BytesIO()
     with ZipFile(data, "w") as archive:
         archive.writestr(ZipInfo("[Content_Types].xml"),

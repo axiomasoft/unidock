@@ -1,0 +1,90 @@
+[
+  {
+    "report_sha256": "4af68dbf2f75cbb69ef056edd601103c5a7c28e37387eed73e0d49aa338e0e7b",
+    "inventory_sha256": "59f80aad7dbfa961a59766901fef82192050223c30c802e9bfcd971b9101ad95",
+    "tools_sha256": "fc63bd88c87619b36b4aa383b0d345f1c1c6ef89b7a7cec5f91320f917be1da0",
+    "observations_sha256": "43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223",
+    "per_file_sha256": "93a2834b7158f90cbc7cb64d38abc52d3a0d9e3be94584004ab41e8ada50a746",
+    "biff_sha256": "4e51aaf235e2a3c951b78c776766db381f00b6623db92bf170aa637ce63ea0bf",
+    "xlsx": {
+      "fields": 796,
+      "correct": 796,
+      "wrong": 0,
+      "missing": 0
+    },
+    "biff": {
+      "fields": 64394,
+      "correct": 64394,
+      "wrong": 0,
+      "missing": 0,
+      "blank": 61229
+    },
+    "stable_replay": true,
+    "inputs": 71,
+    "false_confirmations": 0,
+    "passes": [
+      {
+        "block_bytes": 240017408,
+        "original_bytes": 5319958,
+        "index_bytes": 7208960,
+        "wal_bytes": 269064872,
+        "database_bytes": 264362527,
+        "app_peak": 211431424,
+        "db_peak": 536870912
+      },
+      {
+        "block_bytes": 240017408,
+        "original_bytes": 5319958,
+        "index_bytes": 7225344,
+        "wal_bytes": 269119568,
+        "database_bytes": 264387103,
+        "app_peak": 211431424,
+        "db_peak": 536870912
+      }
+    ]
+  },
+  {
+    "report_sha256": "1427a273df2a74b9e19ff651b5e3c496901892f0bafca4379b6dbd0991ae54fe",
+    "inventory_sha256": "59f80aad7dbfa961a59766901fef82192050223c30c802e9bfcd971b9101ad95",
+    "tools_sha256": "fc63bd88c87619b36b4aa383b0d345f1c1c6ef89b7a7cec5f91320f917be1da0",
+    "observations_sha256": "43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223",
+    "per_file_sha256": "93a2834b7158f90cbc7cb64d38abc52d3a0d9e3be94584004ab41e8ada50a746",
+    "biff_sha256": "4e51aaf235e2a3c951b78c776766db381f00b6623db92bf170aa637ce63ea0bf",
+    "xlsx": {
+      "fields": 796,
+      "correct": 796,
+      "wrong": 0,
+      "missing": 0
+    },
+    "biff": {
+      "fields": 64394,
+      "correct": 64394,
+      "wrong": 0,
+      "missing": 0,
+      "blank": 61229
+    },
+    "stable_replay": true,
+    "inputs": 71,
+    "false_confirmations": 0,
+    "passes": [
+      {
+        "block_bytes": 240148480,
+        "original_bytes": 5319958,
+        "index_bytes": 7208960,
+        "wal_bytes": 270579672,
+        "database_bytes": 264534559,
+        "app_peak": 209477632,
+        "db_peak": 536870912
+      },
+      {
+        "block_bytes": 240148480,
+        "original_bytes": 5319958,
+        "index_bytes": 7225344,
+        "wal_bytes": 270647792,
+        "database_bytes": 264559135,
+        "app_peak": 209477632,
+        "db_peak": 536870912
+      }
+    ]
+  }
+]

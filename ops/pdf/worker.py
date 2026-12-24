@@ -58,7 +58,7 @@ def unframe(raw):
     return meta["result"], body
 
 
-def run(op, cmd, path=None, data=b"", models=True, *, tess_lang=None):
+def run(op, cmd, path=None, data=b"", models=True, *, tess_lang=None, bundle=None):
     # No /home, PG sockets, host environment, writable mounts or network.
     args = [
         "bwrap",
@@ -113,6 +113,12 @@ def run(op, cmd, path=None, data=b"", models=True, *, tess_lang=None):
             args.extend(["--ro-bind", WORK / "models", "/models"])
             if models:
                 args.extend(["--ro-bind", WORK / "extra", "/extra"])
+    elif cmd[0] == "/tesseract" and bundle is not None:
+        # Private, checked copies of the executable, two libraries, TSV and one language.
+        args.extend(["--ro-bind", bundle, "/bundle",
+                     "--setenv", "LD_LIBRARY_PATH", "/bundle",
+                     "--setenv", "TESSDATA_PREFIX", "/bundle/lang"])
+        cmd = ["/bundle/tesseract", *cmd[1:]]
     elif cmd[0] == "/tesseract":
         args.extend(
             [
@@ -162,9 +168,9 @@ def run(op, cmd, path=None, data=b"", models=True, *, tess_lang=None):
                 "-c",
                 ",".join(map(str, sorted(os.sched_getaffinity(0))[:3])),
                 "prlimit",
-                "--as=1610612736",
+                "--as=1610612736" if bundle is None else "--as=268435456",
                 "--cpu=30",
-                "--fsize=100663296",
+                "--fsize=100663296" if bundle is None else "--fsize=1048576",
                 "--core=0",
                 "--",
                 *args,
@@ -285,7 +291,8 @@ def paddle(im, models=True, testing=False):
     return words, meta
 
 
-def tesseract(im, dpi, lang="rus"):
+def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None):
+    require(bundle is not None or profile is ACTIVE, "profile requires pinned bundle")
     buf = io.BytesIO()
     im.convert("RGB").save(buf, format="PPM")
     raw = run(
@@ -299,11 +306,12 @@ def tesseract(im, dpi, lang="rus"):
             "--dpi",
             str(dpi),
             "--psm",
-            str(ACTIVE.psm),
+            str(profile.psm),
             "tsv",
         ],
         data=buf.getvalue(),
         tess_lang=lang,
+        bundle=bundle,
     )
     rows = []
     for line in raw.decode().splitlines():

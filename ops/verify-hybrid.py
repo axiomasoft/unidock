@@ -11,7 +11,8 @@ import time
 
 from corpus import ROOT, RUNS, check, private
 from corpus_run import PROJECT, app, output
-from volumes import IMAGES, compose, fresh, images, restore, save
+from authority import barrier
+from volumes import compose, fresh, images, restore, save
 
 sys.path.insert(0, str(ROOT))
 from adapters.providers.hybrid import decisions
@@ -94,32 +95,20 @@ class Access:
 
     @contextmanager
     def __call__(self, action, decision):
-        # The same inode as Policy::revoke. Only this disposable supervisor
-        # can hold a shared lock over the gap between CLI read and physical send.
-        cmd = ["docker", "run", "--rm", "-i", "--network", "none", "--pull=never",
-               "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-               "--user", "34:33", "-v", self.project+"_authority:/store:ro", "--entrypoint",
-               "flock", IMAGES[1], "-s", "-w", "4", "/store/denials",
-               "sh", "-ec", "echo locked; read -r done"]
-        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as lock:
+        with barrier(self.project) as lock:
+            start = time.monotonic()
             try:
-                check(lock.stdout.readline() == b"locked\n", "no lock")
-                start = time.monotonic()
-                try:
-                    def request(*args):
-                        return json.loads(compose(self.project, "exec", "-T", "app", "/fasynthes",
-                                                  *args, capture_output=True, timeout=15).stdout)
-                    current = request("library", self.source, "outcome", self.run)
-                    epoch = request("ready")["epoch"]
-                except subprocess.CalledProcessError as error:
-                    raise Denied("access") from error
-                check(sha(current) == self.fingerprint and decision in decisions(current), "stale")
-                if lock.poll() is not None or time.monotonic()-start >= 3:
-                    raise Denied("section")
-                yield epoch
-            finally:
-                lock.communicate(b"done\n", timeout=10)
-                check(lock.returncode == 0, "barrier lost")
+                def request(*args):
+                    return json.loads(compose(self.project, "exec", "-T", "app", "/fasynthes",
+                                              *args, capture_output=True, timeout=15).stdout)
+                current = request("library", self.source, "outcome", self.run)
+                epoch = request("ready")["epoch"]
+            except subprocess.CalledProcessError as error:
+                raise Denied("access") from error
+            check(sha(current) == self.fingerprint and decision in decisions(current), "stale")
+            if lock.poll() is not None or time.monotonic()-start >= 3:
+                raise Denied("section")
+            yield epoch
 
 
 def approval(d, route="responses", budget=4):
