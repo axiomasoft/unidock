@@ -202,7 +202,8 @@ class Sheet:
     def project(self, layout):
         """Columns and types come from the caller. Empty optional cells retain their slots."""
         require(layout and all(re.fullmatch("[A-Z]{1,3}", col) and coords(col+"1") and
-                               kind in ("text", "number", "text?", "number?") for col, kind in layout.items()),
+                               kind in ("text", "number", "code", "text?", "number?", "code?")
+                               for col, kind in layout.items()),
                 "bad_layout")
         for index in sorted(self.rows):
             fields = []
@@ -220,7 +221,16 @@ class Sheet:
                 if cell["formula"] and self.calculate(ref).state != "equal":
                     break
                 value = self.strings.get(ref, cell["cache"]["lexeme"])
-                if not value.strip() or bool(NUMERIC.fullmatch(value.strip().replace(",", "."))) != kind.startswith("number"):
+                stripped = value.strip()
+                is_num = bool(NUMERIC.fullmatch(stripped.replace(",", ".")))
+                base = kind.rstrip("?")
+                if not stripped:
+                    break
+                if base == "number" and not is_num:
+                    break
+                if base == "text" and is_num:
+                    break
+                if base == "code" and not re.fullmatch(r"[A-Za-zА-Яа-я0-9][A-Za-zА-Яа-я0-9._/-]{0,31}", stripped):
                     break
                 fields.append(dict(address=self.address(ref), value=value, style=cell["style"],
                                    merged=self.spans.get(ref)))

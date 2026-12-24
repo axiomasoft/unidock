@@ -2,7 +2,12 @@
   "client": "sha256:c4261fa89b7f4f81679a2facd08467a59b8cc8ff01db3736ff0fbe75e405f59e",
   "columns": {
     "EST-XLSX-COM-002": "ABEFGH",
-    "EST-XLSX-LSR-001": "ACHINP"
+    "EST-XLSX-KS2-001": "ADFGLN",
+    "EST-XLSX-LSR-001": "ACHINP",
+    "EST-XLSX-LSR-006": "ABCDEF",
+    "EST-XLSX-LSR-007": "ACDEJL",
+    "EST-XLSX-VOR-001": "sheet1:source_position_number=A:number,name=D:text,unit=E:text,quantity=F:number,total_price_curr=G:number?",
+    "EST-XLSX-VOR-002": "sheet1:source_position_number=A:number,name=B:text,unit=C:text,quantity=D:number"
   },
   "confirmed": 0,
   "corpus": "361e940ff194264d99412def569c275718ff1994f89fded2d6a9e2decbf67df7",
@@ -44,8 +49,18 @@
       "value": 948
     },
     "EST-XLSX-KS2-001": {
+      "candidates": 15,
       "cells": 5140,
-      "rows": 255
+      "extra": 0,
+      "field_delta_below_1e_10": 4,
+      "items": 15,
+      "missing": 133,
+      "product_delta_below_half_cent": 8,
+      "product_different": 7,
+      "product_equal": 1,
+      "rows": 255,
+      "value": 72,
+      "wrong": 4
     },
     "EST-XLSX-KS2-002": {
       "cells": 1444,
@@ -137,17 +152,29 @@
       "translated": 0
     },
     "EST-XLSX-LSR-006": {
+      "candidates": 2,
       "cells": 38,
       "dependencies": 2,
       "formulas": 1,
+      "items": 2,
+      "product_delta_below_half_cent": 2,
+      "product_equal": 2,
       "recalculated": 1,
       "result_equal": 1,
       "rows": 10,
-      "translated": 0
+      "translated": 0,
+      "value": 12
     },
     "EST-XLSX-LSR-007": {
+      "candidates": 5,
       "cells": 139,
-      "rows": 45
+      "extra": 0,
+      "items": 5,
+      "missing": 16,
+      "product_delta_below_half_cent": 5,
+      "product_equal": 5,
+      "rows": 45,
+      "value": 30
     },
     "EST-XLSX-SSR-001": {
       "cells": 436,
@@ -164,17 +191,31 @@
       "rows": 62
     },
     "EST-XLSX-VOR-001": {
+      "candidates": 22,
       "cells": 687,
-      "rows": 77
+      "extra": 0,
+      "field_delta_below_1e_10": 3,
+      "items": 22,
+      "missing": 54,
+      "rows": 77,
+      "value": 97,
+      "wrong": 3
     },
     "EST-XLSX-VOR-002": {
+      "candidates": 45,
       "cells": 380,
       "dependencies": 0,
+      "extra": 0,
+      "field_delta_below_1e_10": 45,
       "formulas": 18,
+      "items": 45,
+      "missing": 2,
       "recalculated": 18,
       "result_equal": 18,
       "rows": 74,
-      "translated": 0
+      "translated": 0,
+      "value": 135,
+      "wrong": 45
     },
     "EST-XLSX-VOR-003": {
       "cells": 239,
@@ -282,18 +323,18 @@
   },
   "method": "sheet/1",
   "totals": {
-    "candidates": 199,
+    "candidates": 288,
     "cells": 589803,
     "dependencies": 24112,
     "different_below_1e_10": 1253,
     "extra": 0,
-    "field_delta_below_1e_10": 0,
+    "field_delta_below_1e_10": 52,
     "formulas": 53663,
-    "items": 199,
-    "missing": 313,
-    "product_delta_below_half_cent": 182,
-    "product_different": 16,
-    "product_equal": 166,
+    "items": 288,
+    "missing": 518,
+    "product_delta_below_half_cent": 197,
+    "product_different": 23,
+    "product_equal": 174,
     "recalculated": 14032,
     "result_different": 1253,
     "result_equal": 12779,
@@ -303,7 +344,7 @@
     "result_unsupported": 27833,
     "rows": 18591,
     "translated": 5630,
-    "value": 1159,
-    "wrong": 1
+    "value": 1505,
+    "wrong": 53
   }
 }

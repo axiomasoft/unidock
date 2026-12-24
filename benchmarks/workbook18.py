@@ -16,7 +16,30 @@ from benchmarks.corpus_report import load
 from ops.volumes import digest
 
 
-def calculate(folder, row, columns):
+DEFAULT_SHAPE = ("number", "text", "text", "number", "number?", "number?")
+
+
+def parse_profile(spec):
+    """Accept legacy CODE=ABCDEF or typed CODE=sheet1:field=COL:type,..."""
+    if re.fullmatch("[A-Z]{6}", spec) and len(set(spec)) == 6:
+        return dict(part="sheet1", fields=batch.FIELDS,
+                    layout=dict(zip(spec, DEFAULT_SHAPE, strict=True)))
+    part, sep, mapping = spec.partition(":")
+    check(sep and re.fullmatch(r"sheet[1-9][0-9]*", part), "profile part")
+    fields, layout = [], {}
+    for entry in mapping.split(","):
+        field, eq, col_type = entry.partition("=")
+        col, colon, kind = col_type.partition(":")
+        check(eq and colon and field in batch.FIELDS and field not in fields
+              and re.fullmatch("[A-Z]{1,3}", col) and col not in layout
+              and kind in ("text", "number", "code", "text?", "number?", "code?"), "profile entry")
+        fields.append(field)
+        layout[col] = kind
+    check(bool(fields), "empty profile")
+    return dict(part=part, fields=tuple(fields), layout=layout)
+
+
+def calculate(folder, row, profile):
     counts, candidates = Counter(), []
     path = folder / row["details"]
     check(re.fullmatch("[0-9a-f]{64}", row["id"]) and row["details"] == row["id"]+".jsonl" and
@@ -28,9 +51,8 @@ def calculate(folder, row, columns):
                 continue
             sheet = Sheet(group)
             counts["rows"] += len(sheet.rows)
-            if columns and part == "sheet1":
-                shape = ("number", "text", "text", "number", "number?", "number?")
-                candidates = list(sheet.project(dict(zip(columns, shape, strict=True))))
+            if profile and part == profile["part"]:
+                candidates = list(sheet.project(profile["layout"]))
             for key, cell in sheet.cells.items():
                 if not cell["formula"]:
                     continue
@@ -48,7 +70,7 @@ def calculate(folder, row, columns):
     return counts, candidates
 
 
-def score(candidates, code, files, counts):
+def score(candidates, profile, code, files, counts):
     labels = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
     gold = next(x["gold_path"] for x in labels if x["code"] == code)
     target = json.loads(files["evaluator/"+gold.removeprefix("resources/corpus/")], parse_float=Decimal)
@@ -62,9 +84,10 @@ def score(candidates, code, files, counts):
         fields = {}
         if selected and row["row_type"] == "item":
             _, observed = next(selected)
-            fields = dict(zip(batch.FIELDS, observed, strict=True))
-            if all(observed[3:]):
-                qty, rate, total = [numeric(t["value"].strip().replace(",", ".")) for t in observed[3:]]
+            fields = dict(zip(profile["fields"], observed, strict=True))
+            if all(fields.get(k) for k in ("quantity", "unit_price_curr", "total_price_curr")):
+                qty, rate, total = [numeric(fields[k]["value"].strip().replace(",", "."))
+                                    for k in ("quantity", "unit_price_curr", "total_price_curr")]
                 counts["product_equal" if qty*rate == total else "product_different"] += 1
                 counts["product_delta_below_half_cent"] += abs(qty*rate - total) < Fraction(1, 200)
         for key in batch.FIELDS:
@@ -90,6 +113,7 @@ def measure(folder, reference, profiles):
     manifest, rows = batch.read_run(folder)
     sources = {d["code"]: d for d in documents(index) if d["format"] == "xlsx"}
     check(profiles.keys() <= sources.keys(), "unknown profile")
+    parsed = {code: parse_profile(spec) for code, spec in profiles.items()}
     results, totals, evaluated = {}, Counter(), []
     for row in rows:
         code = row["code"]
@@ -98,7 +122,8 @@ def measure(folder, reference, profiles):
         doc = sources[code]
         check(code not in results and all(row[k] == doc[k] for k in ("bytes", "sha", "format"))
               and row["state"] in ("partial", "stored"), "input mismatch")
-        counts, candidates = calculate(folder, row, profiles.get(code))
+        profile = parsed.get(code)
+        counts, candidates = calculate(folder, row, profile)
         # Verify exported cell addresses, formula sources, string table, caches,
         # styles, merging and XML byte ranges independently of the projection.
         records = ((part, r) for part, r in batch.pages(folder, row) if part.startswith("sheet"))
@@ -106,8 +131,8 @@ def measure(folder, reference, profiles):
         actual = batch.xlsx(source, records, row, files, control[code])
         check(all(counts[k] == actual[k] for k in ("rows", "formulas")), "coverage")
         counts["cells"] = actual["cells"]
-        if code in profiles:
-            outcomes = score(candidates, code, files, counts)
+        if profile:
+            outcomes = score(candidates, profile, code, files, counts)
             evaluated.append(dict(code=code, accepted=True, complete=row["state"] == "stored", targets=outcomes,
                                   cells=actual["cells"], external_calls=0, false_confirmations=0))
         totals.update(counts)
@@ -122,15 +147,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("reference", type=Path)
-    parser.add_argument("--columns", action="append", default=[], metavar="CODE=ABCDEF")
+    parser.add_argument("--columns", action="append", default=[], metavar="CODE=SPEC")
     parser.add_argument("--progress", type=Path)
     args = parser.parse_args()
     profiles = dict(token.split("=", 1) for token in args.columns)
-    check(len(profiles) == len(args.columns) and all(re.fullmatch("[A-Z]{6}", p) and len(set(p)) == 6
-                                                    for p in profiles.values()), "layout")
+    check(len(profiles) == len(args.columns), "duplicate profile")
     data, series = measure(args.folder, args.reference, profiles)
     if args.progress:
         check(profiles, "missing profile")
-        with args.progress.open("x") as stream:
-            print(json.dumps(series, sort_keys=True), file=stream)
+        args.progress.write_text(json.dumps(series, sort_keys=True) + "\n")
     print(json.dumps(data, sort_keys=True, indent=2))
