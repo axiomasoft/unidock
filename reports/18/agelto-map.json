@@ -1,0 +1,361 @@
+{
+  "components": {
+    "app/Repositories/Procurement/Document/Storage/PartialPdfCheckpoint.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/PartialPdfReview.php": 13,
+        "tests/Feature/Procurement/Document/Prepare/PdfPartialCheckpointTest.php": 19
+      },
+      "plan": "host",
+      "sha256": "5f793a601b76dd3d998203c199ef5d74db334c82d20b14d7090ee8e8e9abceb2"
+    },
+    "app/Repositories/Procurement/Intelligence/Ir/WorkbookCursor.php": {
+      "mentions": {
+        "app/Services/Procurement/Intelligence/Ir/CurrentDocumentIr.php": 10
+      },
+      "plan": "ir",
+      "sha256": "47d5e951f8171fee187f4dda40bbf5a01dd92a98b8075ceff031351e54d4d5a6"
+    },
+    "app/Services/Procurement/Extraction/Orchestration/Repair/WindowRepairPlanner.php": {
+      "mentions": {
+        "app/Services/Procurement/Extraction/Orchestration/EstimateExtractionHandler.php": 53,
+        "tests/Feature/Procurement/Extraction/AgentHubAsyncDialogueExtractionTest.php": 71,
+        "tests/Unit/Architecture/CoreKnowsNoDocumentTypeTest.php": 97
+      },
+      "plan": "host",
+      "sha256": "d58ac0adde63aa44ea5c111d07de44e40e38e0d7f7699b324efc0c77c7118439"
+    },
+    "app/Services/Procurement/Extraction/Verification/QuantityFormulaEvaluator.php": {
+      "mentions": {
+        "app/Services/Procurement/Extraction/Verification/EstimateArithmeticVerifier.php": 45,
+        "app/Services/Procurement/Extraction/Verification/VorVerifier.php": 18,
+        "tests/Unit/Procurement/Extraction/Verification/EstimateArithmeticVerifierGoldenTest.php": 29,
+        "tests/Unit/Procurement/Extraction/Verification/UnitNormalizerAndFormulaEdgeCasesTest.php": 25
+      },
+      "plan": "host",
+      "sha256": "f36a9ee2a2aea3197a2c155d3bd025e1fa7e17a46b8568cf2ec279e458964ae4"
+    },
+    "app/Services/Procurement/Intelligence/Ir/DocumentIrBuilder.php": {
+      "mentions": {
+        "app/Console/Commands/Procurement/Intelligence/ReconcileDocumentIrCommand.php": 9,
+        "app/Services/Procurement/Intelligence/Ir/DocumentIrPublisher.php": 32,
+        "app/Services/Procurement/Intelligence/Ir/LocalDocumentReview.php": 132,
+        "app/Services/Procurement/Intelligence/Ir/OfficeImageReader.php": 89,
+        "app/Services/Procurement/Prepare/PartialPdfReview.php": 15,
+        "docker/tests/synthesis-skew.php": 10,
+        "scripts/corpus/private_workbooks.php": 7,
+        "scripts/ops/measure-ir.php": 8,
+        "scripts/ops/universal.php": 15,
+        "scripts/ops/verify-document-synthesis.php": 11,
+        "scripts/ops/verify-ir-corpus.php": 7,
+        "tests/Feature/Admin/Panel/LocalDocumentReviewTest.php": 18,
+        "tests/Feature/Procurement/Document/Download/NestedBlobRetentionTest.php": 48,
+        "tests/Feature/Procurement/Document/Prepare/FlowSummaryConversionTest.php": 6,
+        "tests/Feature/Procurement/Document/Storage/RepresentationRetentionTest.php": 25,
+        "tests/Feature/Procurement/Extraction/PageExtractionPublicationTest.php": 22,
+        "tests/Feature/Procurement/Intelligence/DocumentIrRetentionTest.php": 34,
+        "tests/Feature/Procurement/Intelligence/DocumentIrRevisionGcTest.php": 13,
+        "tests/Feature/Procurement/Intelligence/DocumentIrStoreTest.php": 21,
+        "tests/Feature/Procurement/Intelligence/DocumentRegionPlanTest.php": 15,
+        "tests/Feature/Procurement/Intelligence/PreparedIrInputTest.php": 28,
+        "tests/Feature/Procurement/Intelligence/PrivatePreparationTest.php": 10,
+        "tests/Feature/Procurement/Intelligence/RegionIndexedPublicationTest.php": 13,
+        "tests/Feature/Procurement/Intelligence/RegionPackageTest.php": 14,
+        "tests/Feature/Procurement/Intelligence/RegionPublicationFenceTest.php": 20,
+        "tests/Feature/Procurement/Intelligence/RegionPublicationTest.php": 32,
+        "tests/Feature/Procurement/Intelligence/RegionQueueTest.php": 15,
+        "tests/Feature/Procurement/Intelligence/RegionReplayPublicationTest.php": 10,
+        "tests/Feature/Procurement/Intelligence/ReplayFromIrTest.php": 15,
+        "tests/Feature/Procurement/Intelligence/SourceCoverageTest.php": 20,
+        "tests/Feature/Procurement/Intelligence/WorkbookWriteTest.php": 7,
+        "tests/Unit/Procurement/Document/Prepare/ContractRegionTermsTest.php": 10,
+        "tests/Unit/Procurement/Document/Prepare/DocxStructureTest.php": 6,
+        "tests/Unit/Procurement/Document/Prepare/PdfPartialRecoveryTest.php": 11,
+        "tests/Unit/Procurement/Intelligence/FlowEstimateParserTest.php": 6,
+        "tests/Unit/Procurement/Intelligence/FlowRecoveryTest.php": 6,
+        "tests/Unit/Procurement/Intelligence/FlowTextTableTest.php": 6,
+        "tests/Unit/Procurement/Intelligence/IrFramesTest.php": 6,
+        "tests/Unit/Procurement/Intelligence/RegionReviewTest.php": 6,
+        "tests/Unit/Procurement/Intelligence/RegionTablesTest.php": 6
+      },
+      "plan": "ir",
+      "sha256": "7786de8fabcd4a7fec57dcfc8a094fdaf467fc0691db96825df708609b2e850e"
+    },
+    "app/Services/Procurement/Intelligence/Ir/Replay/RegionReplayPublication.php": {
+      "mentions": {
+        "app/Console/Commands/Procurement/Intelligence/ReplayFromIrCommand.php": 13,
+        "app/Filament/Resources/Procurement/Documents/RegionReplayAction.php": 11,
+        "app/Repositories/Procurement/Intelligence/Ir/InspectionAccess.php": 13
+      },
+      "plan": "ir",
+      "sha256": "f078ec9a072806955ba48ac9a7544392fd0ae87a4c748e944a64f5472339cfb7"
+    },
+    "app/Services/Procurement/Intelligence/Regions/RegionPlanner.php": {
+      "mentions": {
+        "app/Repositories/Procurement/Intelligence/Ir/InspectionResults.php": 9,
+        "app/Repositories/Procurement/Intelligence/Regions/RegionCheckpoint.php": 13,
+        "app/Repositories/Procurement/Intelligence/Regions/RegionEstimateBatch.php": 28,
+        "app/Repositories/Procurement/Intelligence/Regions/RegionPlanRepository.php": 11,
+        "app/Repositories/Procurement/Intelligence/Regions/RegionReplayRepository.php": 18,
+        "app/Repositories/Procurement/Intelligence/Regions/RegionReport.php": 16,
+        "app/Repositories/Procurement/Intelligence/Regions/ScheduleResults.php": 10,
+        "app/Services/Procurement/Analyzers/TechSpec/Input/FragmentPart.php": 7,
+        "app/Services/Procurement/Intelligence/Ir/Replay/RegionReplayPublication.php": 33,
+        "app/Services/Procurement/Intelligence/Regions/CurrentPriceEstimate.php": 14,
+        "app/Services/Procurement/Intelligence/Regions/IndexedEstimate.php": 14,
+        "app/Services/Procurement/Intelligence/Regions/RegionEstimates.php": 22,
+        "app/Services/Procurement/Intelligence/Regions/RegionInput.php": 16,
+        "app/Services/Procurement/Intelligence/Regions/RegionRequirements.php": 28,
+        "app/Services/Procurement/Intelligence/Regions/ScheduleIntervals.php": 29,
+        "app/Services/Procurement/Intelligence/Regions/Specification.php": 27,
+        "app/Services/Procurement/Intelligence/Regions/VorDimensions.php": 49,
+        "app/Services/Procurement/Intelligence/Workbook/WorkbookInspection.php": 7,
+        "scripts/ops/universal.php": 22,
+        "tests/Feature/Procurement/Document/Dedup/AnalysisReuseIntegrityTest.php": 38,
+        "tests/Feature/Procurement/Intelligence/DocumentRegionPlanTest.php": 19,
+        "tests/Unit/Procurement/Document/Prepare/ContractRegionTermsTest.php": 11,
+        "tests/Unit/Procurement/Intelligence/RegionTablesTest.php": 9
+      },
+      "plan": "ir",
+      "sha256": "8217026210194329db65a5064684b0d2f4583a3fd18f7bb2fba7556f36103bfd"
+    },
+    "app/Services/Procurement/Prepare/Gsfx/GsfxCoreReader.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/NativeEstimateParser.php": 23,
+        "app/Services/Procurement/Prepare/Strategies/GsfxStrategy.php": 30
+      },
+      "plan": "gsfx",
+      "sha256": "ae81ac6c3b7d80fe3f1c61ed6a98dd20721e5d747c1c77f4bc57033f260b9113"
+    },
+    "app/Services/Procurement/Prepare/Gsfx/GsfxXmlParser.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/Gsfx/GsfxReader.php": 25,
+        "tests/Unit/Procurement/Document/Prepare/NativeParsersRegressionTest.php": 74
+      },
+      "plan": "gsfx",
+      "sha256": "f9af37ba8a745d31365f3d3365220cd34a9a3e38e4646cb9a22719bb08aa1723"
+    },
+    "app/Services/Procurement/Prepare/Spreadsheet/XlsxCheckpoints.php": {
+      "mentions": {
+        "app/Repositories/Procurement/Intelligence/Ir/WorkbookWrite.php": 7,
+        "app/Services/Procurement/Prepare/Spreadsheet/XlsxCellIndex.php": 43,
+        "app/Services/Procurement/Prepare/Spreadsheet/XlsxXmlParts.php": 23
+      },
+      "plan": "workbook",
+      "sha256": "17b8605d1191a6899091008571db641671671d75ffb488784ee81d6685d0baa2"
+    },
+    "app/Services/Procurement/Prepare/Tools/PaddleOcrFallback.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/Tools/PageBatchOcr.php": 207,
+        "tests/Unit/Procurement/Document/Prepare/NativeParsersRegressionTest.php": 23,
+        "tests/Unit/Procurement/Document/Prepare/PreparePolicyTest.php": 12
+      },
+      "plan": "ocr",
+      "sha256": "dde9be336c19bb45c904c4c9d691fe441c29a8216ccfa64274014d9fa3384312"
+    },
+    "app/Services/Procurement/Prepare/Tools/PageBatchOcr.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/Tools/PdfPreparationTools.php": 12,
+        "app/Services/Procurement/Prepare/Tools/PdfTextExtractor.php": 23,
+        "scripts/ops/universal-prepare.php": 12,
+        "tests/Feature/Procurement/Document/Prepare/B4ResilienceTest.php": 37,
+        "tests/Feature/Procurement/Document/Prepare/PdfGeometryIrTest.php": 13,
+        "tests/Feature/Procurement/Document/Prepare/RealToolsTest.php": 11,
+        "tests/Unit/Procurement/Document/Prepare/NativeParsersRegressionTest.php": 24,
+        "tests/Unit/Procurement/Document/Prepare/PdfPartialRecoveryTest.php": 16
+      },
+      "plan": "ocr",
+      "sha256": "4a6bc5ff6eed63b9d5c4df58647069d0ec775db88aead830a279a1bcf32f7b49"
+    },
+    "app/Services/Procurement/Prepare/Tools/PdfPageTextReader.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/Tools/PageBatchOcr.php": 31,
+        "app/Services/Procurement/Prepare/Tools/PdfTextExtractor.php": 38,
+        "tests/Feature/Procurement/Document/Prepare/PdfPageTextReaderTest.php": 8,
+        "tests/Feature/Procurement/Document/Prepare/RealToolsTest.php": 13,
+        "tests/Unit/Procurement/Document/Prepare/PdfPartialRecoveryTest.php": 19,
+        "tests/Unit/Procurement/Estimate/PilotPdfTest.php": 7
+      },
+      "plan": "mixed",
+      "sha256": "a2022ba2f03bcac4cf7689ed1d3314bb2e7c3b5ad4b95544e2c276d5506c2972"
+    },
+    "app/Services/Procurement/Prepare/Tools/PdfScanRotation.php": {
+      "mentions": {
+        "app/Services/Procurement/Prepare/Tools/PageBatchOcr.php": 174
+      },
+      "plan": "ocr",
+      "sha256": "3afbc684b343f878ed1be0fdb5f67e1e76b6b9c5275108d62184574f78744cb7"
+    },
+    "app/Services/Procurement/Process/Daemons/RecoveryReconciler.php": {
+      "mentions": {
+        "app/Actions/Procurement/Process/CancelWork.php": 17,
+        "app/Console/Commands/Process/ProcessDaemonCommand.php": 16,
+        "app/Services/Procurement/Extraction/Provider/AgentHubProcessWake.php": 27,
+        "app/Services/Procurement/Process/Diagnostics/InvariantScan.php": 12,
+        "tests/Feature/Llm/Accounting/LlmLedgerAndReceiptRegressionTest.php": 68,
+        "tests/Feature/Llm/Assets/AssetContinuationTest.php": 20,
+        "tests/Feature/Llm/Assets/AssetLifecycleTest.php": 8,
+        "tests/Feature/Llm/Recovery/FinancialRecoveryTest.php": 14,
+        "tests/Feature/Llm/Recovery/ProviderRecoveryConcurrencyTest.php": 5,
+        "tests/Feature/Llm/Routing/OpenAiStructuredChainTest.php": 26,
+        "tests/Feature/Llm/Routing/StructuredChainAcceptanceTest.php": 14,
+        "tests/Feature/Procurement/Acquisition/Details/FetchProcurementDetailJobTest.php": 21,
+        "tests/Feature/Procurement/Acquisition/Listing/ListingStabilityAndPartitionsTest.php": 43,
+        "tests/Feature/Procurement/Acquisition/Runtime/AcquisitionRuntimeTest.php": 46,
+        "tests/Feature/Procurement/Acquisition/Runtime/AuditReliabilityRegressionTest.php": 10,
+        "tests/Feature/Procurement/Acquisition/Runtime/SourceContractsAndDesktopRecoveryTest.php": 75,
+        "tests/Feature/Procurement/Acquisition/Runtime/SourceControlScenariosTest.php": 21,
+        "tests/Feature/Procurement/Acquisition/Schedule/CrawlerRunExecutionLeaseTest.php": 8,
+        "tests/Feature/Procurement/Acquisition/Schedule/CrawlerRunManagerTest.php": 10,
+        "tests/Feature/Procurement/Acquisition/Schedule/SuspendedRunResumerTest.php": 14,
+        "tests/Feature/Procurement/Document/Download/DocumentFeederTest.php": 24,
+        "tests/Feature/Procurement/Document/Download/ProducerRecoveryCoverageTest.php": 9,
+        "tests/Feature/Procurement/Document/Prepare/PrepareManifestTest.php": 42,
+        "tests/Feature/Procurement/Extraction/AgentHubAsyncDialogueExtractionTest.php": 83,
+        "tests/Feature/Procurement/Extraction/AuditLlmRegressionTest.php": 19,
+        "tests/Feature/Procurement/Extraction/ExtractionFinalizationTest.php": 18,
+        "tests/Feature/Procurement/Extraction/ExtractionWorkerKillTest.php": 22,
+        "tests/Feature/Procurement/Extraction/HybridExcelTrackTest.php": 79,
+        "tests/Feature/Procurement/Extraction/NativeEstimateTrackTest.php": 42,
+        "tests/Feature/Procurement/Extraction/PageSourceFinalizationTest.php": 12,
+        "tests/Feature/Procurement/Extraction/TechSpecPipelineGcRaceTest.php": 89,
+        "tests/Feature/Procurement/Extraction/TechSpecPipelineTest.php": 73,
+        "tests/Feature/Procurement/Process/Control/ProcessControlCommandTest.php": 12,
+        "tests/Feature/Procurement/Process/Execution/AuditProcessRegressionTest.php": 40,
+        "tests/Feature/Procurement/Process/Execution/ExecutionSchedulingRegressionTest.php": 74,
+        "tests/Feature/Procurement/Process/Execution/FailureQuarantineTest.php": 25,
+        "tests/Feature/Procurement/Process/Execution/FinalizeFenceTest.php": 40,
+        "tests/Feature/Procurement/Process/Execution/InvariantScanTest.php": 17,
+        "tests/Feature/Procurement/Process/Execution/ProcessCoreHotPathTest.php": 27,
+        "tests/Feature/Procurement/Process/Execution/WorkBudgetDeliveryTest.php": 21,
+        "tests/Feature/Procurement/Process/Liveness/PipelineConcurrencyInvariantsTest.php": 24,
+        "tests/Feature/Procurement/Process/Liveness/PipelineLivenessTest.php": 21,
+        "tests/Feature/Procurement/Process/Recovery/BlockedProviderRecoveryTest.php": 17,
+        "tests/Feature/Procurement/Process/Recovery/DatabaseFailureScenarioTest.php": 13,
+        "tests/Feature/Procurement/Process/Recovery/ExpiredRunningCursorRetryTest.php": 10,
+        "tests/Feature/Procurement/Process/Recovery/HandlerFaultRecoveryTest.php": 30,
+        "tests/Feature/Procurement/Process/Recovery/MissingLinkageRecoveryTest.php": 15,
+        "tests/Feature/Procurement/Process/Recovery/RecoveryReconcilerTest.php": 23,
+        "tests/Feature/Procurement/Screening/ScreeningFinalizationTest.php": 24,
+        "tests/Integration/Procurement/Concurrency/DaemonRedisLossAcceptanceTest.php": 13,
+        "tests/Integration/Procurement/Concurrency/ExtractionDispatchProofTest.php": 6,
+        "tests/Integration/Procurement/Concurrency/FinalizeFenceConcurrencyTest.php": 12,
+        "tests/Integration/Procurement/Concurrency/ProviderJointSendTest.php": 8,
+        "tests/Integration/Procurement/Concurrency/RecoveryReconcileConcurrencyTest.php": 15,
+        "tests/Integration/Procurement/E2e/MultiProcessPipelineE2eTest.php": 167,
+        "tests/Integration/Procurement/E2e/ProcessPipelineE2eTest.php": 48,
+        "tests/Integration/Procurement/Faults/PaidResponseKillTest.php": 10,
+        "tests/Support/ProcessCore/AcceptanceScenario.php": 20,
+        "tests/Support/ProcessCore/FinalizeFixtures.php": 104,
+        "tests/Support/ProcessCore/FixtureProviderRecoveryResolver.php": 17
+      },
+      "plan": "host",
+      "sha256": "5bee442bc02f653c5451e110471c96d0e25ad4009a53f628af739c89e4092bc2"
+    }
+  },
+  "counts": {
+    "gsfx": {
+      "changed_since_c53": 0,
+      "changed_since_dba": 0,
+      "files": 4,
+      "no_mention": 0,
+      "test_mention": 3
+    },
+    "host": {
+      "changed_since_c53": 68,
+      "changed_since_dba": 83,
+      "files": 401,
+      "no_mention": 3,
+      "test_mention": 278
+    },
+    "ir": {
+      "changed_since_c53": 3,
+      "changed_since_dba": 35,
+      "files": 48,
+      "no_mention": 0,
+      "test_mention": 32
+    },
+    "mixed": {
+      "changed_since_c53": 0,
+      "changed_since_dba": 1,
+      "files": 1,
+      "no_mention": 0,
+      "test_mention": 1
+    },
+    "ocr": {
+      "changed_since_c53": 0,
+      "changed_since_dba": 2,
+      "files": 12,
+      "no_mention": 0,
+      "test_mention": 9
+    },
+    "prepare": {
+      "changed_since_c53": 0,
+      "changed_since_dba": 16,
+      "files": 70,
+      "no_mention": 0,
+      "test_mention": 57
+    },
+    "workbook": {
+      "changed_since_c53": 0,
+      "changed_since_dba": 13,
+      "files": 47,
+      "no_mention": 0,
+      "test_mention": 21
+    }
+  },
+  "materials": 47,
+  "plans": {
+    "gsfx": {
+      "action": "split",
+      "candidate": "crates/readers/src/office/gsfx.rs",
+      "equivalence": "unverified",
+      "evidence": "benchmarks/agelto_gsfx.py",
+      "rollback": "legacy-only"
+    },
+    "host": {
+      "action": "retain",
+      "candidate": null,
+      "equivalence": "unverified",
+      "evidence": null,
+      "rollback": "legacy-only"
+    },
+    "ir": {
+      "action": "adapt",
+      "candidate": "adapters/host/host-read.json",
+      "equivalence": "unverified",
+      "evidence": "tests/verify_host_read.py",
+      "rollback": "legacy-only"
+    },
+    "mixed": {
+      "action": "split",
+      "candidate": "experiments/mixed_lines.py",
+      "equivalence": "unverified",
+      "evidence": "tests/test_agelto_map.py",
+      "rollback": "legacy-only"
+    },
+    "ocr": {
+      "action": "pending",
+      "candidate": null,
+      "equivalence": "unverified",
+      "evidence": "benchmarks/measure_pdf.py",
+      "rollback": "legacy-only"
+    },
+    "prepare": {
+      "action": "split",
+      "candidate": "adapters/host/host-ingest.json",
+      "equivalence": "unverified",
+      "evidence": "tests/verify_xls_zip.py",
+      "rollback": "legacy-only"
+    },
+    "workbook": {
+      "action": "split",
+      "candidate": "crates/readers/src/xlsx",
+      "equivalence": "unverified",
+      "evidence": "benchmarks/readers.py",
+      "rollback": "legacy-only"
+    }
+  },
+  "removal": false,
+  "scope": "focus",
+  "snapshot": "f732da0756869edbff41fe5c4ba369191d8bbe3f"
+}

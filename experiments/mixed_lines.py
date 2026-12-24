@@ -1,0 +1,40 @@
+"""Conservative page alignment adapted from Agelto f732da075 PdfPageTextReader::mixedText.
+
+Compare one page in reading order. An accepted alignment retains the source layer
+and one-based line number. It says nothing about the truth of OCR-only additions.
+"""
+from dataclasses import dataclass
+import re
+
+
+@dataclass(frozen=True)
+class Line:
+    text: str
+    native: int | None
+    ocr: int
+
+
+def key(text):
+    return re.sub(r"[\t \u00a0\u1680\u180e\u2000-\u200a\u202f\u205f\u3000]+", " ",
+                  text.strip(" \t\r\v"))
+
+
+def align(native, ocr):
+    if any(text.count("\n") > 100_000 or "\0" in text for text in (native, ocr)):
+        return None
+    originals = [(k, i, line) for i, line in enumerate(native.split("\n"), 1) if (k := key(line))]
+    known = {k for k, _, _ in originals}
+    matched = extra = 0
+    result = []
+    for number, line in enumerate(ocr.split("\n"), 1):
+        k = key(line)
+        if matched < len(originals) and k == originals[matched][0]:
+            _, i, exact = originals[matched]
+            result.append(Line(exact, i, number))
+            matched += 1
+        elif k in known:
+            return None
+        else:
+            result.append(Line(line, None, number))
+            extra += sum(not ch.isspace() for ch in k)
+    return result if matched == len(originals) and extra >= 3 else None
