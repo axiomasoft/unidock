@@ -6,14 +6,14 @@ import math
 import os
 from pathlib import Path
 import resource
-import subprocess
 import sys
 import time
 
 from PIL import Image, ImageFilter, ImageOps
 
+from adapters.ocr.retry import local
 from adapters.ocr.grid import continuation, skew
-from adapters.ocr.ruled import assign, compare, detect, number, ordered, products, structure
+from adapters.ocr.ruled import assign, compare, detect, number, products, structure
 from benchmarks.scan18 import RUS, DECIMAL, agreement
 from experiments.scan import Scratch, anchors, clockwise, cpu, prepare, track_workers, worker
 from experiments.scan_angles import choose
@@ -85,39 +85,6 @@ def select(image, cells, budget):
             if k < len(q):
                 yield q[k]
                 budget -= 1
-
-
-def local(image, cell, to_pdf, image_from_pdf, mode, words):
-    l, t, r, b = cell["box"]
-    crop = image.crop((l+6, t+6, r-6, b-6))
-    ratio, pad = (1, 12) if mode == "local6" else (2, 20)
-    if ratio > 1:
-        crop = crop.resize((crop.width*ratio, crop.height*ratio), Image.Resampling.LANCZOS)
-        crop = ImageOps.autocontrast(crop)
-    view = ImageOps.expand(crop, border=pad, fill=255)
-    psm = 7 if mode == "local7" and b-t < 75 else 6
-    matrix = (1/ratio, 0, 0, 1/ratio, l+6-pad/ratio, t+6-pad/ratio)
-    evidence = dict(psm=psm, dpi=300*ratio, crop_to_deskew=matrix, view_sha=sha(view.tobytes()))
-    try:
-        results = worker.tesseract(view, 300*ratio, psm=psm)
-    except (RuntimeError, subprocess.TimeoutExpired) as exc:
-        return dict(evidence, status=type(exc).__name__)
-    hits = []
-    for w in results:
-        if not w["text"].strip():
-            continue
-        quad = mapped(matrix, w["quad"])
-        x, y, u, v = bounds(quad)
-        if not l <= x < u <= r or not t <= y < v <= b:
-            return dict(evidence, status="outside")
-        w["pdf_pt"] = mapped(to_pdf, quad)
-        w["image_px"] = mapped(image_from_pdf, w["pdf_pt"])
-        hits.append((len(words)+len(hits), bounds(quad), w["text"]))
-    if not hits:
-        return dict(evidence, status="empty")
-    words.extend(w for w in results if w["text"].strip())
-    cell["readings"][mode] = ordered(hits)
-    return dict(evidence, status="read")
 
 
 def analyze(path, n, layers, angle, prior):

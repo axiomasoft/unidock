@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:ocr:observation:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "page", "row", "cells", "strings", "source_sha", "method", "observation"],
+  "properties": {
+    "v": {"const": 1},
+    "row": {"$ref": "#/$defs/row"},
+    "page": {"type": "integer", "minimum": 1, "maximum": 32},
+    "source_sha": {"$ref": "#/$defs/digest"},
+    "method": {"$ref": "#/$defs/digest"},
+    "cells": {"const": {}},
+    "strings": {"const": {}},
+    "observation": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "pdf_mpt": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}}
+        },
+        "profile": {"enum": ["prepared", "ocr", "local6", "local7"]},
+        "text": {"type": "string"},
+        "words": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/row"}},
+        "gaps": {"type": "array", "items": {"type": "string"}},
+        "rotate": {"enum": [0,90,180,270]},
+        "inverse": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type":"string"}},
+        "conflict": {"type": "boolean"}
+      },
+      "oneOf": [
+        {"properties":{"kind":{"const":"region"}}, "required":["object","rotate","crop","unit","profiles","gaps","engine","weights"]},
+        {"properties":{"kind":{"const":"native"}}, "required":["layer","number","text"]},
+        {"properties":{"kind":{"const":"placement"}}, "required":["size","image","ordinal"]},
+        {"properties":{"kind":{"const":"word"}}, "required":["profile","text","confidence","px","pdf_mpt"]},
+        {"properties":{"kind":{"const":"line"}}, "required":["profile","block","paragraph","line","words"]},
+        {"properties":{"kind":{"const":"table"}}, "required":["x","y","inverse","deskew_ccw","row_groups","products"]},
+        {"properties":{"kind":{"const":"cell"}}, "required":["rows","columns","box","pdf_mpt","readings","alternatives","conflict"]}
+      ]
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+    "row": {"type":"integer","minimum":1,"maximum":4096}
+  }
+}

@@ -77,7 +77,8 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
         if kind == "word" || kind == "line" {
             let profile = data["profile"].as_str().context("profile")?;
             ensure!(
-                matches!(profile, "ocr" | "prepared") && region["profiles"][profile].is_object(),
+                matches!(profile, "ocr" | "prepared" | "local6" | "local7")
+                    && region["profiles"][profile].is_object(),
                 "profile"
             );
             if kind == "line" {

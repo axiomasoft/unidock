@@ -1,6 +1,7 @@
 """Private operator socket for the trial build. One authorized original, one page per request."""
 from collections import defaultdict
 from contextlib import contextmanager
+import copy
 import json
 import math
 import os
@@ -13,7 +14,7 @@ import time
 
 from PIL import Image, ImageFilter, ImageOps
 
-from adapters.ocr import grid, ruled
+from adapters.ocr import grid, ruled, retry
 from adapters.ocr.page import ROOT, chain, inverse, pt, read, worker
 from experiments.mixed_lines import align
 from geometry import bounds, corners, decimals, turn, transform
@@ -38,7 +39,7 @@ def points(quad):
     return [[round(x*1000) for x in p] for p in quad]
 
 
-def table(path, n, primary, readings):
+def table(path, n, primary, readings, rows):
     dpi = primary["dpi"]
     raw = ImageOps.autocontrast(worker.poppler(path, n, dpi).convert("L"))
     image = raw.rotate(-(primary["correction_cw"] or 0), expand=True)
@@ -59,8 +60,36 @@ def table(path, n, primary, readings):
         cell["kind"] = "cell"
         cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
         ruled.compare(cell)
-    return [dict(kind="table", x=xs, y=ys, inverse=decimals(back), deskew_ccw=str(angle),
-                 **ruled.structure(cells, len(xs)-1), products=ruled.products(cells)), *cells]
+
+    def layout(group):
+        return [dict(kind="table", x=xs, y=ys, inverse=decimals(back), deskew_ccw=str(angle),
+                     **ruled.structure(group, len(xs)-1), products=ruled.products(group)), *group]
+
+    # Retry only bounded, nonempty crops. Failure must not drop the initial layer.
+    initial = layout(cells)
+    try:
+        extra = []
+        revised = copy.deepcopy(cells)
+        for i in retry.disputed(fixed, revised, 8):
+            cell = revised[i]
+            cell["attempts"] = {}
+            for mode in ("local6", "local7"):
+                words = []
+                meta = retry.local(fixed, cell, back, None, mode, words, dpi=dpi,
+                                   offset=len(rows)+len(extra)+1)
+                meta["crop_to_deskew"] = decimals(meta["crop_to_deskew"])
+                cell["attempts"][mode] = meta
+                for word in words:
+                    extra.append(dict(kind="word", profile=mode, px=word["quad"], text=word["text"],
+                                      pdf_mpt=points(word["pdf_pt"]), confidence=str(word["confidence"])))
+            ruled.compare(cell)
+        proposed = extra + layout(revised)
+        if fits(rows+proposed):
+            return proposed
+        rows[0]["gaps"].append("retry_limit")
+    except Exception:
+        rows[0]["gaps"].append("retry_unavailable")
+    return initial
 
 
 def fits(rows):
@@ -145,8 +174,10 @@ def observe(path, request):
     # Keep both originals even if table processing fails or is too large.
     if "prepared" in readings and primary["correction_cw"] is not None:
         try:
-            extra = table(path, n, primary, readings)
+            extra = table(path, n, primary, readings, rows)
             if fits(rows+extra):
+                for mode in {w["profile"] for w in extra if w["kind"] == "word"}:
+                    region["profiles"][mode] = dict(correction=primary["correction_cw"], basis="cell_attempt")
                 rows.extend(extra)
             else:
                 gaps.append("table_limit")
@@ -178,6 +209,7 @@ def handle(sock, method, stats):
         sock.sendall(struct.pack(">I", len(frame))+frame)
         stats.append(dict(page=request["page"], seconds=round(time.monotonic()-start, 3),
                           bytes=len(frame), records=len(rows),
+                          engine_cpu_s=sum(w.get("cpu_s", 0) for w in worker.STATS),
                           peak_kib=max(w["rss_kib"] for w in worker.STATS)))
 
 

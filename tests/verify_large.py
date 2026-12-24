@@ -25,6 +25,7 @@ def exercise(root, filename, size, fmt):
     try:
         output("up", "-d", "--wait")
         results = []
+        first = {}
         for turn in range(2):
             if turn:
                 output("stop", "app")
@@ -44,9 +45,15 @@ def exercise(root, filename, size, fmt):
                 check(row["stage"] == "read" and row["state"] == "partial" and row["items"] == 13
                       and row["format"] == fmt and row["replay"] == bool(turn), "scan")
                 path = Path(proc.stdout.splitlines()[0]) / row["details"]
+                offline = os.getenv("FS_OCR_TRIAL") == "1"
+                check(len(row["parts"]) == (26 if offline else 13), "inventory")
                 with path.open() as stream:
                     for n, line in enumerate(stream, 1):
                         page = json.loads(line)
+                        if offline and n > 13:
+                            check(page["part"]["reason"] == "ocr_unavailable"
+                                  and page["part"]["id"] == f"ocr{n-13}" and not page["items"], "offline")
+                            continue
                         check(page["part"]["reason"] == "pdf_structure_only", "gap")
                         item, = page["items"]
                         data = item["value"]

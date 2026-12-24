@@ -11,6 +11,7 @@ import sys
 
 from adapters.ocr.local import serve
 from benchmarks import batch
+from benchmarks.measure_pdf import track_workers
 from benchmarks.corpus import ROOT, check, prepare
 from benchmarks.corpus_run import PROJECT, app, output, memory
 from ops.scratch import Scratch
@@ -32,14 +33,16 @@ def trial(folder):
     override.write_text(json.dumps({"services": {"app": {"volumes": [f"{sock}:/ocr.sock:ro"]}}}))
     fresh(PROJECT)
     print(PROJECT, IMAGES, flush=True)
+    track_workers()
     with serve(sock) as stats:
         def cpu():
-            return sum(r.ru_utime+r.ru_stime for r in (resource.getrusage(resource.RUSAGE_SELF),
-                                                       resource.getrusage(resource.RUSAGE_CHILDREN)))
+            r = resource.getrusage(resource.RUSAGE_SELF)
+            return r.ru_utime+r.ru_stime
         try:
             def stack(*args):
                 compose(PROJECT, "-f", override, *args, stdout=subprocess.DEVNULL)
             stack("up", "-d", "--wait")
+            first = []
             for turn in range(2):
                 if turn:
                     stack("restart", "app")
@@ -76,7 +79,7 @@ def trial(folder):
             read(LOCAL, row["receipt"], query, error="offline")
             check(app("reconcile")["epoch"] == 2, "reconciliation")
             read(LOCAL, row["receipt"], query, error="Denied")
-            print(json.dumps(dict(**costs, page_calls=len(stats), points=len(points), restart=True, revoked=True,
+            print(json.dumps(dict(**costs, engine_cpu_s=round(sum(s["engine_cpu_s"] for s in stats),3), page_calls=len(stats), points=len(points), restart=True, revoked=True,
                                   bytes=sum(s["bytes"] for s in stats), peak_kib=max(s["peak_kib"] for s in stats),
                                   app_peak=memory("app"), db_peak=memory("db"))))
         finally:
