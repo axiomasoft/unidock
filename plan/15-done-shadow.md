@@ -38,7 +38,7 @@ HEAD bdc4de957d0a28c1574862d5dedf61d476a926a2 совпал с [приёмкой 
 
 После правок повторены девять тестов OCR и опыт fs03ff70399679d8, шесть тестов гибридной обработки и опыт fs034a7c9752978b, чтение через две привязки fs0323684babc947. Проверены ZIP fs033bfc62e08f84 и Docker fstestb687599e99 с потерей процессов, отказом БД, 947 блоками и 120 000 адресами, восстановлением, отзывом и переходом между тегами с прежней F3.
 
-Первую сверку после правок fs032975f90a5c84 остановил tools_sha256. Временная правка ops/volumes.py для отключения перезапуска изменила один из шести закреплённых инструментов корпуса. Остальные поля контрольного сравнения совпадали. Возвращён исходный файл, [холодный перенос](../ops/shadow/backup.py) вынесен в стенд 15. Все шесть исходных SHA сверены. Эталон 10 не изменялся. Повторены испытание 15 и зависимые проверки восстановления.
+Первую сверку после правок fs032975f90a5c84 остановил tools_sha256. Временная правка ops/volumes.py для отключения перезапуска изменила один из шести закреплённых инструментов корпуса. Остальные поля контрольного сравнения совпадали. Возвращён исходный файл, [холодный перенос](../tests/shadow/backup.py) вынесен в стенд 15. Все шесть исходных SHA сверены. Эталон 10 не изменялся. Повторены испытание 15 и зависимые проверки восстановления.
 
 ## Приёмка 24 декабря 2026 года
 
@@ -50,47 +50,47 @@ HEAD bdc4de957d0a28c1574862d5dedf61d476a926a2 совпал с [приёмкой 
 
 ```bash
 export FS_IMAGE_TAG=control-bdc4de9
-python3 -B ops/check-ocr.py
-python3 -Bm ops.ocr.tests -v
-python3 -Bu ops/verify-ocr.py
-python3 -B ops/check-hybrid.py
-python3 -Bu ops/verify-host-read.py
-python3 -Bu ops/corpus.py verify
-python3 -B ops/check_regression.py "$BEFORE"
+python3 -B -m experiments.check_ocr
+python3 -Bm experiments.ocr.tests -v
+python3 -Bu -m experiments.verify_ocr
+python3 -B -m experiments.check_hybrid
+python3 -Bu -m tests.verify_host_read
+python3 -Bu -m benchmarks.corpus verify
+python3 -B -m benchmarks.check_regression "$BEFORE"
 
 export FS_IMAGE_TAG=trial-15
-python3 -Bu ops/verify-shadow.py
-python3 -B ops/check-shadow.py --summarize "$REPORT"
-python3 -Bm ops.shadow.tests -v
-python3 -Bu ops/verify-capacity.py
-./ops/verify.sh
-./ops/verify-integration.sh
-./ops/verify-eval.sh
-./ops/verify-search.sh
-./ops/verify-migration.sh
-./ops/verify-history.sh
-python3 -B ops/check-pdf.py
-python3 -B ops/check-pdf.py "$E05"
-python3 -B ops/verify-tesseract.py
-FS_E05_ROOT="$(realpath "$E05")" ./ops/verify-storage.sh
-python3 -Bm ops.hybrid.tests -v
-python3 -Bu ops/verify-hybrid.py
-python3 -B ops/check-hybrid.py --summarize "$HYBRID"
-python3 -Bu ops/verify-xls-zip.py
-FS_UPGRADE_FROM=control-bdc4de9 python3 -Bu ops/verify-docker.py
-python3 -B ops/check-ocr.py
-python3 -Bm ops.ocr.tests -v
-python3 -Bu ops/verify-ocr.py
-python3 -B ops/check-ocr.py --summarize "$OCR"
-python3 -B ops/check-hybrid.py
-python3 -Bu ops/verify-host-read.py
-python3 -Bu ops/corpus.py verify
-python3 -B ops/check_regression.py "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py --compare "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py
-python3 -B ops/check-08.py
-python3 -B ops/check-shadow.py
-python3 -B ops/check-decisions.py
+python3 -Bu -m tests.verify_shadow
+python3 -B -m tests.check_shadow --summarize "$REPORT"
+python3 -Bm tests.shadow.tests -v
+python3 -Bu -m benchmarks.verify_capacity
+./tests/verify.sh
+./tests/verify-integration.sh
+./tests/verify-eval.sh
+./tests/verify-search.sh
+./tests/verify-migration.sh
+./tests/verify-history.sh
+python3 -B -m experiments.check_pdf
+python3 -B -m experiments.check_pdf "$E05"
+python3 -B -m experiments.verify_tesseract
+FS_E05_ROOT="$(realpath "$E05")" ./tests/verify-storage.sh
+python3 -Bm experiments.hybrid.tests -v
+python3 -Bu -m experiments.verify_hybrid
+python3 -B -m experiments.check_hybrid --summarize "$HYBRID"
+python3 -Bu -m tests.verify_xls_zip
+FS_UPGRADE_FROM=control-bdc4de9 python3 -Bu -m tests.verify_docker
+python3 -B -m experiments.check_ocr
+python3 -Bm experiments.ocr.tests -v
+python3 -Bu -m experiments.verify_ocr
+python3 -B -m experiments.check_ocr --summarize "$OCR"
+python3 -B -m experiments.check_hybrid
+python3 -Bu -m tests.verify_host_read
+python3 -Bu -m benchmarks.corpus verify
+python3 -B -m benchmarks.check_regression "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity --compare "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity
+python3 -B -m tests.check_08
+python3 -B -m tests.check_shadow
+python3 -B -m tests.check_decisions
 (cd reports && sha256sum --quiet -c SHA256SUMS)
 python3 plan/lab/p03/verify.py
 git diff --check

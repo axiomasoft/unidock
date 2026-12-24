@@ -7,19 +7,20 @@
 | 02 | [Два развёртывания 0.2.0](02/docker-runs.txt) | Контрольные суммы |
 | 03 | [71 вход на 0.2.0](03/corpus.csv) | [Протокол и формат](../docs/corpus.md) |
 | 04 | [Office](04/office.csv), [проверки](04/office-checks.txt), [объём хранения](04/office-storage.txt) | [Условия замеров](../docs/office.md) |
-| 05 | [Сводка](05/pdf.csv), [опыт E05](05/pdf-e05.json), [ресурсы](05/pdf-resources.json) | `python3 -B ops/check-pdf.py` |
-| 06 | [Опись E07](06/inventory.csv), [протокол](06/protocol.txt) | `python3 -B ops/check-search.py` |
-| 07 | [Регрессия 0.7.0](07/corpus.csv), [синтетическая матрица](07/matrix.md), [показатели по классам](07/summary.json) | [Приёмка](../docs/integration.md) и `./ops/verify-eval.sh` |
-| 08 · исходный профиль | [Tesseract best до обучения](08/tesseract-best.json) | [Сравнение с E05](../docs/pdf.md#сравнение-на-прежних-примерах), `python3 -B ops/verify-tesseract.py` и `./ops/verify-pdf.sh` |
-| 08 · перенос | [Два импорта](08/imports.json), [0.2.0 и 0.7.0](08/legacy.txt), [восстановление и возврат](08/recovery.json) | [Приёмка](../docs/migration.md) и `python3 -B ops/check-08.py` |
-| 08 · модели | [Испытание](08/learning.json), [повтор](08/repeat.json), [связи после отзыва](08/provenance.json) | [Условия](../docs/learning.md) и `./ops/verify-learning.sh` |
-| 09 | [Сравнение сборок и замер очереди](09/platform.json) | [Приёмка](../plan/09-done-platform.md) и `python3 -B ops/check_regression.py --stage 09 "$REPORT"` |
-| 10 | [XLS, Workbook в DOC и сводка по форматам](10/xls.json) | [Приёмка и ZIP](../plan/10-done-xls.md) и `python3 -B ops/check_regression.py "$REPORT"` |
-| 11 | [Два клиента и сверка с 10](11/host-read.json) | [Контракт](../docs/host-read.md), `python3 -Bu ops/verify-host-read.py` и `python3 -B ops/check_regression.py "$REPORT"` |
-| 12 | [Ступени и восстановление](12/capacity.json), [слои E04](12/layers.txt), [контроль](12/regression.json) | [Условия](../docs/storage.md) и `python3 -B ops/check-capacity.py` |
-| 13 | [Решения по целям и сравнение](13/hybrid.json), [регрессия](13/regression.json) | [Имитатор и повтор](../docs/hybrid.md), `python3 -B ops/check-hybrid.py` |
-| 14 | [Профили, наблюдения, адреса и отзыв](14/ocr.json), [регрессия](14/regression.json) | [Ограничения и повтор](../docs/ocr.md), `python3 -B ops/check-ocr.py` |
-| 15 | [Опись, два импорта, доставка и возврат](15/shadow.json), [регрессия](15/regression.json) | [Границы G13](../docs/shadow.md), `python3 -B ops/check-shadow.py` и `python3 -Bm ops.shadow.tests -v` |
+| 05 | [Сводка](05/pdf.csv), [опыт E05](05/pdf-e05.json), [ресурсы](05/pdf-resources.json) | `python3 -B -m experiments.check_pdf` |
+| 06 | [Опись E07](06/inventory.csv), [протокол](06/protocol.txt) | `python3 -B -m tests.check_search` |
+| 07 | [Регрессия 0.7.0](07/corpus.csv), [синтетическая матрица](07/matrix.md), [показатели по классам](07/summary.json) | [Приёмка](../docs/integration.md) и `./tests/verify-eval.sh` |
+| 08 · исходный профиль | [Tesseract best до обучения](08/tesseract-best.json) | [Сравнение с E05](../docs/pdf.md#сравнение-на-прежних-примерах), `python3 -B -m experiments.verify_tesseract` и `./experiments/verify-pdf.sh` |
+| 08 · перенос | [Два импорта](08/imports.json), [0.2.0 и 0.7.0](08/legacy.txt), [восстановление и возврат](08/recovery.json) | [Приёмка](../docs/migration.md) и `python3 -B -m tests.check_08` |
+| 08 · модели | [Испытание](08/learning.json), [повтор](08/repeat.json), [связи после отзыва](08/provenance.json) | [Условия](../docs/learning.md) и `./experiments/verify-learning.sh` |
+| 09 | [Сравнение сборок и замер очереди](09/platform.json) | [Приёмка](../plan/09-done-platform.md) и `python3 -B -m benchmarks.check_regression --stage 09 "$REPORT"` |
+| 10 | [XLS, Workbook в DOC и сводка по форматам](10/xls.json) | [Приёмка и ZIP](../plan/10-done-xls.md) и `python3 -B -m benchmarks.check_regression "$REPORT"` |
+| 11 | [Два клиента и сверка с 10](11/host-read.json) | [Контракт](../docs/host-read.md), `python3 -Bu -m tests.verify_host_read` и `python3 -B -m benchmarks.check_regression "$REPORT"` |
+| 12 | [Ступени и восстановление](12/capacity.json), [слои E04](12/layers.txt), [контроль](12/regression.json) | [Условия](../docs/storage.md) и `python3 -B -m benchmarks.check_capacity` |
+| 13 | [Решения по целям и сравнение](13/hybrid.json), [регрессия](13/regression.json) | [Имитатор и повтор](../docs/hybrid.md), `python3 -B -m experiments.check_hybrid` |
+| 14 | [Профили, наблюдения, адреса и отзыв](14/ocr.json), [регрессия](14/regression.json) | [Ограничения и повтор](../docs/ocr.md), `python3 -B -m experiments.check_ocr` |
+| 15 | [Опись, два импорта, доставка и возврат](15/shadow.json), [регрессия](15/regression.json) | [Границы G13](../docs/shadow.md), `python3 -B -m tests.check_shadow` и `python3 -Bm tests.shadow.tests -v` |
+| 16 | [Пакет](16/batch.json), [71 вход](16/files.csv), [две серии](16/regression.json), [инструменты](16/tools.json) и [матрица](16/eval.json) | [Приёмка](../plan/16-done-batch.md) и `python3 -Bm benchmarks.batch` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)

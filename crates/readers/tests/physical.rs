@@ -4,7 +4,7 @@ use fasynthes_reader_api::Reader;
 use fasynthes_readers::Office;
 
 #[test]
-#[ignore = "run with FS_INPUTS from ops/corpus.py prepare"]
+#[ignore = "run with FS_INPUTS from benchmarks/corpus.py prepare"]
 fn physical() -> Result<()> {
     let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
     let reader = Office(std::cell::RefCell::new(&mut scratch));

@@ -8,7 +8,7 @@ use fasynthes_pg::{
 use support::*;
 
 #[tokio::test]
-#[ignore = "ops/verify-migration.sh supplies a recovered node"]
+#[ignore = "tests/verify-migration.sh supplies a recovered node"]
 async fn post_cut() -> Result<()> {
     ensure!(std::env::var_os("FS_PITR_CID").is_some());
     let mut l = Lab::new(true).await?;

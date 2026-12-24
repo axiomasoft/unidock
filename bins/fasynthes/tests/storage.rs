@@ -1,4 +1,4 @@
-//! E04. Run only on a fresh ops/cluster.sh cluster, never on a service database.
+//! E04. Run only on a fresh tests/cluster.sh cluster, never on a service database.
 mod support;
 use anyhow::{Context, Result, ensure};
 use fasynthes_model::*;

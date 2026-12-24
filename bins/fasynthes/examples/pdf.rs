@@ -1,4 +1,4 @@
-//! E05 private coordinator. Invoke only from ops/cluster.sh, never on a service DB.
+//! E05 private coordinator. Invoke only from tests/cluster.sh, never on a service DB.
 use anyhow::{Context, Result, ensure};
 use fasynthes_core::{Catalog, PolicyGate};
 use fasynthes_io::{Files, policy_client::Policy};
@@ -28,7 +28,10 @@ impl Trial {
     async fn start(v: Value) -> Result<Self> {
         let socket = PathBuf::from(std::env::var("FS_SOCKET")?);
         ensure!(
-            socket.starts_with(std::env::current_dir()?.join("target"))
+            socket.starts_with(std::env::current_dir()?.join("tmp"))
+                && socket.canonicalize()? == socket
+                && socket.parent().and_then(std::path::Path::parent)
+                    == Some(std::env::temp_dir().as_path())
                 && std::env::var_os("FS_FULL").is_some(),
             "private cluster only"
         );

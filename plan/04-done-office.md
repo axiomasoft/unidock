@@ -22,11 +22,11 @@
 
 ```bash
 ./ops/build.sh
-./ops/verify.sh
-./ops/verify-storage.sh
-python3 -Bu ops/verify-docker.py
-FS_VERSION=0.2.0 python3 -Bu ops/corpus.py verify
-python3 -Bu ops/corpus.py verify
+./tests/verify.sh
+./tests/verify-storage.sh
+python3 -Bu -m tests.verify_docker
+FS_VERSION=0.2.0 python3 -Bu -m benchmarks.corpus verify
+python3 -Bu -m benchmarks.corpus verify
 ```
 
 Следующий этап — [PDF и OCR](05-done-pdf.md). Для исходного сравнения использовать отчёт Office 0.4.0 и неизменный корпус.

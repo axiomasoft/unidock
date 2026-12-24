@@ -11,7 +11,7 @@
 Воспроизведение из корня проекта по [инструкции](../README.md#локальная-проверка-p04)
 
 ```bash
-CORPUS=../../agelto/agelto/resources/corpus/common ./ops/verify.sh
+CORPUS=../../agelto/agelto/resources/corpus/common ./tests/verify.sh
 ```
 
 Это испытание на одной книге с временной БД. Постоянная установка и приёмка полных фаз P04 в него не входили.
@@ -41,5 +41,5 @@ snapshot="$PWD/.checkpoints/p04-plan-20261224"
 (cd "$snapshot" && sha256sum -c SHA256SUMS) &&
 dest=$(mktemp -d) &&
 tar -xzf "$snapshot/source.tar.gz" -C "$dest" &&
-(cd "$dest" && sha256sum --quiet -c "$snapshot/files.sha256" && python3 plan/lab/p03/verify.py && python3 ops/check-decisions.py)
+(cd "$dest" && sha256sum --quiet -c "$snapshot/files.sha256" && python3 plan/lab/p03/verify.py && python3 -m tests.check_decisions)
 ```

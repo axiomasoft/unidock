@@ -3,11 +3,13 @@
 import json
 import os
 from pathlib import Path
-import tempfile
+import sys
 import time
 
-from fixture import fixture
-from corpus import RUNS, private
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from benchmarks.fixture import fixture
+from ops.scratch import Scratch
+from benchmarks.corpus import RUNS, private
 from volumes import ROOT, compose
 
 
@@ -22,7 +24,7 @@ def control(*args):
 os.chdir(ROOT)
 compose("fasynthes-local", "up", "-d", "--wait", "--wait-timeout", "50")
 private(RUNS)
-with tempfile.TemporaryDirectory(dir=RUNS) as work:
+with Scratch() as work:
     directory = Path(work) / "input"
     directory.mkdir()
     directory.chmod(0o755)

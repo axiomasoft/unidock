@@ -20,6 +20,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+mod batch;
 pub mod library;
 mod peer;
 mod settings;
@@ -253,6 +254,7 @@ pub async fn run(op: &str) -> Result<Value> {
         "settings" => Ok(json!(settings)),
         "policy" | "policy-live" | "revoke" => peer::policy(op, &args),
         "send" | "status" | "lose" => peer::client(op, &args),
+        "batch-one" if args.len() == 1 => batch::run(&args[0]),
         "host-read" | "lose-read" if args.is_empty() => {
             use std::io::Read;
             let mut raw = Vec::new();

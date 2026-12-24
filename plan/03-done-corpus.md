@@ -37,10 +37,10 @@
 [Команды, методика и журнал](../docs/corpus.md) · [Все 71 результата](../reports/03/corpus.csv)
 
 ```bash
-python3 -B ops/corpus.py inspect
-python3 -B ops/corpus.py prepare
-python3 -B ops/test_corpus.py
-python3 -Bu ops/corpus.py verify
+python3 -B -m benchmarks.corpus inspect
+python3 -B -m benchmarks.corpus prepare
+python3 -B -m tests.test_corpus
+python3 -Bu -m benchmarks.corpus verify
 ```
 
 Версия описи `361e940ff194264d99412def569c275718ff1994f89fded2d6a9e2decbf67df7`. Сверены обе суммы и длины у 71/71, все 35 тематических ссылок и 9 наложений. Ошибок копирования нет. Пройдены 12 тестов и два автономных испытания на чистых проектах с двумя проходами в каждом. В обоих проектах 14 редакций, 14 повторных квитанций, 153 116 байт оригиналов без изменения. В 57 отказах учтены оба превышения 2 МиБ. Из 796 размеченных ячеек 613 совпали, 183 остались на пропущенных листах. Анализ отключён. Независимая выборка D15 остаётся задачей оценки качества.

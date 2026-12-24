@@ -39,3 +39,4 @@ target/
 /engines/darkline/tess/
 /engines/darkline/repo.tar.gz
 /engines/darkline/*.deb
+/tmp/

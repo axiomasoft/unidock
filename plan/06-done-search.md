@@ -21,10 +21,10 @@
 [Команды и замеры](../docs/search.md) · [Опись](../reports/06/inventory.csv) · [Протокол отказов](../reports/06/protocol.txt) · [Промт для 07](../docs/next-session-07.md)
 
 ```bash
-./ops/verify-search.sh
-python3 -B ops/check-search.py
-python3 -Bu ops/verify-docker.py
-python3 -Bu ops/corpus.py verify
+./tests/verify-search.sh
+python3 -B -m tests.check_search
+python3 -Bu -m tests.verify_docker
+python3 -Bu -m benchmarks.corpus verify
 ```
 
 E07 прошёл 7 проверок. В описи две редакции и 1 202 части. После остановки до подтверждения 37 вкладов оставалось 1 179 позиций. После продолжения проверены все позиции, 1 200 непустых текстовых частей встречаются по одному разу, последняя — p1200. Отдельно указаны пустая часть и непроверенная область. После отзыва осталось 600 совпадений. Старые сводки и курсоры закрыты. Открытий оригинала и отправок при повторном анализе не прибавилось.

@@ -2,6 +2,7 @@
 # Build on Linux with the pinned compiler. No source tree or Cargo home goes to Docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[[ ${TMPDIR:-} == "$PWD"/tmp/fs-*/work ]] || exec python3 -B ops/scratch.py run bash ops/build.sh "$@"
 [[ $(rustc -V) == "rustc 1.99.1 "* && $(uname -m) == x86_64 ]]
 docker image inspect postgres:19.0-trixie >/dev/null
 sha256sum --quiet -c schemas/SHA256SUMS
@@ -9,7 +10,7 @@ cargo build --target-dir target --release --workspace --locked --offline
 # The outer directory remains private (mktemp). Shipped files must also be
 # readable by the unprivileged users in both images under a caller's umask 077.
 umask 022
-stage=$(mktemp -d target/build-XXXXXXXX)
+stage=$(mktemp -d "$TMPDIR"/build-XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage"/{runtime,private,shared,pg}
 chmod 700 "$stage/private"
@@ -27,7 +28,9 @@ while read -r sha schema; do
     [[ "$schema" =~ ^(schemas|adapters/host)/[a-z0-9/-]+\.json$ && ! -L "$schema" ]]
     install -D -m644 "$schema" "$stage/runtime/$schema"
 done <schemas/SHA256SUMS
+tag=${FS_IMAGE_TAG:-current}
+[[ $tag =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
 for target in database application; do
-    docker build --network none --pull=false --target "$target" -t "fasynthes/$target:current" "$stage"
-    docker image inspect "fasynthes/$target:current" --format '{{.Id}}'
+    docker build --network none --pull=false --target "$target" -t "fasynthes/$target:$tag" "$stage"
+    docker image inspect "fasynthes/$target:$tag" --format '{{.Id}}'
 done

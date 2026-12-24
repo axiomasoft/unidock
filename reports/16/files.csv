@@ -1,0 +1,72 @@
+code,group,declared,detected,before,after,client,stage,technical,reasons,known,expected,stored,empty,gap,pages,items,cells,rows,present,absent,formulas,landmarks,biff,blank,fields,subject,first_s,repeat_s
+MIX-XLSX-001,common,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,3,3,3,0,0,13,13,43,13,43,0,4,43,,,,no_reference,1.546,1.733
+MIX-PDF-001,common,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.361,0.504
+MIX-ZIP-001,common,zip,zip,requires_expansion,requires_expansion,refused,ingest,not_read,requires_expansion,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.296,0.485
+ARC-ZIP-001,common,zip,zip,requires_expansion,requires_expansion,refused,ingest,not_read,requires_expansion,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.286,0.569
+DRAW-PDF-001,common,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.252,0.611
+ACT-XLSX-001,common,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,4,4,13,4,13,0,1,13,,,,no_reference,0.779,0.713
+SPEC-XLSX-001,common,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,2,2,2,0,0,6,6,17,6,17,0,1,17,,,,no_reference,1.18,0.903
+UNKNOWN-BIN-001,common,bin,,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.342,0.388
+TERM-DOCX-001,common,docx,docx,accepted,accepted,stored,read,no_reference,,1,1,1,0,0,1,26,,,,,,,,,,no_reference,0.559,0.401
+REQ-TXT-001,common,txt,txt,accepted,accepted,stored,read,no_reference,,1,1,1,0,0,1,3,,,,,,,,,,no_reference,0.472,0.459
+MEETING-TXT-001,common,txt,txt,accepted,accepted,stored,read,no_reference,,1,1,1,0,0,1,3,,,,,,,,,,no_reference,0.421,0.495
+SPEC-XLSX-002,common,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,3,3,13,3,10,2,1,13,,,,no_reference,0.711,0.645
+ARC-ZIP-002,common,zip,zip,ambiguous,ambiguous,refused,ingest,not_read,ambiguous,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.272,0.4
+MAT-GGE-001,common,gge,xml,accepted,accepted,stored,read,no_reference,,2,2,2,0,0,2,28,,,,,,,,,,no_reference,0.53,0.455
+RATE-XLSX-001,common,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,2,2,2,0,0,5,5,16,5,16,0,2,16,,,,no_reference,0.966,0.803
+TIME-XLSX-001,common,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,2,2,2,0,0,8,8,17,8,17,0,0,17,,,,no_reference,1.472,1.115
+CONT-PDF-001,common,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.259,0.511
+CONT-RTF-001,common,rtf,rtf,accepted,accepted,stored,read,no_reference,,2,2,2,0,0,2,8,,,,,,,,,,no_reference,0.553,0.521
+NEG-RTF-001,common,rtf,rtf,accepted,accepted,stored,read,no_reference,,1,1,1,0,0,1,5,,,,,,,,,,no_reference,0.463,0.506
+CONT-DOCX-001,common,docx,docx,accepted,accepted,stored,read,no_reference,,2,2,2,0,0,2,88,,,,,,,,,,no_reference,0.503,0.585
+EST-GSFX-LSR-001,estimates,gsfx,zip,Limit,Limit,refused,limit,not_read,Limit,0,,0,0,0,0,0,,,,,,,,,558,disabled,0.0,0.0
+EST-XLS-KS2-001,estimates,xls,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_drawing_or_note,1,1,0,0,1,167,9679,,,,,2,,29464,29083,32,disabled,16.651,19.004
+EST-XLS-KS3-001,estimates,xls,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_formula_projection,1,1,0,0,1,3,48,,,,,11,,433,342,,no_reference,0.64,0.728
+EST-XLSX-KS2-001,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member10=unsupported_layer,2,2,1,0,1,30,255,5140,255,1634,3506,0,,,,209,disabled,2.95,3.622
+EST-XLSX-KS2-002,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member9=unsupported_layer,2,2,1,0,1,72,71,1444,71,244,1200,0,,,,,no_reference,7.292,7.64
+EST-XLSX-KS2-003,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member9=unsupported_layer,2,2,1,0,1,75,74,1822,74,440,1382,3,,,,112,disabled,7.7,12.419
+EST-XLSX-LSR-001,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML,,1,1,1,0,0,116,538,20747,538,2927,17820,0,,,,525,disabled,11.229,13.213
+EST-XLSX-LSR-002,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member19=unsupported_layer member20=unsupported_layer member21=unsupported_layer member22=unsupported_layer member23=unsupported_layer member24=unsupported_layer,12,12,6,0,6,1853,10087,328417,10087,64479,263938,2,,,,,no_reference,166.541,216.838
+EST-XLSX-LSR-003,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member21=unsupported_layer member22=unsupported_layer member23=unsupported_layer,13,13,10,0,3,1239,5517,205494,5517,180625,24567,46017,,,,,no_reference,115.886,142.265
+EST-XLSX-VOR-001,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member10=unsupported_layer,2,2,1,0,1,78,77,687,77,287,400,0,,,,154,disabled,7.252,8.511
+NEG-DOCX-CONTRACT-001,estimates,docx,docx,accepted,accepted,partial,read,no_reference,part3=unsupported_layer part4=unsupported_layer part14=unsupported_layer part17=unsupported_layer part18=unsupported_layer part19=unsupported_layer part20=unsupported_layer part21=unsupported_layer,21,21,13,0,8,32,1226,,,,,,,,,,no_reference,3.547,3.841
+NEG-DOCX-SPEC-001,estimates,docx,docx,accepted,accepted,partial,read,no_reference,part9=unsupported_layer part10=unsupported_layer part11=unsupported_layer part12=unsupported_layer part13=unsupported_layer,13,13,8,0,5,24,1068,,,,,,,,,,no_reference,2.812,2.782
+NEG-JPG-PHOTO-001,estimates,jpg,jpg,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.359,0.435
+NEG-PDF-AOSR-001,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.325,0.436
+NEG-PDF-DRAWING-001,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.314,0.46
+NEG-PDF-DRAWING-002,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.374,0.483
+NEG-PDF-JOURNAL-001,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.357,0.429
+NEG-PDF-VOLUME-001,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,,no_reference,0.368,0.449
+NEG-XLS-AOSR-001,estimates,xls,xls,accepted,accepted,stored,read,BIFF,,1,1,1,0,0,5,14,,,,,0,,510,490,,no_reference,0.9,0.907
+NEG-XLSX-NMCK-001,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member9=unsupported_layer,2,2,1,0,1,23,22,328,22,108,220,29,,,,,no_reference,3.251,2.895
+NEG-XLSX-NMCK-002,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,sheet2=verified_empty sheet3=verified_empty,3,3,1,2,0,52,50,895,50,700,175,421,,,,,no_reference,5.635,5.556
+NEG-XLSX-VOLUME-001,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member22=unsupported_layer member23=unsupported_layer member24=unsupported_layer member25=unsupported_layer member26=unsupported_layer member27=unsupported_layer member31=unsupported_layer,15,15,8,0,7,170,163,403,163,131,244,59,,,,,no_reference,18.12,18.817
+NEG-XLSX-VOLUME-002,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,sheet2=verified_empty sheet3=verified_empty member12=unsupported_layer,4,4,1,2,1,26,23,43,23,43,0,22,,,,,no_reference,3.33,3.148
+EST-XLSX-COM-001,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member10=unsupported_layer member11=unsupported_layer member12=unsupported_layer,4,4,1,0,3,73,746,10299,746,4180,999,5426,,,,63,disabled,9.227,8.177
+EST-PDF-SSR-001,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,14,disabled,0.462,0.439
+EST-PDF-SSR-002,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,44,disabled,0.4,0.414
+EST-PDF-COM-001,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,27,disabled,0.35,0.415
+EST-XLS-SSR-001,estimates,xls,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_display,1,1,0,0,1,5,88,,,,,0,,831,528,83,disabled,1.176,0.922
+EST-PDF-SSR-003,estimates,pdf,pdf,unsupported,unsupported,refused,ingest,not_read,unsupported,0,,0,0,0,0,0,,,,,,,,,11,disabled,0.382,0.434
+EST-XLSX-LSR-004,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member12=unsupported_layer,5,5,4,0,1,89,346,10405,346,7111,3289,1574,,,,105,disabled,10.603,9.861
+EST-XLS-LSR-001,estimates,xls,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_formula_projection,1,1,0,0,1,16,112,,,,,3,,2702,2301,61,disabled,2.888,2.145
+EST-PDF-SCAN-003,estimates,pdf,pdf,Limit,Limit,refused,limit,not_read,Limit,0,,0,0,0,0,0,,,,,,,,,13,disabled,0.0,0.0
+EST-XLS-SSR-002,estimates,xls,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_formula_projection sheet2=verified_empty sheet3=verified_empty,3,3,0,2,1,3,22,,,,,8,,137,76,22,disabled,0.841,0.586
+EST-XLSX-SSR-001,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member5=unsupported_layer member10=unsupported_layer member11=unsupported_layer member12=unsupported_layer member13=unsupported_layer member16=unsupported_layer,7,7,1,0,6,56,50,436,50,91,345,1,,,,16,disabled,6.432,6.541
+EST-XLSX-VOR-002,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member12=unsupported_layer,3,3,2,0,1,75,74,380,74,216,164,18,,,,182,disabled,9.354,8.115
+EST-XLS-VOR-001,estimates,xls,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_formula_projection,1,1,0,0,1,3,44,,,,,26,,430,207,107,disabled,0.777,0.687
+EST-XLSX-SSR-002,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member9=unsupported_layer,2,2,1,0,1,63,62,635,62,146,489,0,,,,40,disabled,7.035,6.942
+EST-XLSX-VOR-003,estimates,xlsx,xlsx,accepted,accepted,partial,read,XML,member11=unsupported_layer,2,2,1,0,1,36,35,239,35,122,117,17,,,,71,disabled,4.01,4.41
+EST-RTF-SSR-001,estimates,rtf,rtf,accepted,accepted,stored,read,no_reference,,1,1,1,0,0,2,129,,,,,,,,,10,disabled,0.775,0.49
+EST-DOC-LSR-001,estimates,doc,xls,accepted,accepted,partial,read,BIFF,sheet1=biff_formula_projection,1,1,0,0,1,171,3615,,,,,5,,29887,28202,13,disabled,20.679,18.418
+EST-GSFX-LSR-002,estimates,gsfx,zip,requires_expansion,requires_expansion,refused,ingest,not_read,requires_expansion,0,,0,0,0,0,0,,,,,,,,,1960,disabled,0.464,0.571
+EST-XLSX-LSR-005,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,9,9,72,9,72,0,11,72,,,10,disabled,1.92,1.302
+EST-XLSX-VOR-004,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,2,2,2,0,0,85,85,337,85,337,0,41,337,,,164,disabled,9.368,9.261
+EST-XLSX-LSR-006,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,10,10,38,10,38,0,1,38,,,12,disabled,2.0,1.2
+EST-XLSX-KS2-004,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,2,2,2,0,0,10,10,45,10,45,0,3,45,,,18,disabled,2.212,1.236
+EST-XLSX-KS3-001,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,6,6,21,6,21,0,0,21,,,5,disabled,1.037,0.876
+EST-DOCX-COM-001,estimates,docx,docx,accepted,accepted,stored,read,no_reference,,2,2,2,0,0,2,88,,,,,,,,,12,disabled,0.76,0.557
+NEG-DOCX-CONTRACT-002,estimates,docx,docx,accepted,accepted,stored,read,no_reference,,1,1,1,0,0,1,62,,,,,,,,,,no_reference,0.725,0.476
+NEG-XLSX-SPEC-001,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,7,7,25,7,25,0,1,25,,,,no_reference,1.399,1.11
+EST-XLSX-LSR-007,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML+labels,,1,1,1,0,0,45,45,139,45,139,0,0,139,,,46,disabled,5.324,4.977
+EST-XLSX-COM-002,estimates,xlsx,xlsx,accepted,accepted,stored,read,XML,,1,1,1,0,0,8,190,1193,190,1193,0,8,,,,948,disabled,1.699,1.341

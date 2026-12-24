@@ -42,7 +42,7 @@ pub fn identify(stream: &UnixStream) -> Result<Peer> {
 
 // A short key is meaningful only for a standalone direct delivery.
 // The host must persist and supply the complete D18 command.
-fn direct_command(key: &str, bytes: &[u8]) -> HostCommand {
+pub(super) fn direct_command(key: &str, bytes: &[u8]) -> HostCommand {
     HostCommand {
         v: 1,
         delivery_key: key.into(),

@@ -43,34 +43,34 @@ HEAD e96a04aa52d9ea72866ad705af138b018c8a9238. Сохранены [отпеча�
 Условия и локальные зависимости указаны в [описании опыта](../docs/ocr.md#как-повторить) и [протоколе 13](13-done-hybrid.md#как-повторить). Для контроля до правок использован FS_IMAGE_TAG=control-e96a04a, после правок trial-14. В REPORT, HYBRID, BEFORE и AFTER подставить пути из соответствующих PASS. Для E05 на стенде использован corpus/runs/e05-qd6s3a9l.
 
 ```bash
-python3 -B ops/check-hybrid.py
-python3 -Bm ops.hybrid.tests -v
-python3 -Bu ops/verify-hybrid.py
-python3 -B ops/check-hybrid.py --summarize "$HYBRID"
-python3 -Bu ops/verify-host-read.py
-python3 -Bm ops.ocr.tests -v
-python3 -Bu ops/verify-ocr.py
-python3 -B ops/check-ocr.py --summarize "$REPORT"
-./ops/verify.sh
-./ops/verify-integration.sh
-./ops/verify-eval.sh
-./ops/verify-search.sh
-./ops/verify-migration.sh
-./ops/verify-history.sh
-python3 -B ops/check-pdf.py
-python3 -B ops/check-pdf.py "$E05"
-python3 -B ops/verify-tesseract.py
-FS_E05_ROOT="$(realpath "$E05")" ./ops/verify-storage.sh
-python3 -Bu ops/verify-capacity.py
-python3 -Bu ops/verify-xls-zip.py
-FS_UPGRADE_FROM=control-e96a04a python3 -Bu ops/verify-docker.py
-python3 -Bu ops/corpus.py verify
-python3 -B ops/check_regression.py "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py --compare "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py
-python3 -B ops/check-08.py
-python3 -B ops/check-ocr.py
-python3 -B ops/check-decisions.py
+python3 -B -m experiments.check_hybrid
+python3 -Bm experiments.hybrid.tests -v
+python3 -Bu -m experiments.verify_hybrid
+python3 -B -m experiments.check_hybrid --summarize "$HYBRID"
+python3 -Bu -m tests.verify_host_read
+python3 -Bm experiments.ocr.tests -v
+python3 -Bu -m experiments.verify_ocr
+python3 -B -m experiments.check_ocr --summarize "$REPORT"
+./tests/verify.sh
+./tests/verify-integration.sh
+./tests/verify-eval.sh
+./tests/verify-search.sh
+./tests/verify-migration.sh
+./tests/verify-history.sh
+python3 -B -m experiments.check_pdf
+python3 -B -m experiments.check_pdf "$E05"
+python3 -B -m experiments.verify_tesseract
+FS_E05_ROOT="$(realpath "$E05")" ./tests/verify-storage.sh
+python3 -Bu -m benchmarks.verify_capacity
+python3 -Bu -m tests.verify_xls_zip
+FS_UPGRADE_FROM=control-e96a04a python3 -Bu -m tests.verify_docker
+python3 -Bu -m benchmarks.corpus verify
+python3 -B -m benchmarks.check_regression "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity --compare "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity
+python3 -B -m tests.check_08
+python3 -B -m experiments.check_ocr
+python3 -B -m tests.check_decisions
 (cd reports && sha256sum --quiet -c SHA256SUMS)
 python3 plan/lab/p03/verify.py
 git diff --check

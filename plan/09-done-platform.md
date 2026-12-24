@@ -17,23 +17,23 @@
 Команды выполняются последовательно на машине с [зависимостями](../README.md). Для обычной проверки старые образы не нужны.
 
 ```bash
-./ops/verify.sh
-./ops/verify-integration.sh
-./ops/verify-search.sh
-./ops/verify-storage.sh
-./ops/verify-migration.sh
+./tests/verify.sh
+./tests/verify-integration.sh
+./tests/verify-search.sh
+./tests/verify-storage.sh
+./tests/verify-migration.sh
 ./ops/build.sh
-python3 -Bu ops/verify-docker.py
-python3 -Bu ops/corpus.py verify
+python3 -Bu -m tests.verify_docker
+python3 -Bu -m benchmarks.corpus verify
 ```
 
 Для точного повтора используйте срез f284dc6. Подставьте в `REPORT` путь из строки PASS. В новом дереве для проверки старого отчёта добавьте `--stage 09` к команде `check_regression.py`. При смене инструментов до сравнения повторите контроль той же версией инструментов, сохраните отдельно обе сводки и проверьте причины отличий. Файлы входов и закрытые отчёты в опубликованную сводку не попадают.
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)
-python3 -B ops/check_regression.py "$REPORT"
-python3 -B ops/check-08.py
-python3 -B ops/check-decisions.py
+python3 -B -m benchmarks.check_regression "$REPORT"
+python3 -B -m tests.check_08
+python3 -B -m tests.check_decisions
 python3 plan/lab/p03/verify.py
 git diff --check
 ```
@@ -48,7 +48,7 @@ git diff --check
 
 Выбор следующей редакции раньше проверял путь доступа и для завершённых работ. [Миграция 010](../migrations/pg19/010_pending_read.sql) отбирает незавершённые редакции, сводит повторные квитанции по первому времени получения и проверяет актуальный доступ. Для старта чтения дополнительно нужна удерживаемая копия. Отсутствие копии не скрывает работу из метрики очереди.
 
-Для замера использован [синтетический набор](../ops/queue-fixture.sql) в отдельном PostgreSQL 19.0. В одной транзакции под ролью coordinator выполнены десять серий ABBA с `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`. A — запрос `crates/pg/sql/next.sql` из f864014, B — [новый](../crates/pg/sql/next.sql). Для 5 000 редакций на одном оригинале, 5 001 квитанции и десяти незавершённых работ медиана времени выполнения составила 713,72 и 2,24 мс, p95 по рангу — 718,85 и 2,33 мс. Это время одного запроса на данной машине. Приём файлов, чтение оригиналов и скорость всей системы здесь не измерялись.
+Для замера использован [синтетический набор](../tests/queue-fixture.sql) в отдельном PostgreSQL 19.0. В одной транзакции под ролью coordinator выполнены десять серий ABBA с `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`. A — запрос `crates/pg/sql/next.sql` из f864014, B — [новый](../crates/pg/sql/next.sql). Для 5 000 редакций на одном оригинале, 5 001 квитанции и десяти незавершённых работ медиана времени выполнения составила 713,72 и 2,24 мс, p95 по рангу — 718,85 и 2,33 мс. Это время одного запроса на данной машине. Приём файлов, чтение оригиналов и скорость всей системы здесь не измерялись.
 
 В Docker после остановок читателя, координатора и БД сохранено 947 блоков и 120 000 адресов. После смены метода прежние адрес и результат доступны без повторного открытия оригинала. Отдельная репетиция локального PITR прошла. Она не доказывает восстановление при потере машины.
 

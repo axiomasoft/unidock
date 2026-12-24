@@ -15,7 +15,7 @@
 
 ## Контроль 24.12.2026
 
-HEAD 7aa903807b52789cc237c819e081503563b85fe5 совпал с приёмкой 11. Тег control-7aa9038 сохранён для обеих записей current_images из [сводки 11](../reports/11/host-read.json). С этим FS_IMAGE_TAG прошли `python3 -Bu ops/verify-host-read.py` (fs036e3fc886972c), `python3 -Bu ops/corpus.py verify` и `python3 -B ops/check_regression.py corpus/runs/fs03394050941ca9.json`. SHA-256 закрытого отчёта `44d18ad932e3c7b1ef5179295e3a0830a9de9104b3d8d5d6cae32a6fb4175903`, наблюдений обоих проходов `43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223`. Все 71 оценки совпали. Ложных подтверждений нет.
+HEAD 7aa903807b52789cc237c819e081503563b85fe5 совпал с приёмкой 11. Тег control-7aa9038 сохранён для обеих записей current_images из [сводки 11](../reports/11/host-read.json). С этим FS_IMAGE_TAG прошли `python3 -Bu -m tests.verify_host_read` (fs036e3fc886972c), `python3 -Bu -m benchmarks.corpus verify` и `python3 -B -m benchmarks.check_regression corpus/runs/fs03394050941ca9.json`. SHA-256 закрытого отчёта `44d18ad932e3c7b1ef5179295e3a0830a9de9104b3d8d5d6cae32a6fb4175903`, наблюдений обоих проходов `43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223`. Все 71 оценки совпали. Ложных подтверждений нет.
 
 ## Приёмка 24.12.2026
 
@@ -38,26 +38,26 @@ HEAD 7aa903807b52789cc237c819e081503563b85fe5 совпал с приёмкой 1
 Перед запуском подготовить зависимости из [приёмки 11](11-done-host-read.md). Для замеров задать E05 по [инструкции](../docs/storage.md). При сравнении взять BEFORE и AFTER из строк PASS двух запусков корпуса. На этом стенде использованы corpus/runs/fs03394050941ca9.json и corpus/runs/fs0396b81ffba083.json.
 
 ```bash
-./ops/verify.sh
-./ops/verify-integration.sh
-./ops/verify-eval.sh
-./ops/verify-search.sh
-./ops/verify-migration.sh
-./ops/verify-history.sh
-python3 -B ops/check-pdf.py
-python3 -B ops/check-pdf.py "$E05"
-python3 -B ops/verify-tesseract.py
-FS_E05_ROOT="$(realpath "$E05")" ./ops/verify-storage.sh
-python3 -Bu ops/verify-capacity.py
-python3 -Bu ops/verify-host-read.py
-python3 -Bu ops/verify-xls-zip.py
-FS_UPGRADE_FROM=control-7aa9038 python3 -Bu ops/verify-docker.py
-python3 -Bu ops/corpus.py verify
-python3 -B ops/check_regression.py "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py --compare "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py
-python3 -B ops/check-08.py
-python3 -B ops/check-decisions.py
+./tests/verify.sh
+./tests/verify-integration.sh
+./tests/verify-eval.sh
+./tests/verify-search.sh
+./tests/verify-migration.sh
+./tests/verify-history.sh
+python3 -B -m experiments.check_pdf
+python3 -B -m experiments.check_pdf "$E05"
+python3 -B -m experiments.verify_tesseract
+FS_E05_ROOT="$(realpath "$E05")" ./tests/verify-storage.sh
+python3 -Bu -m benchmarks.verify_capacity
+python3 -Bu -m tests.verify_host_read
+python3 -Bu -m tests.verify_xls_zip
+FS_UPGRADE_FROM=control-7aa9038 python3 -Bu -m tests.verify_docker
+python3 -Bu -m benchmarks.corpus verify
+python3 -B -m benchmarks.check_regression "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity --compare "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity
+python3 -B -m tests.check_08
+python3 -B -m tests.check_decisions
 (cd reports && sha256sum --quiet -c SHA256SUMS)
 python3 plan/lab/p03/verify.py
 git diff --check

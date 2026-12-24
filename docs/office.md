@@ -12,11 +12,11 @@
 
 ```bash
 ./ops/build.sh
-./ops/verify.sh
-./ops/verify-storage.sh
-python3 -Bu ops/verify-docker.py
-python3 -Bu ops/corpus.py verify
-python3 -B ops/corpus_report.py "$AFTER"
+./tests/verify.sh
+./tests/verify-storage.sh
+python3 -Bu -m tests.verify_docker
+python3 -Bu -m benchmarks.corpus verify
+python3 -B -m benchmarks.corpus_report "$AFTER"
 ```
 
 В AFTER укажите путь к JSON из строки PASS.
@@ -26,7 +26,7 @@ python3 -B ops/corpus_report.py "$AFTER"
 Пример отдельной установки. Соберите локальные образы через `./ops/build.sh`. Для `REV` возьмите `data.rev` из квитанции, для `SNAP` поле `snap` из ответа snapshot. Внешний ключ соответствует одной неизменяемой поставке.
 
 ```bash
-BOOK="$(python3 -B ops/corpus.py prepare)/common/MIX-XLSX-001.xlsx"
+BOOK="$(python3 -B -m benchmarks.corpus prepare)/common/MIX-XLSX-001.xlsx"
 docker compose -f deploy/compose.yaml up -d --wait
 docker compose -f deploy/compose.yaml run -T --rm --no-deps client send /dev/stdin mix < "$BOOK"
 docker compose -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3 sheet2
@@ -40,7 +40,7 @@ unset BOOK
 
 ## Контроль 0.2.0 → 0.4.0
 
-В начале работы сохранён первый отчёт от команды `python3 -Bu ops/corpus.py verify`. С предыдущим fs03267d5db1bd86 совпали все наблюдения. После добавления потокового экспорта блоков, счётчиков WAL и независимой проверки выполнен новый контроль на прежних образах. Его SHA входов, содержимое и все показатели качества каждой строки совпали с первым отчётом. Формальное сравнение и итоговая CSV получены из двух прогонов с одинаковыми инструментами.
+В начале работы сохранён первый отчёт от команды `python3 -Bu -m benchmarks.corpus verify`. С предыдущим fs03267d5db1bd86 совпали все наблюдения. После добавления потокового экспорта блоков, счётчиков WAL и независимой проверки выполнен новый контроль на прежних образах. Его SHA входов, содержимое и все показатели качества каждой строки совпали с первым отчётом. Формальное сравнение и итоговая CSV получены из двух прогонов с одинаковыми инструментами.
 
 | Отчёт в corpus/runs | SHA-256 |
 |---|---|
@@ -75,7 +75,7 @@ unset BOOK
 
 ## Независимая сверка E01
 
-[Читатель](../crates/readers/src/dispatch.rs) сверяет центральный каталог zip с последовательным чтением через libarchive. Проверяет имена и позиции, размеры, CRC, порядок, окончание потока и лимиты. Физический номер элемента в описи начинается с нуля. Каждая запись связана с исходной версией. Отдельная проверка [office_check.py](../ops/office_check.py) на стороне оценщика использует zipfile и ElementTree. Она сравнивает оригинал с выгрузкой сохранённых блоков из PG, включая распакованный SHA каждого элемента, смещение заголовка, связи и порядок листов, исходные диапазоны ячеек, лексемы, формулы с атрибутами, таблицы стилей, ссылки на общие строки, скрытость и объединения. Повторный проход проверяет те же идентификаторы, квитанции и блоки. Изменён способ выгрузки и чтения групп записей. Правила сравнения значений и исходные эталоны сохранены.
+[Читатель](../crates/readers/src/dispatch.rs) сверяет центральный каталог zip с последовательным чтением через libarchive. Проверяет имена и позиции, размеры, CRC, порядок, окончание потока и лимиты. Физический номер элемента в описи начинается с нуля. Каждая запись связана с исходной версией. Отдельная проверка [office_check.py](../benchmarks/office_check.py) на стороне оценщика использует zipfile и ElementTree. Она сравнивает оригинал с выгрузкой сохранённых блоков из PG, включая распакованный SHA каждого элемента, смещение заголовка, связи и порядок листов, исходные диапазоны ячеек, лексемы, формулы с атрибутами, таблицы стилей, ссылки на общие строки, скрытость и объединения. Повторный проход проверяет те же идентификаторы, квитанции и блоки. Изменён способ выгрузки и чтения групп записей. Правила сравнения значений и исходные эталоны сохранены.
 
 | Книга | Листы | Строки | Ячейки | Формулы | Объединения | Особенности |
 |---|---:|---:|---:|---:|---:|---|
@@ -157,14 +157,14 @@ unset BOOK
 
 ```bash
 export TMPDIR="$PWD/target"
-python3 -B ops/corpus.py inspect
+python3 -B -m benchmarks.corpus inspect
 python3 -B plan/lab/p04/check_contracts.py
 python3 -B plan/lab/p04/check_pg.py
 rustc --edition 2024 --test plan/lab/p03/ports.rs -o target/ports
 target/ports --test-threads=1
 bash plan/lab/p03/diagrams.sh
 GIT_CEILING_DIRECTORIES="$TMPDIR" python3 plan/lab/p03/verify.py
-python3 ops/check-decisions.py
+python3 -m tests.check_decisions
 sha256sum --quiet -c schemas/SHA256SUMS
 git diff --check
 git diff --exit-code -- corpus/archive

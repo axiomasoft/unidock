@@ -14,7 +14,7 @@
 
 ## Контроль 24.12.2026
 
-HEAD fc2dc62af077ba549dd7ea097de061b9510ba210. Обе записи images из [сводки 12](../reports/12/capacity.json) совпали с current и сохранены как control-fc2dc62. С этим FS_IMAGE_TAG прошли `python3 -B ops/check-capacity.py`, `python3 -Bu ops/verify-host-read.py` (fs03bcc02f8dabf4), `python3 -Bu ops/corpus.py verify` и `python3 -B ops/check_regression.py corpus/runs/fs03dd3f8cdb9e0e.json`. SHA-256 закрытого отчёта `25d5ff55c3a8ca99f7068d538c25614752b1aae899dfe665c946a52cb10b1de9`. Два прохода дали прежний отпечаток наблюдений `43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223`.
+HEAD fc2dc62af077ba549dd7ea097de061b9510ba210. Обе записи images из [сводки 12](../reports/12/capacity.json) совпали с current и сохранены как control-fc2dc62. С этим FS_IMAGE_TAG прошли `python3 -B -m benchmarks.check_capacity`, `python3 -Bu -m tests.verify_host_read` (fs03bcc02f8dabf4), `python3 -Bu -m benchmarks.corpus verify` и `python3 -B -m benchmarks.check_regression corpus/runs/fs03dd3f8cdb9e0e.json`. SHA-256 закрытого отчёта `25d5ff55c3a8ca99f7068d538c25614752b1aae899dfe665c946a52cb10b1de9`. Два прохода дали прежний отпечаток наблюдений `43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223`.
 
 ## Приёмка 24.12.2026
 
@@ -39,30 +39,30 @@ HEAD fc2dc62af077ba549dd7ea097de061b9510ba210. Обе записи images из [
 Зависимости и условия приведены в [описании опыта](../docs/hybrid.md#повторение) и [протоколе 12](../docs/storage.md#повторение). Для новой серии выполнять последовательно. Задать E05 по пути к сохранённому опыту. На этом стенде использован corpus/runs/e05-qd6s3a9l. Взять REPORT из PASS гибридной проверки, BEFORE и AFTER из PASS двух прогонов корпуса, FS_IMAGE_TAG по тегу проверяемой пары. Для проверки обновления нужен сохранённый тег предыдущей пары.
 
 ```bash
-python3 -Bm ops.hybrid.tests -v
-python3 -Bu ops/verify-hybrid.py
-python3 -B ops/check-hybrid.py --summarize "$REPORT"
-python3 -B ops/check-hybrid.py
-./ops/verify.sh
-./ops/verify-integration.sh
-./ops/verify-eval.sh
-./ops/verify-search.sh
-./ops/verify-migration.sh
-./ops/verify-history.sh
-python3 -B ops/check-pdf.py
-python3 -B ops/check-pdf.py "$E05"
-python3 -B ops/verify-tesseract.py
-FS_E05_ROOT="$(realpath "$E05")" ./ops/verify-storage.sh
-python3 -Bu ops/verify-capacity.py
-python3 -Bu ops/verify-host-read.py
-python3 -Bu ops/verify-xls-zip.py
-FS_UPGRADE_FROM=control-fc2dc62 python3 -Bu ops/verify-docker.py
-python3 -Bu ops/corpus.py verify
-python3 -B ops/check_regression.py "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py --compare "$BEFORE" "$AFTER"
-python3 -B ops/check-capacity.py
-python3 -B ops/check-08.py
-python3 -B ops/check-decisions.py
+python3 -Bm experiments.hybrid.tests -v
+python3 -Bu -m experiments.verify_hybrid
+python3 -B -m experiments.check_hybrid --summarize "$REPORT"
+python3 -B -m experiments.check_hybrid
+./tests/verify.sh
+./tests/verify-integration.sh
+./tests/verify-eval.sh
+./tests/verify-search.sh
+./tests/verify-migration.sh
+./tests/verify-history.sh
+python3 -B -m experiments.check_pdf
+python3 -B -m experiments.check_pdf "$E05"
+python3 -B -m experiments.verify_tesseract
+FS_E05_ROOT="$(realpath "$E05")" ./tests/verify-storage.sh
+python3 -Bu -m benchmarks.verify_capacity
+python3 -Bu -m tests.verify_host_read
+python3 -Bu -m tests.verify_xls_zip
+FS_UPGRADE_FROM=control-fc2dc62 python3 -Bu -m tests.verify_docker
+python3 -Bu -m benchmarks.corpus verify
+python3 -B -m benchmarks.check_regression "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity --compare "$BEFORE" "$AFTER"
+python3 -B -m benchmarks.check_capacity
+python3 -B -m tests.check_08
+python3 -B -m tests.check_decisions
 (cd reports && sha256sum --quiet -c SHA256SUMS)
 python3 plan/lab/p03/verify.py
 git diff --check
