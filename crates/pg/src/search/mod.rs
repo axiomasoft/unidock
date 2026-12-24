@@ -30,8 +30,52 @@ struct Scope {
     unknown: bool,
 }
 
+type ApprovedCommands = std::collections::BTreeSet<Vec<u8>>;
+
 impl Library<'_> {
-    async fn scope(&self, db: &mut PgConnection, tag: Option<&[String; 2]>) -> Result<Scope> {
+    // The shared library permit serializes policy changes. Materialize
+    // approved command digests before taking any catalog or scan locks.
+    // The actual inventory and tag filter are read again under the guard.
+    async fn authorize_search(&self, db: &mut PgConnection) -> Result<ApprovedCommands> {
+        let p = self.permit;
+        p.check()?;
+        let rows = query(include_str!("../../sql/scope.sql"))
+            .bind(&p.source)
+            .bind(None::<&str>)
+            .bind(None::<&str>)
+            .fetch_all(db)
+            .await?;
+        let mut allowed = ApprovedCommands::new();
+        for row in rows {
+            if !row.try_get::<bool, _>("approved")? {
+                continue;
+            }
+            let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
+            c.validate_bounded(EXPANDED)?;
+            let grant = self.policy.require(&c, "search")?;
+            ensure!(
+                grant.epoch == p.epoch
+                    && grant.watermark == p.watermark
+                    && grant.source == p.source
+                    && grant.denied_anchors == p.denied_anchors,
+                "Denied"
+            );
+            grant.check()?;
+
+            allowed.insert(c.fingerprint_for(&p.source));
+        }
+        p.check()?;
+        Ok(allowed)
+    }
+}
+
+impl Library<'_> {
+    async fn scope(
+        &self,
+        db: &mut PgConnection,
+        approved_commands: &ApprovedCommands,
+        tag: Option<&[String; 2]>,
+    ) -> Result<Scope> {
         let p = self.permit;
         p.check()?;
         query("SELECT guard($1)")
@@ -67,15 +111,10 @@ impl Library<'_> {
             // pre-authorized direct inventory entry can supply it.
             let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
             c.validate_bounded(EXPANDED)?;
-            let grant = self.policy.require(&c, "search")?;
             ensure!(
-                grant.epoch == p.epoch
-                    && grant.watermark == p.watermark
-                    && grant.source == p.source
-                    && grant.denied_anchors == p.denied_anchors,
-                "Denied"
+                approved_commands.contains(&c.fingerprint_for(&p.source)),
+                "Stale"
             );
-            grant.check()?;
 
             let tagged: bool = row.try_get("tagged")?;
             if tagged {
@@ -146,11 +185,12 @@ impl Library<'_> {
         present: bool,
     ) -> Result<()> {
         ensure!(tag.iter().all(|v| id(v)) && id(key), "BadSchema");
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
         query("SELECT epoch FROM gate FOR UPDATE")
             .execute(&mut *tx)
             .await?;
-        let scope = self.scope(&mut tx, None).await?;
+        let scope = self.scope(&mut tx, &approved, None).await?;
         ensure!(scope.revisions.iter().any(|r| r == rev), "Denied");
         query("SELECT tag_set($1,doc,rev,$3,$4,$5,$6,$7,$8) FROM revision WHERE rev=$2")
             .bind(self.permit.epoch)

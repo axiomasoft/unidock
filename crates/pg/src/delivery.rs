@@ -1,12 +1,24 @@
 use super::*;
 use fasynthes_core::PolicyGate;
 pub async fn events(db: &mut PgConnection, consumer: &str, resync: bool) -> Result<Vec<String>> {
-    let sql = if resync {
-        "SELECT eid::text FROM resync((SELECT epoch FROM gate),$1,NULL,1000)"
-    } else {
-        "SELECT eid::text FROM delivery WHERE consumer=$1 AND ack IS NULL AND due<=clock_timestamp() ORDER BY eid LIMIT 1000"
-    };
-    Ok(query_scalar(sql).bind(consumer).fetch_all(db).await?)
+    if !resync {
+        return Ok(query_scalar("SELECT eid::text FROM delivery WHERE consumer=$1 AND ack IS NULL AND due<=clock_timestamp() ORDER BY eid LIMIT 1000").bind(consumer).fetch_all(db).await?);
+    }
+    let mut ids = Vec::new();
+    loop {
+        let page: Vec<String> = query_scalar(
+            "SELECT eid::text FROM resync((SELECT epoch FROM gate),$1,$2,1000) ORDER BY eid",
+        )
+        .bind(consumer)
+        .bind(ids.last())
+        .fetch_all(&mut *db)
+        .await?;
+        let done = page.len() < 1000;
+        ids.extend(page);
+        if done {
+            return Ok(ids);
+        }
+    }
 }
 pub async fn apply(
     db: &mut PgConnection,
@@ -16,30 +28,57 @@ pub async fn apply(
     policy: &impl PolicyGate,
     lose_ack: bool,
 ) -> Result<String> {
+    // Acquire the policy section before taking a SQL lock. Re-read state under guard.
+    let scope = policy.library()?;
+    let sql = include_str!("../sql/application.sql");
+    let before = query(sql)
+        .bind(consumer)
+        .bind(eid)
+        .fetch_one(&mut *db)
+        .await?;
+    ensure!(scope.source == before.get::<String, _>("source"), "Denied");
+    let projection = query(include_str!("../sql/confirmed-projection.sql"))
+        .bind(eid)
+        .fetch_optional(&mut *db)
+        .await?;
+    let applicable = projection.is_some()
+        || matches!(
+            before.get::<&str, _>("kind"),
+            "head.promoted" | "run.updated"
+        );
+    let permit = if applicable && before.get::<Option<bool>, _>("can_apply") == Some(true) {
+        let (_, c, _) = binding(db, before.get("rev")).await?;
+        Some(policy.require(&c, "can_apply")?)
+    } else {
+        None
+    };
     let mut tx = db.begin().await?;
-    query("SELECT guard(epoch) FROM gate")
+    query("SELECT guard($1)")
+        .bind(scope.epoch)
         .execute(&mut *tx)
         .await?;
-    let e=query("SELECT g.space::text,e.kind,e.epoch,e.proof::bytea,e.rev::text,e.snap::text,d.ack::bytea,
- r.doc::text,e.head_generation,h.snap=e.snap AND path_ok(e.rev) AND readable(e.snap)
- AND NOT EXISTS(SELECT FROM revision later WHERE later.doc=r.doc AND later.version_no>r.version_no),
- jsonb_build_object('v',1,'delivery_key',a.delivery_key,'external',jsonb_build_object('kind',x.kind,'object_key',x.object_key,'version_key',x.version_key,'occurrence',x.occurrence),
- 'origin',x.origin,'version_no',r.version_no,'bytes',b.bytes,'sha',encode(b.sha,'hex'),'acl',r.acl),g.epoch,e.run::text
- FROM event e JOIN delivery d USING(eid) JOIN subscriber sub USING(consumer) JOIN revision r USING(rev)
- JOIN blob b ON b.sha=r.sha JOIN host_refs x ON x.rev=r.rev JOIN acquisition a ON a.rev=r.rev AND a.source=x.source
- LEFT JOIN head h ON h.rev=r.rev CROSS JOIN gate g
- WHERE sub.active AND sub.wire_version=2 AND e.kind=ANY(sub.event_kinds) AND d.consumer=$1 AND e.eid=$2 AND x.source='lab'
- ORDER BY a.delivery_key LIMIT 1").bind(consumer).bind(eid).fetch_one(&mut *tx).await?;
-    let space: String = e.get(0);
-    let kind: &str = e.get(1);
-    let doc: String = e.get(7);
-    let prior: Option<Vec<u8>> = e.get(6);
-    let c: HostCommand = serde_json::from_value(e.get(10))?;
-    let permit = policy.require(&c, "can_apply");
-    let current = e.get::<Option<bool>, _>(9) == Some(true);
-    let allowed = permit
-        .as_ref()
-        .is_ok_and(|p| p.epoch == e.get::<i64, _>(11) && p.check().is_ok());
+    let e = query(sql)
+        .bind(consumer)
+        .bind(eid)
+        .fetch_one(&mut *tx)
+        .await?;
+    scope.check()?;
+    ensure!(scope.watermark == e.get::<String, _>("watermark"), "Denied");
+    let space: String = e.get("space");
+    let kind: &str = e.get("kind");
+    let doc: String = e.get("doc");
+    let prior: Option<Vec<u8>> = e.get("ack");
+    let current = e.get::<Option<bool>, _>("can_apply") == Some(true);
+    if current && applicable {
+        ensure!(
+            permit.as_ref().is_some_and(|p| p.source == scope.source
+                && p.epoch == scope.epoch
+                && p.watermark == scope.watermark
+                && p.denied_anchors.is_empty()
+                && p.check().is_ok()),
+            "Denied"
+        );
+    }
     let event = json!({"v":2,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>(2),
  "proof":hash(json!([eid,consumer,e.get::<Vec<u8>,_>(3)]).to_string())});
     ensure!(
@@ -51,14 +90,14 @@ pub async fn apply(
     );
     let event_sha = digest(&event);
     let (status, key, result, generation) = match kind {
-        "head.promoted" if allowed && current => (
+        "head.promoted" if current => (
             "applied",
             format!("head-{doc}"),
-            e.get::<String, _>(5),
-            e.get::<i64, _>(8),
+            e.get::<String, _>("snap"),
+            e.get::<i64, _>("head_generation"),
         ),
-        "run.updated" if allowed && current => {
-            let run: String = e.get(12);
+        "run.updated" if current => {
+            let run: String = e.get("run");
             let state: String = query_scalar("SELECT state FROM run WHERE run=$1")
                 .bind(&run)
                 .fetch_one(&mut *tx)
@@ -68,12 +107,7 @@ pub async fn apply(
         "revision.revoked" | "quality.changed" => {
             ("applied", format!("invalidate-{eid}"), kind.into(), 1)
         }
-        "head.promoted" | "run.updated" => (
-            if allowed { "stale" } else { "denied" },
-            doc,
-            String::new(),
-            1,
-        ),
+        "head.promoted" | "run.updated" => ("stale", doc, String::new(), 1),
         _ => anyhow::bail!("event kind"),
     };
     let mut recipient = sink.begin().await?;
@@ -81,6 +115,20 @@ pub async fn apply(
         .bind(format!("{space}/{consumer}/{key}"))
         .execute(&mut *recipient)
         .await?;
+    // A historical ACK is evidence of an earlier outcome, never a new grant.
+    let confirmation = |outcome: &str| json!({"v":1,"space":space,"eid":eid,"consumer":consumer,"outcome":outcome,"proof":hex::encode(&event_sha)});
+    if let Some(old) = &prior {
+        ensure!(
+            ["applied", "stale", "denied"]
+                .iter()
+                .any(|o| digest(&confirmation(o)) == *old),
+            "reconcile ACK"
+        );
+        ensure!(
+            status != "applied" || digest(&confirmation(status)) == *old,
+            "reconcile ACK"
+        );
+    }
     let outcome: String = query_scalar("SELECT sink.apply($1::text::uuid,$2,$3,$4,$5,$6,$7,$8)")
         .bind(&space)
         .bind(consumer)
@@ -92,7 +140,29 @@ pub async fn apply(
         .bind(generation)
         .fetch_one(&mut *recipient)
         .await?;
-    let confirmation = json!({"v":1,"space":space,"eid":eid,"consumer":consumer,"outcome":outcome,"proof":hex::encode(event_sha)});
+    if let Some(old) = projection
+        && current
+    {
+        let live = query(include_str!("../sql/confirmed-projection.sql"))
+            .bind(eid)
+            .fetch_one(&mut *tx)
+            .await?;
+        ensure!(
+            live.get::<&str, _>("digest") == old.get::<&str, _>("digest"),
+            "Conflict"
+        );
+        query(include_str!("../../../adapters/consumer/revise.sql"))
+            .bind(&space)
+            .bind(consumer)
+            .bind(eid)
+            .bind(live.get::<&str, _>("command"))
+            .bind(live.get::<&str, _>("digest"))
+            .bind(live.get::<&str, _>("run"))
+            .bind(live.get::<&str, _>("output"))
+            .execute(&mut *recipient)
+            .await?;
+    }
+    let confirmation = confirmation(&outcome);
     ensure!(
         jsonschema::is_valid(
             &serde_json::from_str(include_str!("../../../schemas/v1/ack.json"))?,
@@ -101,11 +171,12 @@ pub async fn apply(
         "ACK schema"
     );
     let ack = digest(&confirmation);
-    if let Some(old) = &prior {
-        ensure!(*old == ack, "reconcile ACK");
-    }
-    if status == "applied" && matches!(kind, "head.promoted" | "run.updated") {
-        permit?.check()?;
+
+    if current && applicable {
+        permit
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Denied"))?
+            .check()?;
     }
     recipient.commit().await?;
     if !lose_ack && prior.is_none() {
@@ -117,5 +188,9 @@ pub async fn apply(
             .await?;
     }
     tx.commit().await?;
-    Ok(outcome)
+    Ok(if status == "stale" {
+        status.into()
+    } else {
+        outcome
+    })
 }

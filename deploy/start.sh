@@ -31,21 +31,24 @@ REVOKE ALL ON DATABASE fs FROM PUBLIC;
 GRANT CONNECT ON DATABASE fs TO coordinator,ingress;
 SQL
 {
+    migrations=([0-9][0-9][0-9]_*.sql)
+    echo "BEGIN; SET LOCAL fs.migration_count='${#migrations[@]}';"
     cat <<'SQL'
-BEGIN;
 SELECT pg_advisory_xact_lock(192002);
 CREATE SCHEMA IF NOT EXISTS install;
 CREATE TABLE IF NOT EXISTS install.history(version int PRIMARY KEY, sha text NOT NULL);
 GRANT USAGE ON SCHEMA install TO coordinator;
 GRANT SELECT ON install.history TO coordinator;
 DO $$ BEGIN
- IF EXISTS(SELECT FROM install.history WHERE version NOT BETWEEN 1 AND 8)
+ IF EXISTS(SELECT FROM install.history WHERE version NOT BETWEEN 1 AND current_setting('fs.migration_count')::int)
  OR (SELECT count(*)<>coalesce(max(version),0) FROM install.history)
  THEN RAISE EXCEPTION 'incompatible migration history'; END IF;
 END $$;
 SQL
-    for sql in 00[1-8]_*.sql; do
-        n=${sql:2:1}
+    n=0
+    for sql in "${migrations[@]}"; do
+        ((++n))
+        [[ $((10#${sql:0:3})) == "$n" ]]
         sum=$(sha256sum "$sql" | cut -d' ' -f1)
         echo "SELECT EXISTS(SELECT FROM install.history WHERE version=$n AND sha='$sum') AS applied \gset"
         echo '\if :applied'

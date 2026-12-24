@@ -28,3 +28,7 @@ tempfile.workspace = true
 zip.workspace = true
 fasynthes-reader-api.workspace = true
 fasynthes-process.workspace = true
+fasynthes-pg = { workspace = true, features = ["lab"] }
+
+[features]
+lab = ["fasynthes-pg/lab"]

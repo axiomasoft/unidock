@@ -1,6 +1,6 @@
 use super::*;
 use analysis::Task;
-use fasynthes_core::{Permit, PolicyGate, validate_answer};
+use fasynthes_core::{Permit, PolicyGate};
 impl Task {
     pub async fn reserve(
         &self,
@@ -67,7 +67,7 @@ impl Task {
                      "physical_calls":1,"quota_remaining":null},
             "cost_confirmed":true,"requested_model":"mock"
         });
-        let schema = serde_json::from_str(include_str!("../../../schemas/v1/receipt.json"))?;
+        let schema = serde_json::from_str(include_str!("../../../../schemas/v1/receipt.json"))?;
         ensure!(jsonschema::is_valid(&schema, &receipt), "receipt schema");
         query("SELECT observe($1,$2,'received',$3,$4,$5,$6,$7)")
             .bind(self.attempt())

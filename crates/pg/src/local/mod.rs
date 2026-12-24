@@ -1,6 +1,7 @@
 //! Local, bounded G5/G6 jobs share the existing immutable input, outcome,
 //! candidate and evidence tables. No billing attempt or original access.
 use super::*;
+use crate::authority::ReadSection;
 use crate::search::Library;
 use anyhow::Context;
 use fasynthes_core::local::*;
@@ -39,12 +40,13 @@ impl Library<'_> {
         &self,
         db: &mut PgConnection,
         i: &Input,
+        section: &ReadSection,
         grants: &[PixelGrant],
     ) -> Result<Value> {
         let a = &i.address;
-        let (source, c, _) = installation::binding(db, &a.rev).await?;
+        let (source, c, _) = binding(db, &a.rev).await?;
         ensure!(source == self.permit.source && c.acl == "acl", "Denied");
-        let p = self.policy.require(&c, "read")?;
+        let p = section.require(&source, &c)?;
         ensure!(
             p.source == source
                 && p.epoch == self.permit.epoch
@@ -58,9 +60,9 @@ impl Library<'_> {
         let value = if a.selector.get("cell").is_some() {
             ensure!(i.crop.is_none(), "Denied");
             let address: Address = serde_json::from_value(json!(a))?;
-            let cell = blocks::read(db, &p, &c, &address).await?;
+            let cell = blocks::read(db, p, &c, &address).await?;
             let lexeme = if cell["type"] == "s" {
-                blocks::row(db, &p, &c, &address).await?["strings"][&address.selector.cell].clone()
+                blocks::row(db, p, &c, &address).await?["strings"][&address.selector.cell].clone()
             } else {
                 cell["cache"]["lexeme"].clone()
             };
@@ -77,11 +79,11 @@ impl Library<'_> {
             );
             let mut addr = json!(a);
             addr["selector"] = json!({"cell":""});
-            let row = blocks::row(db, &p, &c, &serde_json::from_value(addr)?).await?;
+            let row = blocks::row(db, p, &c, &serde_json::from_value(addr)?).await?;
             ensure!(row["row"] == n, "Corrupt");
             json!({"layer":"text","state":if row["text"].is_string(){"present"}else{"unknown"},"lexeme":row["text"]})
         } else {
-            let bytes = pages::read(db, &p, &c, a).await?;
+            let bytes = pages::read(db, p, &c, a).await?;
             match a.selector["layer"].as_str() {
                 Some("darkline" | "poppler") => pixels::observe(i, grants, &bytes)?,
                 Some("transform") if i.crop.is_none() => {
@@ -112,6 +114,7 @@ impl Library<'_> {
         db: &mut PgConnection,
         plan: &Plan,
         w: &Window,
+        section: &ReadSection,
         grants: &[PixelGrant],
     ) -> Result<(Packet, Value)> {
         let mut packet = Packet {
@@ -121,7 +124,7 @@ impl Library<'_> {
         let mut observations = json!({});
         let mut size = 0;
         for (i, role) in w.inputs() {
-            let mut observation = self.observe(db, i, grants).await?;
+            let mut observation = self.observe(db, i, section, grants).await?;
             size += observation.to_string().len();
             ensure!(size <= 1048576, "Limit");
             let value = observation["value"].clone();
@@ -154,6 +157,34 @@ impl Library<'_> {
         Ok((packet, observations))
     }
 
+    async fn open_local(
+        &self,
+        db: &mut PgConnection,
+        snap: &str,
+        key: &str,
+        scope: &Value,
+    ) -> Result<(String, bool)> {
+        let p = self.permit;
+        p.check()?;
+        let fp = digest(&json!([scope, p.source, p.epoch]));
+        let run: String =
+            query_scalar("SELECT open_run($1,uuidv7()::text,$2,$3,$4,$5,$6,$7)::text")
+                .bind(p.epoch)
+                .bind(snap)
+                .bind(&p.source)
+                .bind(digest(&scope["method"]))
+                .bind(key)
+                .bind(fp)
+                .bind(scope)
+                .fetch_one(&mut *db)
+                .await?;
+        let planning: bool = query_scalar("SELECT state='planning' FROM run WHERE run=$1")
+            .bind(&run)
+            .fetch_one(&mut *db)
+            .await?;
+        Ok((run, planning))
+    }
+
     pub async fn analyze(
         &self,
         db: &mut PgConnection,
@@ -166,44 +197,72 @@ impl Library<'_> {
         let order = plan.order()?;
         let a = &plan.windows[0].targets[0].address;
         let p = self.permit;
-        let mut tx = db.begin().await?;
-        query("SELECT guard($1)")
-            .bind(p.epoch)
-            .execute(&mut *tx)
-            .await?;
         let spec = method(handler);
         let scope = json!({"v":1,"plan":plan,"method":spec});
-        let fp = digest(&json!([scope, p.source, p.epoch]));
-        let run: String =
-            query_scalar("SELECT open_run($1,uuidv7()::text,$2,$3,$4,$5,$6,$7)::text")
-                .bind(p.epoch)
-                .bind(&a.snap)
-                .bind(&p.source)
-                .bind(digest(&spec))
-                .bind(key)
-                .bind(fp)
-                .bind(&scope)
-                .fetch_one(&mut *tx)
-                .await?;
-        let planning: bool = query_scalar("SELECT state='planning' FROM run WHERE run=$1")
-            .bind(&run)
-            .fetch_one(&mut *tx)
-            .await?;
+        // Validate the request and perform idempotent replay before any computation.
+        // Discard the provisional planning row. Only a complete, revalidated
+        // local computation is published. This path forbids external side effects.
+        let revisions = || {
+            plan.windows
+                .iter()
+                .flat_map(Window::inputs)
+                .map(|(i, _)| i.address.rev.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let section = self.authorize_reads(db, revisions()).await?;
+        let mut initial = db.begin().await?;
+        let (run, planning) = self.open_local(&mut initial, &a.snap, key, &scope).await?;
         if !planning {
-            self.restore(&mut tx, &run, grants).await?;
+            self.restore(&mut initial, &run, &section, grants).await?;
+            p.check()?;
+            section.check()?;
+            initial.commit().await?;
+            return Ok(run);
+        }
+        initial.rollback().await?;
+        let schema = serde_json::from_str(SCHEMA)?;
+        let mut computed = Vec::new();
+        let mut size = 0;
+        for n in order {
+            let w = &plan.windows[n];
+            ensure!(
+                w.targets.iter().all(|i| i.address.snap == a.snap),
+                "foreign target"
+            );
+            let mut read = db.begin().await?;
+            query("SELECT guard($1)")
+                .bind(p.epoch)
+                .execute(&mut *read)
+                .await?;
+            let (packet, obs) = self.packet(&mut read, plan, w, &section, grants).await?;
+            read.commit().await?;
+            size += obs.to_string().len();
+            ensure!(size <= 4 << 20, "Limit");
+            p.check()?;
+            section.check()?;
+            let answers = handler.execute(&packet)?;
+            p.check()?;
+            ensure!(
+                jsonschema::is_valid(&schema, &json!(answers)),
+                "answer schema"
+            );
+            validate(&packet, &answers)?;
+            computed.push((n, digest(&obs), answers));
+        }
+        ensure!(method(handler) == spec, "handler changed");
+        drop(section);
+        let section = self.authorize_reads(db, revisions()).await?;
+        let mut tx = db.begin().await?;
+        let (run, planning) = self.open_local(&mut tx, &a.snap, key, &scope).await?;
+        if !planning {
+            self.restore(&mut tx, &run, &section, grants).await?;
         } else {
             let mut jobs = Vec::new();
-            let mut size = 0;
-            for n in order {
+            for (n, expected, answers) in computed {
                 let w = &plan.windows[n];
-                ensure!(
-                    w.targets.iter().all(|i| i.address.snap == a.snap),
-                    "foreign target"
-                );
                 let job = format!("{run}-{n}");
-                let (packet, obs) = self.packet(&mut tx, plan, w, grants).await?;
-                size += obs.to_string().len();
-                ensure!(size <= 4 << 20, "Limit");
+                let (_, obs) = self.packet(&mut tx, plan, w, &section, grants).await?;
+                ensure!(digest(&obs) == expected, "input changed");
                 query(
                     "INSERT INTO job(job,snap,part,run,stage,work_sha,epoch,state)
                     VALUES($1,$2,$3,$4,'analyze',$5,$6,'ready')",
@@ -235,7 +294,7 @@ impl Library<'_> {
                         .execute(&mut *tx)
                         .await?;
                 }
-                jobs.push((n, job, packet, obs));
+                jobs.push((n, job, answers, obs));
             }
             query("SELECT activate($1,$2,$3)")
                 .bind(p.epoch)
@@ -244,22 +303,20 @@ impl Library<'_> {
                 .execute(&mut *tx)
                 .await?;
             let mut partial = false;
-            for (n, job, packet, obs) in jobs {
+            for (n, job, answers, obs) in jobs {
                 p.check()?;
                 ensure!(query("UPDATE job SET state='leased',worker='local',expires=clock_timestamp()+interval '4 seconds',
                     fence=fence+1 WHERE job=$1 AND state='ready' AND eligible(job,$2)
                     AND NOT EXISTS(SELECT FROM dependency d JOIN job j ON j.job=d.prior WHERE d.job=$1 AND j.state<>'done')")
                     .bind(&job).bind(p.epoch).execute(&mut *tx).await?.rows_affected()==1,"Denied");
-                let answers = handler.execute(&packet)?;
-                ensure!(
-                    jsonschema::is_valid(&serde_json::from_str(SCHEMA)?, &json!(answers)),
-                    "answer schema"
-                );
-                validate(&packet, &answers)?;
                 for answer in answers {
                     partial |= answer.gap.is_some();
                     save(&mut tx, &job, &plan.windows[n], &obs, &answer, &spec).await?;
                 }
+                query(include_str!("../../sql/influence.sql"))
+                    .bind(&job)
+                    .execute(&mut *tx)
+                    .await?;
                 ensure!(query("UPDATE job SET state='done',worker=NULL,expires=NULL WHERE job=$1 AND state='leased'
                     AND expires>clock_timestamp() AND eligible(job,$2)").bind(&job).bind(p.epoch)
                     .execute(&mut *tx).await?.rows_affected()==1,"Denied");
@@ -273,6 +330,7 @@ impl Library<'_> {
                 .bind(&a.rev).bind(&a.snap).bind(&run).bind(p.epoch).bind(digest(&scope)).execute(&mut *tx).await?;
         }
         p.check()?;
+        section.check()?;
         tx.commit().await?;
         p.check()?;
         Ok(run)
@@ -283,13 +341,24 @@ impl Library<'_> {
         run: &str,
         grants: &[PixelGrant],
     ) -> Result<Value> {
+        let revisions: Vec<String> = query_scalar(
+            "SELECT DISTINCT s.rev::text FROM run r JOIN job j USING(run)
+             JOIN input i ON i.job=j.job JOIN snapshot s ON s.snap=i.snap
+             WHERE r.run=$1 AND r.actor=$2",
+        )
+        .bind(run)
+        .bind(&self.permit.source)
+        .fetch_all(&mut *db)
+        .await?;
+        let section = self.authorize_reads(db, revisions).await?;
         let mut tx = db.begin().await?;
         query("SELECT guard($1)")
             .bind(self.permit.epoch)
             .execute(&mut *tx)
             .await?;
-        let answer = self.restore(&mut tx, run, grants).await?;
+        let answer = self.restore(&mut tx, run, &section, grants).await?;
         self.permit.check()?;
+        section.check()?;
         tx.commit().await?;
         self.permit.check()?;
         Ok(answer)
@@ -299,10 +368,12 @@ impl Library<'_> {
         &self,
         db: &mut PgConnection,
         run: &str,
+        section: &ReadSection,
         grants: &[PixelGrant],
     ) -> Result<Value> {
         let (scope,state,proof):(Value,String,Vec<u8>)=sqlx::query_as(
             "SELECT scope,state,plan_sha::bytea FROM run WHERE run=$1 AND actor=$2 AND state IN ('complete','partial')
+             AND EXISTS(SELECT FROM handler h WHERE h.spec=run.profile AND h.status<>'disabled')
              AND readable(snap,run) AND NOT EXISTS(SELECT FROM invalid_output i WHERE i.snap=run.snap AND i.node='*')")
             .bind(run).bind(&self.permit.source).fetch_optional(&mut *db).await?.context("Denied")?;
         ensure!(proof == digest(&scope), "Corrupt");
@@ -310,7 +381,7 @@ impl Library<'_> {
         let mut windows = Vec::new();
         for (n, w) in plan.windows.iter().enumerate() {
             let job = format!("{run}-{n}");
-            let (_, obs) = self.packet(db, &plan, w, grants).await?;
+            let (_, obs) = self.packet(db, &plan, w, section, grants).await?;
             let valid: bool = query_scalar(
                 "SELECT work_sha=$2 AND readable(snap,job) FROM job WHERE job=$1 AND state='done'",
             )

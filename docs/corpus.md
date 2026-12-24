@@ -1,8 +1,8 @@
 # Локальный корпус · 24.12.2026
 
-[План](../plan/README.md) · [Решения](../DECISIONS.md) · [Docker 0.2.0](docker.md) · [71 строка отчёта](corpus.csv)
+[План](../plan/README.md) · [Решения](../DECISIONS.md) · [Docker 0.2.0](docker.md) · [71 строка отчёта](../reports/03/corpus.csv)
 
-Здесь сохранены показатели этапа 03. Для повтора с теми же образами выполните `FS_VERSION=0.2.0 python3 -Bu ops/corpus.py verify`. По умолчанию бенчмарк проверяет [сборку 0.6.0](search.md). Для [контроля 05](pdf.md) укажите `FS_VERSION=0.5.0`. Для [Office 0.4.0](office.md) укажите `FS_VERSION=0.4.0`. Все версии используют общие входы и эталоны. Испытательный профиль PDF запускается отдельно через `./ops/verify-pdf.sh`.
+Здесь сохранены показатели этапа 03. Для повтора с теми же образами выполните `FS_VERSION=0.2.0 python3 -Bu ops/corpus.py verify`. По умолчанию бенчмарк проверяет [сборку 0.7.0](integration.md). Для [контроля 06](search.md) укажите `FS_VERSION=0.6.0`. Для [контроля 05](pdf.md) укажите `FS_VERSION=0.5.0`. Для [Office 0.4.0](office.md) укажите `FS_VERSION=0.4.0`. Все версии используют общие входы и эталоны. Испытательный профиль PDF запускается отдельно через `./ops/verify-pdf.sh`.
 
 ## Повторение
 
@@ -93,7 +93,7 @@ SHA-256 файла index.json фиксирует исходную версию 7
 
 ```bash
 d=corpus/runs
-python3 -B ops/corpus_report.py "$d/fs03fb860bc4e102.json" | cmp - docs/corpus.csv
+python3 -B ops/corpus_report.py "$d/fs03fb860bc4e102.json" | cmp - reports/03/corpus.csv
 python3 -B ops/corpus_report.py "$d/fs03fb860bc4e102.json" "$d/fs031166c153e11f.json"
 ```
 

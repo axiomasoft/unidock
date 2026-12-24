@@ -171,18 +171,22 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
 pub async fn reconcile() -> Result<Value> {
     let mut db = connection("coordinator").await?;
     install::migrations(&mut db).await?;
-    ensure!(barrier()?.0 == 2, "policy");
+    let current = barrier()?;
+    let entries = Policy::local("/authority".into()).entries()?;
+    ensure!(checkpoint(&entries) == current, "policy");
     let space: String = query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1")
         .bind(digest(&config()?))
         .fetch_one(&mut db)
         .await?;
     ensure!(space == fs::read_to_string("/journal/space")?, "journal");
-    if journal().barrier()?.0 == 1 {
-        journal().revoke_51()?;
+    let saved = journal().entries()?;
+    ensure!(entries.starts_with(&saved), "journal");
+    for entry in &entries[saved.len()..] {
+        journal().revoke(entry)?;
     }
-    install::revoke_ancestor(&mut db, &peer::peers()?[1].source).await?;
+    pg::revocation::reconcile(&mut db, &entries).await?;
     check(&mut db).await?;
-    Ok(json!({"epoch":2}))
+    Ok(json!({"epoch":current.0}))
 }
 
 pub async fn metrics(db: &mut PgConnection, space: &str) -> Result<Value> {
@@ -237,7 +241,7 @@ pub async fn inspect(
         }
     };
     let rev = address.as_ref().map_or(key.as_str(), |a| &a.rev);
-    let (source, c, r) = install::binding(db, rev).await?;
+    let (source, c, r) = pg::binding(db, rev).await?;
     let policy = Policy::remote(&source);
     let permit = policy.require(&c, op)?;
     let result = if op == "record" {

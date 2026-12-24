@@ -66,7 +66,7 @@ async fn connection(user: &str) -> Result<PgConnection> {
 }
 
 async fn build(db: &mut PgConnection, rev: &str) -> Result<()> {
-    let (source, c, r) = install::binding(db, rev).await?;
+    let (source, c, r) = pg::binding(db, rev).await?;
     let gate = Policy::remote(&source);
     Runtime {
         db,
@@ -135,13 +135,13 @@ async fn tick(listener: &UnixListener) -> Result<()> {
 }
 async fn process_one() -> Result<bool> {
     let mut db = connection("coordinator").await?;
-    if install::next(&mut db).await?.is_none() {
+    if pg::queue::next(&mut db).await?.is_none() {
         return Ok(false);
     }
     check(&mut db).await?;
-    if let Some(rev) = install::next(&mut db).await? {
+    if let Some(rev) = pg::queue::next(&mut db).await? {
         for attempt in 0..3 {
-            install::recover(&mut db).await?;
+            pg::queue::recover(&mut db).await?;
             match build(&mut db, &rev).await {
                 Ok(()) => break,
                 Err(e)
@@ -156,7 +156,7 @@ async fn process_one() -> Result<bool> {
                         _ if attempt < 2 => continue,
                         _ => "reader_failed",
                     };
-                    install::interrupted(&mut db, &rev, reason).await?;
+                    pg::queue::interrupted(&mut db, &rev, reason).await?;
                     return Err(e.context("incomplete"));
                 }
             }
@@ -251,7 +251,7 @@ pub async fn run(op: &str) -> Result<Value> {
     }
     let args: Vec<_> = env::args().skip(2).collect();
     match op {
-        "policy" | "policy-live" | "revoke" => peer::policy(op),
+        "policy" | "policy-live" | "revoke" => peer::policy(op, &args),
         "send" | "status" | "lose" => peer::client(op, &args),
         "serve" => serve().await,
         "live" => {

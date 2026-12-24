@@ -34,7 +34,7 @@
 
 ## Результат 24.12.2026
 
-[Команды, методика и журнал](../docs/corpus.md) · [Все 71 результата](../docs/corpus.csv)
+[Команды, методика и журнал](../docs/corpus.md) · [Все 71 результата](../reports/03/corpus.csv)
 
 ```bash
 python3 -B ops/corpus.py inspect

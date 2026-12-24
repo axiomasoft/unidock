@@ -30,13 +30,13 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
     let (scope, generation) = {
         let permit = policy.library()?;
         ensure!(permit.denied_anchors.is_empty(), "Denied");
-        let mut tx = db.begin().await?;
-        let scope = Library {
+        let library = Library {
             permit: &permit,
             policy,
-        }
-        .scope(&mut tx, None)
-        .await?;
+        };
+        let approved = library.authorize_search(db).await?;
+        let mut tx = db.begin().await?;
+        let scope = library.scope(&mut tx, &approved, None).await?;
         let generation: i64 = query_scalar(
             "INSERT INTO generation(recipe,cut,state) VALUES($1,$2,'building') RETURNING gen",
         )
@@ -65,6 +65,21 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
         let mut out = projection::Projection::default();
         loop {
             let permit = policy.library()?;
+            let expected: String = query_scalar("SELECT rev::text FROM snapshot WHERE snap=$1")
+                .bind(snap)
+                .fetch_one(&mut *db)
+                .await?;
+            let (source, c, _) = binding(db, &expected).await?;
+            let p = policy.require(&c, "search")?;
+            ensure!(
+                p.source == source
+                    && p.source == permit.source
+                    && p.epoch == permit.epoch
+                    && p.watermark == permit.watermark
+                    && p.denied_anchors.is_empty()
+                    && permit.denied_anchors.is_empty(),
+                "Denied"
+            );
             let mut tx = db.begin().await?;
             query("SELECT guard($1)")
                 .bind(permit.epoch)
@@ -77,17 +92,8 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                  AND readable(s.snap) AND path_ok(s.rev)")
                 .bind(snap).bind(scope.cut).bind(scope.generation).bind(&permit.watermark).bind(&scope.space)
                 .fetch_optional(&mut *tx).await?.context("Stale")?;
-            let (source, c, _) = installation::binding(&mut tx, &rev).await?;
-            let p = policy.require(&c, "search")?;
-            ensure!(
-                p.source == source
-                    && p.source == permit.source
-                    && p.epoch == permit.epoch
-                    && p.watermark == permit.watermark
-                    && p.denied_anchors.is_empty()
-                    && permit.denied_anchors.is_empty(),
-                "Denied"
-            );
+            ensure!(rev == expected, "Stale");
+            p.check()?;
             let parts:Vec<(String,String)>=sqlx::query_as(
                 "SELECT part::text,state FROM part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
                 .bind(snap).bind(index).fetch_all(&mut *tx).await?;
@@ -141,11 +147,12 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
 
 impl Library<'_> {
     pub async fn publish(&self, db: &mut PgConnection, staged: Staged) -> Result<i64> {
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
         query("SELECT epoch FROM gate FOR UPDATE")
             .execute(&mut *tx)
             .await?;
-        let scope = self.scope(&mut tx, None).await?;
+        let scope = self.scope(&mut tx, &approved, None).await?;
         ensure!(scope.fingerprint == staged.scope, "Stale");
         query("SELECT gen FROM generation WHERE gen=$1 AND state='building' FOR UPDATE")
             .bind(staged.generation)
@@ -182,8 +189,9 @@ impl Library<'_> {
                 && q.tag.iter().flatten().all(|v| id(v)),
             "BadSchema"
         );
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        let scope = self.scope(&mut tx, q.tag.as_ref()).await?;
+        let scope = self.scope(&mut tx, &approved, q.tag.as_ref()).await?;
         let fp = digest(&json!(["lookup/1", q]));
         let mut last = (String::new(), String::new(), -1i32);
         if let Some(token) = cursor {

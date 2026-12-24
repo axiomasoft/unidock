@@ -48,4 +48,4 @@ def reconcile(directory):
 
 
 if __name__ == "__main__":
-    reconcile(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs/e07")
+    reconcile(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "reports/06")

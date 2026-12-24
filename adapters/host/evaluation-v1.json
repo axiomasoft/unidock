@@ -1,0 +1,26 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"urn:fasynthes:evaluation:1",
+  "oneOf":[
+    {
+      "type":"object","additionalProperties":false,
+      "required":["v","slot","status","answer","source"],
+      "properties":{
+        "v":{"const":1},"slot":{"$ref":"#/$defs/sha"},"source":{"$ref":"#/$defs/sha"},
+        "status":{"enum":["ok","partial","denied","unsupported","unknown","timeout","invalid","failed","revoked"]},
+        "answer":{"type":["array","null"],"items":{"type":"object"}}
+      }
+    },
+    {
+      "type":"object","additionalProperties":false,
+      "required":["v","slot","algorithm","tp","fp","fn","critical","mask","details","exact"],
+      "properties":{
+        "v":{"const":1},"slot":{"$ref":"#/$defs/sha"},"algorithm":{"type":"string","minLength":1},
+        "tp":{"$ref":"#/$defs/count"},"fp":{"$ref":"#/$defs/count"},"fn":{"$ref":"#/$defs/count"},
+        "critical":{"$ref":"#/$defs/count"},"mask":{"type":"object"},"details":{"$ref":"#/$defs/sha"},
+        "exact":{"type":"boolean"}
+      }
+    }
+  ],
+  "$defs":{"sha":{"type":"string","pattern":"^[a-f0-9]{64}$"},"count":{"type":"integer","minimum":0}}
+}

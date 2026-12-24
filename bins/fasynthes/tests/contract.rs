@@ -37,11 +37,18 @@ async fn roles_and_ready() -> Result<()> {
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('index_member','search_cursor','contribution')")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('index_member','search_cursor','contribution','amendment','review_action','reviewer','provenance','training_permission','training_revocation')")
             .await?,
         48
     );
-    for table in ["index_member", "search_cursor", "contribution"] {
+    for table in [
+        "index_member",
+        "search_cursor",
+        "contribution",
+        "amendment",
+        "review_action",
+        "reviewer",
+    ] {
         assert!(
             sqlx::query(&format!("SELECT * FROM {table}"))
                 .execute(&mut ingress)
@@ -51,6 +58,11 @@ async fn roles_and_ready() -> Result<()> {
         assert_eq!(l.count(&format!("SELECT count(*) FROM {table}")).await?, 0);
     }
     assert_eq!(l.count("SELECT count(*) FROM pg_proc WHERE proname='receive' AND has_function_privilege(oid,'EXECUTE')").await?,0);
+    for table in ["provenance", "training_permission", "training_revocation"] {
+        let sql = format!("SELECT * FROM {table}");
+        assert!(sqlx::query(&sql).execute(&mut ingress).await.is_err());
+        assert!(sqlx::query(&sql).execute(&mut l.db).await.is_err());
+    }
     let manifest = l.worker.ready()?;
     for field in ["nonce", "binary_sha", "rss"] {
         let mut handshake = fasynthes_reader_api::hello(&l.worker.binary, "test");

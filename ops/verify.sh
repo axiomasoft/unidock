@@ -34,7 +34,7 @@ for pass in 1 2; do
     summary="target/p04-$pass.txt"
     # Retain only aggregate counters and successful test names, including on failure.
     ops/cluster.sh cargo test --locked --offline -p fasynthes-fasynthes \
-        --test contract --test host_ingest --test corpus --test restart \
+        --features lab --test contract --test host_ingest --test corpus --test restart \
         --test access --test billing --test delivery -- --nocapture --test-threads=1 |
         awk -v report="$summary" 'BEGIN {printf "" > report}
             {print; fflush()}

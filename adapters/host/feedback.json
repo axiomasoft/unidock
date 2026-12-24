@@ -1,0 +1,16 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"urn:fasynthes:feedback:1",
+  "type":"object","additionalProperties":false,
+  "required":["v","command","run","window","item","category","reason","proposal"],
+  "$defs":{"id":{"type":"string","pattern":"^[a-zA-Z0-9_-]{1,160}$"}},
+  "properties":{
+    "v":{"const":1},"command":{"$ref":"#/$defs/id"},"run":{"$ref":"#/$defs/id"},
+    "window":{"type":"integer","minimum":0,"maximum":255},"item":{"$ref":"#/$defs/id"},
+    "category":{"enum":["reader","ocr","analysis","consumer","unknown","source"]},
+    "reason":{"$ref":"#/$defs/id"},
+    "proposal":{"type":"string","minLength":1,"maxLength":1024}
+  },
+  "if":{"properties":{"category":{"const":"consumer"}}},
+  "then":{"properties":{"proposal":{"pattern":"^[0-9a-f]{64}$"}}}
+}

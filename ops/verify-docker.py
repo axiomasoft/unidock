@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stages 02, 04, 05 and 06. Use only disposable, uniquely named Compose projects."""
+"""Stages 02 and 04–07. Use only disposable, uniquely named Compose projects."""
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ import zipfile
 
 from fixture import fixture
 from corpus import RUNS, private
-os.environ["FS_VERSION"] = "0.6.0"
+os.environ["FS_VERSION"] = "0.7.0"
 from volumes import ROOT, IMAGES, compose, digest, docker, fresh, images, restore, save, utility
 
 if not __debug__:
@@ -137,9 +137,13 @@ def transition(version):
                 break
             time.sleep(.1)
         assert len(old["gaps"]) == (2 if version == "0.2.0" else 0)
+        if version=="0.6.0":
+            plan=json.dumps({"windows":[{"targets":[{"item":"F3","address":old["address"]}],
+                     "context":[],"prior":[]}],"default":"decimal"})
+            previous=json.loads(app("library","local","analyze","v6",plan,target=upgrade))["run"]
         run("stop", "app", target=upgrade)
     finally:
-        os.environ["FS_VERSION"] = "0.6.0"
+        os.environ["FS_VERSION"] = "0.7.0"
     assert "migrations" in run("run", "--rm", "--no-deps", "init", fail=True, target=upgrade)
     run("up", "-d", "--wait", "db", "policy", target=upgrade)
     if version == "0.2.0":
@@ -150,7 +154,14 @@ def transition(version):
     cell = json.loads(app("read", json.dumps(old["address"]), target=upgrade))
     assert cell["cache"]["lexeme"] == "600" and cell["formula"]["source"] == "D3*E3"
     assert json.loads(app("ready", target=upgrade))["opens"] == opens
-    print(version, "-> 0.6.0 explicit registration, old F3 unchanged, no original opens")
+    if version=="0.6.0":
+        current=json.loads(app("library","local","analyze","v7",plan,target=upgrade))["run"]
+        assert current!=previous
+        for key in [previous,current]:
+            stored=json.loads(app("library","local","outcome",key,target=upgrade))
+            assert stored["windows"][0]["outcomes"][0]["proposal"]["decimal"]=="600"
+        print("old and current technical methods independently readable")
+    print(version, "-> 0.7.0 explicit registration, old F3 unchanged, no original opens")
 
 
 def library_check(address):
@@ -195,7 +206,7 @@ def test(root):
     again = json.loads(run("run", "--rm", "--no-deps", "init"))
     assert not again["fresh"] and again["space"] == before["space"]
     assert sql("SELECT count(*) FROM gate") == "1"
-    assert sql("SELECT count(*) FROM install.history") == "8"
+    assert sql("SELECT count(*) FROM install.history") == "9"
     assert sql("SELECT current_setting('listen_addresses')='' AND current_setting('server_encoding')='UTF8'") == "t"
     assert "writer" in run("run", "--rm", "--no-deps", "init", "serve", fail=True)
     sql("UPDATE install.history SET sha='broken' WHERE version=7")
@@ -203,8 +214,27 @@ def test(root):
     checksum = digest(ROOT / "migrations/pg19/007_host_refs.sql")
     sql(f"UPDATE install.history SET sha='{checksum}' WHERE version=7")
     assert json.loads(app("ready")) == before
-    print("one writer, migrations=8, SHA mismatch blocked, no TCP, init", again)
-    direct = send()["data"]
+    print("one writer, migrations=9, SHA mismatch blocked, no TCP, init", again)
+    # Persist the typed outbox before sending. Neither sender needs the
+    # original for host.status, even if its own receipt has been lost.
+    book = directory / "book.xlsx"
+    expected_paths = []
+    for remote in (False, True):
+        owner = "host" if remote else "local"
+        path = (json.loads((ROOT / "adapters/host/demo-paths.json").read_text())[0] if remote
+                else {"occurrence": "direct", "origin": []})
+        link = {"kind": "document", "object_key": "one", "version_key": "1",
+                "occurrence": path["occurrence"]}
+        command = dict(v=1, delivery_key="one", external=link, origin=path["origin"], acl="acl",
+                       version_no=1, bytes=book.stat().st_size, sha=digest(book))
+        outbox = directory / owner
+        outbox.write_text(json.dumps(command))
+        outbox.chmod(0o444)
+        expected_paths.append([owner, *link.values(), command["origin"], command["sha"]])
+    started = time.monotonic()
+    assert send("lose", key="@/input/local")["retry"] == "lookup"
+    direct = send("status", file="absent", key="@/input/local")["data"]
+    print("local outbox+recovery seconds", round(time.monotonic()-started, 3))
     s = snapshot(direct["rev"])
     assert direct["state"] == "accepted" and s["doc"] == direct["doc"]
     assert s["gaps"] == []
@@ -227,8 +257,15 @@ def test(root):
     (root / "detached").rename(directory)
     os.environ["FS_INPUT"] = str(directory)
     assert send("status", remote=True)["data"]["state"] == "absent"
-    assert send("lose", remote=True)["retry"] == "lookup"
-    receipt = send("status", remote=True)["data"]
+    started = time.monotonic()
+    assert send("lose", key="@/input/host", remote=True)["retry"] == "lookup"
+    receipt = send("status", file="absent", key="@/input/host", remote=True)["data"]
+    rows = json.loads(sql("""SELECT jsonb_agg(jsonb_build_array(source,kind,object_key,
+        version_key,occurrence,origin,encode(sha,'hex')) ORDER BY source)
+        FROM host_refs JOIN revision USING(rev,doc)"""))
+    assert rows == sorted(expected_paths)
+    print("Agelto outbox+recovery seconds", round(time.monotonic()-started, 3),
+          "two typed paths matched, outbox bytes", sum((directory / k).stat().st_size for k in ("local","host")))
     assert receipt == send(remote=True)["data"] and receipt["rev"] != direct["rev"]
     assert sql("SELECT count(*) FROM acquisition WHERE source='host'") == "1"
     assert sql("SELECT count(*) FROM host_refs WHERE source='host'") == "1"
@@ -292,6 +329,8 @@ def test(root):
     assert send("status", remote=True, fail=True)["error"] == "Denied"
     run("stop", "policy")
     assert "policy" in app("read", address, fail=True)
+    for remote in (False, True):
+        send("status", remote=remote, fail=True)
     assert app("live") == "true"
     run("up", "-d", "--wait", "policy")
     check_cell(address)
@@ -326,6 +365,8 @@ def test(root):
     transition("0.2.0")
     compose(upgrade, "down", "-v")
     transition("0.5.0")
+    compose(upgrade, "down", "-v")
+    transition("0.6.0")
     print("PASS", project)
 
 

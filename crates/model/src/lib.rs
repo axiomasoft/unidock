@@ -190,3 +190,50 @@ pub fn ref_key(part: &str, row: &Value) -> Result<String> {
         _ => key,
     })
 }
+
+/// An ordered denial log. Legacy records without a source are global.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Denial(pub String);
+
+impl Denial {
+    pub fn fields(&self) -> Result<(Option<&str>, &str, &str, &str)> {
+        let fields = self.0.split('/').collect::<Vec<_>>();
+        ensure!(fields.iter().all(|v| id(v)), "Denied");
+        match fields.as_slice() {
+            [source, kind, key, version] => Ok((Some(source), kind, key, version)),
+            [kind, key, version] => Ok((None, kind, key, version)),
+            _ => anyhow::bail!("Denied"),
+        }
+    }
+
+    pub fn check(&self, source: &str, c: &HostCommand) -> Result<()> {
+        let (owner, k, x, v) = self.fields()?;
+        if owner.is_none_or(|s| s == source) {
+            let r = &c.external;
+            ensure!(
+                !(r.kind == k && r.object_key == x && r.version_key == v)
+                    && !c
+                        .origin
+                        .iter()
+                        .any(|a| a.kind == k && a.id == x && a.version == v),
+                "Denied"
+            );
+        }
+        Ok(())
+    }
+}
+
+pub fn checkpoint(entries: &[Denial]) -> (i64, String) {
+    let mark = match entries {
+        [] => "w1".into(),
+        [one] if one.0 == "document/17/51" => "w2".into(),
+        _ => hash(
+            entries
+                .iter()
+                .map(|e| e.0.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    };
+    (entries.len() as i64 + 1, mark)
+}

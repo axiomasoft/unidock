@@ -18,8 +18,9 @@ impl Library<'_> {
             "BadSchema"
         );
         let p = self.permit;
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        let scope = self.scope(&mut tx, q.tag.as_ref()).await?;
+        let scope = self.scope(&mut tx, &approved, q.tag.as_ref()).await?;
         let id: String = query_scalar("SELECT gen_random_uuid()::text")
             .fetch_one(&mut *tx)
             .await?;
@@ -40,7 +41,12 @@ impl Library<'_> {
         Ok(id)
     }
 
-    async fn resume(&self, db: &mut PgConnection, id: &str) -> Result<(Scope, Question, bool)> {
+    async fn resume(
+        &self,
+        db: &mut PgConnection,
+        id: &str,
+        approved: &ApprovedCommands,
+    ) -> Result<(Scope, Question, bool)> {
         let p = self.permit;
         query("SELECT guard($1)")
             .bind(p.epoch)
@@ -61,7 +67,7 @@ impl Library<'_> {
             "Corrupt"
         );
         let q: Question = serde_json::from_value(criteria["question"].clone())?;
-        let scope = self.scope(db, q.tag.as_ref()).await?;
+        let scope = self.scope(db, approved, q.tag.as_ref()).await?;
         ensure!(
             criteria["scope"] == hex::encode(&scope.fingerprint),
             "Stale"
@@ -73,8 +79,9 @@ impl Library<'_> {
     // positions with reusable evidence. It never advances the public summary.
     pub async fn prepare(&self, db: &mut PgConnection, id: &str, limit: i32) -> Result<()> {
         ensure!((1..=128).contains(&limit), "Limit");
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        let (scope, q, closed) = self.resume(&mut tx, id).await?;
+        let (scope, q, closed) = self.resume(&mut tx, id, &approved).await?;
         let p = self.permit;
         if !closed {
             let rows = query(
@@ -146,8 +153,9 @@ impl Library<'_> {
 
     pub async fn next(&self, db: &mut PgConnection, id: &str, limit: i32) -> Result<Value> {
         self.prepare(db, id, limit).await?;
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        let (_, _, closed) = self.resume(&mut tx, id).await?;
+        let (_, _, closed) = self.resume(&mut tx, id, &approved).await?;
         if !closed {
             let pending: Vec<(i64, Value, Vec<u8>)> = sqlx::query_as(
                 "SELECT pos,result,c.proof::bytea
@@ -185,8 +193,9 @@ impl Library<'_> {
     }
 
     pub async fn report(&self, db: &mut PgConnection, id: &str, after: i64) -> Result<Value> {
+        let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        self.resume(&mut tx, id).await?;
+        self.resume(&mut tx, id, &approved).await?;
         let mut report = summary(&mut tx, id).await?;
         let rows = query(
             "SELECT pos,i.state,i.reason::text,i.rev::text,c.result,i.proof::bytea

@@ -184,7 +184,6 @@ impl Runtime<'_> {
         Ok(snap)
     }
 }
-pub mod runtime;
 
 fn validate(row: &Value, validator: &jsonschema::Validator) -> Result<()> {
     for (key, cell) in row["cells"].as_object().context("cells")? {
@@ -198,3 +197,7 @@ fn validate(row: &Value, validator: &jsonschema::Validator) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(feature = "lab")]
+#[path = "lab/simulator.rs"]
+pub mod simulator;

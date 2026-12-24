@@ -15,7 +15,7 @@
 
 ## Результат 24.12.2026
 
-[Журнал и команды](../docs/pdf.md) · [Адреса, измерения и очереди](../docs/pdf-e05.json) · [14 входов](../docs/pdf.csv) · [Промт для 06](../docs/next-session-06.md)
+[Журнал и команды](../docs/pdf.md) · [Адреса, измерения и очереди](../reports/05/pdf-e05.json) · [14 входов](../reports/05/pdf.csv) · [Промт для 06](../docs/next-session-06.md)
 
 ```bash
 ./ops/build-pdf.sh --fetch

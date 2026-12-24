@@ -32,23 +32,40 @@ impl Policy {
         Ok(proof)
     }
 
-    pub fn barrier(&self) -> Result<(i64, String)> {
+    pub fn entries(&self) -> Result<Vec<Denial>> {
         let data = std::fs::read_to_string(self.0.join("denials"))?;
-        match data.as_str() {
-            "" => Ok((1, "w1".into())),
-            "document/17/51\n" => Ok((2, "w2".into())),
-            _ => anyhow::bail!("Denied"),
-        }
+        ensure!(data.is_empty() || data.ends_with('\n'), "journal");
+        data.lines()
+            .map(|line| {
+                let entry = Denial(line.into());
+                entry.fields()?;
+                Ok(entry)
+            })
+            .collect()
+    }
+    pub fn barrier(&self) -> Result<(i64, String)> {
+        Ok(checkpoint(&self.entries()?))
     }
     pub fn revoke_51(&self) -> Result<()> {
+        self.revoke(&Denial("document/17/51".into()))
+    }
+    pub fn revoke(&self, denial: &Denial) -> Result<()> {
         use std::io::Write;
+        denial.fields()?;
         let mut f = std::fs::OpenOptions::new()
             .append(true)
             .open(self.0.join("denials"))?;
         f.lock()?;
-        ensure!(self.barrier()?.0 == 1, "Denied");
-        f.write_all(b"document/17/51\n")?;
-        f.sync_all()?;
+        if !self.entries()?.contains(denial) {
+            f.write_all(format!("{}\n", denial.0).as_bytes())?;
+            f.sync_all()?;
+        }
+        Ok(())
+    }
+    pub fn check_path(&self, source: &str, c: &HostCommand) -> Result<()> {
+        for entry in self.entries()? {
+            entry.check(source, c)?;
+        }
         Ok(())
     }
 }
@@ -60,15 +77,9 @@ impl Policy {
         let lock = std::fs::File::open(self.0.join("denials"))?;
         lock.lock_shared()?;
         let (epoch, watermark) = self.barrier()?;
-        ensure!(
-            epoch == 1
-                || command.is_none_or(|c| !(c
-                    .origin
-                    .iter()
-                    .any(|a| a.kind == "document" && a.id == "17" && a.version == "51")
-                    || (c.external.object_key == "17" && c.external.version_key == "51"))),
-            "Denied"
-        );
+        if let Some(c) = command {
+            self.check_path(self.1.as_deref().unwrap_or("lab"), c)?;
+        }
         let proof = self.probe(action, command)?;
         let denied_anchors = match std::fs::read_to_string(self.0.join("restricted")) {
             Ok(data) => data.lines().map(str::to_owned).collect(),

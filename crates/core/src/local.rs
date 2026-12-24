@@ -36,6 +36,7 @@ pub enum Profile {
     Spelling,
     Decimal,
     Ink,
+    Transcription,
     Unavailable,
 }
 
@@ -114,7 +115,7 @@ pub trait LocalHandler {
 pub struct Technical;
 impl LocalHandler for Technical {
     fn manifest(&self) -> Value {
-        json!({"family":"technical","version":"1","operation":"read","rules":"1",
+        json!({"family":"technical","version":"2","operation":"read","rules":"1",
             "schema":"local-answer/1","profiles":["spelling","decimal","ink","unavailable"],
             "implementation":hash(include_bytes!("local.rs")),"weights":null,"model":null,"training":false})
     }
@@ -164,7 +165,7 @@ fn technical(item: &str, profile: Profile, v: &Value) -> Answer {
         proposal: None,
         gap: None,
     };
-    if profile == Profile::Unavailable {
+    if matches!(profile, Profile::Unavailable | Profile::Transcription) {
         out.gap = Some("route_unavailable".into())
     } else if profile == Profile::Ink && v["rgb"].is_string() {
         let ink = v["rgb"]
@@ -198,10 +199,61 @@ pub fn validate(packet: &Packet, answers: &[Answer]) -> Result<()> {
     for a in answers {
         let (p, v) = packet.targets.get(&a.item).context("foreign target")?;
         ensure!(
-            seen.insert(&a.item) && *a == technical(&a.item, *p, v),
+            seen.insert(&a.item)
+                && if *p == Profile::Transcription {
+                    // A hypothesis is never a verdict. Only accept the bounded, granted pixel input.
+                    (a.gap.is_some() && a.proposal.is_none())
+                        || (v["pixels_sha"].is_string()
+                            && v["rgb"].is_string()
+                            && a.gap.is_none()
+                            && a.proposal
+                                .as_ref()
+                                .and_then(|x| x["spelling"].as_str())
+                                .is_some_and(|s| !s.is_empty() && s.len() <= 1024))
+                } else {
+                    *a == technical(&a.item, *p, v)
+                },
             "invalid answer"
         );
     }
     ensure!(seen.len() == packet.targets.len(), "missing target");
     Ok(())
+}
+
+/// Bounded local composition. A specialist receives only the explicitly
+/// selected pixel targets and the context of their window.
+pub struct Hybrid<'a> {
+    pub specialist: &'a dyn LocalHandler,
+}
+impl LocalHandler for Hybrid<'_> {
+    fn manifest(&self) -> Value {
+        let members = json!([Technical.manifest(), self.specialist.manifest()]);
+        json!({"family":"hybrid","version":hash(members.to_string()),"members":members,
+            "operation":"read","schema":"local-answer/1","training":false})
+    }
+    fn execute(&self, packet: &Packet) -> Result<Vec<Answer>> {
+        let mut result = Vec::new();
+        for (specialist, handler) in [
+            (false, &Technical as &dyn LocalHandler),
+            (true, self.specialist),
+        ] {
+            let targets: BTreeMap<_, _> = packet
+                .targets
+                .iter()
+                .filter(|(_, (profile, _))| (*profile == Profile::Transcription) == specialist)
+                .map(|(item, value)| (item.clone(), value.clone()))
+                .collect();
+            if targets.is_empty() {
+                continue;
+            }
+            let sub = Packet {
+                targets,
+                context: packet.context.clone(),
+            };
+            let answers = handler.execute(&sub)?;
+            validate(&sub, &answers)?;
+            result.extend(answers);
+        }
+        Ok(result)
+    }
 }

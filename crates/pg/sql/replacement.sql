@@ -1,0 +1,18 @@
+-- Check the complete inventory, including references copied from other parts.
+SELECT n.inventory='complete' AND n.state='sealed' AND n.rev=o.rev
+ AND n.snap<>o.snap AND n.expected=(SELECT count(*) FROM part WHERE snap=n.snap)
+ AND NOT EXISTS (
+   SELECT FROM part b WHERE b.snap=n.snap AND (b.state='gap' OR
+     b.blocks<>(SELECT count(*) FROM block l WHERE l.snap=b.snap AND l.part=b.part)))
+ AND NOT EXISTS (
+   SELECT FROM block b WHERE b.snap=n.snap AND (b.raw_sha<>sha256(b.body)
+      OR b.raw_size<>octet_length(b.body) OR b.packed_sha<>b.raw_sha
+      OR NOT EXISTS(SELECT FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))))
+ AND NOT EXISTS (
+   SELECT FROM input i JOIN amendment a USING(job)
+   WHERE a.issue=ANY($3) AND i.snap=o.snap AND NOT EXISTS (
+      SELECT FROM anchor x JOIN anchor y USING(part,ref)
+      WHERE x.snap=i.snap AND x.ref=i.ref AND y.snap=n.snap AND x.locator=y.locator))
+ AND NOT EXISTS (SELECT FROM invalid_output i WHERE i.snap=n.snap)
+ AND EXISTS (SELECT FROM handler h WHERE h.spec=n.reader AND h.status='enabled')
+FROM snapshot n,snapshot o WHERE n.snap=$1 AND o.snap=$2;

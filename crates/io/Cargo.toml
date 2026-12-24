@@ -22,3 +22,4 @@ portal=["dep:reqwest"]
 [dev-dependencies]
 rcgen = {version="0.14.12",default-features=false,features=["ring","crypto"]}
 rustls={version="0.23",default-features=false,features=["ring","std","tls12"]}
+tempfile.workspace=true

@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+#[path = "../../src/lab/simulator.rs"]
+mod simulator;
 use anyhow::{Result, ensure};
 use fasynthes_core::PolicyGate;
 use fasynthes_io::{Files, Worker, host, nonce, policy_client::Policy, record};
@@ -269,8 +271,8 @@ impl Lab {
     }
 }
 impl Lab {
-    pub fn simulator(&self) -> fasynthes_fasynthes::runtime::Simulator {
-        fasynthes_fasynthes::runtime::Simulator {
+    pub fn simulator(&self) -> simulator::Simulator {
+        simulator::Simulator {
             steps: self.tmp.path().join("steps"),
             executor: self.tmp.path().join("executor"),
         }

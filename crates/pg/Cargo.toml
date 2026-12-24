@@ -14,3 +14,6 @@ hex.workspace = true
 jsonschema.workspace = true
 png = "0.18.1"
 serde.workspace = true
+
+[features]
+lab = []

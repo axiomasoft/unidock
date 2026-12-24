@@ -246,3 +246,32 @@ async fn enospc() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn scoped_denials_and_prefix_replay() -> Result<()> {
+    use fasynthes_pg::revocation::reconcile;
+    let mut l = Lab::new(false).await?;
+    let mut c = command(true);
+    c.origin[0].id = "other".into();
+    c.origin[0].version = "0042".into();
+    l.deliver(&c, Cut::None, false).await?;
+    let a = l.build(false, false).await?;
+    for owner in ["other", "lab"] {
+        let d = Denial(format!("{owner}/document/other/0042"));
+        l.gate.revoke(&d)?;
+        l.gate.revoke(&d)?;
+        let log = l.gate.entries()?;
+        reconcile(&mut l.db, &log).await?;
+        reconcile(&mut l.db, &log).await?;
+        let status = l.deliver(&c, Cut::None, true).await?;
+        assert_eq!(status["error"] == "Denied", owner == "lab");
+        l.cell(false, &a).await?;
+    }
+    assert!(reconcile(&mut l.db, &[]).await.is_err());
+    assert_eq!(
+        l.count("SELECT count(*) FROM event WHERE kind='revision.revoked'")
+            .await?,
+        1
+    );
+    Ok(())
+}

@@ -40,24 +40,47 @@ pub fn identify(stream: &UnixStream) -> Result<Peer> {
         .context("Denied")
 }
 
+// Compatibility sender for the original two-command demo. Real senders
+// supply the persisted D18 command and can query status without any body.
+fn demo_command(slot: bool, key: &str, bytes: &[u8]) -> Result<HostCommand> {
+    let paths: Value =
+        serde_json::from_str(include_str!("../../../../adapters/host/demo-paths.json"))?;
+    let path = if slot {
+        paths[0].clone()
+    } else {
+        json!({"origin":[],"occurrence":"direct"})
+    };
+    Ok(serde_json::from_value(json!({
+        "v":1,"delivery_key":key,"external":{"kind":"document","object_key":key,"version_key":"1",
+        "occurrence":path["occurrence"]},"version_no":1,"origin":path["origin"],
+        "acl":"acl","bytes":bytes.len(),"sha":hash(bytes)
+    }))?)
+}
+
 pub fn client(op: &str, args: &[String]) -> Result<Value> {
     let [path, key] = args else {
-        anyhow::bail!("expected /input/file key")
+        anyhow::bail!("BadSchema")
     };
     let [local, remote] = peers()?;
-    let uid = unsafe { libc::getuid() };
-    let slot = uid == remote.uid;
+    let slot = unsafe { libc::getuid() } == remote.uid;
     let source = if slot { remote.source } else { local.source };
+    let manifest = key.strip_prefix('@');
     let mut bytes = Vec::new();
-    File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= MAX, "Limit");
-    let c: HostCommand = serde_json::from_value(json!({
-        "v":1,"delivery_key":key,"external":{"kind":"document","object_key":key,"version_key":"1",
-        "occurrence":if slot{"slot-A"}else{"direct"}},"version_no":1,
-        "origin":if slot{json!([{"kind":"document","id":"17","version":"51","ordinal":3,"inventory":"list-8"}])}else{json!([])},
-        "acl":"acl","bytes":bytes.len(),"sha":hash(&bytes)
-    }))?;
+    if op != "status" || manifest.is_none() {
+        File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() as u64 <= MAX, "Limit");
+    }
+    let c: HostCommand = match manifest {
+        Some(file) => serde_json::from_reader(File::open(file)?.take(65537))?,
+        None => demo_command(slot, key, &bytes)?,
+    };
     c.validate()?;
+    if op != "status" {
+        ensure!(
+            c.bytes == bytes.len() as u64 && c.sha == hash(&bytes),
+            "Conflict"
+        );
+    }
     let reply = host::exchange(
         UnixStream::connect(SOCKET)?,
         &source,
@@ -97,13 +120,20 @@ fn allow(req: &Value, local: &Peer, remote: &Peer) -> Result<()> {
     }
     let c: HostCommand = serde_json::from_value(req[2].clone())?;
     c.validate()?;
-    // One authorized host archive slot. A direct claim cannot bypass it.
     ensure!(c.acl == "acl" && c.external.kind == "document", "Denied");
     if req[0] == remote.source {
-        let path =
-            json!([{"kind":"document","id":"17","version":"51","ordinal":3,"inventory":"list-8"}]);
+        let paths: Vec<Value> =
+            serde_json::from_str(&env::var("FS_ALLOWED_PATHS").unwrap_or_else(|_| {
+                include_str!("../../../../adapters/host/demo-paths.json").into()
+            }))?;
         ensure!(
-            c.external.occurrence == "slot-A" && json!(c.origin) == path,
+            !c.origin.is_empty()
+                && paths
+                    .iter()
+                    .filter(|p| p["occurrence"] == c.external.occurrence)
+                    .count()
+                    == 1
+                && paths.contains(&json!({"occurrence":c.external.occurrence,"origin":c.origin})),
             "Denied"
         );
     } else {
@@ -125,16 +155,21 @@ fn allow(req: &Value, local: &Peer, remote: &Peer) -> Result<()> {
                 | "snapshot"
                 | "record"
                 | "search"
+                | "can_apply"
         ),
         "Denied"
     );
-    authority().require(&c, action)?.check()
+    authority().check_path(req[0].as_str().context("source")?, &c)
 }
-pub fn policy(op: &str) -> Result<Value> {
+pub fn policy(op: &str, args: &[String]) -> Result<Value> {
     let gate = authority();
     if op == "revoke" {
-        gate.revoke_51()?;
-        return Ok(json!({"epoch":2}));
+        match args {
+            [] => gate.revoke_51()?,
+            [path] => gate.revoke(&Denial(path.clone()))?,
+            _ => anyhow::bail!("BadSchema"),
+        }
+        return Ok(json!({"epoch":gate.barrier()?.0}));
     }
     if op == "policy-live" {
         gate.barrier()?;

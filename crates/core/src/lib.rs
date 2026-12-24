@@ -125,39 +125,5 @@ pub fn check_scope(
     );
     Ok(())
 }
-pub fn validate_answer(
-    task: &Value,
-    grid: &Value,
-    answer: &Value,
-    model: Option<&str>,
-) -> Result<()> {
-    ensure!(
-        model == Some("mock")
-            && task["targets"] == json!(["E3", "F3"])
-            && task["context"] == json!(["D3"])
-            && answer["job"] == task["job"]
-            && answer["v"] == 1
-            && answer["gaps"] == json!([]),
-        "invalid"
-    );
-    ensure!(answer.as_object().is_some_and(|o| o.len() == 4), "invalid");
-    let mut seen = std::collections::HashSet::new();
-    for v in answer["items"]
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("invalid"))?
-    {
-        let item = v["item"].as_str().unwrap_or_default();
-        ensure!(
-            v.as_object().is_some_and(|o| o.len() == 2)
-                && matches!(item, "E3" | "F3")
-                && seen.insert(item)
-                && v["lexeme"].is_string()
-                && grid[item]["cache"]["state"] == "present"
-                && v["lexeme"] == grid[item]["cache"]["lexeme"],
-            "invalid"
-        );
-    }
-    ensure!(seen.len() == 2, "invalid");
-    Ok(())
-}
 pub mod local;
+pub mod routing;

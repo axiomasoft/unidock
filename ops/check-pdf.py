@@ -267,9 +267,9 @@ def main():
     )
     folder = parser.parse_args().run
     corpus.prepare()
-    docs = ROOT / "docs"
-    evidence = read(folder / "acceptance.json" if folder else docs / "pdf-e05.json")
-    report = folder / "report.csv" if folder else docs / "pdf.csv"
+    published = ROOT / "reports/05"
+    evidence = read(folder / "acceptance.json" if folder else published / "pdf-e05.json")
+    report = folder / "report.csv" if folder else published / "pdf.csv"
     check(
         sha(report.read_bytes()) == evidence["report_sha"]
         and evidence["corpus"] == corpus.VERSION,

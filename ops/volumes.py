@@ -11,7 +11,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {"data": "999:999", "journal": "33:33", "originals": "33:33", "authority": "34:33"}
 VERSION = os.environ.get("FS_VERSION", "0.2.0")
-if VERSION not in ("0.2.0", "0.4.0", "0.5.0", "0.6.0"):
+if VERSION not in ("0.2.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0"):
     raise ValueError("unexpected image version")
 IMAGES = [f"fasynthes/{name}:{VERSION}" for name in ("application", "database")]
 

@@ -1,6 +1,6 @@
 use super::*;
 use anyhow::Context;
-use fasynthes_core::{Permit, PolicyGate, validate_answer};
+use fasynthes_core::{Permit, PolicyGate};
 
 pub struct Task {
     pub run: String,
@@ -64,12 +64,12 @@ pub async fn plan(
         grid[item] = cell;
     }
     let plan = json!({"v":1,"job":job,"run":run,"profile":hash(profile().to_string()),
- "output_schema":hash(include_bytes!("../../../schemas/v1/answer.json")),"targets":["E3","F3"],"context":["D3"],
+ "output_schema":hash(include_bytes!("../../../../schemas/v1/answer.json")),"targets":["E3","F3"],"context":["D3"],
  "inputs":inputs,"max_bytes":8192,"deadline_ms":5000});
     ensure!(json!([plan, grid]).to_string().len() <= 8192, "Limit");
     ensure!(
         jsonschema::is_valid(
-            &serde_json::from_str(include_str!("../../../schemas/v1/task.json"))?,
+            &serde_json::from_str(include_str!("../../../../schemas/v1/task.json"))?,
             &plan
         ),
         "task schema"
@@ -183,7 +183,7 @@ impl Task {
     ) -> Result<()> {
         ensure!(
             jsonschema::is_valid(
-                &serde_json::from_str(include_str!("../../../schemas/v1/answer.json"))?,
+                &serde_json::from_str(include_str!("../../../../schemas/v1/answer.json"))?,
                 answer
             ),
             "answer schema"

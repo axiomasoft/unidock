@@ -1,11 +1,13 @@
 //! Explicit standalone adapter. Endpoint and trust root come only from the operator.
 use anyhow::{Context, Result, ensure};
-use fasynthes_model::MAX;
+use fasynthes_model::{HostCommand, MAX, hash};
 use reqwest::{
     Url,
     blocking::Client,
     header::{ETAG, IF_MATCH},
 };
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::{io::Read, time::Duration};
 
 pub struct Direct {
@@ -35,13 +37,60 @@ impl Direct {
             endpoint,
         })
     }
+    /// Standalone host outbox. The version and SHA come from a trusted inventory.
+    /// Try an immutable, verified local copy first, including after restart.
+    pub fn acquire(
+        &self,
+        dir: &Path,
+        cmd: &HostCommand,
+        etag: &str,
+        mut allowed: impl FnMut() -> Result<()>,
+    ) -> Result<Vec<u8>> {
+        cmd.validate()?;
+        allowed()?;
+        let key = hash(serde_json::json!([self.endpoint.as_str(), etag, cmd]).to_string());
+        let path = dir.join(key);
+        if !path.try_exists()? {
+            let bytes = self.fetch(etag, &mut allowed)?;
+            ensure!(
+                bytes.len() as u64 == cmd.bytes && hash(&bytes) == cmd.sha,
+                "changed"
+            );
+            let tmp = dir.join(crate::nonce()?);
+            crate::record(&tmp, &bytes)?;
+            let result = allowed().and_then(|_| match std::fs::hard_link(&tmp, &path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+                Err(e) => Err(e.into()),
+            });
+            std::fs::remove_file(tmp)?;
+            result?;
+            std::fs::File::open(dir)?.sync_all()?;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?
+            .take(MAX + 1)
+            .read_to_end(&mut bytes)?;
+        ensure!(
+            bytes.len() as u64 == cmd.bytes && hash(&bytes) == cmd.sha,
+            "Corrupt"
+        );
+        allowed()?;
+        Ok(bytes)
+    }
+
     // A partial response is discarded. Resume by re-reading the same strong validator.
     pub fn fetch(&self, etag: &str, mut allowed: impl FnMut() -> Result<()>) -> Result<Vec<u8>> {
         ensure!(
             etag.len() >= 2
                 && etag.starts_with('"')
                 && etag.ends_with('"')
-                && !etag[1..etag.len() - 1].contains('"'),
+                && etag[1..etag.len() - 1]
+                    .bytes()
+                    .all(|b| b == 33 || (35..=126).contains(&b)),
             "validator"
         );
         allowed()?;
@@ -97,9 +146,13 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let adapter = Direct::new(
             format!("https://{}/doc", listener.local_addr()?).parse()?,
-            Some(root),
+            Some(root.clone()),
         )?;
         let handle = std::thread::spawn(move || -> Result<()> {
+            let (s, _) = listener.accept()?;
+            let mut failed =
+                rustls::StreamOwned::new(rustls::ServerConnection::new(server.clone())?, s);
+            assert!(failed.read(&mut [0; 512]).is_err());
             for (status, tag, len, body) in [
                 (307, 1, 0, ""),
                 (200, 2, 1, "x"),
@@ -126,6 +179,11 @@ mod tests {
             }
             Ok(())
         });
+        assert!(
+            Direct::new(adapter.endpoint.clone(), None)?
+                .fetch(r#""1""#, || Ok(()))
+                .is_err()
+        );
         for why in ["changed", "changed", "partial", "Limit"] {
             assert_eq!(
                 adapter.fetch("\"1\"", || Ok(())).unwrap_err().to_string(),
@@ -142,7 +200,32 @@ mod tests {
                 })
                 .is_err()
         );
-        assert_eq!(adapter.fetch("\"1\"", || Ok(()))?, b"ok");
-        handle.join().unwrap()
+        let dir = tempfile::tempdir()?;
+        let cmd: HostCommand =
+            serde_json::from_value(serde_json::json!({"v":1,"delivery_key":"one",
+        "external":{"kind":"document","object_key":"0042","version_key":"99","occurrence":"direct"},
+        "version_no":1,"origin":[],"acl":"acl","bytes":2,"sha":hash("ok")}))?;
+        assert_eq!(
+            adapter.acquire(dir.path(), &cmd, r#""1""#, || Ok(()))?,
+            b"ok"
+        );
+        handle.join().unwrap()?;
+        let restarted = Direct::new(adapter.endpoint, Some(root))?;
+        assert!(restarted.fetch(r#""1""#, || Ok(())).is_err());
+        assert_eq!(
+            restarted.acquire(dir.path(), &cmd, r#""1""#, || Ok(()))?,
+            b"ok"
+        );
+        assert!(
+            restarted
+                .acquire(dir.path(), &cmd, r#""1""#, || anyhow::bail!("revoked"))
+                .is_err()
+        );
+        assert!(
+            restarted
+                .acquire(dir.path(), &cmd, r#""2""#, || Ok(()))
+                .is_err()
+        );
+        Ok(())
     }
 }

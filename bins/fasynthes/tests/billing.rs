@@ -125,3 +125,63 @@ async fn invalid_answer() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn separate_grants_cancel_refund() -> Result<()> {
+    for cancel in [false, true] {
+        let mut l = Lab::new(false).await?;
+        let t = l.task(true).await?;
+        t.reserve(&mut l.db, &l.gate, 60000).await?;
+        let missing = sqlx::query("SELECT arm(1,$1,'worker',$2,$3,NULL)")
+            .bind(&t.job)
+            .bind(t.lease.fence)
+            .bind(t.attempt())
+            .execute(&mut l.db)
+            .await
+            .unwrap_err();
+        assert!(missing.to_string().contains("host grant"));
+        t.arm(&mut l.db, &l.gate).await?;
+        for op in ["upload.armed", "call.armed"] {
+            let missing = sqlx::query("SELECT step_record(1,$1,sha256('fake'),$2,'{}',NULL)")
+                .bind(t.attempt())
+                .bind(op)
+                .execute(&mut l.db)
+                .await
+                .unwrap_err();
+            assert!(missing.to_string().contains("host grant"));
+        }
+        let sim = l.simulator();
+        sim.dispatch(&mut l.db, &l.gate, &t, false).await?;
+        if cancel {
+            sqlx::query("SELECT cancel_run(1,$1,'owner',sha256('stop'))")
+                .bind(&t.run)
+                .execute(&mut l.db)
+                .await?;
+            assert_eq!(
+                l.count("SELECT count(*) FROM attempt WHERE funding='frozen'")
+                    .await?,
+                1
+            );
+            assert!(t.call_step(&mut l.db, &l.gate).await.is_err());
+        } else {
+            t.received(&mut l.db, &l.gate, &t.literal(), Some("mock"))
+                .await?;
+        }
+        t.settle(&mut l.db, &sim.invoice(&t)?).await?;
+        for _ in 0..2 {
+            sqlx::query("SELECT adjust(1,$1,1,sha256('refund'))")
+                .bind(t.attempt())
+                .execute(&mut l.db)
+                .await?;
+        }
+        assert_eq!(l.balance().await?, 100);
+        assert!(
+            sqlx::query("SELECT adjust(1,$1,1,sha256('again'))")
+                .bind(t.attempt())
+                .execute(&mut l.db)
+                .await
+                .is_err()
+        );
+    }
+    Ok(())
+}

@@ -72,8 +72,24 @@ impl Catalog for Ingress {
         p.check()?;
         let x = &c.external;
         let mut tx = self.ingress.begin().await?;
-        let row=query("SELECT doc::text,rev::text,request_sha::bytea,replica_alive FROM receive_bound($1,$14,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'disk',$13,'1','infinity')")
- .bind(p.epoch).bind(&c.delivery_key).bind(c.fingerprint_for(&self.source)).bind(&x.kind).bind(&x.object_key).bind(&x.occurrence).bind(&x.version_key).bind(c.version_no).bind(json!(c.origin)).bind(&c.acl).bind(hex::decode(&c.sha)?).bind(c.bytes as i64).bind(token).bind(&self.source).fetch_one(&mut *tx).await.map_err(classify)?;
+        let row = query(include_str!("../sql/receive.sql"))
+            .bind(p.epoch)
+            .bind(&c.delivery_key)
+            .bind(c.fingerprint_for(&self.source))
+            .bind(&x.kind)
+            .bind(&x.object_key)
+            .bind(&x.occurrence)
+            .bind(&x.version_key)
+            .bind(c.version_no)
+            .bind(json!(c.origin))
+            .bind(&c.acl)
+            .bind(hex::decode(&c.sha)?)
+            .bind(c.bytes as i64)
+            .bind(token)
+            .bind(&self.source)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(classify)?;
         let answer = receipt(&self.source, row, c)?;
         if self.cut == Cut::BeforeCommit {
             tx.rollback().await?;
@@ -90,7 +106,14 @@ impl Catalog for Ingress {
     async fn status(&mut self, p: Permit, c: &HostCommand) -> Result<Option<Accepted>> {
         ensure!(p.source == self.source, "Denied");
         p.check()?;
-        let row=query("SELECT doc::text,rev::text,request_sha::bytea,replica_alive FROM host_status($1,$4,$2,$3)").bind(p.epoch).bind(&c.delivery_key).bind(c.fingerprint_for(&self.source)).bind(&self.source).fetch_optional(&mut self.ingress).await.map_err(classify)?;
+        let row = query("SELECT doc::text,rev::text,request_sha::bytea,replica_alive FROM host_status($1,$2,$3,$4)")
+            .bind(p.epoch)
+            .bind(&self.source)
+            .bind(&c.delivery_key)
+            .bind(c.fingerprint_for(&self.source))
+            .fetch_optional(&mut self.ingress)
+            .await
+            .map_err(classify)?;
         p.check()?;
         row.map(|r| receipt(&self.source, r, c)).transpose()
     }
@@ -103,10 +126,16 @@ pub async fn resolve(
 ) -> Result<String> {
     p.check()?;
     let x = &c.external;
-    let row=query("SELECT h.doc::text,h.rev::text,h.origin,r.sha::bytea,b.bytes,r.acl::text,r.version_no
- FROM host_refs h JOIN revision r USING(rev,doc) JOIN blob b USING(sha) JOIN gate g ON g.ready AND g.epoch=$1 AND g.watermark=$2
- WHERE h.source=$7 AND h.kind=$3 AND h.object_key=$4 AND h.occurrence=$5 AND h.version_key=$6 AND path_ok(h.rev)")
- .bind(p.epoch).bind(&p.watermark).bind(&x.kind).bind(&x.object_key).bind(&x.occurrence).bind(&x.version_key).bind(&p.source).fetch_one(&mut *db).await?;
+    let row = query(include_str!("../sql/resolve.sql"))
+        .bind(p.epoch)
+        .bind(&p.watermark)
+        .bind(&x.kind)
+        .bind(&x.object_key)
+        .bind(&x.occurrence)
+        .bind(&x.version_key)
+        .bind(&p.source)
+        .fetch_one(&mut *db)
+        .await?;
     ensure!(
         row.get::<String, _>(1) == rev
             && row.get::<Value, _>(2) == json!(c.origin)
@@ -116,11 +145,41 @@ pub async fn resolve(
             && row.get::<i64, _>(6) == c.version_no,
         "Denied"
     );
-    let reverse:Value=query_scalar("SELECT jsonb_build_array(kind,object_key,occurrence,version_key,origin) FROM host_refs WHERE rev=$1 AND source=$2").bind(rev).bind(&p.source).fetch_one(db).await?;
+    let reverse: Value = query_scalar(
+        "SELECT jsonb_build_array(kind,object_key,occurrence,version_key,origin)
+ FROM host_refs WHERE rev=$1 AND source=$2",
+    )
+    .bind(rev)
+    .bind(&p.source)
+    .fetch_one(db)
+    .await?;
     ensure!(
         reverse == json!([x.kind, x.object_key, x.occurrence, x.version_key, c.origin]),
         "Denied"
     );
     p.check()?;
     Ok(row.try_get(0)?)
+}
+
+pub async fn binding(db: &mut PgConnection, rev: &str) -> Result<(String, HostCommand, Accepted)> {
+    use anyhow::Context;
+    let row = query(include_str!("../sql/binding.sql"))
+        .bind(rev)
+        .fetch_optional(db)
+        .await?
+        .context("Denied")?;
+    let source: String = row.get(0);
+    let command: HostCommand = serde_json::from_value(row.get(3))?;
+    command.validate()?;
+    let receipt = Accepted {
+        doc: row.get(1),
+        rev: rev.into(),
+        request_sha: row.get(2),
+        replica_alive: true,
+    };
+    ensure!(
+        receipt.request_sha == hex::encode(command.fingerprint_for(&source)),
+        "Conflict"
+    );
+    Ok((source, command, receipt))
 }

@@ -33,3 +33,23 @@ CREATE VIEW latest_effect AS SELECT DISTINCT ON (space,consumer,logical_key) *
  FROM effect ORDER BY space,consumer,logical_key,gen DESC;
 REVOKE ALL ON SCHEMA sink FROM PUBLIC;
 COMMIT;
+
+-- The local ban and its durable outbox are one row. Subject-specific labels
+-- stay in the consumer database. Only the proof is sent to the library.
+BEGIN;
+SET LOCAL search_path=sink,pg_catalog;
+CREATE TABLE feedback (
+ space uuid, consumer text, command text, eid text NOT NULL, output_id text NOT NULL,
+ evidence jsonb NOT NULL, corrected jsonb NOT NULL, proof bytea NOT NULL CHECK(octet_length(proof)=32),
+ PRIMARY KEY(space,consumer,command), FOREIGN KEY(space,consumer,eid) REFERENCES inbox
+);
+CREATE TABLE revised (
+ space uuid, consumer text, command text, version text NOT NULL, result jsonb NOT NULL,
+ resolved_by text NOT NULL, PRIMARY KEY(space,consumer,command),
+ FOREIGN KEY(space,consumer,command) REFERENCES feedback,
+ FOREIGN KEY(space,consumer,resolved_by) REFERENCES inbox(space,consumer,eid)
+);
+CREATE VIEW pending_feedback AS
+ SELECT f.* FROM feedback f LEFT JOIN revised r USING(space,consumer,command)
+ WHERE r.version IS NULL;
+COMMIT;

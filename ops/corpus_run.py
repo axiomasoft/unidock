@@ -31,7 +31,7 @@ def sandbox(step, work, *mounts):
                     "--tmpfs", "/tmp", "--ro-bind", ROOT / "ops", "/lab/project/ops",
                     "--bind", work, WORK, *mounts, "--chdir", "/lab/project",
                     "python3", "-Bu", "ops/corpus_run.py", step],
-                   env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8", "FS_VERSION": os.environ.get("FS_VERSION", "0.6.0")}, check=True)
+                   env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8", "FS_VERSION": os.environ.get("FS_VERSION", "0.7.0")}, check=True)
 
 
 def offline():
@@ -224,7 +224,7 @@ def capture(rows, turn):
               "revision mismatch")
         if record["state"] == "sealed":
             check(record["expected"] == len(record["parts"]), "inventory")
-    if turn == 1 and os.environ["FS_VERSION"] in ("0.4.0", "0.5.0", "0.6.0"):
+    if turn == 1 and os.environ["FS_VERSION"] in ("0.4.0", "0.5.0", "0.6.0", "0.7.0"):
         loc = sql("SELECT json_build_array(encode(r.sha,'hex'),p.locator) FROM part p "
                   "JOIN head USING(snap) JOIN revision r USING(rev) WHERE path_ok(r.rev) "
                   "AND readable(snap) ORDER BY r.sha,p.ordinal")

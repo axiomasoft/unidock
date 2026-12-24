@@ -14,7 +14,7 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Сборки и локальная выдача. Cargo.lock, plan/ и отчёты docs/ хранятся в Git.
+# Сборки и локальная выдача. Cargo.lock, plan/ и отчёты reports/ хранятся в Git.
 target/
 /build/
 /dist/
