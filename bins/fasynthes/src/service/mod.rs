@@ -253,6 +253,16 @@ pub async fn run(op: &str) -> Result<Value> {
         "settings" => Ok(json!(settings)),
         "policy" | "policy-live" | "revoke" => peer::policy(op, &args),
         "send" | "status" | "lose" => peer::client(op, &args),
+        "host-read" | "lose-read" if args.is_empty() => {
+            use std::io::Read;
+            let mut raw = Vec::new();
+            std::io::stdin().take(1048577).read_to_end(&mut raw)?;
+            host::read::exchange(
+                std::os::unix::net::UnixStream::connect(SOCKET)?,
+                &raw,
+                op == "lose-read",
+            )
+        }
         "serve" => serve(settings).await,
         "live" => {
             live("/ipc", SOCKET)?;

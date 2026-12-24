@@ -40,6 +40,17 @@ pub trait Catalog {
     async fn receive_bound(&mut self, p: Permit, c: &HostCommand, token: &str) -> Result<Accepted>;
     async fn status(&mut self, p: Permit, c: &HostCommand) -> Result<Option<Accepted>>;
 }
+
+#[allow(async_fn_in_trait)]
+pub trait HostReader {
+    async fn read_binding(&mut self, receipt: &ReadReceipt) -> Result<HostCommand>;
+    async fn host_read(
+        &mut self,
+        p: &Permit,
+        command: &HostCommand,
+        request: &HostRead,
+    ) -> Result<Value>;
+}
 pub async fn ingest(
     db: &mut impl Catalog,
     gate: &impl PolicyGate,

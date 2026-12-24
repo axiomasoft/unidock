@@ -4,4 +4,6 @@ SELECT x.source::text,x.doc::text,encode(a.request_sha,'hex'),
     'origin',x.origin,'version_no',r.version_no,'bytes',b.bytes,'sha',encode(b.sha,'hex'),'acl',r.acl)
     FROM host_refs x JOIN revision r USING(rev,doc) JOIN blob b USING(sha)
     JOIN acquisition a ON a.rev=x.rev AND a.source=x.source
-    WHERE x.rev=$1 AND path_ok(x.rev) ORDER BY a.received_at LIMIT 1;
+    WHERE x.rev=$1 AND path_ok(x.rev)
+      AND ($2::text IS NULL OR (x.source=$2 AND x.doc=$3 AND a.request_sha=$4))
+    ORDER BY a.received_at LIMIT 1;

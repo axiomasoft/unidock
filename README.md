@@ -2,7 +2,7 @@
 
 Автономный пакет принимает файлы, хранит оригиналы и выдаёт проверяемые наблюдения по устойчивым адресам. Установка владеет своей базой PostgreSQL и томами. Приложение хоста, в том числе Agelto, отвечает за свои документы, права, передачу файлов и предметный анализ.
 
-[План работ](plan/README.md) · [Направления развития](docs/roadmap.md) · [Архитектура](DECISIONS.md) · [Docker и конфигурация](docs/docker.md) · [Результаты](reports/README.md) · [Перенос и откат](docs/migration.md) · [Обучение на синтетике](docs/learning.md)
+[План работ](plan/README.md) · [Чтение по квитанции](docs/host-read.md) · [Направления развития](docs/roadmap.md) · [Архитектура](DECISIONS.md) · [Docker и конфигурация](docs/docker.md) · [Результаты](reports/README.md) · [Перенос и откат](docs/migration.md) · [Обучение на синтетике](docs/learning.md)
 
 ## С чего начать
 
@@ -26,6 +26,8 @@ docker compose -f deploy/compose.yaml run --rm --no-deps client send /input/book
 docker compose -f deploy/compose.yaml run --rm --no-deps client status /input/book.xlsx book1
 docker compose -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3 sheet1
 ```
+
+Для чтения в приложении хоста сохраните весь объект `data` квитанции. [Метод host.read](docs/host-read.md) выдаёт страницы наблюдений и отдельные записи или ячейки через тот же Unix-сокет. Операторские команды выше нужны только для проверки установки.
 
 Второй проект подключается через [host.yaml](deploy/host.yaml). Проверка `python3 -Bu ops/verify-docker.py` создаёт собственные временные проекты, воспроизводит оба режима и удаляет только эти испытательные установки. Подробности в [инструкции](docs/docker.md).
 

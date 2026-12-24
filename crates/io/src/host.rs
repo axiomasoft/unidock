@@ -1,6 +1,7 @@
+pub mod read;
 use crate::{Files, Worker, policy_client::Policy};
 use anyhow::{Context, Result, ensure};
-use fasynthes_core::{Catalog, PolicyGate, ingest};
+use fasynthes_core::{Catalog, HostReader, PolicyGate, ingest};
 use fasynthes_model::*;
 use serde_json::{Value, json};
 use std::{
@@ -102,7 +103,7 @@ impl Read for Body<'_> {
 pub async fn serve(
     mut s: UnixStream,
     uid: u32,
-    db: &mut impl Catalog,
+    db: &mut (impl Catalog + HostReader),
     gate: &Policy,
     store: &Files,
     worker: &Worker,
@@ -110,8 +111,16 @@ pub async fn serve(
     peer(&s, uid)?;
     let _stop = deadline_guard(&s)?;
     let deadline = Instant::now() + Duration::from_secs(30);
+    let incoming = frame(&mut s, 1)?;
     let h = hello();
-    ensure!(frame(&mut s, 1)? == serde_json::to_vec(&h)?, "BadSchema");
+    let reading = incoming != serde_json::to_vec(&h)?;
+    let h = if reading {
+        let read = read::hello();
+        ensure!(incoming == serde_json::to_vec(&read)?, "BadSchema");
+        read
+    } else {
+        h
+    };
     let (epoch, _) = gate.barrier()?;
     control(
         &mut s,
@@ -122,8 +131,12 @@ pub async fn serve(
     let mut reply_guard = None;
     let result: Result<Value> = async {
         // Deserialize directly into closed structs so duplicate keys cannot collapse.
+        let raw = frame(&mut s, 1)?;
+        if reading {
+            return read::serve(&raw, &mut request_id, db, gate, &mut reply_guard).await;
+        }
         let req: Envelope<HostCommand> =
-            serde_json::from_slice(&frame(&mut s, 1)?).map_err(|_| anyhow::anyhow!("BadSchema"))?;
+            serde_json::from_slice(&raw).map_err(|_| anyhow::anyhow!("BadSchema"))?;
         ensure!(req.v == 1 && id(&req.id), "BadSchema");
         request_id = req.id;
         let c = req.payload;
@@ -187,6 +200,9 @@ pub async fn serve(
     };
     if let Some(reason) = response["error"].as_str() {
         eprintln!("ingress refused reason={reason}");
+    }
+    if reading && response["status"] == "ok" {
+        return read::write(&mut s, response, reply_guard.as_ref().context("Denied")?);
     }
     control(&mut s, 4, &response).context("response")
 }

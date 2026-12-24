@@ -7,6 +7,7 @@ use sqlx::{
     query, query_scalar,
 };
 use std::path::Path;
+mod host_read;
 mod host_refs;
 pub mod queue;
 pub mod revocation;

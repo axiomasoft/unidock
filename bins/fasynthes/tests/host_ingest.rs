@@ -275,3 +275,144 @@ async fn scoped_denials_and_prefix_replay() -> Result<()> {
     );
     Ok(())
 }
+
+async fn host_read(l: &Lab, r: &Accepted, query: Value) -> Result<Value> {
+    use fasynthes_pg::{Ingress, connect};
+    let mut db = Ingress {
+        source: "lab".into(),
+        cut: Cut::None,
+        coordinator: connect(&l.socket, &l.fs, "coordinator").await?,
+        ingress: connect(&l.socket, &l.fs, "ingress").await?,
+    };
+    let mut receipt = json!(r);
+    receipt["state"] = json!("accepted");
+    let req =
+        json!({"v":1,"id":"read","op":"host.read","payload":{"receipt":receipt,"query":query}});
+    let schema = serde_json::from_str(include_str!("../../../adapters/host/host-read.json"))?;
+    assert!(jsonschema::is_valid(&schema, &req));
+    let (a, mut b) = UnixStream::pair()?;
+    host::control(&mut b, 1, &host::read::hello())?;
+    host::control(&mut b, 1, &req)?;
+    host::serve(
+        a,
+        unsafe { libc::getuid() },
+        &mut db,
+        &l.gate,
+        &l.files,
+        &l.worker,
+    )
+    .await?;
+    let _hello = host::frame(&mut b, 4)?;
+    let result = serde_json::from_slice(&host::frame(&mut b, 4)?)?;
+    assert!(jsonschema::is_valid(&schema, &result));
+    Ok(result)
+}
+
+#[tokio::test]
+async fn read_receipts_and_partial_inventory() -> Result<()> {
+    let mut l = Lab::new(false).await?;
+    let r = l.accept(false).await?;
+    let start = json!({"page":{"limit":5}});
+    assert_eq!(
+        host_read(&l, &r, start.clone()).await?["data"],
+        json!({"state":"pending"})
+    );
+    let a = l.build(false, true).await?;
+    let mut other = command(false);
+    other.delivery_key = "another".into();
+    let r2: Accepted =
+        serde_json::from_value(l.deliver(&other, Cut::None, false).await?["data"].clone())?;
+    assert_eq!(r.rev, r2.rev);
+    assert_ne!(r.request_sha, r2.request_sha);
+    let first = host_read(&l, &r2, start.clone()).await?;
+    assert_eq!(first["data"]["inventory"], "partial");
+    assert_eq!(first["data"]["reason"], "unknown_tail");
+    assert_eq!(first["data"]["expected"], Value::Null);
+    let next = json!({"page":{"limit":5,"after":first["data"]["next"]}});
+    assert_eq!(host_read(&l, &r, next.clone()).await?["error"], "Denied");
+    assert_eq!(
+        host_read(&l, &r2, next.clone()).await?["data"]["snap"],
+        a.snap
+    );
+    let point = json!({"address":a});
+    assert_eq!(
+        host_read(&l, &r, point.clone()).await?["data"]["item"]["value"]["cache"]["lexeme"],
+        "600"
+    );
+    std::fs::write(l.gate.0.join("restricted"), "row3\n")?;
+    for q in [start, next, point] {
+        assert_eq!(host_read(&l, &r2, q).await?["error"], "Denied");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_pins_snapshot_and_honors_dispute() -> Result<()> {
+    let mut l = Lab::new(false).await?;
+    let r = l.accept(false).await?;
+    let a = l.build(false, false).await?;
+    let start = json!({"page":{"limit":1}});
+    let first = host_read(&l, &r, start.clone()).await?;
+    let next = json!({"page":{"limit":1,"after":first["data"]["next"]}});
+    let point = json!({"address":a});
+    let old_page = host_read(&l, &r, next.clone()).await?;
+    let old_cell = host_read(&l, &r, point.clone()).await?;
+    assert_eq!(old_page["data"]["snap"], a.snap);
+    assert_eq!(old_cell["data"]["snap"], a.snap);
+    sqlx::query("INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory)
+        SELECT 'replacement',rev,reader,sha256('replacement'),'building','unknown' FROM snapshot WHERE snap=$1")
+        .bind(&a.snap).execute(&mut l.db).await?;
+    sqlx::raw_sql(
+        "INSERT INTO part(snap,part,ordinal,locator,acl,state,reason,blocks,proof)
+        VALUES('replacement','other',0,'{}','acl','gap','synthetic',0,sha256('gap'));
+        SELECT seal(1,'replacement',sha256('replacement'),sha256('inv'),1)",
+    )
+    .execute(&mut l.db)
+    .await?;
+    sqlx::query("SELECT promote(1,$1,'replacement',$2)")
+        .bind(&r.rev)
+        .bind(&a.snap)
+        .execute(&mut l.db)
+        .await?;
+    let current = host_read(&l, &r, start.clone()).await?;
+    assert_eq!(current["data"]["snap"], "replacement");
+    assert_eq!(current["data"]["part"]["reason"], "synthetic");
+    assert_eq!(current["data"]["items"], json!([]));
+    assert_eq!(current["data"]["next"], Value::Null);
+    assert_eq!(host_read(&l, &r, next.clone()).await?, old_page);
+    assert_eq!(host_read(&l, &r, point.clone()).await?, old_cell);
+    sqlx::query("SELECT report_issue(1,'issue','operator','cmd',$1,'*','reader',sha256('report'))")
+        .bind(&a.snap)
+        .execute(&mut l.db)
+        .await?;
+    for q in [next, point] {
+        assert_eq!(host_read(&l, &r, q).await?["error"], "Denied");
+    }
+    assert_eq!(host_read(&l, &r, start).await?, current);
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_interrupted_snapshot() -> Result<()> {
+    let mut l = Lab::new(false).await?;
+    let r = l.accept(false).await?;
+    let start = json!({"page":{"limit":1}});
+    sqlx::query(
+        "INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory)
+        SELECT 'interrupted',$1,spec,sha256('interrupted'),'building','unknown'
+        FROM handler WHERE kind='reader' AND status='enabled' LIMIT 1",
+    )
+    .bind(&r.rev)
+    .execute(&mut l.db)
+    .await?;
+    assert_eq!(
+        host_read(&l, &r, start.clone()).await?["data"],
+        json!({"state":"pending"})
+    );
+    fasynthes_pg::queue::interrupted(&mut l.db, &r.rev, "reader_failed").await?;
+    assert_eq!(
+        host_read(&l, &r, start).await?["data"],
+        json!({"state":"failed","reason":"reader_failed"})
+    );
+    Ok(())
+}

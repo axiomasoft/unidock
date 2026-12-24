@@ -1,0 +1,84 @@
+{
+  "protocol": "host-read/1",
+  "schema_sha256": "b763fbd893fa45a9c9bca8136a5d22a079f2fc115a5ceeaa37c7b9e0250708f3",
+  "bridge": {
+    "host": {
+      "pages": 6,
+      "records": 22,
+      "parts": 3
+    },
+    "local": {
+      "pages": 3,
+      "records": 22,
+      "parts": 3
+    },
+    "stream_bytes": 1100000
+  },
+  "control_commit": "78523c3",
+  "control_sha256": "8efb72c44b34a7ed34543360b152136a7edf1486213e350e46aeb2e8e974b60c",
+  "current_sha256": "39b2701629c9700f80533503a383d2cc875af5cd7b98caf36bed447197b8d356",
+  "control_images": [
+    "sha256:07f57410f06142e7305cc071ebd013f4dad5bf3cbf34eb3c8adbddc9aa640543",
+    "sha256:b79e764814376f96860e10feb8c662693d5a1bf0ea920aa68c09bdea6bb8006b"
+  ],
+  "current_images": [
+    "sha256:7b7114722d8f1a144db79e5abc8f04ea70ae31947a860818a3cb90c8d24cca3c",
+    "sha256:b79e764814376f96860e10feb8c662693d5a1bf0ea920aa68c09bdea6bb8006b"
+  ],
+  "regression": {
+    "protocol": "native-regression/2",
+    "inventory_sha256": "59f80aad7dbfa961a59766901fef82192050223c30c802e9bfcd971b9101ad95",
+    "tools_sha256": "fc63bd88c87619b36b4aa383b0d345f1c1c6ef89b7a7cec5f91320f917be1da0",
+    "observations_sha256": "43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223",
+    "per_file_sha256": "93a2834b7158f90cbc7cb64d38abc52d3a0d9e3be94584004ab41e8ada50a746",
+    "biff_sha256": "4e51aaf235e2a3c951b78c776766db381f00b6623db92bf170aa637ce63ea0bf",
+    "passes_per_build": 2,
+    "totals": {
+      "accepted": 51,
+      "all_parts_read": 26,
+      "archive_checked": 5,
+      "archive_denied": 3,
+      "archive_partial": 1,
+      "archive_read": 4,
+      "confirmations": 0,
+      "correct": 65190,
+      "empty": 6,
+      "estimate_correct": 0,
+      "estimate_fields": 5647,
+      "estimate_missing": 5647,
+      "estimate_rows": 1343,
+      "estimates": 33,
+      "failed": 0,
+      "false_confirmations": 0,
+      "fields": 65190,
+      "gaps": 68,
+      "gzip_bytes": 24826145,
+      "inputs": 71,
+      "labeled": 32,
+      "missing": 0,
+      "original_bytes": 5319958,
+      "parts": 173,
+      "raw_bytes": 28016853,
+      "read": 99,
+      "refused": 20,
+      "sealed": 51,
+      "unknown": 13,
+      "usd8": 0,
+      "verified": 71,
+      "wrong": 0
+    },
+    "xlsx": {
+      "fields": 796,
+      "correct": 796,
+      "wrong": 0,
+      "missing": 0
+    },
+    "biff": {
+      "fields": 64394,
+      "correct": 64394,
+      "wrong": 0,
+      "missing": 0,
+      "blank": 61229
+    }
+  }
+}

@@ -149,6 +149,13 @@ def transition(tag):
     run("up", "-d", "--wait", target=upgrade)
     opens = json.loads(app("ready", target=upgrade))["opens"]
     check_cell(json.dumps(old["address"]), target=upgrade)
+    # Use the original D18 receipt and address from the previous release.
+    request = dict(v=1, id="upgrade", op="host.read",
+                   payload=dict(receipt=receipt, query=dict(address=old["address"])))
+    wire = compose(upgrade, "run", "--rm", "-T", "--no-deps", "client", "host-read",
+                   input=json.dumps(request), text=True, capture_output=True, timeout=45)
+    point = json.loads(wire.stdout)["data"]["item"]
+    assert point["address"] == old["address"] and point["value"]["cache"]["lexeme"] == "600"
     current = json.loads(app("library", "local", "analyze", "after", plan, target=upgrade))["run"]
     stored = json.loads(app("library", "local", "outcome", current, target=upgrade))
     assert stored["windows"][0]["outcomes"][0]["proposal"]["decimal"] == "600"

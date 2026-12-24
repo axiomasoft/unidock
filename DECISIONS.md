@@ -52,6 +52,7 @@
 | Область | Действующая основа |
 |---|---|
 | Вход от хоста | [Сообщения](adapters/host) и [порядок обмена D18](plan/contracts/p032/handoff.md). Старый ingest v1 из проекта P03 не использовать для Agelto |
+| Выдача хосту | [host-read/1](adapters/host/host-read.json) и [порядок чтения](docs/host-read.md) по D04 и D18. Отдельное приветствие на том же мосту. Действующие схемы приёма, статуса и адреса v1 сохранены |
 | Содержимое и обработчики | [Перечень поставляемых схем и их SHA](schemas/SHA256SUMS), [реестр операций](plan/contracts/p031/registry.md). Для [локального анализа 06](docs/search.md) добавлена [local-answer/1](schemas/v1/local-answer.json) отдельно от 18 схем P04. Для новой операции сверять настоящий обмен с JSON Schema |
 | Установка БД | [Каталог миграций с SHA-256](migrations/pg19/SHA256SUMS), [установщик](migrations/install) и [запросы A8](crates/pg/sql/statements.sql). В учебной реализации сохраняется причина пропуска, поколение head определяется под блокировкой, роли разделены. SQL в plan служит для воспроизведения опытов |
 | Доставка | [Событие v2](schemas/v2/event.json), [ACK v1](schemas/v1/ack.json), [транзакция получателя](adapters/consumer/inbox.sql). Для новых публикаций использовать v2 |

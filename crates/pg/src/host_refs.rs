@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 use fasynthes_core::{Catalog, Permit};
 use sqlx::postgres::PgRow;
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -38,6 +39,22 @@ fn classify(e: sqlx::Error) -> anyhow::Error {
         }
     }
     e.into()
+}
+impl fasynthes_core::HostReader for Ingress {
+    async fn read_binding(&mut self, r: &ReadReceipt) -> Result<HostCommand> {
+        let (_, command, _) =
+            lookup(&mut self.coordinator, &r.rev, Some((&self.source, r))).await?;
+        Ok(command)
+    }
+    async fn host_read(
+        &mut self,
+        p: &Permit,
+        c: &HostCommand,
+        request: &HostRead,
+    ) -> Result<Value> {
+        ensure!(p.source == self.source, "Denied");
+        crate::host_read::read(&mut self.coordinator, p, c, request).await
+    }
 }
 impl Catalog for Ingress {
     async fn release_staged(&mut self, token: &str) -> Result<()> {
@@ -162,9 +179,18 @@ pub async fn resolve(
 }
 
 pub async fn binding(db: &mut PgConnection, rev: &str) -> Result<(String, HostCommand, Accepted)> {
-    use anyhow::Context;
+    lookup(db, rev, None).await
+}
+async fn lookup(
+    db: &mut PgConnection,
+    rev: &str,
+    key: Option<(&str, &ReadReceipt)>,
+) -> Result<(String, HostCommand, Accepted)> {
     let row = query(include_str!("../sql/binding.sql"))
         .bind(rev)
+        .bind(key.map(|(source, _)| source))
+        .bind(key.map(|(_, r)| &r.doc))
+        .bind(key.map(|(_, r)| hex::decode(&r.request_sha)).transpose()?)
         .fetch_optional(db)
         .await?
         .context("Denied")?;
