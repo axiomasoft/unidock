@@ -1,0 +1,60 @@
+{
+  "automatic_confirmation": false,
+  "control_sha": "d2da1434d3f58a487870b5df5ca502e7bb19941f3cd1fe56c516e4961ee4d0ea",
+  "corpus": "361e940ff194264d99412def569c275718ff1994f89fded2d6a9e2decbf67df7",
+  "exp2_peak_kib": 60828,
+  "labels_sha": "6da336d291e327b306294311dd2e8074cfd8d6f8217e0855845a3fbe3c495aeb",
+  "mixed_matches": 18,
+  "old_exp2_peak_kib": 28672,
+  "orientation": {
+    "count": 30,
+    "joint": 30,
+    "max": 0.9833333333333485,
+    "over1": 0
+  },
+  "performance": {
+    "calls": 227,
+    "failed": 0,
+    "ms": 212719,
+    "peak_kib": 145280
+  },
+  "production": false,
+  "regression": {
+    "gaps": 35,
+    "pages": 35,
+    "render": 35
+  },
+  "report_sha": "0e332872f0e27f0b5321bdd458dfbb1f287293003fdcb3b8a9d58298bedea458",
+  "restarts": 2,
+  "scorer_sha": "dd424eaa1f60ebdb8e3143407da4675d4976a2f8238b37e7e7e5cec77fb5c23a",
+  "slots": {
+    "paddle": {
+      "address": 5,
+      "comma": 8,
+      "exact": 7,
+      "joint": 5,
+      "miss": 0,
+      "ms": 1930
+    },
+    "tesseract": {
+      "address": 6,
+      "comma": 9,
+      "exact": 4,
+      "joint": 4,
+      "miss": 0,
+      "ms": 622
+    }
+  },
+  "tesseract": {
+    "lineage": "tesseract-lstm",
+    "profile": "best",
+    "psm": 6,
+    "revision": "e12c65a915945e4c28e237a9b52bc4a8f39a0cec",
+    "sha256": {
+      "eng": "8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba",
+      "rus": "b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6"
+    },
+    "tsv_sha256": "59d079bb75d8b3d7c839a3564580cb559e362c93a9d70f234e421c0c3e767e04"
+  },
+  "trial": true
+}

@@ -119,6 +119,7 @@ def main():
     report = {
         "affinity": sorted(os.sched_getaffinity(0)),
         "binary": worker.BINARY,
+        "tesseract": worker.ACTIVE.manifest(),
         "model": next(
             line.split(":", 1)[1].strip()
             for line in Path("/proc/cpuinfo").read_text().splitlines()

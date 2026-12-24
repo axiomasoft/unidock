@@ -1,5 +1,7 @@
 # The release context is assembled separately by ops/build.sh.
 corpus/
+datasets/
+models/
 **/target/
 .git/
 .checkpoints/

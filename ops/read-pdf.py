@@ -15,7 +15,7 @@ sys.path.insert(0, str(corpus.ROOT / "ops/pdf"))
 from layers import observe, recognize
 from recovery import manifest, setup
 from storage import Session, observations, ocr_packets, record
-from worker import WORK, encode, inventory, probe, require, sha
+from worker import ACTIVE, WORK, encode, inventory, probe, require, sha
 
 
 def read(path, ref, dpi):
@@ -71,6 +71,7 @@ def read(path, ref, dpi):
         s.call("seal", partial=bool(info["gaps"]))
         result = {
             "confirmed": False,
+            "tesseract": ACTIVE.manifest(),
             "review": sorted(set(reasons)),
             "pages": info["pages"],
         }

@@ -28,8 +28,10 @@ if [[ ${1:-} == --fetch ]]; then
         echo "$sha  $file" | sha256sum -c -
         dpkg-deb -x "$file" tess
     done < "$engine/tesseract.lock"
+    python3 -B "$root/ops/pdf/tess_profile.py" --fetch
 else
     [[ $# == 0 ]]
+    python3 -B "$root/ops/pdf/tess_profile.py"
 fi
 sha256sum --quiet -c "$engine/upstream.lock"
 sha256sum --quiet -c "$engine/control.lock"

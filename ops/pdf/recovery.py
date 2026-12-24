@@ -9,6 +9,7 @@ from pathlib import Path
 from fixtures import book
 from layers import bounds, compare, independent, observe, overlap, recognize
 from storage import Session, observations, ocr_packets
+from tess_profile import ACTIVE
 from worker import (
     BINARY,
     ENGINE,
@@ -28,6 +29,7 @@ def manifest(profile):
         "trial": True,
         "production": False,
         "profile": profile,
+        "tesseract": ACTIVE.manifest(),
         "binary": BINARY,
         "transport": sha((WORK.parent / "debug/examples/pdf").read_bytes()),
         "frame": sha((ENGINE / "frame.schema.json").read_bytes()),

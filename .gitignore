@@ -19,6 +19,9 @@ target/
 /build/
 /dist/
 /artifacts/
+# Закрытые наборы и веса при локальном подключении хранилища.
+/datasets/
+/models/
 *.profraw
 *.profdata
 *.log

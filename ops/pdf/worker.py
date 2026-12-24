@@ -11,13 +11,12 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 from PIL import Image
+from tess_profile import ACTIVE, TESS
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/e05"
 BIN = WORK / "build/debug/fs-darkline"
 ENGINE = ROOT / "engines/darkline"
-TESS = WORK / "tess/usr"
-MODELS = TESS / "share/tesseract-ocr/5/tessdata"
 FRAME = Draft202012Validator(json.loads((ENGINE / "frame.schema.json").read_text()))
 STATS = []
 LIMIT = 16 << 20
@@ -59,7 +58,7 @@ def unframe(raw):
     return meta["result"], body
 
 
-def run(op, cmd, path=None, data=b"", models=True):
+def run(op, cmd, path=None, data=b"", models=True, *, tess_lang=None):
     # No /home, PG sockets, host environment, writable mounts or network.
     args = [
         "bwrap",
@@ -120,9 +119,7 @@ def run(op, cmd, path=None, data=b"", models=True):
                 "--ro-bind",
                 TESS / "bin/tesseract",
                 "/tesseract",
-                "--ro-bind",
-                MODELS,
-                "/lang",
+                *ACTIVE.mounts(tess_lang),
                 "--ro-bind",
                 TESS / "lib/x86_64-linux-gnu",
                 "/libtess",
@@ -302,10 +299,11 @@ def tesseract(im, dpi, lang="rus"):
             "--dpi",
             str(dpi),
             "--psm",
-            "6",
+            str(ACTIVE.psm),
             "tsv",
         ],
         data=buf.getvalue(),
+        tess_lang=lang,
     )
     rows = []
     for line in raw.decode().splitlines():
@@ -336,6 +334,7 @@ RU_READY = False
 def probe():
     global RU_READY
     RU_READY = False
+    ACTIVE.check()
     nonce = os.urandom(16).hex()
     hello, _ = dl(None, "hello", nonce)
     require(

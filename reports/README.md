@@ -10,6 +10,7 @@
 | 05 | [Сводка](05/pdf.csv), [опыт E05](05/pdf-e05.json), [ресурсы](05/pdf-resources.json) | `python3 -B ops/check-pdf.py` |
 | 06 | [Опись E07](06/inventory.csv), [протокол](06/protocol.txt) | `python3 -B ops/check-search.py` |
 | 07 | [Регрессия 0.7.0](07/corpus.csv), [синтетическая матрица](07/matrix.md), [показатели по классам](07/summary.json) | [Приёмка](../docs/integration.md) и `./ops/verify-eval.sh` |
+| 08 · подготовка | [Tesseract best до обучения](08/tesseract-best.json) | [Сравнение с E05](../docs/pdf.md#сравнение-на-прежних-примерах), `python3 -B ops/verify-tesseract.py` и `./ops/verify-pdf.sh` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)
