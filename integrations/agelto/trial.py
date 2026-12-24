@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from adapters.host.gsfx import compare, shadow
+from integrations.agelto.shadow import compare, shadow
 from benchmarks import batch
 from benchmarks.corpus import ROOT, check, prepare
 from benchmarks.corpus_run import PROJECT, app, output, memory

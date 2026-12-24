@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 import unittest
 
-from adapters.host.gsfx import compare, number, shadow
+from integrations.agelto.shadow import compare, number, shadow
 from tools.progress import report
 
 ROOT = "/Document[1]/Chapters[1]/Chapter[1]/Position[1]"
 ITOG = "Itog[1]/ItogRes[1]/Itog[1]/Itog"
-REPORT = Path(__file__).resolve().parents[1] / "reports" / "18"
+REPORT = Path(__file__).resolve().parents[2] / "reports" / "18"
 
 
 def item(*nodes):

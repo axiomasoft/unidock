@@ -91,11 +91,11 @@ for m in ocr prepared; do
 done
 python3 -Bm benchmarks.scan18 "$PDF1" "$PDF2" "$SCAN" "$BASE" "$REST" "$OUT"
 python3 -Bm experiments.scan_tables "$BASE" target/scan-table18 > "$OUT/tables.json"
-python3 -Bm benchmarks.agelto_gsfx "$FIRST" > "$OUT/agelto-d18.json"
-python3 -Bm benchmarks.agelto_gsfx "$OLD" --legacy --progress > "$OUT/gsfx17.json"
-python3 -Bm benchmarks.agelto_gsfx "$FIRST" --progress > "$OUT/gsfx18.json"
+python3 -Bm integrations.agelto.gsfx "$FIRST" > "$OUT/agelto-d18.json"
+python3 -Bm integrations.agelto.gsfx "$OLD" --legacy --progress > "$OUT/gsfx17.json"
+python3 -Bm integrations.agelto.gsfx "$FIRST" --progress > "$OUT/gsfx18.json"
 python3 -Bm benchmarks.package18 "$OLD" "$FIRST" "$REPLAY" "$LARGE" "$OUT"
-python3 -Bm unittest experiments.test_scan tests.test_progress tests.test_agelto_map
+python3 -Bm unittest experiments.test_scan tests.test_progress integrations.agelto.test_map
 '
 python3 -B ops/scratch.py run python3 -B tools/progress.py reports/18/{pool16,pool32,pdf-scan,pdf-rest,gsfx17,gsfx18}.json
 ```

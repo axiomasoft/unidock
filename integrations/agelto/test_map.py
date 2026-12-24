@@ -3,8 +3,8 @@ from decimal import Decimal
 import unittest
 import xml.etree.ElementTree as ET
 
-from benchmarks.agelto_gsfx import decimal, positions, quantity
-from benchmarks.agelto_map import group, references, SERVICES
+from integrations.agelto.gsfx import decimal, positions, quantity
+from integrations.agelto.map import group, references, SERVICES
 from experiments.mixed_lines import align, Line
 
 

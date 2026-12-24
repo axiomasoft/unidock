@@ -14,9 +14,9 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-from adapters.host.gsfx import METHOD, compare
+from integrations.agelto.shadow import METHOD, compare
 from benchmarks import batch
-from benchmarks.agelto_gsfx import children, decimal, positions
+from integrations.agelto.gsfx import children, decimal, positions
 from benchmarks.corpus import ARCHIVE, VERSION, check, documents, scan, unpack
 
 

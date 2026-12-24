@@ -6,17 +6,17 @@ import re
 import sys
 import zipfile
 
-from benchmarks.agelto_inventory import LOCAL, PINS, REPORT, ROOT, SERVICES, require, sha, verify
+from integrations.agelto.inventory import LOCAL, PINS, REPORT, ROOT, SERVICES, require, sha, verify
 
 FOCUS = {"GsfxXmlParser", "GsfxCoreReader", "PdfScanRotation", "PageBatchOcr", "PaddleOcrFallback",
          "PdfPageTextReader", "WindowRepairPlanner", "QuantityFormulaEvaluator", "RegionReplayPublication",
          "WorkbookCursor", "PartialPdfCheckpoint", "RegionPlanner", "RecoveryReconciler", "XlsxCheckpoints", "DocumentIrBuilder"}
 PLANS = {
     # Current candidate and local evidence, never authority to switch.
-    "gsfx": ("split", "crates/readers/src/office/gsfx.rs", "benchmarks/agelto_gsfx.py"),
+    "gsfx": ("split", "crates/readers/src/office/gsfx.rs", "integrations/agelto/gsfx.py"),
     "workbook": ("split", "crates/readers/src/xlsx", "benchmarks/readers.py"),
     "ocr": ("pending", None, "benchmarks/measure_pdf.py"),
-    "mixed": ("split", "experiments/mixed_lines.py", "tests/test_agelto_map.py"),
+    "mixed": ("split", "experiments/mixed_lines.py", "integrations/agelto/test_map.py"),
     "prepare": ("split", "adapters/host/host-ingest.json", "tests/verify_xls_zip.py"),
     "ir": ("adapt", "adapters/host/host-read.json", "tests/verify_host_read.py"),
     "host": ("retain", None, None),

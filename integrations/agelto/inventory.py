@@ -10,7 +10,7 @@ import zipfile
 
 from ops.scratch import Scratch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PINS = ("dba6a354533b63766a97fab69075a7ae13f227ea",
         "c53d184c42328c2a0548008759ef99ba872770f5",
         "f732da0756869edbff41fe5c4ba369191d8bbe3f")

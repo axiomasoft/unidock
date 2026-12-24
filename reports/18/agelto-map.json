@@ -309,7 +309,7 @@
       "action": "split",
       "candidate": "crates/readers/src/office/gsfx.rs",
       "equivalence": "unverified",
-      "evidence": "benchmarks/agelto_gsfx.py",
+      "evidence": "integrations/agelto/gsfx.py",
       "rollback": "legacy-only"
     },
     "host": {
@@ -330,7 +330,7 @@
       "action": "split",
       "candidate": "experiments/mixed_lines.py",
       "equivalence": "unverified",
-      "evidence": "tests/test_agelto_map.py",
+      "evidence": "integrations/agelto/test_map.py",
       "rollback": "legacy-only"
     },
     "ocr": {
