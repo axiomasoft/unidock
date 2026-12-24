@@ -6,7 +6,7 @@ use crate::search::Library;
 use anyhow::Context;
 use fasynthes_core::local::*;
 use std::collections::BTreeMap;
-mod pixels;
+pub(crate) mod pixels;
 pub use pixels::PixelGrant;
 const SCHEMA: &str = include_str!("../../../../schemas/v1/local-answer.json");
 

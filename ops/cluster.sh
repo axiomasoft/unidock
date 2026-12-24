@@ -18,10 +18,17 @@ cleanup() {
   rmdir "$FS_SOCKET" "$root/full" "$root"
 }
 trap cleanup EXIT
+archive=()
+if [[ ${1:-} == --pitr ]]; then
+  shift
+  archive=(-c archive_mode=on -c 'archive_command=test ! -f /tmp/wal/%f && cp %p /tmp/wal/%f')
+fi
 cid=$(docker run --pull=never --rm -d --network none --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$root/passwd,dst=/etc/passwd,readonly" --mount "type=bind,src=$FS_SOCKET,dst=/ipc" --entrypoint sh postgres:19.0-trixie -ec '
   initdb -D /tmp/p04 -U postgres -A trust --encoding=UTF8 --locale=C >/dev/null
-  exec postgres -D /tmp/p04 -k /ipc -c listen_addresses= -c unix_socket_permissions=0700 -c log_min_error_statement=panic')
+  mkdir /tmp/wal
+  exec postgres -D /tmp/p04 -k /ipc -c listen_addresses= -c unix_socket_permissions=0700 -c log_min_error_statement=panic "$@"' -- "${archive[@]}")
+if (( ${#archive[@]} )); then export FS_PITR_CID="$cid"; fi
 psql_lab() { docker exec -i "$cid" psql -X -q -v ON_ERROR_STOP=1 -h /ipc -U postgres "$@"; }
 for i in {1..100}; do
   if psql_lab -d postgres -c 'SELECT 1' >/dev/null 2>&1; then break; fi

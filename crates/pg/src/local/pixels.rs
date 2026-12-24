@@ -30,7 +30,7 @@ fn rectangle(selector: &Value) -> Result<[i64; 4]> {
     Ok([x, y, r, b])
 }
 
-pub(super) fn observe(input: &Input, grants: &[PixelGrant], bytes: &[u8]) -> Result<Value> {
+pub(crate) fn observe(input: &Input, grants: &[PixelGrant], bytes: &[u8]) -> Result<Value> {
     let a = &input.address;
     let [l, t, r, b] = rectangle(&a.selector)?;
     let crop = input.crop.context("Denied")?;

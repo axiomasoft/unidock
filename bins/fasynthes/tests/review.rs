@@ -427,6 +427,31 @@ async fn layered_correction() -> Result<()> {
             .eligible(&mut l.db, &note, "general", "ocr", &g2)
             .await?
     );
+    let recovered = actor!(l, "human")
+        .pixel_example(&mut l.db, &digit, "general", "ocr", &g)
+        .await?;
+    assert_eq!(recovered["proposal"], "0,8");
+    assert_eq!(recovered["pixels"]["tile_sha"], hash(hex::decode(DIGIT)?));
+    assert_eq!(
+        recovered["pixels"]["pixels_sha"],
+        hash(hex::decode(recovered["pixels"]["rgb"].as_str().unwrap())?)
+    );
+    assert_eq!(
+        recovered["observation"]["inputs"]["p317"]["address"]["snap"],
+        s
+    );
+    assert_eq!(
+        actor!(l, "human")
+            .pixel_example(&mut l.db, &note, "lab", "ocr", &g2)
+            .await?["proposal"],
+        hex::encode(&proof)
+    );
+    assert!(
+        actor!(l, "human")
+            .pixel_example(&mut l.db, &digit, "general", "other", &g)
+            .await
+            .is_err()
+    );
     assert_eq!(l.count("SELECT count(*) FROM head").await?, 1);
     std::fs::write(l.gate.0.join("restricted"), "p492-poppler\n")?;
     assert!(library!(l).outcome(&mut l.db, &total, &g2).await.is_err());
@@ -445,6 +470,22 @@ async fn layered_correction() -> Result<()> {
         library!(l).outcome(&mut l.db, &corrected, &g2).await?,
         checked
     );
+    assert!(
+        actor!(l, "human")
+            .pixel_example(&mut l.db, &note, "lab", "ocr", &g2)
+            .await
+            .is_err()
+    );
+    // Checkpoint for the isolated PITR drill. Never run on a client database.
+    if std::env::var_os("FS_PITR_CID").is_some() {
+        let dir = std::path::PathBuf::from(std::env::var("FS_PITR_DIR")?);
+        let file = std::fs::read_dir(&l.files.root)?.next().unwrap()?;
+        std::fs::copy(file.path(), dir.join("original"))?;
+        std::fs::write(dir.join("pair"), format!("{} {}", l.fs, l.sink))?;
+        query("SELECT pg_create_restore_point('before_denial')")
+            .execute(&mut admin)
+            .await?;
+    }
     query("INSERT INTO training_revocation VALUES('g','owner',sha256('stop'))")
         .execute(&mut admin)
         .await?;
@@ -452,6 +493,12 @@ async fn layered_correction() -> Result<()> {
         !actor!(l, "human")
             .eligible(&mut l.db, &digit, "general", "ocr", &g)
             .await?
+    );
+    assert!(
+        actor!(l, "human")
+            .pixel_example(&mut l.db, &digit, "general", "ocr", &g)
+            .await
+            .is_err()
     );
     std::fs::write(l.gate.0.join("restricted"), "")?;
     decide(&mut l, one, &new, None, "withdrawn", &g2).await?;

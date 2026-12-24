@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "study": "synthetic-08/2",
+  "independent": false,
+  "release": false,
+  "seed": 20261224,
+  "train": {"tesseract":{"START_MODEL":"rus","MODEL_NAME":"numbers","learning_rate":0.0001,"iterations":160,"psm":7},"keras":{"epochs":24,"batches":12,"input":[32,112,1]}},
+  "probe": {"classes":["noise","blur","clean"],"held_fonts":["noto","gentium"],"locations":"one numeric line per page","geometry":"renderer textbbox","miss":"gap even if ambiguous","min_iou":0.5,"decision":[0.2,0.8],"holdout":48,"automatic_confirmation":false},
+  "spend_usd8":0,
+  "admission":"tools/eval/protocol.json"
+}

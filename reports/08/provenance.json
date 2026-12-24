@@ -1,0 +1,55 @@
+{
+  "blocked_after_restart": [
+    "integer",
+    "keras",
+    "litert",
+    "numbers"
+  ],
+  "families": {
+    "probe": 2,
+    "train": 3,
+    "validation": 1
+  },
+  "impact": [
+    {
+      "affected_prior": "dc9a6c1a157524af1a8ba18d413146276794fe3ea37a407c3b9ee9d6d39b1be1",
+      "dataset": "0f8852c130ddacea97c844de752d3e0ccbe3c6f9be7f9892fc70c73a0a4a3ad0",
+      "issue": "b4ebb51d19ed22ea122fb3e6b5cb5d02cefbb8bd9c52a009291aa1fd22f3d101",
+      "run": "3e20fd53c95e0c2d01a5e0bf4233333fd7a1a6551de943baa10dc16605623054",
+      "scope": "tesseract-numbers",
+      "splits": {
+        "train": 288,
+        "validation": 24
+      },
+      "versions": {
+        "integer": "e505fd08f64f7e41002ca0f488ab33d6c62727767e3efe30900dbed06aadda8d",
+        "numbers": "5b05bd7754b4e30769607d018f71af6a3321ade3479b27ab97032fdc4e4f5aee"
+      }
+    },
+    {
+      "affected_prior": null,
+      "dataset": "d0b633a53afa9c728f3bcfca588ccb7421a3e00f25b101cca00b40aa902b7347",
+      "issue": "b4ebb51d19ed22ea122fb3e6b5cb5d02cefbb8bd9c52a009291aa1fd22f3d101",
+      "run": "5091ee73577d606d3a934310ea03d04a490f618161c2d6977a678c885ef44fd8",
+      "scope": "keras-comma",
+      "splits": {
+        "train": 288,
+        "validation": 24
+      },
+      "versions": {
+        "keras": "48f6736da9547eb80b51b0f09fdfcb18d11cec132c73944ff2d3ab60ed74658c",
+        "litert": "1a5081ae85ea6684a1097a17c2ff669dccab72479b2c7c1029d0317e5a9cbf65"
+      }
+    }
+  ],
+  "retained_subject_examples": 1,
+  "retained_technical_examples": 311,
+  "still_available": [
+    "best",
+    "best-eng",
+    "detect",
+    "e05",
+    "e05-eng",
+    "recognize"
+  ]
+}

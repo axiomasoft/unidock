@@ -362,3 +362,84 @@ impl Review<'_> {
         Ok(())
     }
 }
+
+#[cfg(feature = "lab")]
+impl Review<'_> {
+    /// Recover only a verified pixel target for a trusted local selector.
+    /// No background export. The caller must also hold the live external grant
+    /// through use. The original observation may refer to a superseded layer.
+    pub async fn pixel_example(
+        &self,
+        db: &mut PgConnection,
+        issue: &str,
+        purpose: &str,
+        processor: &str,
+        grants: &[PixelGrant],
+    ) -> Result<Value> {
+        use fasynthes_core::local::Input;
+        ensure!(
+            self.eligible(db, issue, purpose, processor, grants).await?,
+            "training denied"
+        );
+        let section = self.authorize(db, &[issue.to_owned()]).await?;
+        let mut tx = db.begin().await?;
+        let p = self.library.permit;
+        query("SELECT 1 FROM gate WHERE ready AND epoch=$1 AND watermark=$2 FOR SHARE")
+            .bind(p.epoch)
+            .bind(&p.watermark)
+            .fetch_one(&mut *tx)
+            .await?;
+        ensure!(
+            self.basis(&mut tx, issue, grants, &[], &section).await?,
+            "basis"
+        );
+        let row = query(
+            "SELECT a.item::text,a.observation,a.proposal,encode(a.method,'hex'),
+              b.body, f.kind, d.actor::text, encode(d.proof,'hex'),f.reporter::text
+            FROM amendment a JOIN finding f USING(issue)
+            JOIN review_action d ON d.issue=a.issue AND d.action='fixed'
+            JOIN input i ON (i.job,i.item)=(a.job,a.item)
+            JOIN anchor u ON (u.snap,u.ref)=(i.snap,i.ref)
+            JOIN block b ON (b.snap,b.part,b.n)=(u.snap,u.part,u.n)
+            JOIN snapshot s ON s.snap=i.snap JOIN revision r USING(rev)
+            WHERE a.issue=$1 AND i.role='target' AND b.codec='png1'
+              AND s.state='sealed' AND u.locator=b.bounds AND f.kind IN ('ocr','consumer')
+              AND (a.observation->'inputs'->a.item->>'original_sha')=encode(r.sha,'hex')
+              AND (a.observation->'inputs'->a.item->'address'->'selector')=u.locator",
+        )
+        .bind(issue)
+        .fetch_one(&mut *tx)
+        .await?;
+        let item: &str = row.get(0);
+        let observation: Value = row.get(1);
+        let input = &observation["inputs"][item];
+        let i = Input {
+            item: item.to_owned(),
+            address: serde_json::from_value(input["address"].clone())?,
+            crop: serde_json::from_value(input["value"]["crop"].clone())?,
+        };
+        let pixels = crate::local::pixels::observe(&i, grants, row.get(4))?;
+        for key in ["tile_sha", "pixels_sha", "crop"] {
+            ensure!(pixels[key] == input["value"][key], "crop mismatch");
+        }
+        let grant: Value = query_scalar(
+            "SELECT jsonb_build_object('id',grant_id,'expires',expires)
+          FROM eligible_amendment WHERE issue=$1 AND source=$2 AND purpose=$3 AND processor=$4
+          ORDER BY grant_id LIMIT 1",
+        )
+        .bind(issue)
+        .bind(&p.source)
+        .bind(purpose)
+        .bind(processor)
+        .fetch_one(&mut *tx)
+        .await?;
+        let value = json!({"v":1,"issue":issue,"source":p.source,"purpose":purpose,"processor":processor,
+            "grant":grant,"observation":observation,"item":item,"pixels":pixels,
+            "proposal":row.get::<Value,_>(2),"method":row.get::<&str,_>(3),"kind":row.get::<&str,_>(5),
+            "reviewer":row.get::<&str,_>(6),"review_sha":row.get::<&str,_>(7),"author":row.get::<&str,_>(8)});
+        p.check()?;
+        section.check()?;
+        tx.commit().await?;
+        Ok(value)
+    }
+}

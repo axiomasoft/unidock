@@ -1,0 +1,15 @@
+projects fs0340463df43375 fs0358d7bec8e74a
+same observations False
+all {'accepted': (14, 51), 'all_parts_read': (8, 25), 'correct': (613, 796), 'gaps': (33, 71), 'missing': (183, 0), 'original_bytes': (153116, 5319958), 'parts': (47, 173), 'read': (14, 98), 'refused': (57, 20), 'sealed': (14, 51), 'sender_us_1': (16661700, 17363600), 'sender_us_2': (15366400, 15711900), 'unknown': (41, 13)}
+bin {'sender_us_1': (216700, 219800), 'sender_us_2': (204300, 222800)}
+doc {'accepted': (0, 1), 'gaps': (0, 1), 'original_bytes': (0, 337920), 'parts': (0, 1), 'refused': (1, 0), 'sealed': (0, 1), 'sender_us_1': (225400, 232700), 'sender_us_2': (222900, 228700), 'unknown': (1, 0)}
+docx {'accepted': (0, 6), 'all_parts_read': (0, 4), 'gaps': (6, 13), 'original_bytes': (0, 104270), 'parts': (6, 40), 'read': (0, 27), 'refused': (6, 0), 'sealed': (0, 6), 'sender_us_1': (1283700, 1521400), 'sender_us_2': (1322800, 1358600), 'unknown': (2, 0)}
+gge {'accepted': (0, 1), 'all_parts_read': (0, 1), 'gaps': (2, 0), 'original_bytes': (0, 797), 'read': (0, 2), 'refused': (1, 0), 'sealed': (0, 1), 'sender_us_1': (255100, 236300), 'sender_us_2': (215300, 206700)}
+gsfx {'sender_us_1': (387700, 407300), 'sender_us_2': (374300, 363600)}
+jpg {'sender_us_1': (205300, 241200), 'sender_us_2': (234000, 231200)}
+pdf {'sender_us_1': (2925600, 3112500), 'sender_us_2': (2783700, 2978200)}
+rtf {'accepted': (0, 3), 'all_parts_read': (0, 3), 'gaps': (3, 0), 'original_bytes': (0, 155055), 'parts': (3, 4), 'read': (0, 4), 'refused': (3, 0), 'sealed': (0, 3), 'sender_us_1': (641200, 742700), 'sender_us_2': (613200, 686600), 'unknown': (1, 0)}
+txt {'accepted': (0, 2), 'all_parts_read': (0, 2), 'gaps': (2, 0), 'original_bytes': (0, 387), 'read': (0, 2), 'refused': (2, 0), 'sealed': (0, 2), 'sender_us_1': (447300, 456500), 'sender_us_2': (511400, 427300)}
+xls {'accepted': (0, 7), 'gaps': (0, 9), 'original_bytes': (0, 756736), 'parts': (0, 9), 'refused': (7, 0), 'sealed': (0, 7), 'sender_us_1': (1644300, 1778300), 'sender_us_2': (1525100, 1477900), 'unknown': (7, 0)}
+xlsx {'accepted': (14, 31), 'all_parts_read': (8, 15), 'correct': (613, 796), 'gaps': (7, 35), 'missing': (183, 0), 'original_bytes': (153116, 3964793), 'parts': (21, 102), 'read': (14, 63), 'refused': (17, 0), 'sealed': (14, 31), 'sender_us_1': (7799300, 7779300), 'sender_us_2': (6700900, 6857900), 'unknown': (17, 0)}
+zip {'sender_us_1': (630100, 635600), 'sender_us_2': (658500, 672400)}
