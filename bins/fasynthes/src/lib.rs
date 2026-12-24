@@ -1,3 +1,5 @@
+#[cfg(feature = "ocr-trial")]
+mod ocr;
 use anyhow::{Context, Result, ensure};
 use fasynthes_core::{OriginalStore, PolicyGate, Probe};
 use fasynthes_io::{Files, Worker, policy_client::Policy};
@@ -5,6 +7,17 @@ use fasynthes_model::*;
 use fasynthes_pg::{Cut, blocks::*};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+pub fn reader_spec(worker: &Worker) -> Result<Value> {
+    let descriptor = worker.ready()?;
+    #[cfg(feature = "ocr-trial")]
+    let descriptor = {
+        let mut profile = descriptor;
+        profile["ocr_layer_v1"] = json!(hash(ocr::METHOD));
+        profile
+    };
+    Ok(descriptor)
+}
+
 pub struct Runtime<'a> {
     pub db: &'a mut PgConnection,
     pub worker: &'a Worker,
@@ -13,7 +26,7 @@ pub struct Runtime<'a> {
 }
 impl Runtime<'_> {
     pub async fn build(&mut self, c: &HostCommand, r: &Accepted, partial: bool) -> Result<String> {
-        let spec = self.worker.ready()?;
+        let spec = reader_spec(self.worker)?;
         let (snap, token) = start(self.db, c, r, &self.policy.require(c, "build")?, &spec).await?;
         let bytes = match self.files.open(&token, c) {
             Ok(bytes) => bytes,
@@ -45,7 +58,15 @@ impl Runtime<'_> {
         );
         let locators = catalog["sheets"].as_array().context("sheets")?;
         let epoch = self.policy.require(c, "plan")?.epoch;
-        plan(self.db, &snap, locators, epoch).await?;
+        #[cfg(feature = "ocr-trial")]
+        let layers = ocr::layers(catalog, locators);
+        #[cfg(feature = "ocr-trial")]
+        let mut pages = Vec::new();
+        #[cfg(feature = "ocr-trial")]
+        let planned = [locators.as_slice(), &layers].concat();
+        #[cfg(not(feature = "ocr-trial"))]
+        let planned = locators;
+        plan(self.db, &snap, planned.as_slice(), epoch).await?;
         let schema: Value = serde_json::from_str(include_str!("../../../schemas/v1/cell.json"))?;
         let validator = jsonschema::validator_for(&schema)?;
         let mut pending = None;
@@ -86,6 +107,11 @@ impl Runtime<'_> {
                         );
                         ensure!((1..=128).contains(&records(row).len()), "size");
                         for record in records(row) {
+                            #[cfg(feature = "ocr-trial")]
+                            if i < layers.len() {
+                                ensure!(record["page"] == i + 1 && pages.len() == i, "page");
+                                pages.push(record.clone());
+                            }
                             if record["segment"].is_number() {
                                 let pair = (&record["row"], &record["record"]);
                                 let expected = identity
@@ -178,6 +204,16 @@ impl Runtime<'_> {
             "End"
         );
         session.finish()?;
+        #[cfg(feature = "ocr-trial")]
+        let end = if layers.is_empty() {
+            end
+        } else {
+            ensure!(pages.len() == layers.len(), "pages");
+            self.derive(c, &snap, epoch, &bytes, &layers, &pages)
+                .await?;
+            json!({"structural_end":end,"count":planned.len(),"inventory":catalog["inventory"],
+                "derived":layers,"remaining_pages":locators.len()-layers.len()})
+        };
         let p = self.policy.require(c, "seal")?;
         ensure!(p.epoch == epoch, "Denied");
         seal(self.db, &snap, &r.rev, epoch, &end, partial).await?;

@@ -46,7 +46,7 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     setup.try_lock()?;
     let mut db = settings.connection("coordinator").await?;
     install::migrations(&mut db).await?;
-    let manifest = worker()?.ready().context("worker")?;
+    let manifest = fasynthes_fasynthes::reader_spec(&worker()?).context("worker")?;
     let current = barrier().context("policy")?;
     let fresh: bool = query_scalar("SELECT NOT EXISTS(SELECT FROM gate)")
         .fetch_one(&mut db)
@@ -122,7 +122,7 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
         .append(true)
         .open("/journal/opens")
         .context("journal")?;
-    let manifest = worker()?.ready().context("worker")?;
+    let manifest = fasynthes_fasynthes::reader_spec(&worker()?).context("worker")?;
     pg::ready(db, remote, &manifest).await?;
     Ok(space)
 }

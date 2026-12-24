@@ -32,4 +32,5 @@ fasynthes-process.workspace = true
 fasynthes-pg = { workspace = true, features = ["lab"] }
 
 [features]
+ocr-trial = []
 lab = ["fasynthes-pg/lab"]

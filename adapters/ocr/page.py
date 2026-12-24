@@ -55,7 +55,7 @@ def read(path, page, mode, preview=None):
         sample = thumb
     for angle in ANGLES:
         words = worker.tesseract(sample.rotate(-angle, expand=True), min(200, dpi) if prepared else 72,
-                                 psm=3 if prepared else 6)
+                                 psm=3 if prepared else 6, paragraphs=preview is not None)
         scores[angle] = score(words, prepared)
         if not angle:
             base = words
@@ -65,7 +65,7 @@ def read(path, page, mode, preview=None):
     if mode == "paddle":
         words, _ = worker.paddle(rotated)
     elif prepared or turn:
-        words = worker.tesseract(rotated, dpi, psm=3 if prepared else 6)
+        words = worker.tesseract(rotated, dpi, psm=3 if prepared else 6, paragraphs=preview is not None)
     else:
         words = base
     g = meta["geometry"]

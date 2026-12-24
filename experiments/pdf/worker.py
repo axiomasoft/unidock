@@ -291,7 +291,7 @@ def paddle(im, models=True, testing=False):
     return words, meta
 
 
-def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None):
+def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, paragraphs=False):
     require(bundle is not None or profile is ACTIVE, "profile requires pinned bundle")
     buf = io.BytesIO()
     im.convert("RGB").save(buf, format="PPM")
@@ -326,6 +326,7 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None):
                 "confidence": float(fields[10]),
                 "block": int(fields[2]),
                 "line": int(fields[4]),
+                **({"paragraph": int(fields[3])} if paragraphs else {}),
                 "quad": [
                     [u, v] for u, v in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
                 ],

@@ -69,7 +69,15 @@ pub fn run(key: &str) -> Result<Value> {
         }
         let data = &reply["data"];
         match data["state"].as_str() {
-            Some("pending") if after.is_null() && start.elapsed() < Duration::from_secs(120) => {
+            Some("pending")
+                if after.is_null()
+                    && start.elapsed()
+                        < Duration::from_secs(if cfg!(feature = "ocr-trial") {
+                            600
+                        } else {
+                            120
+                        }) =>
+            {
                 std::thread::sleep(Duration::from_millis(200));
             }
             Some("pending") => return Ok(json!({"stage":"read","error":"pending"})),
