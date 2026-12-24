@@ -10,7 +10,7 @@ from tools.learning.registry import Registry, Version
 from tools.learning.selection import Authority, partition
 from tools.learning.store import component, verified
 
-from .cells import STUDY, evaluate, tile
+from .cells import STUDY, components, evaluate, tile
 from .synthetic import PROCESSORS, png
 
 
@@ -18,7 +18,9 @@ def audit(summary):
     root = summary.resolve().parent
     report = json.loads(summary.read_bytes())
     require(
-        report["study"] == STUDY and report["synthetic"] and not report["release"],
+        report["study"] in (STUDY, "cells-18/1")
+        and report["synthetic"]
+        and not report["release"],
         "study",
     )
 
@@ -35,6 +37,14 @@ def audit(summary):
         journal,
         root / "originals",
     )
+    if report["study"] == STUDY:
+        require(
+            all(
+                row["target"]["population"] == report["population"]
+                for row in authority.records.values()
+            ),
+            "mixed populations",
+        )
     require(partition(authority.origins) == report["families"], "family split")
     require(len(journal.verify()) == len(authority.revoked()) == 2, "journal")
     models = {k: Version(**v) for k, v in report["versions"].items()}
@@ -114,6 +124,11 @@ def audit(summary):
             for m, values in trace["readings"].items()
         }
         require(report["results"][group]["readings"] == scores, "score")
+        if report["study"] == STUDY:
+            parts = {
+                m: components(rows, values) for m, values in trace["readings"].items()
+            }
+            require(report["results"][group]["components"] == parts, "parts")
     return withdrawal["blocked"]
 
 

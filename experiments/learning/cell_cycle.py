@@ -18,7 +18,7 @@ from tools.learning.store import publish
 
 from .benchmark import execute_batch, flag, inspect, score
 from .catalog import build
-from .cells import CellLedger, STUDY, cells, evaluate
+from .cells import STUDY, CellLedger, cells, components, evaluate
 from .cycle import render
 from .isolate import HERE, ROOT
 from .synthetic import PROCESSORS, png
@@ -65,19 +65,21 @@ def snapshot(root, registry, ledger):
         )
         manifest = ledger.authority.open(folder)
         registry.datasets[folder.name] = folder
-        summary[processor] = dict(
-            id=folder.name, rows=len(manifest["rows"]), skipped=skipped
-        )
+        summary[processor] = {
+            "id": folder.name,
+            "rows": len(manifest["rows"]),
+            "skipped": skipped,
+        }
     return summary
 
 
-def enroll(root, work, registry, ledger, costs):
+def enroll(root, work, registry, ledger, costs, batch):
     base = select("best")
     base.check()
     model = base.model("rus")
     for epoch in (1, 2):
         tag = f"observe-{epoch}"
-        rows = list(cells("train", epoch))
+        rows = list(cells("train", epoch, batch))
         files = {"reader.traineddata": model.path}
         inputs = images(work, tag, rows)
         observed, costs[tag] = execute_batch(work, "line", files, inputs, tag)
@@ -151,7 +153,14 @@ def measure(work, registry, models, groups, costs):
             m: score(binary, {k: flag(v) for k, v in values.items()}, valid)
             for m, values in prob.items()
         }
-        results[name] = dict(probe=sha(labels), readings=scores, comma=comma)
+        results[name] = {
+            "probe": sha(labels),
+            "readings": scores,
+            "comma": comma,
+            "components": {
+                method: components(subset, values) for method, values in answers.items()
+            },
+        }
     return results, {"readings": answers, "probabilities": prob}, diff, raw
 
 
@@ -179,7 +188,7 @@ def withdraw(root, work, registry, ledger, models, costs, raw, baseline):
     files = registry.resolve(models["best"])[1]
     result, costs["rollback"] = execute_batch(work, "line", files, raw, "rollback")
     require(result == baseline, "rollback drift")
-    return dict(blocked=blocked, remaining=clean, rollback="best")
+    return {"blocked": blocked, "remaining": clean, "rollback": "best"}
 
 
 def run(root, work):
@@ -197,7 +206,19 @@ def run(root, work):
         for r in rows:
             require(ledger.collect(r, None, None), "probe duplicate")
     costs = {}
-    sets = enroll(root, work, registry, ledger, costs)
+    batch = uuid.uuid4().hex
+    previous = json.loads((ROOT / "reports/18/learning-cells.json").read_bytes())
+    for name, rows in groups.items():
+        require(
+            sha({r["address"]["crop_sha"]: r["truth"] for r in rows})
+            == previous["results"][name]["probe"],
+            "changed control",
+        )
+    sets = enroll(root, work, registry, ledger, costs, batch)
+    require(
+        all(v["id"] != previous["sets"][k]["id"] for k, v in sets.items()),
+        "population replay",
+    )
     first, repeat = repeat_training(work, registry, ledger, sets)
     models = build(registry, first, work / "first")
     results, trace, diff, raw = measure(work, registry, models, groups, costs)
@@ -221,25 +242,26 @@ def run(root, work):
         },
     )
     require(program() == frozen, "program changed")
-    return dict(
-        study=STUDY,
-        synthetic=True,
-        release=False,
-        training=frozen,
-        external_calls=0,
-        versions={k: vars(v) for k, v in models.items()},
-        families=partition(ledger.origins),
-        sets=sets,
-        observations=Counter(r["reason"] for r in ledger.records.values()),
-        runs=first,
-        repeat=repeat,
-        trace=sha(trace),
-        results=results,
-        conversion_max_error=diff,
-        resources=costs,
-        withdrawal=withdrawal,
-        retained_bytes=sum(f.stat().st_size for f in root.rglob("*") if f.is_file()),
-    )
+    return {
+        "study": STUDY,
+        "population": batch,
+        "synthetic": True,
+        "release": False,
+        "training": frozen,
+        "external_calls": 0,
+        "versions": {k: vars(v) for k, v in models.items()},
+        "families": partition(ledger.origins),
+        "sets": sets,
+        "observations": Counter(r["reason"] for r in ledger.records.values()),
+        "runs": first,
+        "repeat": repeat,
+        "trace": sha(trace),
+        "results": results,
+        "conversion_max_error": diff,
+        "resources": costs,
+        "withdrawal": withdrawal,
+        "retained_bytes": sum(f.stat().st_size for f in root.rglob("*") if f.is_file()),
+    }
 
 
 if __name__ == "__main__":

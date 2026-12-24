@@ -9,7 +9,7 @@ from adapters.wire import sha
 from ops.scratch import Scratch
 
 from .cell_cycle import program
-from .cells import STUDY, UNITS, CellLedger, cells, evaluate, reason, tile
+from .cells import STUDY, UNITS, CellLedger, cells, components, evaluate, reason, tile
 from .cycle import render
 from .isolate import ROOT
 from .synthetic import PROCESSORS, png
@@ -42,7 +42,7 @@ class CellTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             store = CellLedger(root)
-            a, b = list(cells("train", 1))[:2]
+            a, b = list(cells("train", 1, "a" * 32))[:2]
             with self.assertRaisesRegex(ValueError, "synthetic cells"):
                 store.collect(next(render("train", 1)), "-", "unknown")
             with self.assertRaisesRegex(ValueError, "cell transform"):
@@ -72,8 +72,48 @@ class CellTests(unittest.TestCase):
             evaluate([a], new, baseline)
         self.assertEqual(reason("0,8 кг", "0,8 м"), "unit")
 
+    def test_new_population(self):
+        with self.assertRaisesRegex(ValueError, "schedule"):
+            next(cells("train", 1))
+        first = next(cells("train", 1, "a" * 32))
+        repeat = next(cells("train", 1, "a" * 32))
+        another = next(cells("train", 1, "b" * 32))
+        self.assertEqual(first["address"], repeat["address"])
+        self.assertNotEqual(
+            first["address"]["crop_sha"], another["address"]["crop_sha"]
+        )
+
+    def test_components(self):
+        rows = [{"address": {"crop_sha": "a"}, "truth": "-6 789,00 кг"}]
+        for text, number, unit in [
+            ("-6 789,00 кг", 1, 1),
+            ("6 789,00 кг", 0, 1),
+            ("-6 789,00 м", 1, 0),
+            ("-6 789,00 кг 10", 0, 0),
+            (None, 0, 0),
+        ]:
+            score = components(rows, {"a": text})
+            self.assertEqual(score["exact_numbers"], number)
+            self.assertEqual(score["exact_negative"], number)
+            self.assertEqual(score["exact_decimals"], number)
+            self.assertEqual(score["exact_units"], unit)
+
     def test_report(self):
-        doc = json.loads((ROOT / "reports/18/learning-cells.json").read_bytes())
+        previous = json.loads((ROOT / "reports/18/learning-cells.json").read_bytes())
+        doc = json.loads((ROOT / "reports/18/learning-cells2.json").read_bytes())
+        for group in ("cells", "legacy"):
+            self.assertEqual(
+                doc["results"][group]["probe"], previous["results"][group]["probe"]
+            )
+            for name in ("best", "e05", "paddle"):
+                self.assertEqual(
+                    doc["results"][group]["readings"][name],
+                    previous["results"][group]["readings"][name],
+                )
+        for processor in PROCESSORS:
+            self.assertNotEqual(
+                doc["sets"][processor]["id"], previous["sets"][processor]["id"]
+            )
         self.assertEqual(doc["training"], program())
         self.assertEqual(doc["study"], STUDY)
         self.assertTrue(doc["synthetic"])

@@ -1,18 +1,20 @@
 """Rotated two-line procedural cells. Known geometry, never estimated by the OCR."""
 
 import random
+import re
 from collections import Counter
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from adapters.wire import require, sha
 from tools.learning.store import publish, verified
-from .cycle import Ledger, error
-from .synthetic import SEED, FONTS, PROCESSORS, png, source
 
-STUDY = "cells-18/1"
+from .cycle import Ledger, error
+from .synthetic import FONTS, PROCESSORS, SEED, png, source
+
+STUDY = "cells-18/2"
 SIZE = (288, 104)
 UNITS = ("руб.", "кг", "м", "шт.", "", "мм")
 
@@ -45,16 +47,24 @@ def tile(raw, turn, line):
         return upright.crop((0, y * line, SIZE[0], y * (line + 1)))
 
 
-def cells(split, epoch):
+def cells(split, epoch, batch=None):
     require(
-        (split == "probe" and epoch == 0) or (split == "train" and epoch in (1, 2)),
+        (split == "probe" and epoch == 0 and batch is None)
+        or (
+            split == "train"
+            and epoch in (1, 2)
+            and isinstance(batch, str)
+            and re.fullmatch("[0-9a-f]{32}", batch)
+        ),
         "schedule",
     )
     for name in FONTS[split]:
         font = Path("/usr/share/fonts/truetype") / (name + ".ttf")
         family = "synthetic-08-" + name.split("/")[0]
         font_sha = sha(font.read_bytes())
-        rng = random.Random(sha([SEED, STUDY, name, epoch]))
+        # Keep the original holdout fixed. Every new training run gets a fresh synthetic population.
+        version = "cells-18/1" if split == "probe" else [STUDY, batch]
+        rng = random.Random(sha([SEED, version, name, epoch]))
         for i in range(8 if split == "train" else 24):
             page = Image.new("RGB", SIZE, "white")
             turn = 90 * (i % 4)
@@ -101,15 +111,17 @@ def cells(split, epoch):
                 box = (9, 6, 279, 46)
                 address, original = source(strip, box, family, "cells-18")
                 address.update(cell=sha(raw), turn_cw=turn, line=line, tilt_ccw=tilt)
-                yield dict(
-                    address=address,
-                    raw=original,
-                    cell=raw,
-                    truth=text,
-                    font_sha=font_sha,
-                    split=split,
-                    crop=strip.crop(box),
-                )
+                if split == "train":
+                    address["population"] = batch
+                yield {
+                    "address": address,
+                    "raw": original,
+                    "cell": raw,
+                    "truth": text,
+                    "font_sha": font_sha,
+                    "split": split,
+                    "crop": strip.crop(box),
+                }
 
 
 class CellLedger(Ledger):
@@ -118,7 +130,8 @@ class CellLedger(Ledger):
     def collect(self, row, observation, method):
         b = row["address"]
         require(
-            row["split"] == "probe" or ("cell" in row and b["part"] == "cells-18"),
+            row["split"] == "probe"
+            or ("cell" in row and b["part"] == "cells-18" and b.get("population")),
             "synthetic cells only",
         )
         if "cell" in row:
@@ -151,6 +164,27 @@ class CellLedger(Ledger):
                 "cell transform",
             )
         return super().resolve(b)
+
+
+def components(rows, answers):
+    # Whole lexical number only. Keep the sign, decimal comma and grouping spaces.
+    pattern = re.compile(r"(-?[0-9]+(?: [0-9]{3})?(?:,[0-9]+)?)(?: ([а-яА-ЯёЁ]+[.]?))?")
+    stats = Counter()
+    for row in rows:
+        number, unit = pattern.fullmatch(row["truth"]).groups()
+        match = pattern.fullmatch(answers.get(row["address"]["crop_sha"]) or "")
+        stats["numbers"] += 1
+        stats["exact_numbers"] += bool(match and match[1] == number)
+        if unit:
+            stats["units"] += 1
+            stats["exact_units"] += bool(match and match[2] == unit)
+        if number.startswith("-"):
+            stats["negative"] += 1
+            stats["exact_negative"] += bool(match and match[1] == number)
+        if "," in number:
+            stats["decimals"] += 1
+            stats["exact_decimals"] += bool(match and match[1] == number)
+    return stats
 
 
 def evaluate(rows, answers, baseline):
