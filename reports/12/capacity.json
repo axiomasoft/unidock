@@ -1,0 +1,582 @@
+{
+  "protocol": "storage/12",
+  "cpu": "Intel(R) Core(TM) i7-14700K",
+  "mem_kib": 32613112,
+  "images": [
+    "sha256:7b7114722d8f1a144db79e5abc8f04ea70ae31947a860818a3cb90c8d24cca3c",
+    "sha256:b79e764814376f96860e10feb8c662693d5a1bf0ea920aa68c09bdea6bb8006b"
+  ],
+  "start": {
+    "free": 32533626880,
+    "available": 11310616576
+  },
+  "sample": {
+    "book_bytes": 7051,
+    "book_sha": "8601f359eee37c8749abb9d19e8aabe9fcf7de23306dfa4ceb5bcf6cd16134f6"
+  },
+  "steps": [
+    {
+      "history": 5000,
+      "start": {
+        "free": 32868663296,
+        "available": 11625521152
+      },
+      "seed": {
+        "load_ms": 1666,
+        "wal": 15045696,
+        "depth_max_added": 1,
+        "receipts_per_added": 1,
+        "receipts": 5000
+      },
+      "queue": {
+        "pending": 50,
+        "depth": 2,
+        "pick_us": {
+          "n": 20,
+          "p50": 7236,
+          "p95": 7509,
+          "maximum": 7666
+        }
+      },
+      "text": {
+        "bytes": 1041,
+        "through_idle_ms": 384
+      },
+      "us": {
+        "send": {
+          "n": 20,
+          "p50": 255630,
+          "p95": 276696,
+          "maximum": 279857
+        },
+        "repeat": {
+          "n": 20,
+          "p50": 215579,
+          "p95": 245165,
+          "maximum": 247885
+        },
+        "revoke_reconcile": {
+          "n": 20,
+          "p50": 149394,
+          "p95": 167900,
+          "maximum": 176199
+        },
+        "lookup": {
+          "n": 20,
+          "p50": 110634,
+          "p95": 119721,
+          "maximum": 120828
+        },
+        "ready": {
+          "n": 20,
+          "p50": 89314,
+          "p95": 95881,
+          "maximum": 98530
+        },
+        "first": {
+          "n": 20,
+          "p50": 237688,
+          "p95": 254796,
+          "maximum": 258227
+        },
+        "warm": {
+          "n": 20,
+          "p50": 239582,
+          "p95": 274187,
+          "maximum": 276228
+        }
+      },
+      "first_db_rbytes": [
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        77824,
+        65536,
+        94208,
+        65536,
+        65536,
+        65536,
+        65536,
+        2789376,
+        65536,
+        65536,
+        94208,
+        65536,
+        65536,
+        65536,
+        65536
+      ],
+      "first_wal": 1248400,
+      "repeat_wal": 466288,
+      "hits": 3,
+      "fs": {
+        "total": 10772480,
+        "indexes": 5603328,
+        "toast_with_index": 860160,
+        "heap_aux": 4308992,
+        "database": 20863519,
+        "wal_files": 50331648
+      },
+      "storage": {
+        "layers": [
+          {
+            "blocks": 1,
+            "codec": "json1",
+            "format": "txt",
+            "layer": "record",
+            "raw_bytes": 1178,
+            "stored_bytes": 1178
+          },
+          {
+            "blocks": 286,
+            "codec": "json1",
+            "format": "xlsx",
+            "layer": "grid",
+            "raw_bytes": 381348,
+            "stored_bytes": 381348
+          }
+        ],
+        "originals": {
+          "held": 73,
+          "held_bytes": 156554
+        },
+        "pools": [
+          {
+            "allocated": 148071,
+            "available": 16629145,
+            "capacity": 16777216,
+            "pool": "host"
+          },
+          {
+            "allocated": 8092,
+            "available": 16769124,
+            "capacity": 16777216,
+            "pool": "local"
+          }
+        ],
+        "relations": [
+          {
+            "index_bytes": 81920,
+            "name": "anchor",
+            "table_bytes": 81920
+          },
+          {
+            "index_bytes": 40960,
+            "name": "block",
+            "table_bytes": 598016
+          },
+          {
+            "index_bytes": 81920,
+            "name": "search_entry",
+            "table_bytes": 73728
+          }
+        ],
+        "schema": "storage/1"
+      },
+      "disk": {
+        "data": 95518720,
+        "journal": 16384,
+        "originals": 397312,
+        "authority": 12288
+      },
+      "memory_peak": {
+        "app": 191193088,
+        "db": 162385920,
+        "policy": 9883648
+      },
+      "end": {
+        "free": 32525918208,
+        "available": 10678689792
+      }
+    },
+    {
+      "history": 50000,
+      "start": {
+        "free": 32525918208,
+        "available": 10678689792
+      },
+      "seed": {
+        "load_ms": 28096,
+        "wal": 144712944,
+        "depth_max_added": 3,
+        "receipts_per_added": 2,
+        "receipts": 95000
+      },
+      "queue": {
+        "pending": 100,
+        "depth": 4,
+        "pick_us": {
+          "n": 20,
+          "p50": 14155,
+          "p95": 19285,
+          "maximum": 22118
+        }
+      },
+      "text": {
+        "bytes": 65554,
+        "through_idle_ms": 602
+      },
+      "us": {
+        "send": {
+          "n": 20,
+          "p50": 269314,
+          "p95": 295220,
+          "maximum": 301648
+        },
+        "repeat": {
+          "n": 20,
+          "p50": 414674,
+          "p95": 549278,
+          "maximum": 936651
+        },
+        "revoke_reconcile": {
+          "n": 20,
+          "p50": 207031,
+          "p95": 267515,
+          "maximum": 361605
+        },
+        "lookup": {
+          "n": 20,
+          "p50": 138328,
+          "p95": 243678,
+          "maximum": 261246
+        },
+        "ready": {
+          "n": 20,
+          "p50": 128507,
+          "p95": 179590,
+          "maximum": 193350
+        },
+        "first": {
+          "n": 20,
+          "p50": 645364,
+          "p95": 1446031,
+          "maximum": 1974155
+        },
+        "warm": {
+          "n": 20,
+          "p50": 481292,
+          "p95": 1174235,
+          "maximum": 1624911
+        }
+      },
+      "first_db_rbytes": [
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        364544
+      ],
+      "first_wal": 2209064,
+      "repeat_wal": 21840,
+      "hits": 3,
+      "fs": {
+        "total": 85360640,
+        "indexes": 44433408,
+        "toast_with_index": 1286144,
+        "heap_aux": 39641088,
+        "database": 95607327,
+        "wal_files": 150994944
+      },
+      "storage": {
+        "layers": [
+          {
+            "blocks": 2,
+            "codec": "json1",
+            "format": "txt",
+            "layer": "record",
+            "raw_bytes": 66812,
+            "stored_bytes": 66812
+          },
+          {
+            "blocks": 546,
+            "codec": "json1",
+            "format": "xlsx",
+            "layer": "grid",
+            "raw_bytes": 728028,
+            "stored_bytes": 728028
+          }
+        ],
+        "originals": {
+          "held": 544,
+          "held_bytes": 367129
+        },
+        "pools": [
+          {
+            "allocated": 289091,
+            "available": 16488125,
+            "capacity": 16777216,
+            "pool": "host"
+          },
+          {
+            "allocated": 73646,
+            "available": 16703570,
+            "capacity": 16777216,
+            "pool": "local"
+          }
+        ],
+        "relations": [
+          {
+            "index_bytes": 114688,
+            "name": "anchor",
+            "table_bytes": 106496
+          },
+          {
+            "index_bytes": 57344,
+            "name": "block",
+            "table_bytes": 1163264
+          },
+          {
+            "index_bytes": 131072,
+            "name": "search_entry",
+            "table_bytes": 114688
+          }
+        ],
+        "schema": "storage/1"
+      },
+      "disk": {
+        "data": 271224832,
+        "journal": 16384,
+        "originals": 2494464,
+        "authority": 12288
+      },
+      "memory_peak": {
+        "app": 198164480,
+        "db": 263069696,
+        "policy": 14479360
+      },
+      "end": {
+        "free": 31114977280,
+        "available": 11538403328
+      }
+    },
+    {
+      "history": 500000,
+      "start": {
+        "free": 31114973184,
+        "available": 11538403328
+      },
+      "seed": {
+        "load_ms": 106793,
+        "wal": 1431975704,
+        "depth_max_added": 7,
+        "receipts_per_added": 1,
+        "receipts": 545000
+      },
+      "queue": {
+        "pending": 500,
+        "depth": 8,
+        "pick_us": {
+          "n": 20,
+          "p50": 269280,
+          "p95": 343593,
+          "maximum": 343849
+        }
+      },
+      "text": {
+        "bytes": 262163,
+        "through_idle_ms": 1505
+      },
+      "us": {
+        "send": {
+          "n": 20,
+          "p50": 522724,
+          "p95": 1400377,
+          "maximum": 1477422
+        },
+        "repeat": {
+          "n": 20,
+          "p50": 496599,
+          "p95": 853270,
+          "maximum": 1066840
+        },
+        "revoke_reconcile": {
+          "n": 20,
+          "p50": 186179,
+          "p95": 216137,
+          "maximum": 228714
+        },
+        "lookup": {
+          "n": 20,
+          "p50": 146204,
+          "p95": 258581,
+          "maximum": 366990
+        },
+        "ready": {
+          "n": 20,
+          "p50": 318443,
+          "p95": 510211,
+          "maximum": 577117
+        },
+        "first": {
+          "n": 20,
+          "p50": 457591,
+          "p95": 1710312,
+          "maximum": 7264190
+        },
+        "warm": {
+          "n": 20,
+          "p50": 443065,
+          "p95": 2252058,
+          "maximum": 2749478
+        }
+      },
+      "first_db_rbytes": [
+        73728,
+        626688,
+        483328,
+        192512,
+        114688,
+        65536,
+        65536,
+        1175552,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        65536,
+        69632,
+        65536,
+        122880,
+        65536,
+        65536
+      ],
+      "first_wal": 18233000,
+      "repeat_wal": 22464,
+      "hits": 3,
+      "fs": {
+        "total": 719282176,
+        "indexes": 420020224,
+        "toast_with_index": 1892352,
+        "heap_aux": 297369600,
+        "database": 729766431,
+        "wal_files": 1056964608
+      },
+      "storage": {
+        "layers": [
+          {
+            "blocks": 3,
+            "codec": "json1",
+            "format": "txt",
+            "layer": "record",
+            "raw_bytes": 329056,
+            "stored_bytes": 329056
+          },
+          {
+            "blocks": 806,
+            "codec": "json1",
+            "format": "xlsx",
+            "layer": "grid",
+            "raw_bytes": 1074708,
+            "stored_bytes": 1074708
+          }
+        ],
+        "originals": {
+          "held": 5065,
+          "held_bytes": 814813
+        },
+        "pools": [
+          {
+            "allocated": 430111,
+            "available": 16347105,
+            "capacity": 16777216,
+            "pool": "host"
+          },
+          {
+            "allocated": 335809,
+            "available": 16441407,
+            "capacity": 16777216,
+            "pool": "local"
+          }
+        ],
+        "relations": [
+          {
+            "index_bytes": 155648,
+            "name": "anchor",
+            "table_bytes": 139264
+          },
+          {
+            "index_bytes": 73728,
+            "name": "block",
+            "table_bytes": 1916928
+          },
+          {
+            "index_bytes": 155648,
+            "name": "search_entry",
+            "table_bytes": 196608
+          }
+        ],
+        "schema": "storage/1"
+      },
+      "disk": {
+        "data": 1811767296,
+        "journal": 16384,
+        "originals": 21471232,
+        "authority": 12288
+      },
+      "memory_peak": {
+        "app": 202088448,
+        "db": 536875008,
+        "policy": 14479360
+      },
+      "end": {
+        "free": 26509914112,
+        "available": 8416784384
+      }
+    }
+  ],
+  "postgres": "19.0 (Debian 19.0-2.pgdg13+1)",
+  "recovery": {
+    "save_ms": 83731,
+    "restore_ms": 38504,
+    "archive": {
+      "journal.tar": 10240,
+      "data.tar": 1812234240,
+      "manifest.json": 519,
+      "originals.tar": 5939200,
+      "authority.tar": 10240
+    },
+    "restore_driver_read_bytes": 3478896640,
+    "source": {
+      "data": 1811775488,
+      "journal": 16384,
+      "originals": 21471232,
+      "authority": 12288
+    },
+    "restored": {
+      "data": 1811533824,
+      "journal": 16384,
+      "originals": 21544960,
+      "authority": 12288
+    },
+    "peak_sample_bytes": 5484577287,
+    "epoch": 62,
+    "matched": 6,
+    "blocked_before": 6,
+    "denied_after": 3,
+    "independent_after": 3
+  },
+  "end": {
+    "free": 22607224832,
+    "available": 8755765248
+  }
+}

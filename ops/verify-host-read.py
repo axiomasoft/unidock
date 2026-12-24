@@ -19,7 +19,7 @@ WIRE = jsonschema.Draft202012Validator(json.loads((ROOT / "adapters/host/host-re
 ADDRESS = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas/v1/address.json").read_bytes()))
 
 
-def read(user, receipt, query, *, error=None, lose=False, change=None):
+def read(user, receipt, query, *, error=None, lose=False, change=None, project=PROJECT):
     request = dict(v=1, op="host.read", id="read", payload=dict(receipt=receipt, query=query))
     raw = encode(request)
     if change:
@@ -30,7 +30,7 @@ def read(user, receipt, query, *, error=None, lose=False, change=None):
     # crosses the boundary. No sender input, private volumes or docker.sock.
     proc = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "--pull=never",
                            "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                           "--user", user, "-v", PROJECT + "_ipc:/ipc:ro", IMAGES[0],
+                           "--user", user, "-v", project + "_ipc:/ipc:ro", IMAGES[0],
                            "lose-read" if lose else "host-read"], input=raw, capture_output=True, timeout=45)
     if error == "offline":
         check(proc.returncode != 0 and not proc.stdout, "data during lag")

@@ -16,6 +16,7 @@
 | 09 | [Сравнение сборок и замер очереди](09/platform.json) | [Приёмка](../plan/09-done-platform.md) и `python3 -B ops/check_regression.py --stage 09 "$REPORT"` |
 | 10 | [XLS, Workbook в DOC и сводка по форматам](10/xls.json) | [Приёмка и ZIP](../plan/10-done-xls.md) и `python3 -B ops/check_regression.py "$REPORT"` |
 | 11 | [Два клиента и сверка с 10](11/host-read.json) | [Контракт](../docs/host-read.md), `python3 -Bu ops/verify-host-read.py` и `python3 -B ops/check_regression.py "$REPORT"` |
+| 12 | [Ступени и восстановление](12/capacity.json), [слои E04](12/layers.txt), [контроль](12/regression.json) | [Условия](../docs/storage.md) и `python3 -B ops/check-capacity.py` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)
