@@ -554,6 +554,7 @@ dependencies = [
  "hex",
  "jsonschema",
  "libc",
+ "serde",
  "serde_json",
  "sqlx",
  "tempfile",
@@ -604,6 +605,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
 ]
 

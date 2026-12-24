@@ -6,37 +6,34 @@
 
 ## Повторение
 
-Здесь сохранены команды этапа 04. С этапа 07 `./ops/build.sh` и `ops/verify-docker.py` работают с [новой сборкой 0.7.0](integration.md). Для воспроизведения чисел Office используйте сохранённые образы 0.4.0 и команду `FS_VERSION=0.4.0 python3 -Bu ops/corpus.py verify`.
+Для повтора используйте [текущую сборку](docker.md). Исторические результаты этапа приведены ниже.
 
-Запуск из корня Linux x86-64 с обычной учётной записью, локальным Docker, Compose, Bubblewrap, Python 3.11+, Rust 1.99.1, libarchive.so.13, прогретым Cargo.lock, образом postgres:19.0-trixie и сохранённой парой образов 0.2.0. Для E04 нужен pdfinfo. Проверки используют собственные временные проекты, каталоги и кластеры. В постоянный проект данные регрессии не попадают.
+Запуск из корня Linux x86-64 с обычной учётной записью, локальным Docker, Compose, Bubblewrap, Python 3.11+, Rust 1.99.1, libarchive.so.13, прогретым Cargo.lock, образом postgres:19.0-trixie. Для E04 нужен pdfinfo. Проверки используют собственные временные проекты, каталоги и кластеры. В постоянный проект данные регрессии не попадают.
 
 ```bash
 ./ops/build.sh
 ./ops/verify.sh
 ./ops/verify-storage.sh
 python3 -Bu ops/verify-docker.py
-FS_VERSION=0.2.0 python3 -Bu ops/corpus.py verify
 python3 -Bu ops/corpus.py verify
-python3 -B ops/corpus_report.py "$BEFORE" "$AFTER"
 python3 -B ops/corpus_report.py "$AFTER"
 ```
 
-В BEFORE и AFTER укажите пути к двум JSON из последних строк PASS. Порядок запуска изолированных проектов на сопоставимость не влияет. Сравнение требует одинаковых версий описи, протокола, инструментов и упорядоченных SHA входов. [Подготовка](../ops/corpus.py) остаётся общей. Рабочие файлы в `corpus/unpacked`, закрытые отчёты в `corpus/runs`, сборочные и временные файлы в `target`. В отчёт CSV выведены только коды, состояния и счётчики.
+В AFTER укажите путь к JSON из строки PASS.
 
 ## Как читать
 
-Пример отдельной установки. Перед запуском подготовьте локальные образы 0.4.0. Для `REV` возьмите `data.rev` из квитанции, для `SNAP` поле `snap` из ответа snapshot. Внешний ключ соответствует одной неизменяемой поставке.
+Пример отдельной установки. Соберите локальные образы через `./ops/build.sh`. Для `REV` возьмите `data.rev` из квитанции, для `SNAP` поле `snap` из ответа snapshot. Внешний ключ соответствует одной неизменяемой поставке.
 
 ```bash
-export FS_VERSION=0.4.0
 BOOK="$(python3 -B ops/corpus.py prepare)/common/MIX-XLSX-001.xlsx"
-docker compose -p office04 -f deploy/compose.yaml up -d --wait
-docker compose -p office04 -f deploy/compose.yaml run -T --rm --no-deps client send /dev/stdin mix < "$BOOK"
-docker compose -p office04 -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3 sheet2
-docker compose -p office04 -f deploy/compose.yaml exec -T app /fasynthes read "$ADDRESS"
-docker compose -p office04 -f deploy/compose.yaml exec -T app /fasynthes record "$REV" "$SNAP" sheet2 3
-docker compose -p office04 -f deploy/compose.yaml stop
-unset FS_VERSION BOOK
+docker compose -f deploy/compose.yaml up -d --wait
+docker compose -f deploy/compose.yaml run -T --rm --no-deps client send /dev/stdin mix < "$BOOK"
+docker compose -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3 sheet2
+docker compose -f deploy/compose.yaml exec -T app /fasynthes read "$ADDRESS"
+docker compose -f deploy/compose.yaml exec -T app /fasynthes record "$REV" "$SNAP" sheet2 3
+docker compose -f deploy/compose.yaml stop
+unset BOOK
 ```
 
 Передайте ADDRESS целиком как JSON из поля `address`. У текстовых записей используйте `part1` и номер записи из соответствующей части. `snapshot` перечисляет части, физические локаторы, состояние, число блоков и причины. У листа без F3 нет адреса F3. `record` возвращает исходную запись с привязками и адресом, который можно передать в `read`. Селектор сверяется с ref, частью, редакцией и слепком. Доступ проверяется при чтении каждого сегмента и перед выдачей.
@@ -172,10 +169,10 @@ sha256sum --quiet -c schemas/SHA256SUMS
 git diff --check
 git diff --exit-code -- corpus/archive
 git ls-files --stage | sha256sum
-docker compose -p fasynthes -f deploy/compose.yaml ps
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes ready
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes verify-store
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes read "$(cat target/f3.json)"
+docker compose -f deploy/compose.yaml ps
+docker compose -f deploy/compose.yaml exec -T app /fasynthes ready
+docker compose -f deploy/compose.yaml exec -T app /fasynthes verify-store
+docker compose -f deploy/compose.yaml exec -T app /fasynthes read "$(cat target/local-f3.json)"
 ```
 
 Переменная GIT_CEILING_DIRECTORIES нужна, чтобы git apply при восстановлении исторического дерева в target не применял правила внешнего рабочего дерева. Патчи, описи и исторические файлы не менялись. Контрольная сумма списка индексированных файлов до и после работы `5f9b4ee57b457912eb7b534483d63db7f24f156cb3b3501cffac5c6ed19c938d`. Постоянная установка 0.2.0 сохранена. Сервисы app, db и policy здоровы, ready и verify-store успешны, у прежней F3 формула D3*E3 и кэш 600. Два старых пропуска в этой установке ожидаемы.

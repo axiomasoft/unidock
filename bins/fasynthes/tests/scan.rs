@@ -176,7 +176,7 @@ async fn complete_inventory() -> Result<()> {
     }
     let mut lookup_us = Vec::new();
     let mut read_us = Vec::new();
-    let (_, source, _) = fasynthes_pg::installation::binding(&mut l.db, &r2).await?;
+    let (_, source, _) = fasynthes_pg::binding(&mut l.db, &r2).await?;
     let tail = Address {
         v: 1,
         space: l.space.clone(),
@@ -412,6 +412,7 @@ fn plan(windows: Vec<Window>) -> Plan {
     Plan {
         windows,
         default: Profile::Spelling,
+        rules: None,
         documents: Default::default(),
         regions: Default::default(),
     }

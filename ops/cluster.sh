@@ -35,7 +35,7 @@ for i in {1..100}; do
   sleep .1
 done
 psql_lab -d postgres <ops/bootstrap.sql
-{ echo 'SET ROLE fs_owner;'; cat migrations/pg19/*.sql; echo 'RESET ROLE;'; cat ops/roles.sql; } | psql_lab -d fs
+cargo run --quiet --locked --offline -p fasynthes-pg --bin migration-plan | psql_lab -d fs -f -
 { echo 'SET ROLE fs_owner;'; cat adapters/consumer/inbox.sql; echo 'GRANT USAGE ON SCHEMA sink TO consumer; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA sink TO consumer;'; } | psql_lab -d recipient
 { echo 'SET ROLE fs_coordinator; SET search_path=fs,pg_catalog,pg_temp;'; cat crates/pg/sql/statements.sql; echo "SELECT demand(count(*)=43,'A8') FROM pg_prepared_statements;"; } | psql_lab -d fs -t
 psql_lab -d postgres -c "CREATE DATABASE fs_seed TEMPLATE fs"

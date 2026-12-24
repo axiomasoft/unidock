@@ -22,7 +22,9 @@ use std::{
 };
 pub mod library;
 mod peer;
+mod settings;
 mod state;
+use settings::Settings;
 use state::*;
 
 const SOCKET: &str = "/ipc/library.sock";
@@ -59,12 +61,6 @@ fn live(dir: &str, path: &str) -> Result<()> {
     );
     Ok(())
 }
-async fn connection(user: &str) -> Result<PgConnection> {
-    pg::connect(Path::new("/pg"), "fs", user)
-        .await
-        .context("database")
-}
-
 async fn build(db: &mut PgConnection, rev: &str) -> Result<()> {
     let (source, c, r) = pg::binding(db, rev).await?;
     let gate = Policy::remote(&source);
@@ -78,8 +74,8 @@ async fn build(db: &mut PgConnection, rev: &str) -> Result<()> {
     .await?;
     Ok(())
 }
-async fn tick(listener: &UnixListener) -> Result<()> {
-    let mut db = connection("coordinator").await?;
+async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
+    let mut db = settings.connection("coordinator").await?;
     check(&mut db).await?;
     // Resolve uncertain G1 under the writer lock. Never unlink a known replica,
     // including lost or disputed copies. Account for space only after unlink.
@@ -109,7 +105,7 @@ async fn tick(listener: &UnixListener) -> Result<()> {
                 check(&mut db).await?;
                 let mut catalog = Ingress {
                     coordinator: db,
-                    ingress: connection("ingress").await?,
+                    ingress: settings.connection("ingress").await?,
                     cut: Cut::None,
                     source: p.source.clone(),
                 };
@@ -133,14 +129,14 @@ async fn tick(listener: &UnixListener) -> Result<()> {
         }
     }
 }
-async fn process_one() -> Result<bool> {
-    let mut db = connection("coordinator").await?;
+async fn process_one(settings: Settings) -> Result<bool> {
+    let mut db = settings.connection("coordinator").await?;
     if pg::queue::next(&mut db).await?.is_none() {
         return Ok(false);
     }
     check(&mut db).await?;
     if let Some(rev) = pg::queue::next(&mut db).await? {
-        for attempt in 0..3 {
+        for attempt in 1..=settings.reader_attempts {
             pg::queue::recover(&mut db).await?;
             match build(&mut db, &rev).await {
                 Ok(()) => break,
@@ -153,7 +149,7 @@ async fn process_one() -> Result<bool> {
                     let reason = match e.to_string().as_str() {
                         "CursorConflict" => "CursorConflict",
                         "Corrupt" => "Corrupt",
-                        _ if attempt < 2 => continue,
+                        _ if attempt < settings.reader_attempts => continue,
                         _ => "reader_failed",
                     };
                     pg::queue::interrupted(&mut db, &rev, reason).await?;
@@ -167,18 +163,18 @@ async fn process_one() -> Result<bool> {
 }
 
 // The acquisition is durable. A wakeup is only a hint, including after a lost reply.
-fn drain(rx: std::sync::mpsc::Receiver<()>) -> Result<()> {
+fn drain(settings: Settings, rx: std::sync::mpsc::Receiver<()>) -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     while !stopping() {
-        match rt.block_on(process_one()) {
+        match rt.block_on(process_one(settings)) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => eprintln!("queue refused reason={}", reason(&e)),
         }
         if matches!(
-            rx.recv_timeout(Duration::from_secs(1)),
+            rx.recv_timeout(Duration::from_millis(settings.queue_poll_ms)),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
         ) {
             break;
@@ -186,24 +182,25 @@ fn drain(rx: std::sync::mpsc::Receiver<()>) -> Result<()> {
     }
     Ok(())
 }
-async fn serve() -> Result<Value> {
+async fn serve(settings: Settings) -> Result<Value> {
     let writer = File::open("/journal")?;
     writer.try_lock().context("writer")?;
     let ipc = File::open("/ipc")?;
     ipc.try_lock().context("writer")?;
-    let mut db = connection("coordinator").await?;
+    let mut db = settings.connection("coordinator").await?;
     check(&mut db).await?;
+    pg::storage::verify(&mut db, &settings.pools()?).await?;
     drop(db);
     let mut listener = listen(SOCKET)?;
     let (wake, rx) = std::sync::mpsc::sync_channel(1);
-    let queue = std::thread::spawn(move || drain(rx));
+    let queue = std::thread::spawn(move || drain(settings, rx));
     let mut last = None;
     while !stopping() {
         if !Path::new(SOCKET).try_exists()? {
             listener = listen(SOCKET)?;
         }
         ensure!(!queue.is_finished(), "queue");
-        let result = tick(&listener).await;
+        let result = tick(&listener, settings).await;
         let _ = wake.try_send(());
         match result {
             Ok(()) => last = None,
@@ -213,7 +210,7 @@ async fn serve() -> Result<Value> {
                     eprintln!("service refused reason={reason}");
                 }
                 last = Some(reason);
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_millis(settings.error_backoff_ms));
             }
         }
     }
@@ -225,6 +222,7 @@ async fn serve() -> Result<Value> {
 
 pub fn reason(e: &anyhow::Error) -> &'static str {
     match e.to_string().as_str() {
+        "configuration" => "configuration",
         "Denied" => "Denied",
         "binding" => "binding",
         "database" => "database",
@@ -250,25 +248,27 @@ pub async fn run(op: &str) -> Result<Value> {
         libc::signal(libc::SIGINT, shutdown as *const () as usize);
     }
     let args: Vec<_> = env::args().skip(2).collect();
+    let settings = Settings::load()?;
     match op {
+        "settings" => Ok(json!(settings)),
         "policy" | "policy-live" | "revoke" => peer::policy(op, &args),
         "send" | "status" | "lose" => peer::client(op, &args),
-        "serve" => serve().await,
+        "serve" => serve(settings).await,
         "live" => {
             live("/ipc", SOCKET)?;
             Ok(json!(true))
         }
-        "init" | "register" => init(op == "register").await,
+        "init" | "register" => init(settings, op == "register").await,
         "verify-store" => {
-            let mut db = connection("coordinator").await?;
+            let mut db = settings.connection("coordinator").await?;
             check(&mut db).await?;
             verify_originals(&mut db, true).await?;
             Ok(json!(true))
         }
-        "reconcile" => reconcile().await,
+        "reconcile" => reconcile(settings).await,
         _ => {
             live("/ipc", SOCKET)?;
-            let mut db = connection("coordinator").await?;
+            let mut db = settings.connection("coordinator").await?;
             let space = check(&mut db).await?;
             match op {
                 "library" => {
@@ -276,7 +276,11 @@ pub async fn run(op: &str) -> Result<Value> {
                     ensure!(peer::peers()?.iter().any(|p| p.source == *source), "Denied");
                     library::command(&mut db, &Policy::remote(source), &args[1..]).await
                 }
-                "ready" => metrics(&mut db, &space).await,
+                "ready" => {
+                    pg::storage::verify(&mut db, &settings.pools()?).await?;
+                    metrics(&mut db, &space).await
+                }
+                "storage" => pg::storage::usage(&mut db).await,
                 "snapshot" | "record" | "read" | "search" => {
                     inspect(&mut db, &space, op, &args).await
                 }

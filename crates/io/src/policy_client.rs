@@ -46,9 +46,6 @@ impl Policy {
     pub fn barrier(&self) -> Result<(i64, String)> {
         Ok(checkpoint(&self.entries()?))
     }
-    pub fn revoke_51(&self) -> Result<()> {
-        self.revoke(&Denial("document/17/51".into()))
-    }
     pub fn revoke(&self, denial: &Denial) -> Result<()> {
         use std::io::Write;
         denial.fields()?;

@@ -1,0 +1,79 @@
+"""Transactional installation and queue checks, invoked by verify-database.sh."""
+import os
+from pathlib import Path
+import subprocess
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("run without -O")
+    socket = Path(os.environ["FS_SOCKET"])
+    if socket.parent.parent != Path.cwd() / "target" or socket.name != "ipc":
+        raise RuntimeError("expected isolated test cluster")
+    plan = subprocess.check_output(
+        ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "fasynthes-pg",
+         "--bin", "migration-plan"], text=True)
+    entries = Path("migrations/pg19/SHA256SUMS").read_text().splitlines()
+    history = "\n".join(f"{i}|{row.split()[0]}" for i, row in enumerate(entries, 1))
+    read = "SELECT version,sha FROM install.history ORDER BY version;"
+
+    def sql(statement, *, error=None, db="fs"):
+        result = subprocess.run(
+            ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", str(socket), "-U", "postgres",
+             "-d", db, "-f", "-"], input=statement, text=True, capture_output=True)
+        if error is None:
+            assert result.returncode == 0, result.stderr
+        else:
+            assert result.returncode == 3 and error in result.stderr, result.stderr
+        return result.stdout.strip()
+
+    assert sql(read) == history
+    sql(plan)
+    assert sql(read) == history
+    for change, reason in [
+        ("UPDATE install.history SET sha='broken' WHERE version=1", "unknown or changed"),
+        ("DELETE FROM install.history WHERE version=1", "non-contiguous"),
+        ("INSERT INTO install.history VALUES (999999,'extra')", "unknown or changed"),
+    ]:
+        # Inject only inside the installer transaction and verify complete rollback.
+        sql(plan.replace("BEGIN;", f"BEGIN; {change};", 1), error=reason)
+        assert sql(read) == history
+    sql("CREATE DATABASE empty_install OWNER fs_owner;", db="postgres")
+    prefix, end = plan.rsplit("COMMIT;", 1)
+    assert not end.strip()
+    sql(prefix + "SELECT 1/0; COMMIT;", error="division by zero", db="empty_install")
+    assert sql("SELECT to_regnamespace('fs') IS NULL AND to_regnamespace('install') IS NULL;",
+               db="empty_install") == "t"
+    print(f"PASS {len(entries)} migrations, replay, checksum, gap, unknown version, atomic rollback")
+
+    setup = Path("ops/queue-fixture.sql").read_text()
+    next_read = Path("crates/pg/sql/next.sql").read_text()
+    metrics = Path("crates/pg/sql/metrics.sql").read_text()
+    checks = f"""
+    SET LOCAL ROLE coordinator;
+    SELECT demand((SELECT count(*) FROM pending_read) = 10, 'pending');
+    PREPARE take_next AS {next_read}
+    EXECUTE take_next;
+    EXPLAIN (ANALYZE, BUFFERS) EXECUTE take_next;
+    RESET ROLE;
+    UPDATE revision SET revoked=true WHERE rev='4991';
+    SET LOCAL ROLE coordinator;
+    SELECT demand((SELECT count(*) FROM pending_read) = 9, 'revocation');
+    EXECUTE take_next;
+    RESET ROLE;
+    UPDATE replica SET state='lost';
+    SET LOCAL ROLE coordinator;
+    SELECT demand((SELECT count(*) FROM pending_read) = 9, 'lost still counted');
+    {metrics}
+    EXECUTE take_next;
+    ROLLBACK;
+    """
+    lines = sql(setup + checks).splitlines()
+    assert [s for s in lines if s.isdigit()] == ["4991", "4992"], lines
+    assert any('"queue": 9' in s and '"lost": 1' in s for s in lines), lines
+    print("PASS 5000 revisions, duplicate receipt, building, failed, revoked, lost")
+    print("\n".join(s for s in lines if "Execution Time" in s or "Filter: path_ok" in s))
+
+
+if __name__ == "__main__":
+    main()

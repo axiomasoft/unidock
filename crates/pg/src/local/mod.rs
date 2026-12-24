@@ -23,12 +23,15 @@ pub async fn register(db: &mut PgConnection, handler: &dyn LocalHandler) -> Resu
         id(family) && id(version) && m["handler"]["schema"] == "local-answer/1",
         "BadSchema"
     );
+    // A rebuild can change the adapter without changing the handler's own
+    // version. Register the whole method, keeping the declared version in m.
+    let spec = digest(&m);
     query(
         "INSERT INTO handler VALUES($1,$2,$3,'profile',$4,'enabled') ON CONFLICT(spec) DO NOTHING",
     )
-    .bind(digest(&m))
+    .bind(&spec)
     .bind(family)
-    .bind(version)
+    .bind(hex::encode(&spec))
     .bind(&m)
     .execute(db)
     .await?;
@@ -129,7 +132,7 @@ impl Library<'_> {
             ensure!(size <= 1048576, "Limit");
             let value = observation["value"].clone();
             if role == "target" {
-                let (profile, why) = plan.route(i);
+                let (profile, why) = plan.route(i, &value);
                 observation["profile"] = json!(profile);
                 observation["selection"] = json!(why);
                 packet.targets.insert(i.item.clone(), (profile, value));

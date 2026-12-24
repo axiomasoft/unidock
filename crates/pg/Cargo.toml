@@ -17,3 +17,7 @@ serde.workspace = true
 
 [features]
 lab = []
+
+[build-dependencies]
+sha2.workspace = true
+hex.workspace = true

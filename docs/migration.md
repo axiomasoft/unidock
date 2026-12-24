@@ -13,7 +13,6 @@ python3 -Bu ops/corpus.py verify
 python3 -B ops/corpus_report.py corpus/runs/fs0351416d8ea135.json corpus/runs/fs035081bc483081.json
 python3 -Bu ops/corpus.py verify
 python3 -Bm ops.migration.inventory corpus/runs/fs035081bc483081.json corpus/runs/fs0358d7bec8e74a.json
-FS_VERSION=0.2.0 python3 -Bu ops/corpus.py verify
 python3 -B ops/corpus_report.py corpus/runs/fs0340463df43375.json corpus/runs/fs0358d7bec8e74a.json
 ```
 

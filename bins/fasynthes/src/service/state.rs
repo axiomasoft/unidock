@@ -36,7 +36,7 @@ fn barrier() -> Result<(i64, String)> {
     }
     Ok(epoch)
 }
-pub async fn init(register: bool) -> Result<Value> {
+pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     for (dir, mode) in [("/journal", 0o700), ("/originals", 0o700), ("/ipc", 0o750)] {
         fs::set_permissions(dir, fs::Permissions::from_mode(mode))?;
     }
@@ -44,7 +44,7 @@ pub async fn init(register: bool) -> Result<Value> {
     // Separate from the writer lock so a no-op init can run on a live installation.
     let setup = File::open("/originals")?;
     setup.try_lock()?;
-    let mut db = connection("coordinator").await?;
+    let mut db = settings.connection("coordinator").await?;
     install::migrations(&mut db).await?;
     let manifest = worker()?.ready().context("worker")?;
     let current = barrier().context("policy")?;
@@ -56,8 +56,7 @@ pub async fn init(register: bool) -> Result<Value> {
         for dir in ["/journal", "/originals"] {
             ensure!(fs::read_dir(dir)?.next().is_none(), "journal");
         }
-        let sources = peer::peers()?.map(|p| p.source);
-        let space = pg::initialize(&mut db, manifest, &config()?, &sources).await?;
+        let space = pg::initialize(&mut db, manifest, &config()?, &settings.pools()?).await?;
         for dir in ["/journal", "/originals"] {
             record(&Path::new(dir).join("space"), space.as_bytes())?;
         }
@@ -86,6 +85,7 @@ pub async fn init(register: bool) -> Result<Value> {
         .fetch_one(&mut *tx)
         .await?;
         ensure!(free, "incomplete");
+        pg::storage::resize(&mut tx, &settings.pools()?).await?;
         sqlx::query("INSERT INTO handler VALUES($1,'office',$2,'reader',$3,'staged') ON CONFLICT(spec) DO NOTHING")
             .bind(&spec).bind(hex::encode(&spec)).bind(&manifest).execute(&mut *tx).await?;
         sqlx::query("UPDATE handler SET status='enabled' WHERE spec=$1 AND status='staged' AND manifest=$2 AND kind='reader'")
@@ -94,6 +94,7 @@ pub async fn init(register: bool) -> Result<Value> {
         sqlx::query("UPDATE handler SET status='draining' WHERE kind='reader' AND spec<>$1 AND status='enabled'").bind(&spec).execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    pg::storage::verify(&mut db, &settings.pools()?).await?;
     let space = check(&mut db).await?;
     Ok(json!({"space":space,"fresh":fresh}))
 }
@@ -168,8 +169,8 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
     Ok(())
 }
 
-pub async fn reconcile() -> Result<Value> {
-    let mut db = connection("coordinator").await?;
+pub async fn reconcile(settings: Settings) -> Result<Value> {
+    let mut db = settings.connection("coordinator").await?;
     install::migrations(&mut db).await?;
     let current = barrier()?;
     let entries = Policy::local("/authority".into()).entries()?;
@@ -190,12 +191,7 @@ pub async fn reconcile() -> Result<Value> {
 }
 
 pub async fn metrics(db: &mut PgConnection, space: &str) -> Result<Value> {
-    let mut out:Value=query_scalar("SELECT jsonb_build_object('ready',ready,'epoch',epoch,
-        'queue',(SELECT count(DISTINCT rev) FROM acquisition a WHERE path_ok(rev) AND NOT EXISTS(SELECT FROM snapshot s WHERE s.rev=a.rev AND s.state<>'building')),
-        'incomplete',(SELECT count(*) FROM snapshot WHERE state='failed'),'lost',(SELECT count(*) FROM replica WHERE state='lost'),
-        'gaps',(SELECT count(*) FROM part WHERE state='gap'),
-        'replays',(SELECT count(*) FROM audit WHERE action='replay'),
-        'calls',(SELECT count(*) FROM observation WHERE kind='call.armed')) FROM gate").fetch_one(db).await?;
+    let mut out = pg::queue::metrics(db).await?;
     out["space"] = json!(space);
     out["opens"] = json!(fs::metadata("/journal/opens")?.len());
     Ok(out)
@@ -207,6 +203,13 @@ pub async fn inspect(
     op: &str,
     args: &[String],
 ) -> Result<Value> {
+    ensure!(
+        matches!(
+            (op, args.len()),
+            ("snapshot", 1 | 3) | ("read", 1) | ("record", 4) | ("search", 2)
+        ),
+        "BadSchema"
+    );
     let key = args.first().context("BadSchema")?;
     let mut record_row = None;
     let address: Option<Address> = if matches!(op, "snapshot" | "record") {
@@ -286,20 +289,21 @@ pub async fn inspect(
             ensure!(permit.denied_anchors.is_empty(), "Denied");
             state["parts"]=query_scalar("SELECT jsonb_agg(jsonb_build_object('id',part,'state',state,'reason',reason,'blocks',blocks,'locator',locator-'package'-'style_xml') ORDER BY ordinal) FROM part WHERE snap=$1 AND readable(snap)")
                 .bind(state["snap"].as_str().context("snap")?).fetch_one(&mut *db).await?;
-            let part = args.get(2).map_or("sheet1", String::as_str);
-            let cell = args.get(1).map_or("F3", String::as_str);
-            let (_, row) = coordinate(cell)?;
-            let a = Address {
-                v: 1,
-                space: space.into(),
-                rev: rev.into(),
-                snap: state["snap"].as_str().context("snap")?.into(),
-                part: part.into(),
-                anchor: anchor(part, row),
-                selector: Selector { cell: cell.into() },
-            };
-            if pg::blocks::read(db, &permit, &c, &a).await.is_ok() {
-                state["address"] = json!(a)
+            if let [_, cell, part] = args {
+                ensure!(id(part), "BadSchema");
+                let (_, row) = coordinate(cell)?;
+                let a = Address {
+                    v: 1,
+                    space: space.into(),
+                    rev: rev.into(),
+                    snap: state["snap"].as_str().context("snap")?.into(),
+                    part: part.into(),
+                    anchor: anchor(part, row),
+                    selector: Selector { cell: cell.into() },
+                };
+                if pg::blocks::read(db, &permit, &c, &a).await.is_ok() {
+                    state["address"] = json!(a)
+                }
             }
         }
         state

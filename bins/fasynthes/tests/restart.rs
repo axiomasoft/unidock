@@ -242,7 +242,7 @@ async fn previous_head_survives_corrupt_replica() -> Result<()> {
             .open(path.file_name().unwrap().to_str().unwrap(), &c)
             .is_err()
     );
-    fasynthes_pg::installation::interrupted(&mut l.db, &r.rev, "Corrupt").await?;
+    fasynthes_pg::queue::interrupted(&mut l.db, &r.rev, "Corrupt").await?;
     assert_eq!(
         l.count("SELECT count(*) FROM head JOIN snapshot USING(snap) WHERE state='sealed'")
             .await?,

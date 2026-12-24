@@ -21,10 +21,11 @@ pub mod local;
 pub mod pages;
 pub mod review;
 pub mod search;
+pub mod storage;
 
 mod authority;
 mod bootstrap;
 mod connection;
 pub mod installation;
 pub use bootstrap::initialize;
-pub use connection::{connect, ready, version};
+pub use connection::{Timeouts, connect, ready, version};

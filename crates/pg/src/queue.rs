@@ -22,3 +22,11 @@ pub async fn interrupted(db: &mut PgConnection, rev: &str, reason: &str) -> Resu
         .await?;
     Ok(())
 }
+
+/// Pending revisions include unavailable replicas. The worker must additionally
+/// find a held original before it can claim one.
+pub async fn metrics(db: &mut PgConnection) -> Result<Value> {
+    Ok(query_scalar(include_str!("../sql/metrics.sql"))
+        .fetch_one(db)
+        .await?)
+}

@@ -17,6 +17,9 @@ cargo -V
 cargo fmt --all --check
 cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
 ops/check-readers.sh
+cargo test --offline --locked -p fasynthes-core
+cargo test --offline --locked -p fasynthes-fasynthes --bin fasynthes
+./ops/verify-database.sh
 python3 -B -m unittest discover -s ops -p 'test_*.py'
 HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY='' cargo test --offline --locked -p fasynthes-io --features portal
 cargo test --locked --offline --release -p fasynthes-readers --features office --test physical -- --include-ignored

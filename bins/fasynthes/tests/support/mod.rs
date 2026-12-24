@@ -239,7 +239,7 @@ impl Lab {
         Ok(query_scalar(sql).fetch_one(&mut self.db).await?)
     }
     pub async fn revoke(&mut self) -> Result<()> {
-        self.gate.revoke_51()?;
+        self.gate.revoke(&Denial("document/17/51".into()))?;
         sqlx::query("SELECT revoke_path(1,rev,'test','w2',$1) FROM host_refs WHERE origin @> '[{\"kind\":\"document\",\"id\":\"17\",\"version\":\"51\"}]'").bind(sha("deny51")).execute(&mut self.db).await?;
         Ok(())
     }

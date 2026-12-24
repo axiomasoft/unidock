@@ -1,22 +1,18 @@
 use super::*;
 
+const HISTORY: &[(i32, &str)] = include!(concat!(env!("OUT_DIR"), "/history.rs"));
+
 pub async fn migrations(db: &mut PgConnection) -> Result<()> {
-    let history: Vec<(i32, String)> =
+    let installed: Vec<(i32, String)> =
         sqlx::query_as("SELECT version,sha FROM install.history ORDER BY version")
             .fetch_all(db)
             .await?;
-    const SCRIPTS: &[&str] = include!(concat!(env!("OUT_DIR"), "/scripts.rs"));
     ensure!(
-        history.len() == SCRIPTS.len()
-            && SCRIPTS
-                .iter()
-                .enumerate()
-                .all(|(i, s)| history[i] == (i as i32 + 1, hash(s))),
+        installed
+            .iter()
+            .map(|(version, sha)| (*version, sha.as_str()))
+            .eq(HISTORY.iter().copied()),
         "migration mismatch"
     );
     Ok(())
 }
-
-// Compatibility for callers of the original installation API.
-pub use crate::host_refs::binding;
-pub use crate::queue::{interrupted, next, recover};

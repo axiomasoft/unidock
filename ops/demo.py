@@ -12,7 +12,7 @@ from volumes import ROOT, compose
 
 
 def client(*args):
-    return json.loads(compose("fasynthes", *args, stdout=-1).stdout)
+    return json.loads(compose("fasynthes-local", *args, stdout=-1).stdout)
 
 
 def control(*args):
@@ -20,7 +20,7 @@ def control(*args):
 
 
 os.chdir(ROOT)
-compose("fasynthes", "up", "-d", "--wait", "--wait-timeout", "50")
+compose("fasynthes-local", "up", "-d", "--wait", "--wait-timeout", "50")
 private(RUNS)
 with tempfile.TemporaryDirectory(dir=RUNS) as work:
     directory = Path(work) / "input"
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(dir=RUNS) as work:
     del os.environ["FS_INPUT"]
 rev = receipt["data"]["rev"]
 for _ in range(60):
-    state = control("snapshot", rev)
+    state = control("snapshot", rev, "F3", "sheet1")
     if state["state"] in ("failed", "sealed"):
         break
     time.sleep(0.25)
@@ -45,5 +45,5 @@ cell = control("read", address)
 if cell["cache"]["lexeme"] != "600" or cell["formula"]["source"] != "D3*E3":
     raise SystemExit("F3 mismatch")
 Path("target").mkdir(exist_ok=True)
-Path("target/f3.json").write_text(address + "\n")
-print("target/f3.json   F3 = D3*E3   cache = 600")
+Path("target/local-f3.json").write_text(address + "\n")
+print("target/local-f3.json   F3 = D3*E3   cache = 600")

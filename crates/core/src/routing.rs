@@ -48,6 +48,18 @@ impl Policy {
         input: &Input,
         budget: &mut Budget,
     ) -> Result<&'a Route, &'static str> {
+        let route = self.resolve(catalog, operation, input, budget)?;
+        budget.reserve(route)?;
+        Ok(route)
+    }
+
+    fn resolve<'a>(
+        &self,
+        catalog: &'a [Route],
+        operation: &str,
+        input: &Input,
+        budget: &Budget,
+    ) -> Result<&'a Route, &'static str> {
         let method = self
             .regions
             .get(&(operation.into(), input.region()))
@@ -69,16 +81,6 @@ impl Policy {
             Placement::Provider if !budget.provider_grant => return Err("provider_denied"),
             _ => (),
         }
-        let cost = route.cost_usd8.ok_or("unknown_cost")?;
-        if route.gpu && !budget.gpu
-            || route.memory_mib > budget.memory_mib
-            || route.cpu_ms > budget.cpu_ms
-            || cost > budget.spend_usd8
-        {
-            return Err("limit");
-        }
-        budget.cpu_ms -= route.cpu_ms;
-        budget.spend_usd8 -= cost;
         Ok(route)
     }
 
@@ -92,8 +94,9 @@ impl Policy {
     ) -> BTreeMap<String, Result<String, &'static str>> {
         let mut decisions = BTreeMap::new();
         for input in plan.windows.iter().flat_map(|w| &w.targets) {
-            let route = self.choose(catalog, "read", input, budget).and_then(|r| {
+            let route = self.resolve(catalog, "read", input, budget).and_then(|r| {
                 if r.placement == Placement::Here {
+                    budget.reserve(r)?;
                     Ok(r)
                 } else {
                     Err("separate_job")
@@ -106,5 +109,21 @@ impl Policy {
             decisions.insert(input.region(), route.map(|r| r.method.clone()));
         }
         decisions
+    }
+}
+
+impl Budget {
+    fn reserve(&mut self, route: &Route) -> Result<(), &'static str> {
+        let cost = route.cost_usd8.ok_or("unknown_cost")?;
+        if route.gpu && !self.gpu
+            || route.memory_mib > self.memory_mib
+            || route.cpu_ms > self.cpu_ms
+            || cost > self.spend_usd8
+        {
+            return Err("limit");
+        }
+        self.cpu_ms -= route.cpu_ms;
+        self.spend_usd8 -= cost;
+        Ok(())
     }
 }

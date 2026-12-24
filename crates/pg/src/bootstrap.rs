@@ -1,4 +1,5 @@
 use super::*;
+use crate::storage::Pool;
 
 pub(crate) async fn seed(
     db: &mut PgConnection,
@@ -34,7 +35,7 @@ pub async fn initialize(
     db: &mut PgConnection,
     manifest: Value,
     config: &Value,
-    sources: &[String],
+    pools: &[Pool],
 ) -> Result<String> {
     let mut tx = db.begin().await?;
     query("SELECT pg_advisory_xact_lock(192003)")
@@ -49,9 +50,12 @@ pub async fn initialize(
         return Ok(space);
     }
     let space = seed(&mut tx, config.clone(), &[("office", "reader", manifest)]).await?;
-    for source in sources {
-        query("INSERT INTO resource_pool VALUES($1,16777216,0)")
-            .bind(source)
+    for pool in pools {
+        let capacity = pool.capacity.unwrap_or(Pool::DEFAULT_BYTES);
+        ensure!(capacity > 0, "configuration");
+        query("INSERT INTO resource_pool (pool, capacity) VALUES($1,$2)")
+            .bind(&pool.source)
+            .bind(capacity)
             .execute(&mut *tx)
             .await?;
     }

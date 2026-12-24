@@ -9,6 +9,7 @@ from unittest.mock import patch
 import warnings
 import zipfile
 
+from check_regression import evidence
 from corpus import ARCHIVE, CORPUS, prepare, publish, scan
 from corpus_run import expand
 from corpus_score import compare
@@ -118,6 +119,24 @@ class ReportTests(unittest.TestCase):
         values = {("sheet1", k+"1"): number(v) for k, v in zip("ABCD", [20, 10, 9, 0])}
         counts, _ = compare(parts, values)
         self.assertEqual(counts, dict(fields=4, wrong=2, correct=1, missing=1))
+
+
+class RegressionTests(unittest.TestCase):
+    def test_equal_totals_do_not_hide_a_different_file(self):
+        rows = [dict(code=key, format="xls", sha=key, result="accepted",
+                     stats=dict(correct=i, sender_us_1=1, sender_us_2=2))
+                for i, key in enumerate(("a", "b"))]
+        report = dict(protocol="test", inventory={}, tools={}, rows=rows,
+                      totals={"all": {"correct": 1}},
+                      passes=[{"content": "same"}, {"content": "same"}])
+        baseline = evidence(report)
+        rows[0]["stats"]["sender_us_2"] += 1
+        self.assertEqual(evidence(report), baseline)
+        rows[0]["stats"], rows[1]["stats"] = rows[1]["stats"], rows[0]["stats"]
+        self.assertNotEqual(evidence(report)["per_file_sha256"], baseline["per_file_sha256"])
+        report["passes"][1]["content"] = "changed"
+        with self.assertRaisesRegex(ValueError, "replay"):
+            evidence(report)
 
 
 if __name__ == "__main__":

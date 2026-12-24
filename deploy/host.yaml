@@ -1,7 +1,7 @@
 name: demo-host
 services:
   sender:
-    image: fasynthes/application:${FS_VERSION:-0.2.0}
+    image: fasynthes/application:${FS_IMAGE_TAG:-current}
     pull_policy: never
     network_mode: none
     user: "${FS_SENDER_USER:-11002:33}"
@@ -20,4 +20,4 @@ services:
 volumes:
   ipc:
     external: true
-    name: ${FS_PROJECT:-fasynthes}_ipc
+    name: ${FS_PROJECT:-fasynthes-local}_ipc

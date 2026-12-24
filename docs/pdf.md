@@ -189,7 +189,7 @@ FS_TESSERACT_PROFILE=e05 taskset -c 10,12,14 python3 -B ops/measure-pdf.py
 
 ## Регрессия 0.5.0
 
-Здесь приведены команды этапа 05. Теперь сборка и проверка Docker выполняются для [0.7.0](integration.md). Для повтора регрессии 05 с сохранёнными образами используйте `FS_VERSION=0.5.0 python3 -Bu ops/corpus.py verify`.
+Ниже сохранён исторический опыт. Команды используют [текущую сборку](docker.md).
 
 | Прогон | Версия | SHA-256 локального JSON |
 |---|---|---|
@@ -205,9 +205,8 @@ FS_TESSERACT_PROFILE=e05 taskset -c 10,12,14 python3 -B ops/measure-pdf.py
 ./ops/verify.sh
 ./ops/verify-storage.sh
 python3 -Bu ops/verify-docker.py
-FS_VERSION=0.4.0 python3 -Bu ops/corpus.py verify
 python3 -Bu ops/corpus.py verify
-python3 -B ops/corpus_report.py corpus/runs/fs0397933fdca444.json corpus/runs/fs035a2d1c4a6c92.json
+python3 -B ops/check_regression.py "$REPORT"
 ```
 
-В последней команде замените имена файлов путями из двух новых строк PASS. Для контроля нужны прежние локальные образы. Сборка 0.5.0 дала `sha256:53a79c75b855bd5de0100cec556bafe2a3834c2c522b6316af547ed05ee06afc` для приложения и `sha256:7648d0feddb8691c308201685a8402a98eea83230a5103c73fb9dfbcaacb85d2` для БД. Проверка Docker `fs026bdd4828b7` прошла во временных проектах с восстановлением копии и переходом 0.2.0 → 0.5.0. Прежняя F3 читается без повторного открытия оригинала. Два прохода P04 совпали. Повтор E04 прошёл. Постоянный проект сохраняет теги 0.2.0.
+В REPORT передайте путь из строки PASS. Сборка 0.5.0 дала `sha256:53a79c75b855bd5de0100cec556bafe2a3834c2c522b6316af547ed05ee06afc` для приложения и `sha256:7648d0feddb8691c308201685a8402a98eea83230a5103c73fb9dfbcaacb85d2` для БД. Проверка Docker `fs026bdd4828b7` прошла во временных проектах с восстановлением копии и переходом 0.2.0 → 0.5.0. Прежняя F3 читается без повторного открытия оригинала. Два прохода P04 совпали. Повтор E04 прошёл. Постоянный проект сохраняет теги 0.2.0.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stages 02 and 04–07. Use only disposable, uniquely named Compose projects."""
+"""Verify the current build in disposable projects. Optionally compare an installed image tag."""
 import json
 import os
 from pathlib import Path
@@ -11,21 +11,21 @@ import zipfile
 
 from fixture import fixture
 from corpus import RUNS, private
-os.environ["FS_VERSION"] = "0.7.0"
-from volumes import ROOT, IMAGES, compose, digest, docker, fresh, images, restore, save, utility
+from volumes import IMAGE_TAG, ROOT, IMAGES, compose, digest, docker, fresh, images, restore, save, utility
 
 if not __debug__:
     raise RuntimeError("run without -O")
 os.chdir(ROOT)
-project = "fs02" + secrets.token_hex(5)
+project = "fstest" + secrets.token_hex(5)
 clone = project + "copy"
 upgrade = project + "upgrade"
 host = project + "host"
 for name in [project, clone, host, upgrade]:
     fresh(name)
-for name in ["FS_LOCAL", "FS_HOST", "FS_CLIENT_USER", "FS_SENDER_USER"]:
+for name in ["FS_LOCAL", "FS_HOST", "FS_CLIENT_USER", "FS_SENDER_USER", "FS_RUNTIME"]:
     os.environ.pop(name, None)
 os.environ["FS_PROJECT"] = project
+os.environ["FS_ALLOWED_PATHS"] = json.dumps(json.loads((ROOT / "adapters/host/demo-paths.json").read_text()))
 
 
 def run(*args, fail=False, target=project):
@@ -105,7 +105,7 @@ def interrupt(directory):
     sealed = snapshot(rev)
     duration = time.monotonic() - started
     assert not sealed["gaps"]
-    addr = json.loads(app("snapshot", rev, "A120000"))["address"]
+    addr = json.loads(app("snapshot", rev, "A120000", "sheet1"))["address"]
     assert json.loads(app("read", json.dumps(addr)))["cache"]["lexeme"] == "120000"
     assert sql(f"SELECT count(*) FROM anchor WHERE snap='{addr['snap']}' AND part='sheet1'") == "120000"
     assert sql(witness) == eid
@@ -125,43 +125,37 @@ def interrupt(directory):
           "blocks", total, "anchors", 120000, "recovery seconds", round(duration, 3))
 
 
-def transition(version):
-    os.environ["FS_VERSION"] = version
+def transition(tag):
+    """Check a prior operator-supplied build without requiring a catalog of old releases."""
+    os.environ["FS_IMAGE_TAG"] = tag
     try:
         run("up", "-d", "--wait", target=upgrade)
         receipt = json.loads(run("run", "--rm", "--no-deps", "client", "send",
-                                 "/input/book.xlsx", "old", target=upgrade))["data"]
+                                 "/input/book.xlsx", "first", target=upgrade))["data"]
         for _ in range(60):
-            old = json.loads(app("snapshot", receipt["rev"], target=upgrade))
+            old = json.loads(app("snapshot", receipt["rev"], "F3", "sheet1", target=upgrade))
             if old["state"] == "sealed":
                 break
             time.sleep(.1)
-        assert len(old["gaps"]) == (2 if version == "0.2.0" else 0)
-        if version=="0.6.0":
-            plan=json.dumps({"windows":[{"targets":[{"item":"F3","address":old["address"]}],
-                     "context":[],"prior":[]}],"default":"decimal"})
-            previous=json.loads(app("library","local","analyze","v6",plan,target=upgrade))["run"]
+        plan = json.dumps({"windows": [{"targets": [{"item": "F3", "address": old["address"]}],
+                                       "context": [], "prior": []}], "default": "decimal"})
+        previous = json.loads(app("library", "local", "analyze", "before", plan, target=upgrade))["run"]
+        original = json.loads(app("library", "local", "outcome", previous, target=upgrade))
         run("stop", "app", target=upgrade)
     finally:
-        os.environ["FS_VERSION"] = "0.7.0"
-    assert "migrations" in run("run", "--rm", "--no-deps", "init", fail=True, target=upgrade)
+        os.environ["FS_IMAGE_TAG"] = IMAGE_TAG
     run("up", "-d", "--wait", "db", "policy", target=upgrade)
-    if version == "0.2.0":
-        assert "Denied" in run("run", "--rm", "--no-deps", "init", fail=True, target=upgrade)
     run("run", "--rm", "--no-deps", "init", "register", target=upgrade)
     run("up", "-d", "--wait", target=upgrade)
     opens = json.loads(app("ready", target=upgrade))["opens"]
-    cell = json.loads(app("read", json.dumps(old["address"]), target=upgrade))
-    assert cell["cache"]["lexeme"] == "600" and cell["formula"]["source"] == "D3*E3"
+    check_cell(json.dumps(old["address"]), target=upgrade)
+    current = json.loads(app("library", "local", "analyze", "after", plan, target=upgrade))["run"]
+    stored = json.loads(app("library", "local", "outcome", current, target=upgrade))
+    assert stored["windows"][0]["outcomes"][0]["proposal"]["decimal"] == "600"
+    assert (original["scope"]["method"] != stored["scope"]["method"]) == (current != previous)
+    assert original == json.loads(app("library", "local", "outcome", previous, target=upgrade))
     assert json.loads(app("ready", target=upgrade))["opens"] == opens
-    if version=="0.6.0":
-        current=json.loads(app("library","local","analyze","v7",plan,target=upgrade))["run"]
-        assert current!=previous
-        for key in [previous,current]:
-            stored=json.loads(app("library","local","outcome",key,target=upgrade))
-            assert stored["windows"][0]["outcomes"][0]["proposal"]["decimal"]=="600"
-        print("old and current technical methods independently readable")
-    print(version, "-> 0.7.0 explicit registration, old F3 unchanged, no original opens")
+    print(tag, "->", IMAGE_TAG, "address and prior result preserved, method changed:", previous != current)
 
 
 def library_check(address):
@@ -183,6 +177,14 @@ def library_check(address):
     plan = {"windows": [{"targets": [target], "context": [], "prior": []}], "default": "decimal"}
     result = library("analyze", "replay6", json.dumps(plan))["run"]
     assert library("outcome", result)["windows"][0]["outcomes"][0]["proposal"]["decimal"] == "600"
+    plan["rules"] = {"formula": "review", "grid": "decimal"}
+    routed = library("analyze", "review-formula", json.dumps(plan))["run"]
+    assert routed != result
+    decision = library("outcome", routed)
+    assert decision["state"] == "partial"
+    assert decision["windows"][0]["observations"]["F3"]["selection"] == "formula"
+    assert decision["windows"][0]["outcomes"][0]["reason"] == "review_required"
+    assert library("analyze", "review-formula", json.dumps(plan))["run"] == routed
     # Switching the host generation must preserve the separate local scope.
     json.loads(app("library", "host", "index"))
     assert library("lookup", literal)["found"] == 1
@@ -190,6 +192,24 @@ def library_check(address):
     assert "Stale" in app("library", "host", "report", scan, "0", fail=True)
     assert before == json.loads(app("ready"))
     print("G10 operator", generation, done, "F3 decimal, no calls or opens")
+
+
+def resize_pools():
+    def register(local, host, *, fail=False):
+        settings = json.dumps(dict(local_capacity_bytes=local, host_capacity_bytes=host))
+        return run("run", "--rm", "--no-deps", "-e", "FS_RUNTIME=" + settings,
+                   "init", "register", fail=fail)
+
+    run("stop", "app")
+    before = sql("SELECT pool,capacity FROM resource_pool ORDER BY pool")
+    assert "Limit" in register(32 << 20, 1, fail=True)
+    assert sql("SELECT pool,capacity FROM resource_pool ORDER BY pool") == before
+    register(32 << 20, 8 << 20)
+    run("up", "-d", "--wait", "--no-deps", "app")
+    usage = json.loads(app("storage"))
+    assert {row["pool"]: row["capacity"] for row in usage["pools"]} == {
+        "local": 32 << 20, "host": 8 << 20}
+    print("storage totals, quota rollback and offline resize verified")
 
 
 def test(root):
@@ -206,15 +226,22 @@ def test(root):
     again = json.loads(run("run", "--rm", "--no-deps", "init"))
     assert not again["fresh"] and again["space"] == before["space"]
     assert sql("SELECT count(*) FROM gate") == "1"
-    assert sql("SELECT count(*) FROM install.history") == "9"
+    manifest = (ROOT / "migrations/pg19/SHA256SUMS").read_text().splitlines()
+    assert sql("SELECT sha FROM install.history ORDER BY version").splitlines() == [
+        line.split()[0] for line in manifest]
+    assert json.loads(app("settings"))["postgres"]["statement_ms"] == 5000
+    custom = run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":1}', "app", "/fasynthes", "settings")
+    assert json.loads(custom)["reader_attempts"] == 1
+    assert "configuration" in run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":0}',
+                                  "app", "/fasynthes", "ready", fail=True)
     assert sql("SELECT current_setting('listen_addresses')='' AND current_setting('server_encoding')='UTF8'") == "t"
     assert "writer" in run("run", "--rm", "--no-deps", "init", "serve", fail=True)
-    sql("UPDATE install.history SET sha='broken' WHERE version=7")
+    sql("UPDATE install.history SET sha='broken' WHERE version=1")
     assert "migrations" in app("ready", fail=True)
-    checksum = digest(ROOT / "migrations/pg19/007_host_refs.sql")
-    sql(f"UPDATE install.history SET sha='{checksum}' WHERE version=7")
+    checksum = manifest[0].split()[0]
+    sql(f"UPDATE install.history SET sha='{checksum}' WHERE version=1")
     assert json.loads(app("ready")) == before
-    print("one writer, migrations=9, SHA mismatch blocked, no TCP, init", again)
+    print(f"one writer, migrations={len(manifest)}, SHA mismatch blocked, no TCP, init", again)
     # Persist the typed outbox before sending. Neither sender needs the
     # original for host.status, even if its own receipt has been lost.
     book = directory / "book.xlsx"
@@ -238,9 +265,10 @@ def test(root):
     s = snapshot(direct["rev"])
     assert direct["state"] == "accepted" and s["doc"] == direct["doc"]
     assert s["gaps"] == []
-    address = json.dumps(s["address"])
+    assert "address" not in s
+    address = json.dumps(json.loads(app("snapshot", direct["rev"], "F3", "sheet1"))["address"])
     for key, expected in [("D3", "5"), ("E3", "120")]:
-        loc = json.loads(app("snapshot", direct["rev"], key))["address"]
+        loc = json.loads(app("snapshot", direct["rev"], key, "sheet1"))["address"]
         assert json.loads(app("read", json.dumps(loc)))["cache"]["lexeme"] == expected
     check_cell(address)
     second = json.loads(app("snapshot", direct["rev"], "F3", "sheet2"))["address"]
@@ -256,7 +284,8 @@ def test(root):
     print("recreated, inputs detached, search=3", before)
     (root / "detached").rename(directory)
     os.environ["FS_INPUT"] = str(directory)
-    assert send("status", remote=True)["data"]["state"] == "absent"
+    assert "BadSchema" in send("status", remote=True, fail=True)
+    assert send("status", key="@/input/host", remote=True)["data"]["state"] == "absent"
     started = time.monotonic()
     assert send("lose", key="@/input/host", remote=True)["retry"] == "lookup"
     receipt = send("status", file="absent", key="@/input/host", remote=True)["data"]
@@ -266,10 +295,11 @@ def test(root):
     assert rows == sorted(expected_paths)
     print("Agelto outbox+recovery seconds", round(time.monotonic()-started, 3),
           "two typed paths matched, outbox bytes", sum((directory / k).stat().st_size for k in ("local","host")))
-    assert receipt == send(remote=True)["data"] and receipt["rev"] != direct["rev"]
+    assert receipt == send(key="@/input/host", remote=True)["data"] and receipt["rev"] != direct["rev"]
     assert sql("SELECT count(*) FROM acquisition WHERE source='host'") == "1"
     assert sql("SELECT count(*) FROM host_refs WHERE source='host'") == "1"
-    slot = json.dumps(snapshot(receipt["rev"])["address"])
+    snapshot(receipt["rev"])
+    slot = json.dumps(json.loads(app("snapshot", receipt["rev"], "F3", "sheet1"))["address"])
     check_cell(slot)
     assert json.loads(app("ready"))["replays"] == 1
     print("second project", host, "lost reply, status=replay", receipt)
@@ -303,7 +333,15 @@ def test(root):
         addr["selector"]["path"] = ["3"]
         app("read", json.dumps(addr), fail=True)
     assert json.loads(app("ready"))["opens"] == before
+    usage = json.loads(app("storage"))
+    assert usage["schema"] == "storage/1" and usage["originals"]["held"] == 3
+    assert {layer["format"] for layer in usage["layers"]} >= {"xlsx", "xml"}
+    assert sum(layer["blocks"] for layer in usage["layers"]) == int(sql("SELECT count(*) FROM block"))
+    assert sum(layer["stored_bytes"] for layer in usage["layers"]) == int(sql("SELECT sum(octet_length(body)) FROM block"))
+    assert sum(pool["allocated"] for pool in usage["pools"]) == usage["originals"]["held_bytes"]
+    assert {row["name"] for row in usage["relations"]} == {"block", "anchor", "search_entry"}
     library_check(address)
+    resize_pools()
     print("sheet2 and XML records, BOM, namespace and physical ranges verified")
     interrupt(directory)
     started = time.monotonic()
@@ -322,20 +360,21 @@ def test(root):
     print("large scan", done)
     old = utility(project, "journal", "cat", "/store/denials", capture_output=True).stdout
     assert old == b""
-    run("exec", "-T", "policy", "/fasynthes", "revoke")
+    run("exec", "-T", "policy", "/fasynthes", "revoke", fail=True)
+    run("exec", "-T", "policy", "/fasynthes", "revoke", "host/document/17/51")
     assert "journal" in app("read", slot, fail=True)
     assert json.loads(app("reconcile"))["epoch"] == 2
     assert "Denied" in app("read", slot, fail=True)
-    assert send("status", remote=True, fail=True)["error"] == "Denied"
+    assert send("status", key="@/input/host", remote=True, fail=True)["error"] == "Denied"
     run("stop", "policy")
     assert "policy" in app("read", address, fail=True)
     for remote in (False, True):
-        send("status", remote=remote, fail=True)
+        send("status", key="@/input/host" if remote else "@/input/local", remote=remote, fail=True)
     assert app("live") == "true"
     run("up", "-d", "--wait", "policy")
     check_cell(address)
     assert "Denied" in app("search", slot, "600", fail=True)
-    print("ancestor denied, policy stopped/restarted, live, barrier w2, direct allowed")
+    print("ancestor denied, policy stopped/restarted, live, barrier epoch 2, direct allowed")
     save(project, root / "backup")
     restore(clone, root / "backup")
     # Only the disposable restore is modified. Same mount, permissions and files,
@@ -362,11 +401,8 @@ def test(root):
     assert "originals" in app("verify-store", fail=True, target=clone)
     check_cell(address, target=clone)
     print("same-size corruption isolated on copy, verified head readable")
-    transition("0.2.0")
-    compose(upgrade, "down", "-v")
-    transition("0.5.0")
-    compose(upgrade, "down", "-v")
-    transition("0.6.0")
+    if tag := os.environ.get("FS_UPGRADE_FROM"):
+        transition(tag)
     print("PASS", project)
 
 

@@ -17,7 +17,7 @@ import zipfile
 
 from corpus import (ARCHIVE, PROFILE, ROOT, RUNS, check, documents, encode, prepare,
                     private, publish, scan, sha, summary)
-from volumes import IMAGES, compose, fresh, images
+from volumes import IMAGE_TAG, IMAGES, compose, fresh, images
 
 WORK = Path("/work")
 PROJECT = "fs03" + secrets.token_hex(6)
@@ -31,7 +31,7 @@ def sandbox(step, work, *mounts):
                     "--tmpfs", "/tmp", "--ro-bind", ROOT / "ops", "/lab/project/ops",
                     "--bind", work, WORK, *mounts, "--chdir", "/lab/project",
                     "python3", "-Bu", "ops/corpus_run.py", step],
-                   env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8", "FS_VERSION": os.environ.get("FS_VERSION", "0.7.0")}, check=True)
+                   env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8", "FS_IMAGE_TAG": IMAGE_TAG}, check=True)
 
 
 def offline():
@@ -111,7 +111,7 @@ def expand(raw, seen):
                             entry["state"] = visit(body, path)
                         else:
                             entry["state"] = "duplicate" if digest in seen else "read"
-                            # 0.2.0 cannot bind arbitrary ancestors. Never send a child as direct.
+                            # Only the host can attest ancestry. Never deliver a child as direct.
                             entry["delivery"] = "origin_denied"
                         seen.add(digest)
         except zipfile.BadZipFile:
@@ -224,7 +224,7 @@ def capture(rows, turn):
               "revision mismatch")
         if record["state"] == "sealed":
             check(record["expected"] == len(record["parts"]), "inventory")
-    if turn == 1 and os.environ["FS_VERSION"] in ("0.4.0", "0.5.0", "0.6.0", "0.7.0"):
+    if turn == 1:
         loc = sql("SELECT json_build_array(encode(r.sha,'hex'),p.locator) FROM part p "
                   "JOIN head USING(snap) JOIN revision r USING(rev) WHERE path_ok(r.rev) "
                   "AND readable(snap) ORDER BY r.sha,p.ordinal")

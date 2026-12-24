@@ -1,4 +1,4 @@
-name: fasynthes
+name: fasynthes-local
 x-safe: &safe
   network_mode: none
   pull_policy: never
@@ -11,11 +11,13 @@ x-safe: &safe
   stop_grace_period: 75s
 x-app: &app
   <<: *safe
-  image: fasynthes/application:${FS_VERSION:-0.2.0}
+  image: fasynthes/application:${FS_IMAGE_TAG:-current}
   group_add: ["999"]
-  environment: &bindings
-    FS_LOCAL: ${FS_LOCAL:-11001:33:local}
-    FS_HOST: ${FS_HOST:-11002:33:host}
+  environment:
+    FS_RUNTIME:
+    <<: &bindings
+      FS_LOCAL: ${FS_LOCAL:-11001:33:local}
+      FS_HOST: ${FS_HOST:-11002:33:host}
   # The intake, snapshot reader and readiness probe can overlap.
   tmpfs: ["/scratch:size=48m,uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
   volumes:
@@ -29,7 +31,7 @@ services:
   db:
     <<: *safe
     restart: unless-stopped
-    image: fasynthes/database:${FS_VERSION:-0.2.0}
+    image: fasynthes/database:${FS_IMAGE_TAG:-current}
     tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
     volumes:
       - data:/var/lib/postgresql
@@ -42,10 +44,12 @@ services:
   policy:
     <<: *safe
     restart: unless-stopped
-    image: fasynthes/application:${FS_VERSION:-0.2.0}
+    image: fasynthes/application:${FS_IMAGE_TAG:-current}
     user: "34:33"
     command: [policy]
-    environment: *bindings
+    environment:
+      <<: *bindings
+      FS_ALLOWED_PATHS:
     volumes:
       - policy:/policy
       - authority:/authority
@@ -75,7 +79,7 @@ services:
       retries: 4
   client:
     <<: *safe
-    image: fasynthes/application:${FS_VERSION:-0.2.0}
+    image: fasynthes/application:${FS_IMAGE_TAG:-current}
     profiles: [client]
     user: "${FS_CLIENT_USER:-11001:33}"
     group_add: ["33"]

@@ -37,7 +37,39 @@ pub enum Profile {
     Decimal,
     Ink,
     Transcription,
+    Review,
     Unavailable,
+}
+
+/// Rules operate on verified observations, never on a filename or a hint from a sender.
+/// A missing cache or formula is distinct from an ordinary grid value.
+#[derive(Default, Serialize, Deserialize, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReadRules {
+    pub missing: Option<Profile>,
+    pub formula: Option<Profile>,
+    pub grid: Option<Profile>,
+    pub text: Option<Profile>,
+    pub pixels: Option<Profile>,
+}
+
+impl ReadRules {
+    fn select(&self, value: &Value) -> Option<(Profile, &'static str)> {
+        if value["state"] == "pixels" {
+            return self.pixels.map(|p| (p, "pixels"));
+        }
+        if value["state"] != "present" || !value["lexeme"].is_string() {
+            return self.missing.map(|p| (p, "missing"));
+        }
+        match value["layer"].as_str() {
+            Some("grid") if !value["cell"]["formula"].is_null() && self.formula.is_some() => {
+                self.formula.map(|p| (p, "formula"))
+            }
+            Some("grid") => self.grid.map(|p| (p, "grid")),
+            Some("text") => self.text.map(|p| (p, "text")),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -45,6 +77,8 @@ pub enum Profile {
 pub struct Plan {
     pub windows: Vec<Window>,
     pub default: Profile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<ReadRules>,
     #[serde(default)]
     pub documents: BTreeMap<String, Profile>,
     #[serde(default)]
@@ -56,13 +90,16 @@ impl Input {
     }
 }
 impl Plan {
-    pub fn route(&self, input: &Input) -> (Profile, &'static str) {
+    pub fn route(&self, input: &Input, value: &Value) -> (Profile, &'static str) {
         if let Some(p) = self.regions.get(&input.region()) {
             (*p, "region")
         } else if let Some(p) = self.documents.get(&input.address.rev) {
             (*p, "revision")
         } else {
-            (self.default, "operation")
+            self.rules
+                .as_ref()
+                .and_then(|r| r.select(value))
+                .unwrap_or((self.default, "operation"))
         }
     }
     pub fn order(&self) -> Result<Vec<usize>> {
@@ -116,7 +153,7 @@ pub struct Technical;
 impl LocalHandler for Technical {
     fn manifest(&self) -> Value {
         json!({"family":"technical","version":"2","operation":"read","rules":"1",
-            "schema":"local-answer/1","profiles":["spelling","decimal","ink","unavailable"],
+            "schema":"local-answer/1","profiles":["spelling","decimal","ink","review","unavailable"],
             "implementation":hash(include_bytes!("local.rs")),"weights":null,"model":null,"training":false})
     }
     fn execute(&self, packet: &Packet) -> Result<Vec<Answer>> {
@@ -165,7 +202,9 @@ fn technical(item: &str, profile: Profile, v: &Value) -> Answer {
         proposal: None,
         gap: None,
     };
-    if matches!(profile, Profile::Unavailable | Profile::Transcription) {
+    if profile == Profile::Review {
+        out.gap = Some("review_required".into())
+    } else if matches!(profile, Profile::Unavailable | Profile::Transcription) {
         out.gap = Some("route_unavailable".into())
     } else if profile == Profile::Ink && v["rgb"].is_string() {
         let ink = v["rgb"]

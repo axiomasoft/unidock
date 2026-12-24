@@ -1,50 +1,33 @@
 # fasynthes · файловый синтез
 
-**Экспериментальное название. Сборка 0.7.0 и постоянный Docker-стенд 0.2.0, 24 декабря 2026 года.** Основной потребитель — [Agelto](https://github.com/axiomasoft/agelto). Пакет предполагается самостоятельным и пригодным для других приложений.
+Автономный пакет принимает файлы, хранит оригиналы и выдаёт проверяемые наблюдения по устойчивым адресам. Установка владеет своей базой PostgreSQL и томами. Приложение хоста, в том числе Agelto, отвечает за свои документы, права, передачу файлов и предметный анализ.
+
+[План работ](plan/README.md) · [Направления развития](docs/roadmap.md) · [Архитектура](DECISIONS.md) · [Docker и конфигурация](docs/docker.md) · [Результаты](reports/README.md) · [Перенос и откат](docs/migration.md) · [Обучение на синтетике](docs/learning.md)
 
 ## С чего начать
 
-**[Откройте план](plan/README.md)**. Файлы в `plan/` пронумерованы в порядке выполнения. Этапы 01–08 завершены. Рабочее переключение Agelto не разрешено. [Архитектура и схемы](DECISIONS.md) определяют технические решения.
-
-Для продолжения в любой сессии
-
-```text
-Продолжай по plan/README.md.
-```
-
-[Интеграция и качество 0.7.0](docs/integration.md) · [Результаты опытов](reports/README.md) · [Перенос и откат](docs/migration.md) · [Обучение на синтетике](docs/learning.md) · [Следующая сессия](docs/next-session-after-08.md)
-
-## Постоянный Docker-стенд
-
-Из корня проекта с готовыми локальными образами 0.2.0 запустите
+Сборка создаёт два локальных образа с тегом `current`. Для проверки достаточно одного проекта `fasynthes-local`. Команды выполняются из корня проекта. Демонстрация поднимает сервисы, отправляет проверенную MIX-XLSX-001 из архива и сверяет формулу D3*E3 и кэш 600.
 
 ```bash
-docker compose -p fasynthes -f deploy/compose.yaml up -d --wait
-```
-
-Команда `./ops/build.sh` собирает [версию 0.7.0](docs/integration.md) с отдельными тегами. Для неё предусмотрен отдельный проект с `FS_VERSION=0.7.0`. Постоянный проект по умолчанию использует 0.2.0. Установка готового комплекта обходится без Rust. [Инструкция и журнал](docs/docker.md) описывают перенос образов, тома, права, отказы и восстановление.
-
-Одна команда `python3 -B ops/demo.py` поднимает тот же стенд, извлекает только проверенную MIX-XLSX-001, передаёт её из отдельного контейнера и сохраняет адрес в `target/f3.json`. Книга берётся из архива в этом репозитории.
-
-```bash
-docker compose -p fasynthes -f deploy/compose.yaml up -d --force-recreate --wait
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes ready
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes read "$(cat target/f3.json)"
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes search "$(cat target/f3.json)" 600
-docker compose -p fasynthes -f deploy/compose.yaml stop
+./ops/build.sh
+python3 -B ops/demo.py
+docker compose -f deploy/compose.yaml exec -T app /fasynthes ready
+docker compose -f deploy/compose.yaml exec -T app /fasynthes read "$(cat target/local-f3.json)"
+docker compose -f deploy/compose.yaml exec -T app /fasynthes storage
+docker compose -f deploy/compose.yaml stop
 ```
 
 Для отправки собственной XLSX до 2 МиБ укажите абсолютный путь к отдельному каталогу с разрешённым входом. Сохраните выданный `data.rev`. Ключ `book1` обозначает неизменную поставку, для другого файла нужен новый ключ.
 
 ```bash
 export FS_INPUT=/absolute/path/to/inputs
-docker compose -p fasynthes -f deploy/compose.yaml up -d --wait
-docker compose -p fasynthes -f deploy/compose.yaml run --rm --no-deps client send /input/book.xlsx book1
-docker compose -p fasynthes -f deploy/compose.yaml run --rm --no-deps client status /input/book.xlsx book1
-docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3
+docker compose -f deploy/compose.yaml up -d --wait
+docker compose -f deploy/compose.yaml run --rm --no-deps client send /input/book.xlsx book1
+docker compose -f deploy/compose.yaml run --rm --no-deps client status /input/book.xlsx book1
+docker compose -f deploy/compose.yaml exec -T app /fasynthes snapshot "$REV" F3 sheet1
 ```
 
-Второй проект подключается через [host.yaml](deploy/host.yaml). Проверка `python3 -Bu ops/verify-docker.py` создаёт собственные временные проекты, воспроизводит оба режима и удаляет только эти испытательные установки. Подробности в [журнале](docs/docker.md).
+Второй проект подключается через [host.yaml](deploy/host.yaml). Проверка `python3 -Bu ops/verify-docker.py` создаёт собственные временные проекты, воспроизводит оба режима и удаляет только эти испытательные установки. Подробности в [инструкции](docs/docker.md).
 
 ## Локальный корпус
 
@@ -52,7 +35,7 @@ docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes snapsh
 
 [Архивы и эталоны](corpus/) входят в репозиторий. Достаточно клона fasynthes. Для подготовки файлов отдельно от тестов выполните `python3 -B ops/corpus.py prepare`. Рабочие документы появятся в `corpus/unpacked/`, частные отчёты сохраняются в `corpus/runs/`. Оба каталога и все каталоги target исключены из Git.
 
-Команда `python3 -Bu ops/corpus.py verify` сама готовит файлы, создаёт отдельную испытательную установку и дважды прогоняет ту же выборку. Эталоны доступны оценщику. В образ приложения корпус не входит.
+Команда `python3 -Bu ops/corpus.py verify` сама готовит файлы, создаёт отдельную испытательную установку и дважды прогоняет ту же выборку. Эталоны доступны оценщику. В образ приложения корпус не входит. Для [сверки с контрольной сборкой](plan/09-done-platform.md) передайте путь из строки PASS в `python3 -B ops/check_regression.py "$REPORT"`.
 
 ## PDF и OCR
 
@@ -64,7 +47,7 @@ docker compose -p fasynthes -f deploy/compose.yaml exec -T app /fasynthes snapsh
 
 [Команды и результаты E07](docs/search.md) · [Опись](reports/06/inventory.csv) · [Протокол](reports/06/protocol.txt)
 
-В 0.6.0 оператор может искать по фразе, буквальному тексту и тегам, обходить все разрешённые редакции с продолжением и сравнивать профили на одном адресе. Проверка сохранённой описи — `python3 -B ops/check-search.py`. Для нового опыта на изолированном PostgreSQL 19 запустите `./ops/verify-search.sh`. Достаточно CPU. Автоматического подтверждения, внешней отправки и обучения в этом анализе нет.
+Оператор может искать по фразе, буквальному тексту и тегам, обходить все разрешённые редакции с продолжением и сравнивать профили на одном адресе. Проверка сохранённой описи — `python3 -B ops/check-search.py`. Для нового опыта на изолированном PostgreSQL 19 запустите `./ops/verify-search.sh`. Достаточно CPU. Автоматического подтверждения, внешней отправки и обучения в этом анализе нет.
 
 ## Локальная проверка P04
 

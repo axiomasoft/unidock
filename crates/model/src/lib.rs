@@ -29,7 +29,7 @@ pub struct ExternalRef {
     pub version_key: String,
     pub occurrence: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct OriginStep {
     pub kind: String,
@@ -50,6 +50,15 @@ pub struct HostCommand {
     pub bytes: u64,
     pub sha: String,
 }
+impl OriginStep {
+    pub fn valid(&self) -> bool {
+        [&self.kind, &self.id, &self.version, &self.inventory]
+            .into_iter()
+            .all(|k| id(k))
+            && self.ordinal <= i32::MAX as u32
+    }
+}
+
 impl HostCommand {
     pub fn validate(&self) -> Result<()> {
         self.validate_bounded(MAX)
@@ -85,11 +94,7 @@ impl HostCommand {
         let mut seen = HashSet::from([(&x.kind, &x.object_key, &x.version_key)]);
         for p in &self.origin {
             ensure!(
-                [&p.kind, &p.id, &p.version, &p.inventory]
-                    .into_iter()
-                    .all(|k| id(k))
-                    && p.ordinal <= i32::MAX as u32
-                    && seen.insert((&p.kind, &p.id, &p.version)),
+                p.valid() && seen.insert((&p.kind, &p.id, &p.version)),
                 "BadSchema"
             );
         }

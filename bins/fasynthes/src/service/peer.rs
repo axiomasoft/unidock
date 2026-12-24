@@ -40,21 +40,24 @@ pub fn identify(stream: &UnixStream) -> Result<Peer> {
         .context("Denied")
 }
 
-// Compatibility sender for the original two-command demo. Real senders
-// supply the persisted D18 command and can query status without any body.
-fn demo_command(slot: bool, key: &str, bytes: &[u8]) -> Result<HostCommand> {
-    let paths: Value =
-        serde_json::from_str(include_str!("../../../../adapters/host/demo-paths.json"))?;
-    let path = if slot {
-        paths[0].clone()
-    } else {
-        json!({"origin":[],"occurrence":"direct"})
-    };
-    Ok(serde_json::from_value(json!({
-        "v":1,"delivery_key":key,"external":{"kind":"document","object_key":key,"version_key":"1",
-        "occurrence":path["occurrence"]},"version_no":1,"origin":path["origin"],
-        "acl":"acl","bytes":bytes.len(),"sha":hash(bytes)
-    }))?)
+// A short key is meaningful only for a standalone direct delivery.
+// The host must persist and supply the complete D18 command.
+fn direct_command(key: &str, bytes: &[u8]) -> HostCommand {
+    HostCommand {
+        v: 1,
+        delivery_key: key.into(),
+        external: ExternalRef {
+            kind: "document".into(),
+            object_key: key.into(),
+            version_key: "1".into(),
+            occurrence: "direct".into(),
+        },
+        version_no: 1,
+        origin: vec![],
+        acl: "acl".into(),
+        bytes: bytes.len() as u64,
+        sha: hash(bytes),
+    }
 }
 
 pub fn client(op: &str, args: &[String]) -> Result<Value> {
@@ -65,6 +68,7 @@ pub fn client(op: &str, args: &[String]) -> Result<Value> {
     let slot = unsafe { libc::getuid() } == remote.uid;
     let source = if slot { remote.source } else { local.source };
     let manifest = key.strip_prefix('@');
+    ensure!(!slot || manifest.is_some(), "BadSchema");
     let mut bytes = Vec::new();
     if op != "status" || manifest.is_none() {
         File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
@@ -72,7 +76,7 @@ pub fn client(op: &str, args: &[String]) -> Result<Value> {
     }
     let c: HostCommand = match manifest {
         Some(file) => serde_json::from_reader(File::open(file)?.take(65537))?,
-        None => demo_command(slot, key, &bytes)?,
+        None => direct_command(key, &bytes),
     };
     c.validate()?;
     if op != "status" {
@@ -100,11 +104,11 @@ const GRANT: &str = "/policy/grant.sock";
 fn authority() -> Policy {
     Policy::local("/authority".into())
 }
-fn authorize(mut socket: UnixStream) -> Result<()> {
+fn authorize(mut socket: UnixStream, paths: &AllowedPaths) -> Result<()> {
     ensure!(host::credentials(&socket)? == (33, 33), "Denied");
     let req: Value = serde_json::from_slice(&host::frame(&mut socket, 1)?)?;
     let [local, remote] = peers()?;
-    let allowed = allow(&req, &local, &remote).is_ok();
+    let allowed = allow(&req, &local, &remote, paths).is_ok();
     let proof = if allowed {
         hash(req.to_string())
     } else {
@@ -112,7 +116,7 @@ fn authorize(mut socket: UnixStream) -> Result<()> {
     };
     host::send(&mut socket, 4, proof.as_bytes())
 }
-fn allow(req: &Value, local: &Peer, remote: &Peer) -> Result<()> {
+fn allow(req: &Value, local: &Peer, remote: &Peer, paths: &AllowedPaths) -> Result<()> {
     ensure!(req[0] == local.source || req[0] == remote.source, "Denied");
     ensure!(req[3] == authority().barrier()?.0, "Denied");
     if req[1] == "ready" && req[2].is_null() {
@@ -122,18 +126,8 @@ fn allow(req: &Value, local: &Peer, remote: &Peer) -> Result<()> {
     c.validate()?;
     ensure!(c.acl == "acl" && c.external.kind == "document", "Denied");
     if req[0] == remote.source {
-        let paths: Vec<Value> =
-            serde_json::from_str(&env::var("FS_ALLOWED_PATHS").unwrap_or_else(|_| {
-                include_str!("../../../../adapters/host/demo-paths.json").into()
-            }))?;
         ensure!(
-            !c.origin.is_empty()
-                && paths
-                    .iter()
-                    .filter(|p| p["occurrence"] == c.external.occurrence)
-                    .count()
-                    == 1
-                && paths.contains(&json!({"occurrence":c.external.occurrence,"origin":c.origin})),
+            paths.get(&c.external.occurrence) == Some(&c.origin),
             "Denied"
         );
     } else {
@@ -165,7 +159,6 @@ pub fn policy(op: &str, args: &[String]) -> Result<Value> {
     let gate = authority();
     if op == "revoke" {
         match args {
-            [] => gate.revoke_51()?,
             [path] => gate.revoke(&Denial(path.clone()))?,
             _ => anyhow::bail!("BadSchema"),
         }
@@ -176,6 +169,8 @@ pub fn policy(op: &str, args: &[String]) -> Result<Value> {
         live("/policy", GRANT)?;
         return Ok(json!(true));
     }
+    let paths = allowed_paths()?;
+    peers()?;
     for dir in ["/policy", "/authority"] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o750))?;
     }
@@ -197,7 +192,7 @@ pub fn policy(op: &str, args: &[String]) -> Result<Value> {
     while !stopping() {
         match listener.accept() {
             Ok((s, _)) => {
-                if authorize(s).is_err() {
+                if authorize(s, &paths).is_err() {
                     eprintln!("policy refused")
                 }
             }
@@ -209,4 +204,62 @@ pub fn policy(op: &str, args: &[String]) -> Result<Value> {
     }
     fs::remove_file(GRANT)?;
     Ok(json!("stopped"))
+}
+
+type AllowedPaths = std::collections::BTreeMap<String, Vec<OriginStep>>;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HostPath {
+    occurrence: String,
+    origin: Vec<OriginStep>,
+}
+
+fn allowed_paths() -> Result<AllowedPaths> {
+    match env::var("FS_ALLOWED_PATHS") {
+        Err(env::VarError::NotPresent) => Ok(AllowedPaths::new()),
+        Ok(raw) => parse_paths(&raw).context("configuration"),
+        Err(_) => anyhow::bail!("configuration"),
+    }
+}
+
+fn parse_paths(raw: &str) -> Result<AllowedPaths> {
+    let mut paths = AllowedPaths::new();
+    for path in serde_json::from_str::<Vec<HostPath>>(raw)? {
+        let mut seen = std::collections::HashSet::new();
+        ensure!(
+            id(&path.occurrence)
+                && path.occurrence != "direct"
+                && (1..=32).contains(&path.origin.len())
+                && path
+                    .origin
+                    .iter()
+                    .all(|a| a.valid() && seen.insert((&a.kind, &a.id, &a.version))),
+            "invalid host path"
+        );
+        ensure!(
+            paths.insert(path.occurrence, path.origin).is_none(),
+            "duplicate occurrence"
+        );
+    }
+    Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_paths_require_an_unambiguous_inventory() {
+        let path = json!({"occurrence":"slot","origin":[
+            {"kind":"bundle","id":"box","version":"v","ordinal":2,"inventory":"cut"}
+        ]});
+        assert!(parse_paths("[]").unwrap().is_empty());
+        assert_eq!(
+            parse_paths(&json!([path]).to_string()).unwrap()["slot"].len(),
+            1
+        );
+        assert!(parse_paths(&json!([path, path]).to_string()).is_err());
+        assert!(parse_paths(r#"[{"occurrence":"slot","origin":[]}]"#).is_err());
+    }
 }

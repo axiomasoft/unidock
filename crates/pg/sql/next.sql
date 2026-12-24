@@ -1,4 +1,9 @@
-SELECT rev::text FROM acquisition a WHERE path_ok(rev)
- AND EXISTS(SELECT FROM revision r JOIN replica u USING(sha) WHERE r.rev=a.rev AND u.state='held')
- AND NOT EXISTS
-    (SELECT FROM snapshot s WHERE s.rev=a.rev AND s.state<>'building') ORDER BY received_at LIMIT 1;
+SELECT q.rev::text
+FROM pending_read AS q
+WHERE EXISTS (
+    SELECT FROM revision AS r
+    JOIN replica AS u USING (sha)
+    WHERE r.rev = q.rev AND u.state = 'held'
+)
+ORDER BY q.received_at, q.rev
+LIMIT 1;

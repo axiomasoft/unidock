@@ -136,6 +136,7 @@ async fn snapshot(l: &mut Lab, version: &str) -> Result<(String, Plan, Vec<Pixel
                 prior: vec![],
             }],
             default: Profile::Transcription,
+            rules: None,
             documents: Default::default(),
             regions: Default::default(),
         },
@@ -596,6 +597,18 @@ async fn cpu_route_and_specialist() -> Result<()> {
     use fasynthes_core::routing::{Budget, Placement, Policy, Route};
     let mut l = Lab::new(false).await?;
     let (_, mut plan, g) = snapshot(&mut l, "policy").await?;
+    let usage = fasynthes_pg::storage::usage(&mut l.db).await?;
+    let layers = usage["layers"].as_array().unwrap();
+    assert!(
+        layers
+            .iter()
+            .any(|r| r["layer"] == "poppler" && r["codec"] == "png1" && r["blocks"] == 2)
+    );
+    assert!(
+        layers
+            .iter()
+            .any(|r| r["layer"] == "transform" && r["codec"] == "json1" && r["blocks"] == 2)
+    );
     let window = &mut plan.windows[0];
     window.targets.push(window.context.remove(1));
     let digit = &window.targets[0];
