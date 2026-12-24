@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 import zipfile
 
-from integrations.agelto.inventory import ROOT, changes, selected, verify
+from integrations.agelto.inventory import changes, selected, verify
 from ops.scratch import Scratch
 
 

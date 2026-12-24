@@ -26,6 +26,7 @@ def trial(folder):
     fresh(PROJECT)
     try:
         output("up", "-d", "--wait")
+        first = []
         for turn in range(2):
             if turn:
                 output("stop", "app")
