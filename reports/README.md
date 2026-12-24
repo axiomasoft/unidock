@@ -19,6 +19,7 @@
 | 12 | [Ступени и восстановление](12/capacity.json), [слои E04](12/layers.txt), [контроль](12/regression.json) | [Условия](../docs/storage.md) и `python3 -B ops/check-capacity.py` |
 | 13 | [Решения по целям и сравнение](13/hybrid.json), [регрессия](13/regression.json) | [Имитатор и повтор](../docs/hybrid.md), `python3 -B ops/check-hybrid.py` |
 | 14 | [Профили, наблюдения, адреса и отзыв](14/ocr.json), [регрессия](14/regression.json) | [Ограничения и повтор](../docs/ocr.md), `python3 -B ops/check-ocr.py` |
+| 15 | [Опись, два импорта, доставка и возврат](15/shadow.json), [регрессия](15/regression.json) | [Границы G13](../docs/shadow.md), `python3 -B ops/check-shadow.py` и `python3 -Bm ops.shadow.tests -v` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)
