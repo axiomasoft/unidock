@@ -21,6 +21,8 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
     let mut stack = Vec::new();
     let mut chapters = 0;
     let mut chapter = 0;
+    let mut chapter_attributes = Value::Null;
+    let mut expanded = 0;
     let mut position = 0;
     walk(
         xml.as_bytes(),
@@ -43,11 +45,19 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
                         ensure!(chapters == 1, "ambiguous");
                     } else if stack == ["Document", "Chapters", "Chapter"] {
                         chapter += 1;
+                        chapter_attributes = attrs;
                         position = 0;
                     } else if stack == ["Document", "Chapters", "Chapter", "Position"] {
                         position += 1;
-                        part.add(json!({"member":index,"tag":"Position","attributes":attrs,
+                        expanded += serde_json::to_vec(&chapter_attributes)?.len();
+                        ensure!(expanded <= 4 << 20, "limit");
+                        part.add(json!({"member":index,"tag":"Position","attributes":attrs,"chapter_attributes":chapter_attributes,"quantities":[],
                         "path":format!("/Document[1]/Chapters[1]/Chapter[{chapter}]/Position[{position}]")}))?;
+                    } else if stack == ["Document", "Chapters", "Chapter", "Position", "Quantity"] {
+                        let row = part.records.last_mut().context("position")?;
+                        let path = row["path"].as_str().context("path")?.to_owned();
+                        let q = row["quantities"].as_array_mut().context("quantities")?;
+                        q.push(json!({"path":format!("{path}/Quantity[{}]",q.len()+1),"attributes":attrs}));
                     }
                 }
                 Token::End(_) => {
@@ -60,7 +70,7 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
         Some(("", "Document")),
     )?;
     ensure!(!part.records.is_empty(), "requires_expansion");
-    part.gap = Some("gsfx_position_attributes_only");
+    part.gap = Some("gsfx_partial_structure");
     Ok(part)
 }
 
@@ -85,6 +95,17 @@ fn reject_lookalikes() {
     let index = json!(1);
     let valid = positions(source.as_bytes(), &index).unwrap();
     assert_eq!(valid.records[0]["attributes"]["Caption"], "A & B");
+    let nested=source.replace("<Chapter>", r#"<Chapter Caption="C">"#)
+        .replace("/>",r#"><Quantity Result="1"/><Other><Quantity Result="2"/></Other><Quantity Result="3"/></Position>"#);
+    let parsed = positions(nested.as_bytes(), &index).unwrap();
+    let row = &parsed.records[0];
+    assert_eq!(row["chapter_attributes"]["Caption"], "C");
+    assert_eq!(row["quantities"].as_array().unwrap().len(), 2);
+    assert_eq!(row["quantities"][1]["attributes"]["Result"], "3");
+    assert_eq!(
+        row["quantities"][1]["path"],
+        "/Document[1]/Chapters[1]/Chapter[1]/Position[1]/Quantity[2]"
+    );
     for invalid in [
         source.replace("DocumentType", "Other"),
         source.replace("<Document ", "<!DOCTYPE Document><Document "),

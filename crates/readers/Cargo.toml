@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 hex.workspace=true
+lopdf = { version = "=0.35.0", default-features = false, features = ["nom_parser"], optional = true }
 cfb = {version="0.17", optional=true}
 encoding_rs = {version="0.8",optional=true}
 calamine = {version="0.40",optional=true}
@@ -22,4 +23,4 @@ archive = ["dep:zip","dep:crc32fast"]
 markup = ["dep:quick-xml"]
 opc = ["archive", "markup"]
 xlsx = ["opc"]
-office = ["xlsx", "dep:cfb", "dep:calamine", "dep:encoding_rs"]
+office = ["dep:lopdf", "xlsx", "dep:cfb", "dep:calamine", "dep:encoding_rs"]

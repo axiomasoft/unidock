@@ -1,0 +1,52 @@
+{
+  "client": "sha256:c4261fa89b7f4f81679a2facd08467a59b8cc8ff01db3736ff0fbe75e405f59e",
+  "confirmed": 0,
+  "corpus": "361e940ff194264d99412def569c275718ff1994f89fded2d6a9e2decbf67df7",
+  "documents": {
+    "EST-GSFX-LSR-001": {
+      "attribute_matches": 0,
+      "coefficients": 3,
+      "header_matches": 8,
+      "indexes": 126,
+      "positions": 110,
+      "price_nodes": 64,
+      "prior_matches": 330,
+      "quantity_matches": 110,
+      "quantity_targets": 110,
+      "resources": 389,
+      "targets": 558,
+      "unmatched": 110
+    },
+    "EST-GSFX-LSR-002": {
+      "attribute_matches": 0,
+      "coefficients": 99,
+      "extra_quantities": 0,
+      "header_matches": 11,
+      "indexes": 96,
+      "positions": 400,
+      "price_nodes": 181,
+      "prior_matches": 1200,
+      "quantity_matches": 398,
+      "quantity_targets": 398,
+      "resources": 1065,
+      "targets": 1960,
+      "unmatched": 351
+    }
+  },
+  "mode": "D18-checked-against-xml",
+  "totals": {
+    "attribute_matches": 0,
+    "coefficients": 102,
+    "extra_quantities": 0,
+    "header_matches": 19,
+    "indexes": 222,
+    "positions": 510,
+    "price_nodes": 245,
+    "prior_matches": 1530,
+    "quantity_matches": 508,
+    "quantity_targets": 508,
+    "resources": 1454,
+    "targets": 2518,
+    "unmatched": 461
+  }
+}

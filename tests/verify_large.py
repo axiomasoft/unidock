@@ -11,9 +11,10 @@ from benchmarks.corpus_run import PROJECT, app, memory, output, sql
 from ops.scratch import Scratch
 from ops.volumes import compose, fresh
 from tests.verify_batch import rows
+from tests.verify_host_read import LOCAL, read
 
 
-def exercise(root, filename, size, accepted):
+def exercise(root, filename, size, fmt):
     source = root / "input"
     source.mkdir()
     original = prepare() / "estimates" / filename
@@ -32,20 +33,33 @@ def exercise(root, filename, size, accepted):
                                   capture_output=True, text=True, timeout=180)
             check(proc.returncode == 2, "batch exit")
             row, = rows(Path(proc.stdout.splitlines()[0]))
-            if accepted:
+            if fmt == "gsfx":
                 check(row["stage"] == "read" and row["items"] == 110 and row["format"] == "gsfx"
                       and row["replay"] == bool(turn), "large GSFX")
             else:
-                check(row["stage"] == "ingest" and row["reason"] == "unsupported"
-                      and not row["receipt"], "scan must reach reader")
+                check(row["stage"] == "read" and row["state"] == "partial" and row["items"] == 13
+                      and row["format"] == fmt and row["replay"] == bool(turn), "scan")
+                path = Path(proc.stdout.splitlines()[0]) / row["details"]
+                with path.open() as stream:
+                    for n, line in enumerate(stream, 1):
+                        page = json.loads(line)
+                        check(page["part"]["reason"] == "pdf_structure_only", "gap")
+                        item, = page["items"]
+                        data = item["value"]
+                        image, = data["image_resources"]
+                        check(data["page"] == n and data["rotate"] == 0
+                              and (image["width"], image["height"]) == (2480, 3507), "resource")
+                        if n in (1, 13):
+                            check(read(LOCAL, row["receipt"], {"address": item["address"]})["item"]
+                                  == item, "point read")
             if turn:
-                check(row == dict(first, seconds=row["seconds"], replay=accepted), "restart")
+                check(row == dict(first, seconds=row["seconds"], replay=True), "restart")
             else:
                 first = row
-            check(app("verify-store") is True and sql("SELECT count(*) FROM revision") == str(int(accepted)),
+            check(app("verify-store") is True and sql("SELECT count(*) FROM revision") == "1",
                   "original storage")
             retained = int(sql("SELECT coalesce(sum(bytes),0) FROM blob"))
-            check(retained == (size if accepted else 0), "retained original bytes")
+            check(retained == size, "retained original bytes")
             results.append(dict(seconds=row["seconds"], app_peak=memory("app"), db_peak=memory("db"),
                                 original_bytes=retained,
                                 database_bytes=int(sql("SELECT pg_database_size('fs')"))))
@@ -58,6 +72,6 @@ if __name__ == "__main__":
     for name in ("FS_LOCAL", "FS_HOST", "FS_CLIENT_USER", "FS_RUNTIME"):
         os.environ.pop(name, None)
     with Scratch() as root:
-        exercise(Path(root), "EST-GSFX-LSR-001.gsfx", 6240192, True)
+        exercise(Path(root), "EST-GSFX-LSR-001.gsfx", 6240192, "gsfx")
     with Scratch() as root:
-        exercise(Path(root), "EST-PDF-SCAN-003.pdf", 10156273, False)
+        exercise(Path(root), "EST-PDF-SCAN-003.pdf", 10156273, "pdf")
