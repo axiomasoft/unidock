@@ -159,8 +159,8 @@ def run(op, cmd, path=None, data=b"", models=True, *, tess_lang=None, bundle=Non
         )
     start = time.monotonic_ns()
     with (
-        tempfile.TemporaryFile(dir=WORK) as dest,
-        tempfile.TemporaryFile(dir=WORK) as log,
+        tempfile.TemporaryFile(dir=os.environ.get("TMPDIR", WORK)) as dest,
+        tempfile.TemporaryFile(dir=os.environ.get("TMPDIR", WORK)) as log,
     ):
         proc = subprocess.run(
             [
@@ -291,7 +291,7 @@ def paddle(im, models=True, testing=False):
     return words, meta
 
 
-def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None):
+def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None):
     require(bundle is not None or profile is ACTIVE, "profile requires pinned bundle")
     buf = io.BytesIO()
     im.convert("RGB").save(buf, format="PPM")
@@ -306,7 +306,7 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None):
             "--dpi",
             str(dpi),
             "--psm",
-            str(profile.psm),
+            str(profile.psm if psm is None else psm),
             "tsv",
         ],
         data=buf.getvalue(),

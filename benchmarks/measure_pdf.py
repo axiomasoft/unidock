@@ -91,8 +91,7 @@ def page(path, n, dpi):
     }
 
 
-def main():
-    inputs = corpus.prepare()
+def track_workers():
     # The outer RUSAGE_CHILDREN only sees the sandbox launcher here.
     # Measure inside the namespace with the same GNU time as the RSS check.
     process_cpu = []
@@ -116,6 +115,11 @@ def main():
 
     worker.subprocess = SimpleNamespace(run=measured_run)
     worker.run = timed
+
+
+def main():
+    inputs = corpus.prepare()
+    track_workers()
     report = {
         "affinity": sorted(os.sched_getaffinity(0)),
         "binary": worker.BINARY,

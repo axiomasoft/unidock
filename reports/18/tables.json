@@ -1,0 +1,228 @@
+{
+  "pages": [
+    {
+      "page": 1,
+      "deskew_ccw": -0.9,
+      "x_rules": 0,
+      "y_rules": 13,
+      "cells": 0,
+      "spans": 0,
+      "possible_previous": false,
+      "words": 186,
+      "unassigned": 186,
+      "decimal": 8,
+      "russian": 85,
+      "same_as_paddle_iou50": {
+        "russian": 80,
+        "decimal": 4
+      }
+    },
+    {
+      "page": 2,
+      "deskew_ccw": -0.6,
+      "x_rules": 12,
+      "y_rules": 33,
+      "cells": 318,
+      "spans": 0,
+      "possible_previous": false,
+      "words": 381,
+      "unassigned": 109,
+      "decimal": 47,
+      "russian": 99,
+      "same_as_paddle_iou50": {
+        "russian": 87,
+        "decimal": 16
+      }
+    },
+    {
+      "page": 3,
+      "deskew_ccw": -0.1,
+      "x_rules": 13,
+      "y_rules": 32,
+      "cells": 276,
+      "spans": 12,
+      "possible_previous": false,
+      "words": 293,
+      "unassigned": 58,
+      "decimal": 33,
+      "russian": 75,
+      "same_as_paddle_iou50": {
+        "russian": 70,
+        "decimal": 13
+      }
+    },
+    {
+      "page": 4,
+      "deskew_ccw": -0.3,
+      "x_rules": 13,
+      "y_rules": 31,
+      "cells": 285,
+      "spans": 10,
+      "possible_previous": true,
+      "words": 297,
+      "unassigned": 52,
+      "decimal": 34,
+      "russian": 82,
+      "same_as_paddle_iou50": {
+        "russian": 74,
+        "decimal": 12
+      }
+    },
+    {
+      "page": 5,
+      "deskew_ccw": -0.3,
+      "x_rules": 14,
+      "y_rules": 32,
+      "cells": 322,
+      "spans": 3,
+      "possible_previous": false,
+      "words": 361,
+      "unassigned": 190,
+      "decimal": 52,
+      "russian": 73,
+      "same_as_paddle_iou50": {
+        "russian": 61,
+        "decimal": 15
+      }
+    },
+    {
+      "page": 6,
+      "deskew_ccw": -0.6,
+      "x_rules": 13,
+      "y_rules": 35,
+      "cells": 282,
+      "spans": 11,
+      "possible_previous": false,
+      "words": 350,
+      "unassigned": 116,
+      "decimal": 34,
+      "russian": 92,
+      "same_as_paddle_iou50": {
+        "russian": 86,
+        "decimal": 10
+      }
+    },
+    {
+      "page": 7,
+      "deskew_ccw": -0.8,
+      "x_rules": 13,
+      "y_rules": 31,
+      "cells": 289,
+      "spans": 2,
+      "possible_previous": false,
+      "words": 317,
+      "unassigned": 189,
+      "decimal": 71,
+      "russian": 70,
+      "same_as_paddle_iou50": {
+        "russian": 61,
+        "decimal": 16
+      }
+    },
+    {
+      "page": 8,
+      "deskew_ccw": -1.3,
+      "x_rules": 14,
+      "y_rules": 37,
+      "cells": 320,
+      "spans": 9,
+      "possible_previous": false,
+      "words": 319,
+      "unassigned": 159,
+      "decimal": 43,
+      "russian": 72,
+      "same_as_paddle_iou50": {
+        "decimal": 10,
+        "russian": 65
+      }
+    },
+    {
+      "page": 9,
+      "deskew_ccw": -1.6,
+      "x_rules": 13,
+      "y_rules": 32,
+      "cells": 330,
+      "spans": 2,
+      "possible_previous": false,
+      "words": 336,
+      "unassigned": 73,
+      "decimal": 65,
+      "russian": 75,
+      "same_as_paddle_iou50": {
+        "russian": 62,
+        "decimal": 18
+      }
+    },
+    {
+      "page": 10,
+      "deskew_ccw": -1.4,
+      "x_rules": 12,
+      "y_rules": 29,
+      "cells": 302,
+      "spans": 0,
+      "possible_previous": false,
+      "words": 343,
+      "unassigned": 66,
+      "decimal": 65,
+      "russian": 78,
+      "same_as_paddle_iou50": {
+        "russian": 70,
+        "decimal": 24
+      }
+    },
+    {
+      "page": 11,
+      "deskew_ccw": -0.8,
+      "x_rules": 14,
+      "y_rules": 35,
+      "cells": 334,
+      "spans": 7,
+      "possible_previous": false,
+      "words": 374,
+      "unassigned": 182,
+      "decimal": 54,
+      "russian": 83,
+      "same_as_paddle_iou50": {
+        "decimal": 22,
+        "russian": 74
+      }
+    },
+    {
+      "page": 12,
+      "deskew_ccw": -1.6,
+      "x_rules": 13,
+      "y_rules": 33,
+      "cells": 263,
+      "spans": 11,
+      "possible_previous": false,
+      "words": 358,
+      "unassigned": 94,
+      "decimal": 36,
+      "russian": 92,
+      "same_as_paddle_iou50": {
+        "russian": 82,
+        "decimal": 14
+      }
+    },
+    {
+      "page": 13,
+      "deskew_ccw": -1.9,
+      "x_rules": 6,
+      "y_rules": 26,
+      "cells": 117,
+      "spans": 2,
+      "possible_previous": false,
+      "words": 226,
+      "unassigned": 72,
+      "decimal": 11,
+      "russian": 79,
+      "same_as_paddle_iou50": {
+        "russian": 65,
+        "decimal": 4
+      }
+    }
+  ],
+  "seconds": 42.879,
+  "cpu_s": 41.902,
+  "worker_peak_kib": 166932
+}

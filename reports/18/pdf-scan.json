@@ -1,0 +1,138 @@
+{
+  "modes": {
+    "code": [
+      {
+        "accepted": true,
+        "code": "EST-PDF-SCAN-003",
+        "complete": false,
+        "d18_pages": 13,
+        "external_calls": 0,
+        "false_confirmations": 0,
+        "items": 13,
+        "pages": 13,
+        "seconds": 1.781,
+        "targets": [
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing"
+        ]
+      }
+    ],
+    "ocr": [
+      {
+        "accepted": true,
+        "code": "EST-PDF-SCAN-003",
+        "complete": false,
+        "cpu_s": 71.998,
+        "disk_bytes": 96386,
+        "external_calls": 0,
+        "false_confirmations": 0,
+        "orientation_known": 0,
+        "pages": 13,
+        "parent_peak_kib": 63136,
+        "seconds": 74.741,
+        "targets": [
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing"
+        ],
+        "words": 441,
+        "worker_peak_kib": 60728
+      }
+    ],
+    "paddle": [
+      {
+        "accepted": true,
+        "code": "EST-PDF-SCAN-003",
+        "complete": false,
+        "cpu_s": 207.207,
+        "disk_bytes": 1098372,
+        "external_calls": 0,
+        "false_confirmations": 0,
+        "orientation_known": 13,
+        "pages": 13,
+        "parent_peak_kib": 158028,
+        "seconds": 132.447,
+        "targets": [
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing"
+        ],
+        "words": 3412,
+        "worker_peak_kib": 557064
+      }
+    ],
+    "prepared": [
+      {
+        "accepted": true,
+        "code": "EST-PDF-SCAN-003",
+        "complete": false,
+        "cpu_s": 80.898,
+        "disk_bytes": 1124554,
+        "external_calls": 0,
+        "false_confirmations": 0,
+        "orientation_known": 13,
+        "pages": 13,
+        "parent_peak_kib": 115452,
+        "seconds": 89.912,
+        "targets": [
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing",
+          "missing"
+        ],
+        "words": 4296,
+        "worker_peak_kib": 157380
+      }
+    ]
+  },
+  "run": "pdf18_scan",
+  "scope": "probe",
+  "unavailable": {
+    "agy": "no_grant",
+    "codex": "no_grant",
+    "gpu": "no_gpu",
+    "llm": "no_profile",
+    "tuned": "synthetic_only",
+    "vlm": "no_profile"
+  }
+}
