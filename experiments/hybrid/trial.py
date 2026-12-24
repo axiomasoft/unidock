@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import fcntl
 import hmac
 from pathlib import Path
-import re
 import secrets
 import sqlite3
 import subprocess
@@ -15,6 +14,8 @@ from adapters.providers.direct import Direct
 from adapters.providers.hybrid import classify
 from adapters.providers.attempt import Ledger, Profile, execute
 from adapters.wire import encode, require, sha, strict
+
+from .regions import Region, Visual, valid
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,8 @@ class Approval:
     channel: str
     data: bool = False
     spend: bool = False
+    token_limit: int | None = None
+    usd8_limit: int | None = None
 
 
 class Denied(Exception):
@@ -39,6 +42,30 @@ def record(decision):
     return data
 
 
+def marker_only(image):
+    from tests.integration.providers import marker
+    return type(image) is bytes and len(image) <= 128 and any(image == marker(n) for n in range(256))
+
+
+def check_reply(decision, answer):
+    """No proposal without a source check. This does not grant confirmation."""
+    if not isinstance(answer, dict):
+        return dict(state="gap", reason=answer)
+    value = answer["t"]
+    if value is None:
+        return dict(state="gap", reason="abstain")
+    if isinstance(decision, Region):
+        readings = decision.evidence["observations"]["t"]["readings"]
+        if not valid(value) or value not in (readings["e05"], readings["paddle"]):
+            return dict(state="gap", reason="unresolved_conflict")
+    else:
+        task = strict(decision.packet.text)
+        x, y = int(task["x"]), int(task["y"])
+        if value != str(x+y if task["operation"] == "+" else x*y):
+            return dict(state="gap", reason="arithmetic")
+    return dict(state="proposal", value=value, reason=decision.cause)
+
+
 class Permit:
     def __init__(self, decision, grant, guard, direct=None):
         self.direct = direct
@@ -50,13 +77,18 @@ class Permit:
         self.data, self.spend = grant.data, grant.spend
         self.epoch, self.budget = grant.epoch, grant.budget
         route = grant.channel
-        self.profile = Profile(route, "integer-double", "synthetic", "1", True,
+        self.region = isinstance(decision, Region)
+        self.peer = Visual if self.region else Direct
+        revision = decision.evidence["method"]["best"] if self.region else "1"
+        max_bytes = 8192 if self.region else (4096 if direct else 1024)
+        self.profile = Profile(route, self.peer.model, "synthetic", revision, True,
                                frozenset({"text", "pixels"} if direct else {"text"}),
-                               frozenset(), grant.expires, max_bytes=4096 if direct else 1024,
+                               frozenset(), grant.expires, max_bytes=max_bytes,
                                cap=1 if direct else 2, synthetic=True)
         public = dict(route=route, model=self.profile.model, account=self.profile.account,
                       revision=self.profile.revision)
-        self.scope = dict(evidence=grant.evidence, purpose="grid-review", budget=self.budget,
+        self.scope = dict(evidence=grant.evidence, purpose="region-review" if self.region else "grid-review",
+                          budget=self.budget,
                           bundle=sha([public, decision.packet.instruction(),
                                       sha(decision.packet.png), sha(decision.packet.pdf), []]))
 
@@ -73,13 +105,28 @@ class Permit:
                     self.direct.check(self.profile.route)
                 except ValueError as exc:
                     raise Denied(str(exc)) from exc
-                # Independently reconstruct the permitted text from the source window.
+                if self.grant.token_limit is not None or self.grant.usd8_limit is not None:
+                    raise Denied("unmetered")
                 d, e = self.decision, self.decision.evidence
-                fresh = classify(dict(job=e["job"], observations=e["observations"],
-                                      outcomes=[e["outcome"]]), e["method"])
-                if (not fresh.packet or d.record() != fresh.record() or d.packet.pdf
-                        or len(d.packet.png) > 2048):
-                    raise Denied("scope")
+                if self.region:
+                    try:
+                        d.verify()
+                    except (OSError, KeyError, ValueError, TypeError) as exc:
+                        raise Denied("scope") from exc
+                    if action == "reserve":
+                        try:
+                            Visual.ready(self.profile.revision)
+                        except (OSError, KeyError, ValueError) as exc:
+                            raise Denied("unavailable") from exc
+                else:
+                    # Reconstruct the text. The sole grid image is a one-pixel control.
+                    fresh = classify(dict(job=e["job"], observations=e["observations"],
+                                          outcomes=[e["outcome"]]), e["method"])
+                    if (not fresh.packet or d.record() != fresh.record() or d.packet.pdf
+                            or d.packet.png and not marker_only(d.packet.png)):
+                        raise Denied("scope")
+            elif self.region:
+                raise Denied("unsupported")
             elif self.profile.route not in ("responses", "compatible"):
                 raise Denied("channel")
             if type(self.grant.expires) is not int or time.time() >= self.grant.expires:
@@ -208,15 +255,11 @@ class Trial:
                     if self.used() + permit.profile.cap > permit.budget:
                         raise Denied("budget")
                     permit.profile.prepare(decision.packet, ())
-                peer = (Direct(self.direct, permit.profile, decision.packet, self.journal, fault)
+                peer = (permit.peer(self.direct, permit.profile, decision.packet, self.journal, fault)
                         if self.direct else Peer(self.journal, fault))
                 answer = execute(permit.profile, decision.packet, key, self.ledger, self.journal,
                                  permit, permit.pin, peer)
-                if isinstance(answer, dict) and re.fullmatch(r"-?[0-9]{1,16}", answer["t"] or ""):
-                    result = dict(state="proposal", value=answer["t"], reason=decision.cause)
-                else:
-                    reason = "abstain" if isinstance(answer, dict) else answer
-                    result = dict(state="gap", reason=reason)
+                result = check_reply(decision, answer)
             except Denied as exc:
                 self.ledger.close(key, "revoked", "blocked")
                 result = dict(state="refused", reason=str(exc))

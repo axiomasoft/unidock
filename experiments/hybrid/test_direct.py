@@ -36,7 +36,11 @@ class DirectControls(unittest.TestCase):
         d = self.d
         granted = grant(d, "codex")
         extra = replace(d, packet=replace(d.packet, text=d.packet.text+" extra"))
+        hidden = replace(d, packet=replace(d.packet, png=marker(17)+b"extra"))
         cases = [
+            (Settings(codex=True), hidden, grant(hidden, "codex"), "scope"),
+            (Settings(codex=True), d, replace(granted, token_limit=8192), "unmetered"),
+            (Settings(codex=True), d, replace(granted, usd8_limit=0), "unmetered"),
             (Settings(), d, granted, "disabled"),
             (Settings(agy=True), d, granted, "disabled"),
             (Settings(codex=True), d, grant(d, "agy"), "disabled"),
@@ -83,9 +87,12 @@ class DirectControls(unittest.TestCase):
         for route, other in (("agy", "codex"), ("codex", "agy")):
             g = grant(d, route)
             faults = dict(lost="unknown", timeout="timeout", address="invalid",
-                          identity="invalid", layer="invalid", range="invalid", large="unknown")
+                          identity="invalid", layer="invalid", range="invalid", large="unknown",
+                          model="invalid", revision="invalid", retry="invalid", wrong="arithmetic")
             if route == "codex":
                 faults.update(early="invalid", symlink="invalid")
+            else:
+                faults.update(discrepancy="invalid")
             for fault, reason in faults.items():
                 root = self.root/(route+fault)
                 settings = Settings(True, True, 300 if fault == "timeout" else 1500)

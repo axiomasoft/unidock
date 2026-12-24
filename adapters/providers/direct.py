@@ -35,12 +35,19 @@ def read(path):
 class Direct:
     """One local child per armed call. The journal lives outside the namespace."""
 
+    model = "integer-double"
+    revision = "1"
+
+    def mounts(self):
+        return []
+
     def __init__(self, settings, profile, packet, journal, fault=None):
         settings.check(profile.route)
         require(profile.synthetic is True and profile.account == "synthetic"
-                and profile.model == "integer-double" and profile.revision == "1", "closed")
+                and profile.model == self.model and profile.revision == self.revision, "closed")
         require(fault in (None, "lost", "timeout", "address", "identity", "layer", "range",
-                          "large", "early", "symlink"), "fault")
+                          "large", "early", "symlink", "wrong", "model", "revision", "retry",
+                          "discrepancy"), "fault")
         self.request = profile.prepare(packet, ()).prepare(profile.model, packet)
         self.settings, self.profile = settings, profile
         self.packet, self.journal, self.fault = packet, journal, fault or ""
@@ -81,7 +88,7 @@ class Direct:
             "--ro-bind", "/usr/bin/python3", "/usr/bin/python3",
             "--ro-bind", DOUBLE, "/bin/"+self.profile.route,
             "--ro-bind", src, "/in", "--bind", out, "/out", "--chdir", "/home",
-            *request["argv"],
+            *self.mounts(), *request["argv"],
         ]
         with (root/"stdout").open("xb") as stdout, (root/"stderr").open("xb") as stderr:
             subprocess.run(args, input=request.get("stdin", "").encode(), stdout=stdout,
@@ -104,6 +111,8 @@ class Direct:
         receipt = dict(**trace, usage=1, unit="launch", request_sha=sha(request),
                        stdout=read(root/"stdout"), exit=0)
         if agy:
+            event = strict(receipt["stdout"])
+            require(strict(event["response"]) == event["structured_output"], "final reply")
             receipt.update(tool="read_file", range_ok=True)
         else:
             receipt.update(file=read(out/"result.json"), fresh_regular_file=True)

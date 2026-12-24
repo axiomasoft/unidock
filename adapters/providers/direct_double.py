@@ -1,11 +1,20 @@
 #!/usr/bin/python3 -IB
-"""Disposable CLI stand-in for a synthetic, already sliced two-operand packet."""
+"""Disposable CLI stand-in for synthetic arithmetic or an isolated synthetic OCR crop."""
 import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
+
+
+def transcribe(image):
+    result = subprocess.run(
+        ["/tesseract", str(image), "stdout", "-l", "rus", "--dpi", "300", "--psm", "7"],
+        env={"LD_LIBRARY_PATH": "/libtess", "TESSDATA_PREFIX": "/lang", "OMP_THREAD_LIMIT": "1"},
+        stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=1)
+    return result.stdout.decode().strip() or None
 
 
 def main():
@@ -25,13 +34,21 @@ def main():
         data = Path("/in/task.json").read_bytes()
     task = json.loads(data)
     assert set(task) == {"targets", "context", "text"}
-    assert task["targets"] == ["t"] and task["context"] == ["x", "y"]
-    grid = json.loads(task["text"])
-    assert set(grid) == {"operation", "x", "y"} and grid["operation"] in ("+", "*")
-    x, y = int(grid["x"]), int(grid["y"])
-    answer = {"other" if fault == "address" else "t":
-              str(x*y if grid["operation"] == "*" else x+y)}
+    assert task["targets"] == ["t"]
     image = Path("/in/001.png")
+    model = sys.argv[sys.argv.index("--model")+1]
+    revision = "1"
+    if model == "tesseract-double":
+        assert task["context"] == [] and "001.png" in task["text"]
+        revision = hashlib.sha256(Path("/lang/rus.traineddata").read_bytes()).hexdigest()
+        value = transcribe(image) if fault != "layer" else None
+    else:
+        assert model == "integer-double" and task["context"] == ["x", "y"]
+        grid = json.loads(task["text"])
+        assert set(grid) == {"operation", "x", "y"} and grid["operation"] in ("+", "*")
+        x, y = int(grid["x"]), int(grid["y"])
+        value = str(x*y if grid["operation"] == "*" else x+y)
+    answer = {"other" if fault == "address" else "t": "99991" if fault == "wrong" else value}
     assert not codex or image.exists() == ("--image" in sys.argv)
     reads = [dict(tool="stdin" if codex else "read_file", sha=hashlib.sha256(data).hexdigest())]
     image_sha = None
@@ -40,9 +57,10 @@ def main():
         reads.append(dict(tool="--image" if codex else "read_file", sha=image_sha))
     if fault == "range":
         reads[0]["sha"] = "elsewhere"
-    model = sys.argv[sys.argv.index("--model")+1]
-    trace = dict(reads=reads, image_sha=image_sha, physical=1, model=model,
-                 account="wrong" if fault == "identity" else "synthetic", revision="1")
+    trace = dict(reads=reads, image_sha=image_sha, physical=2 if fault == "retry" else 1,
+                 model="other" if fault == "model" else model,
+                 account="wrong" if fault == "identity" else "synthetic",
+                 revision="other" if fault == "revision" else revision)
     Path("/out/trace.json").write_text(json.dumps(trace))
     if fault == "timeout":
         time.sleep(10)
@@ -62,7 +80,8 @@ def main():
                       {"type": "turn.completed"}]:
             print(json.dumps(event))
     else:
-        print(json.dumps(dict(status="SUCCESS", structured_output=answer)))
+        response = json.dumps({} if fault == "discrepancy" else answer)
+        print(json.dumps(dict(status="SUCCESS", structured_output=answer, response=response)))
 
 
 if __name__ == "__main__":
