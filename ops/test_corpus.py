@@ -10,7 +10,7 @@ import warnings
 import zipfile
 
 from check_regression import evidence
-from corpus import ARCHIVE, CORPUS, prepare, publish, scan
+from corpus import ARCHIVE, CORPUS, PROFILE, prepare, publish, scan
 from corpus_run import expand
 from corpus_score import compare
 
@@ -111,6 +111,45 @@ class ReportTests(unittest.TestCase):
         members = expand(buf.getvalue(), set())["entries"]
         self.assertEqual([m["state"] for m in members], ["unsafe", "read", "duplicate", "read"])
         self.assertEqual([m["origin"] for m in members], [[0], [1], [2], [3]])
+
+    def test_zip_boundaries(self):
+        def pack(**entries):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as archive:
+                for name, body in entries.items():
+                    archive.writestr(name, body)
+            return stream.getvalue()
+
+        inner = pack(first=b"abc", second=b"def")
+        outer = pack(**{"inner.zip": inner})
+        staged = {}
+        self.assertEqual(expand(outer[:-22], set(), staged)["state"], "missing_directory")
+        self.assertFalse(staged)
+        with patch.dict(PROFILE, depth=1):
+            self.assertEqual(expand(outer, set(), staged)["entries"][0]["state"], "depth_limit")
+        with patch.dict(PROFILE, entries=2):
+            self.assertEqual(expand(outer, set(), staged)["entries"][0]["state"], "entry_limit")
+        self.assertFalse(staged)
+        with patch.dict(PROFILE, expanded=len(inner)+3):
+            records = expand(outer, set(), staged)["entries"]
+            self.assertEqual([r["state"] for r in records], ["nested", "read", "size_limit"])
+        self.assertEqual(staged, {(0, 0): b"abc"})
+
+    def test_biff_value_and_address(self):
+        from biff_check import matches, number
+        self.assertEqual(number(bytes.fromhex("0100f83f"), True), 0.015)
+        raw = bytes.fromhex("7e020a00000000000000aa000000")
+        span = [0, len(raw), 0x27e, 0]
+        cell = dict(cell="A1", type="n", style=0, sst_index=None, merge_origin=None,
+                    formula=None, cache=dict(state="present", lexeme="42"))
+        row = dict(row=1, cells={"A1": cell}, raw={"A1": raw.hex()}, ranges={"A1": span})
+        expected = (0, 0, "n", 42, None, None, span)
+        self.assertTrue(matches(row, "A1", expected, raw, []))
+        for field, value in [("cell", "B1"), ("style", 1), ("type", "d"),
+                             ("cache", dict(state="present", lexeme="41"))]:
+            with patch.dict(cell, {field: value}):
+                self.assertFalse(matches(row, "A1", expected, raw, []))
+        self.assertFalse(matches(row, "A1", expected, raw[:-1], []))
 
     def test_addressed_values(self):
         def number(n):

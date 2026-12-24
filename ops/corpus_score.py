@@ -87,6 +87,8 @@ def score(work):
     if (run / "locations").exists():
         from office_check import verify
         report["independent"] = verify(run, index)
+        import biff_check
+        report["biff"] = biff_check.verify(run, index)
     cells = defaultdict(dict)
     labeled = {r["sha"] for r in index["rows"]
                if "evaluator/common/gold/" + r["code"] + ".json" in files}
@@ -125,6 +127,7 @@ def score(work):
         if sealed:
             stats["parts"] = len(snap["parts"])
             stats["read"] = sum(p[1] == "stored" for p in snap["parts"])
+            stats["empty"] = sum(p[1] == "empty" for p in snap["parts"])
             stats["gaps"] = sum(p[1] == "gap" for p in snap["parts"])
             check(not parts or len(parts) == stats["parts"], "technical inventory mismatch")
         elif parts:
@@ -136,6 +139,9 @@ def score(work):
         if fmt == "xlsx" and parts:
             counts, result["field_issues"] = compare(parts, cells[key])
             stats.update(counts)
+        if key in report.get("biff", {}).get("books", {}):
+            counts = report["biff"]["books"][key]["counts"]
+            stats.update({k: counts[k] for k in ("fields", "correct", "wrong", "missing")})
         fixture = estimates.get(code)
         if fixture and fixture["gold_path"]:
             data = label(fixture["gold_path"].removeprefix("resources/corpus/"))
@@ -154,8 +160,8 @@ def score(work):
         rows.append(dict(code=code, sha=key, format=fmt, snapshot=snap, stats=stats, **result))
     check(totals["all"]["labeled"] == 32 and totals["all"]["estimate_rows"] == 1343, "gold")
     files_used = {name: sha((ROOT / "ops" / name).read_bytes()) for name in
-                  ("corpus.py", "corpus_run.py", "corpus_score.py", "volumes.py", "office_check.py")}
+                  ("corpus.py", "corpus_run.py", "corpus_score.py", "volumes.py", "office_check.py", "biff_check.py")}
     report.update(inventory=summary(index, files), rows=rows, totals=totals,
-                  tools=files_used, rules=files_used["corpus_score.py"], protocol="native-regression/1")
+                  tools=files_used, rules=files_used["corpus_score.py"], protocol="native-regression/2")
     (work / "report.json").write_bytes(encode(report))
     print("summary", totals["all"])

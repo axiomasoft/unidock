@@ -9,6 +9,7 @@ from pathlib import Path
 import resource
 import secrets
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -67,7 +68,7 @@ def reload():
     print("offline reload", summary(index, files))
 
 
-def expand(raw, seen):
+def expand(raw, seen, members=None):
     """No filesystem extraction. Preserve ordinal chains including failed siblings."""
     entries = []
     remaining = PROFILE["expanded"]
@@ -76,6 +77,14 @@ def expand(raw, seen):
         nonlocal remaining
         if len(origin) >= PROFILE["depth"]:
             return "depth_limit"
+        # A truncated outer archive may still contain the intact directory of
+        # an inner ZIP. Require a complete end record in this bounded stream.
+        end = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
+        if end < 0 or end + 22 > len(data):
+            return "missing_directory"
+        size, offset, comment = struct.unpack_from("<IIH", data, end + 12)
+        if end + 22 + comment != len(data) or offset + size != end:
+            return "missing_directory"
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 if len(entries) + len(archive.infolist()) > PROFILE["entries"]:
@@ -112,7 +121,10 @@ def expand(raw, seen):
                         else:
                             entry["state"] = "duplicate" if digest in seen else "read"
                             # Only the host can attest ancestry. Never deliver a child as direct.
-                            entry["delivery"] = "origin_denied"
+                            if members is None:
+                                entry["delivery"] = "origin_denied"
+                            else:
+                                members[tuple(path)] = body
                         seen.add(digest)
         except zipfile.BadZipFile:
             return "missing_directory"

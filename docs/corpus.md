@@ -14,7 +14,7 @@ python3 -B ops/corpus.py prepare
 python3 -B ops/test_corpus.py
 ```
 
-[Тесты Rust](../ops/verify.sh), [демонстрация](../ops/demo.py), [сценарий Docker](../ops/verify-docker.py) и бенчмарк вызывают одну и ту же подготовку автоматически. Для бенчмарка нужны Linux, Bubblewrap, локальный Docker через /var/run/docker.sock, Compose и оба образа проверяемой версии. Команда `python3 -Bu ops/corpus.py verify` создаёт чистый проект, дважды передаёт все 71 вход, сверяет результаты, удаляет только собственные испытательные тома и печатает путь и SHA частного отчёта.
+[Тесты Rust](../ops/verify.sh), [демонстрация](../ops/demo.py), [сценарий Docker](../ops/verify-docker.py) и бенчмарк вызывают одну и ту же подготовку автоматически. Для бенчмарка нужны Linux, Bubblewrap, системный модуль Python `olefile` для [сверки BIFF](../plan/10-done-xls.md), локальный Docker через /var/run/docker.sock, Compose и оба образа проверяемой версии. Команда `python3 -Bu ops/corpus.py verify` создаёт чистый проект, дважды передаёт все 71 вход, сверяет результаты, удаляет только собственные испытательные тома и печатает путь и SHA частного отчёта.
 
 ## Состав репозитория
 

@@ -13,7 +13,8 @@
 | 08 · исходный профиль | [Tesseract best до обучения](08/tesseract-best.json) | [Сравнение с E05](../docs/pdf.md#сравнение-на-прежних-примерах), `python3 -B ops/verify-tesseract.py` и `./ops/verify-pdf.sh` |
 | 08 · перенос | [Два импорта](08/imports.json), [0.2.0 и 0.7.0](08/legacy.txt), [восстановление и возврат](08/recovery.json) | [Приёмка](../docs/migration.md) и `python3 -B ops/check-08.py` |
 | 08 · модели | [Испытание](08/learning.json), [повтор](08/repeat.json), [связи после отзыва](08/provenance.json) | [Условия](../docs/learning.md) и `./ops/verify-learning.sh` |
-| 09 | [Сравнение сборок и замер очереди](09/platform.json) | [Приёмка](../plan/09-done-platform.md) и `python3 -B ops/check_regression.py "$REPORT"` |
+| 09 | [Сравнение сборок и замер очереди](09/platform.json) | [Приёмка](../plan/09-done-platform.md) и `python3 -B ops/check_regression.py --stage 09 "$REPORT"` |
+| 10 | [XLS, Workbook в DOC и сводка по форматам](10/xls.json) | [Приёмка и ZIP](../plan/10-done-xls.md) и `python3 -B ops/check_regression.py "$REPORT"` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)

@@ -1,0 +1,564 @@
+{
+  "block_relation_bytes": {
+    "control": 218505216,
+    "current": 240009216
+  },
+  "control_sha256": "a76cf7fd623de706b0f3067851c01b2c714f4bf0744d7125037a281fe51b0dfc",
+  "current_sha256": "0d72a11725a37ab0c0367874874639f225341e21161b3937b2d3fc4046bfc765",
+  "current_images": [
+    "sha256:07f57410f06142e7305cc071ebd013f4dad5bf3cbf34eb3c8adbddc9aa640543",
+    "sha256:b79e764814376f96860e10feb8c662693d5a1bf0ea920aa68c09bdea6bb8006b"
+  ],
+  "control_observations": "9489e314eb0154edb20b62d5104b0f89bdec06f6dd4aba1cb2753f758e04b531",
+  "olefile": "0.46",
+  "other_blocks_sha256": "a5bfc23e76cbf26c95b405f2975a11efe7685ee1e6c42d0ce55c2d0b1b39a647",
+  "other_locations_sha256": "90109491e8088cdc53bbda10612f2c9223ec0f0a09400d71bf6f224c0e289745",
+  "books": [
+    {
+      "code": "EST-XLS-KS2-001",
+      "format": "xls",
+      "labels_sha256": "81bcbb3085329fb57136703b3da6a7c7552cd1f1fee314d4c234aaac62536574",
+      "before": {
+        "correct": 98,
+        "wrong": 629,
+        "missing": 28737
+      },
+      "current": {
+        "blank": 29083,
+        "correct": 29464,
+        "fields": 29464,
+        "formulas": 2,
+        "merges": 36,
+        "missing": 0,
+        "n": 100,
+        "nonblank_correct": 381,
+        "sheets": 1,
+        "str": 281,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_drawing_or_note",
+          167
+        ]
+      ]
+    },
+    {
+      "code": "EST-XLS-KS3-001",
+      "format": "xls",
+      "labels_sha256": "23147ae6d3d8bd405f373cfd47119f331c17c9c96dd47f35ecef8dbc687a64fd",
+      "before": {
+        "correct": 5,
+        "wrong": 416,
+        "missing": 12
+      },
+      "current": {
+        "blank": 342,
+        "correct": 433,
+        "d": 2,
+        "fields": 433,
+        "formulas": 11,
+        "merges": 70,
+        "missing": 0,
+        "n": 21,
+        "nonblank_correct": 91,
+        "sheets": 1,
+        "str": 68,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_formula_projection",
+          3
+        ]
+      ]
+    },
+    {
+      "code": "NEG-XLS-AOSR-001",
+      "format": "xls",
+      "labels_sha256": "43cddfd9ccda5affe3fb53a887bfd55b4ae32c7b1708d47f2a506bf179994b44",
+      "before": {
+        "correct": 0,
+        "wrong": 20,
+        "missing": 490
+      },
+      "current": {
+        "blank": 490,
+        "correct": 510,
+        "fields": 510,
+        "formulas": 0,
+        "merges": 11,
+        "missing": 0,
+        "nonblank_correct": 20,
+        "sheets": 1,
+        "str": 20,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "stored",
+          null,
+          5
+        ]
+      ]
+    },
+    {
+      "code": "EST-XLS-SSR-001",
+      "format": "xls",
+      "labels_sha256": "641ed8b666ea58007cf5149ba3e009b588ff384ba9a8c832ccdb1db9d6d3b307",
+      "before": {
+        "correct": 157,
+        "wrong": 673,
+        "missing": 1
+      },
+      "current": {
+        "blank": 528,
+        "correct": 831,
+        "fields": 831,
+        "formulas": 0,
+        "merges": 46,
+        "missing": 0,
+        "n": 157,
+        "nonblank_correct": 303,
+        "sheets": 1,
+        "str": 146,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_display",
+          5
+        ]
+      ]
+    },
+    {
+      "code": "EST-XLS-LSR-001",
+      "format": "xls",
+      "labels_sha256": "2271625d4eba00e97cca71f87e4d46f74f85ed95834a6cd26bb5f3a1b357826a",
+      "before": {
+        "correct": 54,
+        "wrong": 2615,
+        "missing": 33
+      },
+      "current": {
+        "blank": 2301,
+        "correct": 2702,
+        "fields": 2702,
+        "formulas": 3,
+        "merges": 72,
+        "missing": 0,
+        "n": 58,
+        "nonblank_correct": 401,
+        "sheets": 1,
+        "str": 343,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_formula_projection",
+          16
+        ]
+      ]
+    },
+    {
+      "code": "EST-XLS-SSR-002",
+      "format": "xls",
+      "labels_sha256": "a1965abe166afe9af40cecd8209850fef426beeb7018c1c22e689791fc597195",
+      "before": {
+        "correct": 20,
+        "wrong": 105,
+        "missing": 12
+      },
+      "current": {
+        "blank": 76,
+        "correct": 137,
+        "fields": 137,
+        "formulas": 8,
+        "merges": 13,
+        "missing": 0,
+        "n": 28,
+        "nonblank_correct": 61,
+        "sheets": 3,
+        "str": 33,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_formula_projection",
+          1
+        ],
+        [
+          "sheet2",
+          "empty",
+          "verified_empty",
+          0
+        ],
+        [
+          "sheet3",
+          "empty",
+          "verified_empty",
+          0
+        ]
+      ]
+    },
+    {
+      "code": "EST-XLS-VOR-001",
+      "format": "xls",
+      "labels_sha256": "c1944d10fef192f35f2b5af54820d21188ebf6fc32a8a06b65c0980bdb3aee26",
+      "before": {
+        "correct": 48,
+        "wrong": 376,
+        "missing": 6
+      },
+      "current": {
+        "blank": 207,
+        "correct": 430,
+        "fields": 430,
+        "formulas": 26,
+        "merges": 16,
+        "missing": 0,
+        "n": 75,
+        "nonblank_correct": 223,
+        "sheets": 1,
+        "str": 148,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_formula_projection",
+          3
+        ]
+      ]
+    },
+    {
+      "code": "EST-DOC-LSR-001",
+      "format": "doc",
+      "labels_sha256": "6caa022513d8126aa4f4adf5d520ca6989194d87498a72470885320a4b899bdd",
+      "before": {
+        "correct": 813,
+        "wrong": 2574,
+        "missing": 26500
+      },
+      "current": {
+        "blank": 28202,
+        "correct": 29887,
+        "fields": 29887,
+        "formulas": 5,
+        "merges": 152,
+        "missing": 0,
+        "n": 815,
+        "nonblank_correct": 1685,
+        "sheets": 1,
+        "str": 870,
+        "wrong": 0
+      },
+      "parts": [
+        [
+          "sheet1",
+          "gap",
+          "biff_formula_projection",
+          171
+        ]
+      ]
+    }
+  ],
+  "formats": {
+    "bin": {
+      "inputs": 1,
+      "parts": 1,
+      "read": 0,
+      "empty": 0,
+      "gaps": 1,
+      "unknown": 0,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 0,
+      "estimate_missing": 0
+    },
+    "doc": {
+      "inputs": 1,
+      "parts": 1,
+      "read": 0,
+      "empty": 0,
+      "gaps": 1,
+      "unknown": 0,
+      "fields": 29887,
+      "correct": 29887,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 13,
+      "estimate_missing": 13
+    },
+    "docx": {
+      "inputs": 6,
+      "parts": 40,
+      "read": 27,
+      "empty": 0,
+      "gaps": 13,
+      "unknown": 0,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 12,
+      "estimate_missing": 12
+    },
+    "gge": {
+      "inputs": 1,
+      "parts": 2,
+      "read": 2,
+      "empty": 0,
+      "gaps": 0,
+      "unknown": 0,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 0,
+      "estimate_missing": 0
+    },
+    "gsfx": {
+      "inputs": 2,
+      "parts": 0,
+      "read": 0,
+      "empty": 0,
+      "gaps": 0,
+      "unknown": 2,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 2518,
+      "estimate_missing": 2518
+    },
+    "jpg": {
+      "inputs": 1,
+      "parts": 0,
+      "read": 0,
+      "empty": 0,
+      "gaps": 0,
+      "unknown": 1,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 0,
+      "estimate_missing": 0
+    },
+    "pdf": {
+      "inputs": 13,
+      "parts": 6,
+      "read": 0,
+      "empty": 0,
+      "gaps": 6,
+      "unknown": 10,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 109,
+      "estimate_missing": 109
+    },
+    "rtf": {
+      "inputs": 3,
+      "parts": 4,
+      "read": 4,
+      "empty": 0,
+      "gaps": 0,
+      "unknown": 0,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 10,
+      "estimate_missing": 10
+    },
+    "txt": {
+      "inputs": 2,
+      "parts": 2,
+      "read": 2,
+      "empty": 0,
+      "gaps": 0,
+      "unknown": 0,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 0,
+      "estimate_missing": 0
+    },
+    "xls": {
+      "inputs": 7,
+      "parts": 9,
+      "read": 1,
+      "empty": 2,
+      "gaps": 6,
+      "unknown": 0,
+      "fields": 34507,
+      "correct": 34507,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 305,
+      "estimate_missing": 305
+    },
+    "xlsx": {
+      "inputs": 31,
+      "parts": 102,
+      "read": 63,
+      "empty": 4,
+      "gaps": 35,
+      "unknown": 0,
+      "fields": 796,
+      "correct": 796,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 2680,
+      "estimate_missing": 2680
+    },
+    "zip": {
+      "inputs": 3,
+      "parts": 6,
+      "read": 0,
+      "empty": 0,
+      "gaps": 6,
+      "unknown": 0,
+      "fields": 0,
+      "correct": 0,
+      "wrong": 0,
+      "missing": 0,
+      "false_confirmations": 0,
+      "estimate_fields": 0,
+      "estimate_missing": 0
+    }
+  },
+  "regression": {
+    "protocol": "native-regression/2",
+    "inventory_sha256": "59f80aad7dbfa961a59766901fef82192050223c30c802e9bfcd971b9101ad95",
+    "tools_sha256": "fc63bd88c87619b36b4aa383b0d345f1c1c6ef89b7a7cec5f91320f917be1da0",
+    "observations_sha256": "43535bc3fdac35dc65aca2d49762199772b87d5949e4d2bad2191b797bf2a223",
+    "per_file_sha256": "93a2834b7158f90cbc7cb64d38abc52d3a0d9e3be94584004ab41e8ada50a746",
+    "totals": {
+      "all": {
+        "accepted": 51,
+        "all_parts_read": 26,
+        "archive_checked": 5,
+        "archive_denied": 3,
+        "archive_partial": 1,
+        "archive_read": 4,
+        "confirmations": 0,
+        "correct": 65190,
+        "empty": 6,
+        "estimate_correct": 0,
+        "estimate_fields": 5647,
+        "estimate_missing": 5647,
+        "estimate_rows": 1343,
+        "estimates": 33,
+        "failed": 0,
+        "false_confirmations": 0,
+        "fields": 65190,
+        "gaps": 68,
+        "gzip_bytes": 24826145,
+        "inputs": 71,
+        "labeled": 32,
+        "missing": 0,
+        "original_bytes": 5319958,
+        "parts": 173,
+        "raw_bytes": 28016853,
+        "read": 99,
+        "refused": 20,
+        "sealed": 51,
+        "unknown": 13,
+        "usd8": 0,
+        "verified": 71,
+        "wrong": 0
+      },
+      "xls": {
+        "accepted": 7,
+        "all_parts_read": 1,
+        "confirmations": 0,
+        "correct": 34507,
+        "empty": 2,
+        "estimate_correct": 0,
+        "estimate_fields": 305,
+        "estimate_missing": 305,
+        "estimate_rows": 107,
+        "estimates": 5,
+        "failed": 0,
+        "false_confirmations": 0,
+        "fields": 34507,
+        "gaps": 6,
+        "gzip_bytes": 111632,
+        "inputs": 7,
+        "labeled": 5,
+        "missing": 0,
+        "original_bytes": 756736,
+        "parts": 9,
+        "raw_bytes": 756736,
+        "read": 1,
+        "refused": 0,
+        "sealed": 7,
+        "unknown": 0,
+        "usd8": 0,
+        "verified": 7,
+        "wrong": 0
+      },
+      "xlsx": {
+        "accepted": 31,
+        "all_parts_read": 15,
+        "confirmations": 0,
+        "correct": 796,
+        "empty": 4,
+        "estimate_correct": 0,
+        "estimate_fields": 2680,
+        "estimate_missing": 2680,
+        "estimate_rows": 652,
+        "estimates": 18,
+        "failed": 0,
+        "false_confirmations": 0,
+        "fields": 796,
+        "gaps": 35,
+        "gzip_bytes": 3623087,
+        "inputs": 31,
+        "labeled": 17,
+        "missing": 0,
+        "original_bytes": 3964793,
+        "parts": 102,
+        "raw_bytes": 3964793,
+        "read": 63,
+        "refused": 0,
+        "sealed": 31,
+        "unknown": 0,
+        "usd8": 0,
+        "verified": 31,
+        "wrong": 0
+      }
+    },
+    "biff_sha256": "4e51aaf235e2a3c951b78c776766db381f00b6623db92bf170aa637ce63ea0bf"
+  }
+}

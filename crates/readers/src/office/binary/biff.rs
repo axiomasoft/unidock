@@ -1,0 +1,419 @@
+//! BIFF record addresses are half-open offsets in the OLE stream, not the CFB file.
+use super::*;
+use std::collections::BTreeSet;
+
+struct Record<'a> {
+    id: u16,
+    body: &'a [u8],
+    end: usize,
+}
+
+fn record(raw: &[u8], start: usize) -> Result<Record<'_>> {
+    let end = start + 4 + u16_at(raw, start + 2)? as usize;
+    Ok(Record {
+        id: u16_at(raw, start)?,
+        body: raw.get(start + 4..end).context("record")?,
+        end,
+    })
+}
+
+#[derive(Default)]
+struct Styles {
+    xf: Vec<String>,
+    format_ids: Vec<u16>,
+    formats: Vec<String>,
+    zero_masks: BTreeMap<u16, usize>,
+}
+
+impl Styles {
+    fn format(&mut self, data: &[u8]) -> Result<()> {
+        self.formats.push(hex::encode(data));
+        let id = u16_at(data, 0)?;
+        let n = u16_at(data, 2)? as usize;
+        let mask = data.get(5..).context("FORMAT")?;
+        if (1..=64).contains(&n)
+            && match data[4] {
+                0 => mask == vec![b'0'; n],
+                1 => mask == [b'0', 0].repeat(n),
+                _ => false,
+            }
+        {
+            self.zero_masks.insert(id, n);
+        }
+        Ok(())
+    }
+}
+
+type Span = [u32; 4]; // first and last row, first and last column
+fn spans(raw: &[u8], mut at: usize) -> Result<Vec<Span>> {
+    let mut spans = vec![];
+    loop {
+        let rec = record(raw, at)?;
+        match rec.id {
+            0xa => return Ok(spans),
+            0xe5 => {
+                let count = u16_at(rec.body, 0)? as usize;
+                ensure!(
+                    rec.body.len() == 2 + 8 * count && spans.len() + count <= 16384,
+                    "merges"
+                );
+                for d in rec.body[2..].as_chunks::<8>().0 {
+                    let [a, b, x, y] =
+                        [0, 2, 4, 6].map(|i| u16::from_le_bytes([d[i], d[i + 1]]) as u32);
+                    ensure!(a <= b && x <= y && y < 256, "merge bounds");
+                    spans.push([a, b, x, y]);
+                }
+            }
+            _ => {}
+        }
+        at = rec.end;
+    }
+}
+
+pub(super) fn read(
+    input: &[u8],
+    raw: &[u8],
+    path: &str,
+    inventory: Vec<Value>,
+    emit: Option<&mut Emit>,
+) -> Result<Value> {
+    let mut offsets = vec![];
+    let mut styles = Styles::default();
+    let mut date1904 = false;
+    let mut at = 0;
+    let first = record(raw, 0)?;
+    let biff8 = first.id == 0x809 && u16_at(first.body, 0)? == 0x600;
+    loop {
+        let r = record(raw, at)?;
+        match r.id {
+            0xa => break,
+            0x2f => bail!("encrypted"),
+            0x85 => offsets.push(number(r.body, 0)?),
+            0x22 => date1904 = u16_at(r.body, 0)? == 1,
+            0xe0 => {
+                styles.format_ids.push(u16_at(r.body, 2)?);
+                styles.xf.push(hex::encode(r.body));
+            }
+            0x41e if biff8 => styles.format(r.body)?,
+            _ => {}
+        }
+        at = r.end;
+    }
+    let mut xls = Xls::new(Cursor::new(input))?;
+    let metadata = xls.sheets_metadata();
+    ensure!(
+        !metadata.is_empty() && metadata.len() == offsets.len() && offsets.len() <= 1024,
+        "ambiguous"
+    );
+    let mut parts = vec![];
+    let mut merges = vec![];
+    let mut seen = BTreeSet::new();
+    for (i, s) in metadata.iter().enumerate() {
+        let visibility = match s.visible {
+            SheetVisible::Hidden => "hidden",
+            SheetVisible::VeryHidden => "veryHidden",
+            _ => "visible",
+        };
+        let offset = offsets[i];
+        ensure!(seen.insert(offset), "duplicate sheet");
+        let ranges = spans(raw, offset)?;
+        parts.push(
+            json!({"part":format!("sheet{}",i+1),"format":"xls","grouped":true,
+            "name":s.name,"visibility":visibility,"offset":offset,"stream":path,"date1904":date1904,
+            "merge_spans":ranges,"projection":"BIFF/2"}),
+        );
+        merges.push(ranges);
+    }
+    parts[0]["package"] = json!(inventory);
+    parts[0]["xf"] = json!(styles.xf);
+    parts[0]["formats"] = json!(styles.formats);
+    deliver(
+        json!({"format":"xls","inventory":inventory,"sheets":parts}),
+        emit,
+        |i, loc, out| {
+            let name = loc["name"].as_str().context("sheet")?;
+            let Ok(range) = xls.worksheet_range(name) else {
+                return Ok(Some("unsupported_sheet"));
+            };
+            let formulas = xls.worksheet_formula(name).ok();
+            let sheet = Sheet::parse(raw, offsets[i], &merges[i])?;
+            let mut gap = if biff8 {
+                sheet.gap
+            } else {
+                Some("biff_projection")
+            };
+            let mut rows = sheet.cells.into_iter().peekable();
+            while let Some(&((y, _), _)) = rows.peek() {
+                let hidden = sheet.hidden.contains(&y);
+                let mut row = json!({"row":y+1,"hidden":hidden,"cells":{},"raw":{},"strings":{},"ranges":{},"display":{}});
+                while let Some(((_, x), (pos, xf))) = rows.next_if(|((r, _), _)| *r == y) {
+                    let rec = record(raw, pos)?;
+                    let addr = address(y, x)?;
+                    let style = u16_at(rec.body, xf)?;
+                    let fmt = styles.format_ids.get(style as usize).copied();
+                    if fmt.is_none() {
+                        gap.get_or_insert("invalid_style");
+                    }
+                    let projected = range.get_value((y, x));
+                    let (kind, cache) = value(&rec, xf, fmt, projected)?;
+                    let formula = if rec.id == 6 {
+                        if matches!(gap, None | Some("biff_display")) {
+                            gap = Some("biff_formula_projection");
+                        }
+                        let n = u16_at(rec.body, 20)? as usize;
+                        let tokens = rec.body.get(22..22 + n).context("formula")?;
+                        let source = formulas
+                            .as_ref()
+                            .and_then(|f| f.get_value((y, x)))
+                            .filter(|f| !f.starts_with("Unrecognised formula"))
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        Some(
+                            json!({"source":source,"attributes":{"projection":"BIFF","tokens":hex::encode(tokens)}}),
+                        )
+                    } else {
+                        None
+                    };
+                    if cache["state"] == "absent" && kind != "blank" {
+                        gap = Some("biff_missing_value");
+                    }
+                    if rec.id == 6 && rec.body[6] == 0 && rec.body[12..14] == [255, 255] {
+                        let next = record(raw, rec.end)?;
+                        if next.id == 0x207 {
+                            row["string_cache"][&addr] = json!({"range":[rec.end,next.end],"raw":hex::encode(&raw[rec.end..next.end])});
+                        }
+                    }
+                    let sst = if rec.id == 0xfd {
+                        Some(number(rec.body, 6)?)
+                    } else {
+                        None
+                    };
+                    let display = display_text(
+                        kind,
+                        &cache,
+                        fmt.and_then(|id| styles.zero_masks.get(&id).copied()),
+                    );
+                    if display.is_none() && kind != "blank" {
+                        gap.get_or_insert("biff_display");
+                    }
+                    row["display"][&addr] = json!(display);
+                    let origin = sheet
+                        .origins
+                        .get(&(y, x))
+                        .map(|&(r, c)| address(r, c))
+                        .transpose()?;
+                    row["cells"][&addr] = json!({"v":1,"cell":addr,"type":kind,"style":style,
+                    "formula":formula,"cache":cache,"raw_ref":addr,
+                    "visibility":{"sheet":loc["visibility"],"row":hidden,"col":sheet.cols[x as usize]},
+                    "master_cell":null,"master_anchor":null,"sst_index":sst,"merge_origin":origin});
+                    row["ranges"][&addr] = json!([pos, rec.end, rec.id, style]);
+                    row["raw"][&addr] = json!(hex::encode(&raw[pos..rec.end]));
+                }
+                out.push(row)?;
+            }
+            Ok(gap)
+        },
+    )
+}
+
+fn address(y: u32, x: u32) -> Result<String> {
+    Ok(format!("{}{}", column(x + 1)?, y + 1))
+}
+
+struct Sheet {
+    cells: BTreeMap<(u32, u32), (usize, usize)>,
+    origins: BTreeMap<(u32, u32), (u32, u32)>,
+    hidden: BTreeSet<u32>,
+    cols: [bool; 256],
+    gap: Option<&'static str>,
+}
+
+impl Sheet {
+    fn parse(raw: &[u8], start: usize, spans: &[Span]) -> Result<Self> {
+        let mut sheet = Self {
+            cells: BTreeMap::new(),
+            origins: BTreeMap::new(),
+            hidden: BTreeSet::new(),
+            cols: [false; 256],
+            gap: None,
+        };
+        let mut printer = false;
+        let mut at = start;
+        ensure!(record(raw, start)?.id == 0x809, "sheet BOF");
+        loop {
+            let r = record(raw, at)?;
+            let d = r.body;
+            match r.id {
+                10 => break,
+                0x3c if printer => {} // CONTINUE of printer settings only
+                0x207 => {
+                    sheet.gap.get_or_insert("biff_formula_projection");
+                }
+                0x809 if at == start && u16_at(d, 2)? == 0x10 => {}
+                0x208 => {
+                    if u16_at(d, 12)? & 32 != 0 {
+                        sheet.hidden.insert(u16_at(d, 0)? as u32);
+                    }
+                }
+                0x7d => {
+                    let a = u16_at(d, 0)? as usize;
+                    let b = (u16_at(d, 2)? as usize).min(255);
+                    if a <= b {
+                        sheet.cols[a..=b].fill(u16_at(d, 8)? & 1 != 0);
+                    }
+                }
+                0x203 | 0x204 | 0xfd | 0x205 | 0x27e | 6 | 0xbd | 0x201 | 0xbe => {
+                    let row = u16_at(d, 0)? as u32;
+                    let col = u16_at(d, 2)? as u32;
+                    let stride = if r.id == 0xbd { 6 } else { 2 };
+                    let last = if matches!(r.id, 0xbd | 0xbe) {
+                        let last = u16_at(d, d.len() - 2)? as u32;
+                        ensure!(
+                            last >= col && d.len() == 6 + stride * (last - col + 1) as usize,
+                            "MUL record"
+                        );
+                        last
+                    } else {
+                        col
+                    };
+                    ensure!(last < 256, "BIFF column");
+                    for x in col..=last {
+                        let xf = 4 + stride * (x - col) as usize;
+                        ensure!(sheet.cells.len() < 300000, "limit");
+                        ensure!(
+                            sheet.cells.insert((row, x), (at, xf)).is_none(),
+                            "duplicate cell"
+                        );
+                    }
+                }
+                // Worksheet bookkeeping, print and view settings, and indexed records above.
+                0xc..=0x11
+                | 0x14
+                | 0x15
+                | 0x1b
+                | 0x1d
+                | 0x26..=0x2b
+                | 0x4d
+                | 0x55
+                | 0x5f
+                | 0x80..=0x84
+                | 0x99
+                | 0xa0
+                | 0xa1
+                | 0xd7
+                | 0xe5
+                | 0xef
+                | 0x200
+                | 0x20b
+                | 0x225
+                | 0x23e
+                | 0x862
+                | 0x867
+                | 0x88b
+                | 0x89c => {}
+                0xec | 0x1c | 0x5d | 0x1b6 => sheet.gap = Some("biff_drawing_or_note"),
+                _ => {
+                    sheet.gap.get_or_insert("biff_projection");
+                }
+            }
+            printer = r.id == 0x4d || (printer && r.id == 0x3c);
+            at = r.end;
+        }
+        let mut budget = 300000;
+        for &[top, bottom, left, right] in spans {
+            let area = (bottom - top + 1) * (right - left + 1);
+            ensure!(area <= budget, "limit");
+            budget -= area;
+            for y in top..=bottom {
+                for (&point, _) in sheet.cells.range((y, left)..=(y, right)) {
+                    ensure!(
+                        sheet.origins.insert(point, (top, left)).is_none(),
+                        "overlap"
+                    );
+                }
+            }
+        }
+        Ok(sheet)
+    }
+}
+
+fn display_text(kind: &str, cache: &Value, width: Option<usize>) -> Option<String> {
+    let s = cache["lexeme"].as_str()?;
+    match kind {
+        "str" | "e" => Some(s.into()),
+        "n" if s.bytes().all(|c| c.is_ascii_digit()) => {
+            let width = width?;
+            Some(format!("{s:0>width$}"))
+        }
+        _ => None,
+    }
+}
+
+// Decode RK before applying the XF. A scaled integer and a scaled double
+// both use the low bit, but only the former needs sign extension.
+fn rk(b: &[u8]) -> Result<f64> {
+    let n = number(b, 0)? as u32;
+    let v = if n & 2 != 0 {
+        ((n as i32) >> 2) as f64
+    } else {
+        f64::from_bits(((n & !3) as u64) << 32)
+    };
+    Ok(if n & 1 != 0 { v / 100.0 } else { v })
+}
+
+fn value(
+    r: &Record<'_>,
+    xf: usize,
+    fmt: Option<u16>,
+    projected: Option<&Data>,
+) -> Result<(&'static str, Value)> {
+    let b = r.body.get(xf + 2..).context("value")?;
+    let absent = json!({"state":"absent"});
+    let text = || match projected {
+        Some(Data::String(s)) if s.is_empty() => ("str", json!({"state":"empty_string"})),
+        Some(Data::String(s)) => ("str", json!({"state":"present","lexeme":s})),
+        _ => ("str", absent.clone()),
+    };
+    let flag = |error: bool, v: u8| -> Result<_> {
+        if error {
+            let name = match v {
+                0 => "#NULL!",
+                7 => "#DIV/0!",
+                15 => "#VALUE!",
+                23 => "#REF!",
+                29 => "#NAME?",
+                36 => "#NUM!",
+                42 => "#N/A",
+                43 => "#GETTING_DATA",
+                _ => bail!("error code"),
+            };
+            Ok(("e", json!({"state":"error","lexeme":name})))
+        } else {
+            ensure!(v <= 1, "boolean");
+            Ok(("b", json!({"state":"present","lexeme":v.to_string()})))
+        }
+    };
+    let n = match r.id {
+        0xbe | 0x201 => return Ok(("blank", absent)),
+        0xfd | 0x204 => return Ok(text()),
+        0x205 if b.len() == 2 && b[1] <= 1 => return flag(b[1] == 1, b[0]),
+        0xbd | 0x27e => rk(b)?,
+        6 if b.get(6..8) == Some(&[255, 255]) => {
+            return match b[0] {
+                0 => Ok(text()),
+                1 | 2 => flag(b[0] == 2, b[2]),
+                3 => Ok(("str", json!({"state":"empty_string"}))),
+                _ => bail!("formula cache"),
+            };
+        }
+        6 | 0x203 => f64::from_le_bytes(b.get(..8).context("Xnum")?.try_into()?),
+        _ => bail!("cell type"),
+    };
+    ensure!(n.is_finite(), "non-finite");
+    let date =
+        matches!(fmt, Some(14..=22 | 45..=47)) || matches!(projected, Some(Data::DateTime(_)));
+    Ok((
+        if date { "d" } else { "n" },
+        json!({"state":"present","lexeme":n.to_string()}),
+    ))
+}
