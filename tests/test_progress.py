@@ -18,6 +18,13 @@ def scan(*states, **metrics):
 
 
 class Progress(unittest.TestCase):
+    def test_disabled(self):
+        data = run(code=[dict(code=SCAN, analysis="disabled")])
+        counts = report([data])["runs"]["s1"]["modes"]["code"]["totals"]["all"]
+        self.assertEqual(counts["missing"], 13)
+        with self.assertRaises(ValueError):
+            report([run(code=[scan("value", analysis="disabled")])])
+
     def test_control(self):
         data = report([])["stage17"]
         self.assertEqual((data["common"]["inputs"], data["estimates"]["inputs"]), (20, 51))

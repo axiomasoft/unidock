@@ -55,7 +55,7 @@ def validate(rows, control):
     result = {}
     for row in rows:
         require(type(row) is dict and not row.keys() - COUNTERS -
-                {"code", "accepted", "complete", "targets"}, "unexpected data")
+                {"code", "accepted", "complete", "targets", "analysis"}, "unexpected data")
         code = row.get("code")
         require(type(code) is str and code in control and code not in result, "unexpected or repeated code")
         for key in ("accepted", "complete"):
@@ -70,7 +70,11 @@ def validate(rows, control):
         if row.get("orientation_known") is not None:
             require(row.get("pages") is not None and row["orientation_known"] <= row["pages"], "pages")
         n = len(control[code]["targets"])
-        targets = row.get("targets", ["unknown"] * n)
+        if "analysis" in row:
+            require(row["analysis"] == "disabled" and "targets" not in row, "contradictory targets")
+            targets = ["missing"] * n
+        else:
+            targets = row.get("targets", ["unknown"] * n)
         require(type(targets) is list and len(targets) == n and all(s in STATES for s in targets),
                 "target count or state")
         require(row.get("accepted") is not False or all(s in ("missing", "unknown") for s in targets),
@@ -138,6 +142,8 @@ def compare(old, new):
     lost = sum(a == "pair" and b != "pair" for a, b in matched)
     delta = dict(compared_fields=len(matched), gained=gained, lost=lost,
                  net_pairs=gained - lost if matched else None)
+    correct = {"pair", "value"}
+    delta["net_values"] = sum((b in correct) - (a in correct) for a, b in matched) if matched else None
     for key in ("accepted", "complete", "words", "orientation_known", "orientation_errors"):
         if all(r.get(key) is not None for rows in (old, new) for r in rows.values()):
             delta["net_" + key] = sum(new[c][key] - old[c][key] for c in old)

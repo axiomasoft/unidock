@@ -52,7 +52,7 @@ def decimal(value):
     return Decimal(str(value).strip().replace(",", "."))
 
 
-def compare(source, records, files, code, legacy):
+def compare(source, records, files, code, legacy, outcomes=None):
     with zipfile.ZipFile(BytesIO(source)) as archive:
         member = archive.infolist()[1]
         check(member.filename == "Data.xml" and member.file_size <= 4 << 20, "member")
@@ -101,36 +101,50 @@ def compare(source, records, files, code, legacy):
     gold = next(x["gold_path"] for x in fixtures if x["code"] == code)
     labels = json.loads(files["evaluator/" + gold.removeprefix("resources/corpus/")], parse_float=Decimal)
     captions = iter(headers.values())
+    def record(label, values):
+        if outcomes is not None:
+            for field in batch.FIELDS:
+                if label.get(field) not in (None, ""):
+                    outcomes.append("missing" if field not in values else "value" if values[field] else "wrong")
+
     for estimate in labels["estimates"]:
         for label in estimate["rows"]:
             result["targets"] += sum(label.get(k) not in (None, "") for k in batch.FIELDS)
             if label["row_type"] == "section_header":
-                result["header_matches"] += next(captions) == label["name"]
+                same = next(captions) == label["name"]
+                result["header_matches"] += same
+                record(label, {} if legacy else dict(name=same))
                 continue
             check(label["row_type"] == "item", "row type")
             attrs, resolved = observed.pop(str(label["source_position_number"]))
             result["prior_matches"] += 1 + (attrs.get("Caption") == label["name"]) + (
                 attrs.get("Units") == label["unit"])
+            values = dict(source_position_number=True, name=attrs.get("Caption") == label["name"],
+                          unit=attrs.get("Units") == label["unit"])
             expected = label["quantity"]
             if expected is not None:
                 check(decimal(expected) is not None, "nondecimal target")
                 result["quantity_targets"] += 1
                 result["attribute_matches"] += decimal(attrs.get("Quantity")) == decimal(expected)
                 result["quantity_matches"] += decimal(resolved) == decimal(expected)
+                if not legacy and resolved is not None:
+                    values["quantity"] = decimal(resolved) == decimal(expected)
             else:
                 result["extra_quantities"] += resolved is not None
+            record(label, values)
     check(not observed and next(captions, None) is None, "extra position or header")
     result["unmatched"] = result["targets"] - sum(result[k] for k in (
         "prior_matches", "header_matches", "quantity_matches"))
     return result
 
 
-def measure(folder, legacy=False):
+def measure(folder, legacy=False, progress=False):
     index, files = scan(ARCHIVE, True)
     manifest, rows = batch.read_run(folder)
     check(not legacy or manifest["client"] == json.loads((ROOT/"reports/17/regression.json").read_bytes())["images"][0],
           "client")
     totals, results = Counter(), {}
+    observations = []
     sources = {doc["sha"]: doc for doc in documents(index)}
     for row in rows:
         doc = sources[row["sha"]]
@@ -140,14 +154,23 @@ def measure(folder, legacy=False):
             readers.addresses(folder, row)
             raw = unpack(files["inputs/" + doc["path"]])
             check(doc["code"] not in results, "duplicate document")
-            counts = compare(raw, batch.pages(folder, row), files, doc["code"], legacy)
+            outcomes = []
+            counts = compare(raw, batch.pages(folder, row), files, doc["code"], legacy, outcomes)
+            check(len(outcomes) == counts["targets"], "outcomes")
+            observations.append(dict(code=doc["code"], positions=counts["positions"], targets=outcomes,
+                                     accepted=bool(row["receipt"]), complete=row["state"] == "stored",
+                                     external_calls=0, false_confirmations=0))
             results[doc["code"]] = counts
             totals.update(counts)
     check(len(results) == 2, "GSFX set")
+    if progress:
+        return dict(run="gsfx17" if legacy else "gsfx18", scope="probe", modes=dict(code=observations))
     mode = "stage17-export-plus-xml" if legacy else "D18-checked-against-xml"
     return dict(corpus=VERSION, mode=mode, client=manifest["client"], confirmed=0,
                 documents=results, totals=totals)
 
 
 if __name__ == "__main__":
-    print(json.dumps(measure(Path(sys.argv[1]), "--legacy" in sys.argv), indent=2, sort_keys=True))
+    progress = "--progress" in sys.argv
+    print(json.dumps(measure(Path(sys.argv[1]), "--legacy" in sys.argv, progress),
+                     indent=None if progress else 2, sort_keys=True))

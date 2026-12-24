@@ -90,3 +90,7 @@ python3 -Bum tests.verify_batch
 FS_UPGRADE_FROM=trial-16 python3 -Bum tests.verify_docker
 ./tests/verify.sh
 ```
+
+## Продолжение на этапе 18
+
+[Сравнение двух квот и профилей](scan18.md) и [выдача GSFX](agelto-transition.md#gsfx) уточняют состояние читателя. Для PDF без испытательного флага по-прежнему действует отказ. В обычной сборке расширено чтение GSFX. Результаты выше относятся к образам этапа 17.

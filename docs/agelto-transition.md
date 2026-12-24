@@ -109,3 +109,7 @@ python3 -B ops/scratch.py run python3 -Bm benchmarks.agelto_map --full
 python3 -B ops/scratch.py run python3 -Bm unittest tests.test_agelto_map tests.test_agelto_transition
 python3 -B ops/scratch.py run python3 -Bm benchmarks.agelto_gsfx target/batch/run-eazpj_bk --legacy
 ```
+
+[Новая сверка D18](../reports/18/agelto-d18.json) повторила все 2 057 совпадений по выдаче клиента без дополнения наблюдений из XML. Эталон и исходный XML доступны оценщику. Читатель добавляет атрибуты главы и все прямые узлы Quantity с индексированным путём. Выбор Result остаётся в проверочном адаптере. Вместо выводов об эквивалентности по итоговым суммам сохраняется пропуск. У обеих смет часть Data.xml имеет причину `gsfx_partial_structure`. Смена причины с `gsfx_position_attributes_only` требует от потребителя поддержки обоих вариантов в старых и новых слепках.
+
+[Серия 17](../reports/18/gsfx17.json) и [серия 18](../reports/18/gsfx18.json) для progress/1 сравнивают только значения в выдаче D18. Для старой серии исключены сведения, полученные исключительно из XML. Разница +527. Номера позиций служат также ключами соединения. Разметка не удостоверяет адреса, поэтому статус `value` не повышается до `pair`.
