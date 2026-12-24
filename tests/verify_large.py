@@ -20,6 +20,7 @@ def exercise(root, filename, size, fmt):
     original = prepare() / "estimates" / filename
     check(original.stat().st_size == size, "fixture")
     shutil.copyfile(original, source / filename)
+    accepted = fmt != "pdf" or os.getenv("FS_PDF_STRUCTURE") == "1"
     fresh(PROJECT)
     try:
         output("up", "-d", "--wait")
@@ -36,6 +37,9 @@ def exercise(root, filename, size, fmt):
             if fmt == "gsfx":
                 check(row["stage"] == "read" and row["items"] == 110 and row["format"] == "gsfx"
                       and row["replay"] == bool(turn), "large GSFX")
+            elif not accepted:
+                check(row["stage"] == "ingest" and row["reason"] == "unsupported"
+                      and not row["receipt"], "disabled PDF")
             else:
                 check(row["stage"] == "read" and row["state"] == "partial" and row["items"] == 13
                       and row["format"] == fmt and row["replay"] == bool(turn), "scan")
@@ -53,13 +57,13 @@ def exercise(root, filename, size, fmt):
                             check(read(LOCAL, row["receipt"], {"address": item["address"]})["item"]
                                   == item, "point read")
             if turn:
-                check(row == dict(first, seconds=row["seconds"], replay=True), "restart")
+                check(row == dict(first, seconds=row["seconds"], replay=accepted), "restart")
             else:
                 first = row
-            check(app("verify-store") is True and sql("SELECT count(*) FROM revision") == "1",
+            check(app("verify-store") is True and sql("SELECT count(*) FROM revision") == str(int(accepted)),
                   "original storage")
             retained = int(sql("SELECT coalesce(sum(bytes),0) FROM blob"))
-            check(retained == size, "retained original bytes")
+            check(retained == (size if accepted else 0), "retained original bytes")
             results.append(dict(seconds=row["seconds"], app_peak=memory("app"), db_peak=memory("db"),
                                 original_bytes=retained,
                                 database_bytes=int(sql("SELECT pg_database_size('fs')"))))

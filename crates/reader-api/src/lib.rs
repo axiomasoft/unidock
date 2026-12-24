@@ -7,7 +7,17 @@ pub fn limits() -> Value {
     json!({"read_bytes":MAX,"expanded":EXPANDED,"entries":256,"rss":RSS,"cpu_ms":30000,"wall_ms":30000})
 }
 pub const ALL: &[&str] = &[
-    "xlsx", "xlsm", "docx", "xls", "doc", "rtf", "xml", "txt", "gsfx", "pdf",
+    "xlsx",
+    "xlsm",
+    "docx",
+    "xls",
+    "doc",
+    "rtf",
+    "xml",
+    "txt",
+    "gsfx",
+    #[cfg(feature = "pdf")]
+    "pdf",
 ];
 pub fn manifest(binary: &str) -> Value {
     descriptor(binary, ALL)

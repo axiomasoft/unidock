@@ -6,7 +6,13 @@ cd "$(dirname "$0")/.."
 [[ $(rustc -V) == "rustc 1.99.1 "* && $(uname -m) == x86_64 ]]
 docker image inspect postgres:19.0-trixie >/dev/null
 sha256sum --quiet -c schemas/SHA256SUMS
-cargo build --target-dir target --release --workspace --locked --offline
+features=()
+case ${FS_PDF_STRUCTURE:-0} in
+    0) ;;
+    1) features=(--features fasynthes-reader-worker/pdf) ;;
+    *) echo "Invalid FS_PDF_STRUCTURE" >&2; exit 2 ;;
+esac
+cargo build --target-dir target --release --workspace --locked --offline "${features[@]}"
 # The outer directory remains private (mktemp). Shipped files must also be
 # readable by the unprivileged users in both images under a caller's umask 077.
 umask 022

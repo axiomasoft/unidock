@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 mod binary;
 pub(crate) mod gsfx;
+#[cfg(feature = "pdf")]
 mod pdf;
 mod rtf;
 
@@ -66,7 +67,10 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         return text("rtf", inventory, rtf::parse(input)?, emit);
     }
     if input.starts_with(b"%PDF-") {
+        #[cfg(feature = "pdf")]
         return pdf::read(input, inventory, emit);
+        #[cfg(not(feature = "pdf"))]
+        bail!("unsupported");
     }
     let s = std::str::from_utf8(input).map_err(|_| anyhow::anyhow!("unsupported"))?;
     ensure!(

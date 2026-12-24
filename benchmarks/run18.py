@@ -1,0 +1,61 @@
+"""One disposable D18 installation. Keep only the private batch exports."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from benchmarks import batch
+from benchmarks.corpus import ROOT, check, prepare
+from benchmarks.corpus_run import PROJECT, app, output
+from ops.scratch import Scratch
+from ops.volumes import compose, fresh
+
+
+def trial(selection, folder):
+    for name in ("FS_LOCAL", "FS_HOST", "FS_CLIENT_USER", "FS_RUNTIME", "FS_ALLOWED_PATHS"):
+        os.environ.pop(name, None)
+    if selection == "pool32":
+        os.environ["FS_RUNTIME"] = json.dumps(dict(local_capacity_bytes=32 << 20))
+    cmd = [sys.executable, "-Bu", ROOT/"ops/batch.py", "--project", PROJECT]
+    if selection in ("scan", "pdf"):
+        root = prepare()
+        source = folder/"input"
+        source.mkdir()
+        paths = [root/"estimates/EST-PDF-SCAN-003.pdf"] if selection == "scan" else [
+            *(root/"common").glob("*.pdf"), *(root/"estimates").glob("*.pdf")]
+        check(len(paths) == (1 if selection == "scan" else 13), "inventory")
+        for path in paths:
+            shutil.copyfile(path, source/path.name)
+        cmd.extend(["--directory", source])
+    else:
+        cmd.append("--corpus")
+    fresh(PROJECT)
+    try:
+        output("up", "-d", "--wait")
+        for turn in range(1 if selection == "pool32" else 2):
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, timeout=3600)
+            check(proc.returncode == 2, "expected partial batch")
+            export = Path(proc.stdout.splitlines()[0])
+            print(export, flush=True)
+            _, rows = batch.read_run(export)
+            check(app("verify-store") is True and all(
+                row["state"] != "unavailable" and row["replay"] == bool(turn and row["receipt"])
+                for row in rows), "receipt or store")
+            if selection in ("pdf", "scan"):
+                check(len(rows) == len(paths) and all(row["format"] == "pdf"
+                      and row["state"] == "partial" for row in rows), "PDF profile")
+            if selection == "pool32":
+                subprocess.run([sys.executable, "-Bum", "tests.verify_reader_points",
+                                export, "--project", PROJECT], check=True)
+    finally:
+        compose(PROJECT, "down", "-v")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("selection", choices=["scan", "pdf", "pool16", "pool32"])
+    with Scratch() as tmp:
+        trial(parser.parse_args().selection, Path(tmp))

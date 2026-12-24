@@ -22,5 +22,5 @@ anyhow.workspace = true
 [features]
 default = ["office"]
 office = ["xlsx","fasynthes-readers/office"]
-pdf = []
+pdf = ["fasynthes-readers/pdf"]
 xlsx = ["fasynthes-readers/xlsx"]

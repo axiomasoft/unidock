@@ -22,7 +22,7 @@ cargo test --offline --locked -p fasynthes-fasynthes --bin fasynthes
 ./tests/verify-database.sh
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY='' cargo test --offline --locked -p fasynthes-io --features portal
-cargo test --locked --offline -p fasynthes-readers --features office --lib
+cargo test --locked --offline -p fasynthes-readers --features office,pdf --lib
 cargo test --locked --offline --release -p fasynthes-readers --features office --test physical -- --include-ignored
 cargo build --locked --offline --workspace
 tree=$(cargo tree --locked --offline -p fasynthes-reader-worker -e normal --prefix none)
