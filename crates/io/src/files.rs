@@ -39,10 +39,10 @@ impl OriginalStore for Files {
         Ok(())
     }
     fn stage(&self, token: &str, r: &mut dyn Read, c: &HostCommand) -> Result<Vec<u8>> {
-        self.stage_bounded(token, r, c, MAX)
+        self.stage_bounded(token, r, c, MAX_ORIGINAL)
     }
     fn open(&self, token: &str, c: &HostCommand) -> Result<Vec<u8>> {
-        self.open_bounded(token, c, MAX)
+        self.open_bounded(token, c, MAX_ORIGINAL)
     }
 }
 impl Files {
@@ -53,7 +53,7 @@ impl Files {
         c: &HostCommand,
         limit: u64,
     ) -> Result<Vec<u8>> {
-        ensure!(c.bytes <= limit.min(EXPANDED), "Limit");
+        ensure!(c.bytes <= limit.min(MAX_ORIGINAL), "Limit");
         ensure!(id(token), "Denied");
         let p = self.root.join(token);
         let mut f = OpenOptions::new()
@@ -79,7 +79,7 @@ impl Files {
         self.open_bounded(token, c, limit)
     }
     pub fn open_bounded(&self, token: &str, c: &HostCommand, limit: u64) -> Result<Vec<u8>> {
-        ensure!(c.bytes <= limit.min(EXPANDED), "Limit");
+        ensure!(c.bytes <= limit.min(MAX_ORIGINAL), "Limit");
         ensure!(id(token), "Denied");
         if let Some(path) = &self.counter {
             let mut f = OpenOptions::new().append(true).open(path)?;

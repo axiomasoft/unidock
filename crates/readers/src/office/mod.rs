@@ -8,6 +8,7 @@ use fasynthes_model::hash;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 mod binary;
+pub(crate) mod gsfx;
 mod rtf;
 
 #[derive(Default)]
@@ -201,4 +202,78 @@ pub fn word(pkg: &Package, emit: Option<&mut Emit>) -> Result<Value> {
         }
     }
     text("docx", json!(pkg.inventory), parts, emit)
+}
+
+// Preserve XML structure without dereferencing any relationship target.
+pub(crate) fn layer(
+    pkg: &Package,
+    loc: &Value,
+    out: &mut crate::dispatch::Blocks,
+) -> Result<Option<&'static str>> {
+    let path = loc["path"].as_str().context("member")?;
+    if !(path.starts_with("xl/drawings/")
+        && (path.ends_with(".xml") || path.ends_with(".rels") || path.ends_with(".vml"))
+        || path.starts_with("xl/comments") && path.ends_with(".xml"))
+    {
+        return Ok(Some("unsupported_layer"));
+    }
+    let Ok(parts) = xml(pkg.get(path)?, path, false) else {
+        return Ok(Some("invalid_layer"));
+    };
+    for (i, mut record) in parts.into_iter().flat_map(|p| p.records).enumerate() {
+        record["row"] = json!(i + 1);
+        record["member"] = loc["member"]["index"].clone();
+        out.push(record)?;
+    }
+    Ok(None)
+}
+
+#[test]
+fn separate_comment_link_and_binary_layers() -> Result<()> {
+    let parts = [
+        (
+            "xl/comments1.xml",
+            r#"<comments><commentList><comment ref="B7" authorId="0"><text><t>note</t></text></comment></commentList></comments>"#,
+        ),
+        (
+            "xl/drawings/_rels/drawing1.xml.rels",
+            r#"<Relationships><Relationship Id="rId1" TargetMode="External" Target="https://invalid.invalid/"/></Relationships>"#,
+        ),
+        ("xl/drawings/drawing1.xml", "<drawing><shape/></wrong>"),
+        ("xl/media/image1.png", "binary"),
+    ];
+    let pkg = Package {
+        files: parts
+            .iter()
+            .map(|(p, body)| (p.to_string(), body.as_bytes()))
+            .collect(),
+        inventory: vec![],
+    };
+    let sheets: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, (path, _))| json!({"part":format!("member{i}"),"member":{"index":i},"path":path}))
+        .collect();
+    let mut rows = vec![];
+    let mut gaps = vec![];
+    deliver(
+        json!({"sheets":sheets}),
+        Some(&mut |event| {
+            match event["op"].as_str() {
+                Some("Block") => rows.push(event["data"].clone()),
+                Some("Gap") => gaps.push(event["reason"].clone()),
+                _ => (),
+            }
+            Ok(())
+        }),
+        |_, loc, out| layer(&pkg, loc, out),
+    )?;
+    assert_eq!(gaps, ["invalid_layer", "unsupported_layer"]);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[0]["text"], "note");
+    assert_eq!(rows[2]["attributes"]["ref"], "B7");
+    assert_eq!(rows[5]["attributes"]["TargetMode"], "External");
+    assert_eq!(rows[5]["member"], 1);
+    assert_eq!(rows[5]["row"], 1);
+    Ok(())
 }

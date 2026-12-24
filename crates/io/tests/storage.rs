@@ -1,0 +1,40 @@
+use anyhow::Result;
+use fasynthes_io::Files;
+use fasynthes_model::{HostCommand, MAX_ORIGINAL, hash};
+use std::sync::Arc;
+
+#[test]
+fn original_limit_is_checked_before_creation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Files {
+        root: dir.path().to_owned(),
+        counter: None,
+        reads: Arc::default(),
+    };
+    let mut cmd: HostCommand =
+        serde_json::from_value(serde_json::json!({"v":1,"delivery_key":"one",
+        "external":{"kind":"document","object_key":"0042","version_key":"99","occurrence":"direct"},
+        "version_no":1,"origin":[],"acl":"acl","bytes":2,"sha":hash("ok")}))?;
+    assert_eq!(
+        store
+            .stage_bounded("one", &mut &b"ok"[..], &cmd, 1)
+            .unwrap_err()
+            .to_string(),
+        "Limit"
+    );
+    assert_eq!(store.stage_bounded("one", &mut &b"ok"[..], &cmd, 2)?, b"ok");
+    assert_eq!(
+        store.open_bounded("one", &cmd, 1).unwrap_err().to_string(),
+        "Limit"
+    );
+    cmd.bytes = MAX_ORIGINAL + 1;
+    assert_eq!(
+        store
+            .stage_bounded("two", &mut std::io::empty(), &cmd, u64::MAX)
+            .unwrap_err()
+            .to_string(),
+        "Limit"
+    );
+    assert!(!dir.path().join("two").exists());
+    Ok(())
+}

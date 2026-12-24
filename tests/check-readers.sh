@@ -11,7 +11,7 @@ m=json.load(sys.stdin)
 assert m["abi"] == 1 and not m["network"]
 assert m["binary_sha"] == hashlib.sha256(open("target/debug/reader-worker","rb").read()).hexdigest()
 assert len(set(m["handlers"]))==len(m["handlers"])
-assert set(m["formats"]) == set({"":[],"pdf":[],"xlsx":["xlsx","xlsm"],"office,pdf":"xlsx xlsm docx doc xls txt xml rtf".split()}[sys.argv[1]])
+assert set(m["formats"]) == set({"":[],"pdf":[],"xlsx":["xlsx","xlsm"],"office,pdf":"xlsx xlsm docx doc xls txt xml rtf gsfx".split()}[sys.argv[1]])
 assert all(set(v).issubset(m["handlers"]) for v in m["requires"].values())
 print("registry",sys.argv[1] or "empty",m["formats"])' "$features"
 done

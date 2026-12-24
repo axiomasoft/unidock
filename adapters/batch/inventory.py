@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import stat
 
-LIMIT = 2 << 20
+LIMIT = 12 << 20
 DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
 

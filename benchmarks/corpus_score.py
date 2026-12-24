@@ -162,6 +162,6 @@ def score(work):
     files_used = {name: sha((ROOT / ("ops" if name == "volumes.py" else "benchmarks") / name).read_bytes()) for name in
                   ("corpus.py", "corpus_run.py", "corpus_score.py", "volumes.py", "office_check.py", "biff_check.py")}
     report.update(inventory=summary(index, files), rows=rows, totals=totals,
-                  tools=files_used, rules=files_used["corpus_score.py"], protocol="native-regression/3")
+                  tools=files_used, rules=files_used["corpus_score.py"], protocol="native-regression/4")
     (work / "report.json").write_bytes(encode(report))
     print("summary", totals["all"])

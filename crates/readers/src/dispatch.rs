@@ -102,6 +102,10 @@ impl Office<'_> {
         }
         let mut scratch = self.0.borrow_mut();
         let pkg = archive::unpack(input, &mut scratch)?;
+        #[cfg(feature = "office")]
+        if office::gsfx::candidate(&pkg) {
+            return office::gsfx::read(&pkg, emit);
+        }
         let (fmt, types) = opc::main_part(&pkg)?;
         #[cfg(feature = "office")]
         if fmt == "docx" {
@@ -151,12 +155,16 @@ impl Office<'_> {
                 || path.contains("/drawings/")
                 || path.contains("/comments")
             {
-                parts.push(json!({"part":format!("member{}",item["index"]),"kind":"member","member":item,"path":path}));
+                parts.push(json!({"grouped":true,"part":format!("member{}",item["index"]),"kind":"member","member":item,"path":path}));
             }
         }
         let catalog = json!({"format":fmt,"inventory":pkg.inventory,"sheets":parts,"styles":book.styles,"strings":book.strings.len()});
         deliver(catalog, emit, |_, loc, blocks| {
             if loc["kind"] != "worksheet" {
+                #[cfg(feature = "office")]
+                if loc["kind"] == "member" {
+                    return office::layer(&pkg, loc, blocks);
+                }
                 return Ok(Some("unsupported_layer"));
             }
             let Ok(bytes) = pkg.get(opc::field(loc, "path")?) else {

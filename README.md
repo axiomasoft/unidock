@@ -16,7 +16,7 @@ python3 -Bu ops/batch.py --directory /absolute/path/to/inputs
 
 Для встроенного контроля используйте `python3 -Bu ops/batch.py --corpus`. Откройте `target/batch/run-…/summary.txt`. Строки `results.jsonl` содержат причины пропусков, квитанции и ссылки на страницы со значениями и адресами. Код 2 со сводкой означает неполный или пустой пакет. Повторите команду с тем же каталогом и проектом после прерывания.
 
-В [примере чтения](docs/batch.md#пример-с-адресом) у MIX-XLSX-001 в sheet1 / row3 / F3 сохранён кэш 600 для D3*E3. EST-GSFX-LSR-002 остановлен на приёме с `requires_expansion`. [Результаты 71 входа](reports/16/files.csv) · [Запуск и ограничения](docs/batch.md) · [Карта команд и уборка](docs/commands.md) · [Следующее поручение](docs/next-session-after-16.md)
+В [примере чтения](docs/batch.md#пример-с-адресом) у MIX-XLSX-001 в sheet1 / row3 / F3 сохранён кэш 600 для D3*E3. EST-GSFX-LSR-002 теперь отдаёт 400 записей с индексом члена и путём XML. [Результаты 71 входа](reports/17/files.csv) · [Что читают GSFX и книги](docs/readers.md) · [Запуск и ограничения](docs/batch.md) · [Карта команд и уборка](docs/commands.md) · [Текущий этап](plan/README.md)
 
 ## Демонстрация и отдельный файл
 
@@ -31,7 +31,7 @@ docker compose -f deploy/compose.yaml exec -T app /fasynthes storage
 docker compose -f deploy/compose.yaml stop
 ```
 
-Для отправки собственной XLSX до 2 МиБ укажите абсолютный путь к отдельному каталогу с разрешённым входом. Сохраните выданный `data.rev`. Ключ `book1` обозначает неизменную поставку, для другого файла нужен новый ключ.
+Для отправки собственной XLSX до 12 МиБ укажите абсолютный путь к отдельному каталогу с разрешённым входом. Сохраните выданный `data.rev`. Ключ `book1` обозначает неизменную поставку, для другого файла нужен новый ключ.
 
 ```bash
 export FS_INPUT=/absolute/path/to/inputs

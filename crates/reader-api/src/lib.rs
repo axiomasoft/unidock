@@ -6,7 +6,9 @@ use std::io::{Read, Write};
 pub fn limits() -> Value {
     json!({"read_bytes":MAX,"expanded":EXPANDED,"entries":256,"rss":RSS,"cpu_ms":30000,"wall_ms":30000})
 }
-pub const ALL: &[&str] = &["xlsx", "xlsm", "docx", "xls", "doc", "rtf", "xml", "txt"];
+pub const ALL: &[&str] = &[
+    "xlsx", "xlsm", "docx", "xls", "doc", "rtf", "xml", "txt", "gsfx",
+];
 pub fn manifest(binary: &str) -> Value {
     descriptor(binary, ALL)
 }
@@ -28,6 +30,7 @@ pub fn descriptor(binary: &str, formats: &[&str]) -> Value {
     }
     if formats.contains(&"xml") {
         requires["xml"] = json!(["markup"]);
+        requires["gsfx"] = json!(["archive", "markup"]);
     }
     json!({"protocol":"reader/1","network":false,"binary_sha":binary,"limits":limits(),
  "handlers":handlers,"formats":formats,"abi":1,"scratch":EXPANDED,

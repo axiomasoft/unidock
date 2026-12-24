@@ -51,7 +51,7 @@ impl Library<'_> {
                 continue;
             }
             let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
-            c.validate_bounded(EXPANDED)?;
+            c.validate_bounded(MAX_ORIGINAL)?;
             let grant = self.policy.require(&c, "search")?;
             ensure!(
                 grant.epoch == p.epoch
@@ -110,7 +110,7 @@ impl Library<'_> {
             // Missing bytes still need a genuine host identity. Only a
             // pre-authorized direct inventory entry can supply it.
             let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
-            c.validate_bounded(EXPANDED)?;
+            c.validate_bounded(MAX_ORIGINAL)?;
             ensure!(
                 approved_commands.contains(&c.fingerprint_for(&p.source)),
                 "Stale"

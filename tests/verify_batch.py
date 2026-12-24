@@ -23,7 +23,7 @@ def scenario(source):
     (source / "02.bin").write_bytes((inputs / "UNKNOWN-BIN-001.bin").read_bytes())
     (source / "03.zip").write_bytes((inputs / "ARC-ZIP-002.zip").read_bytes())
     (source / "04.zip").write_bytes((inputs / "ARC-ZIP-001.zip").read_bytes())
-    (source / "05.xlsx").write_bytes(b"x" * ((2 << 20) + 1))
+    (source / "05.xlsx").write_bytes(b"x" * ((12 << 20) + 1))
     (source / "06.link").symlink_to(inputs)
     os.mkfifo(source / "07.pipe")
     (source / "08").mkdir()

@@ -25,8 +25,10 @@ def evidence(report):
         "totals": {fmt: scores(stats) for fmt, stats in report["totals"].items()
                    if fmt in ("all", "xls", "xlsx")},
     }
-    if report["protocol"] in ("native-regression/2", "native-regression/3"):
+    if report["protocol"] in ("native-regression/2", "native-regression/3", "native-regression/4"):
         result["biff_sha256"] = sha(encode(report["biff"]))
+    if report["protocol"] == "native-regression/4":
+        result["runtime"] = report["runtime"]
     return result
 
 
@@ -51,9 +53,9 @@ def verify(path, expected):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
-    parser.add_argument("--stage", choices=("09", "10"), default="10")
+    parser.add_argument("--stage", choices=("09", "10", "17"), default="10")
     args = parser.parse_args()
-    name = "09/platform.json" if args.stage == "09" else "10/xls.json"
+    name = {"09": "09/platform.json", "10": "10/xls.json", "17": "17/regression.json"}[args.stage]
     baseline = json.loads((ROOT / "reports" / name).read_bytes())["regression"]
     for path in args.reports:
         verify(path, baseline)

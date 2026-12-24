@@ -162,6 +162,9 @@ pub(super) fn read(
                         }
                         let n = u16_at(rec.body, 20)? as usize;
                         let tokens = rec.body.get(22..22 + n).context("formula")?;
+                        if biff8 && let Some(refs) = local_refs(tokens) {
+                            row["local_refs"][&addr] = json!(refs);
+                        }
                         let source = formulas
                             .as_ref()
                             .and_then(|f| f.get_value((y, x)))
@@ -416,4 +419,65 @@ fn value(
         if date { "d" } else { "n" },
         json!({"state":"present","lexeme":n.to_string()}),
     ))
+}
+
+// BIFF8 rgce offsets are relative to the token stream. Ref and Area in a
+// FORMULA store coordinates even when the copy-relative flags are set.
+// Omit the projection for unknown operators, shared and 3D references.
+fn local_refs(tokens: &[u8]) -> Option<Vec<Value>> {
+    let mut at = 0;
+    let mut depth = 0usize;
+    let mut refs = vec![];
+    while at < tokens.len() {
+        let t = &tokens[at..];
+        let (size, args) = match t[0] {
+            0x44 | 0x25 => {
+                let area = t[0] == 0x25;
+                let size = if area { 9 } else { 5 };
+                let mut endpoints = vec![];
+                for i in 0..=usize::from(area) {
+                    let y = u16_at(t, 1 + 2 * i).ok()?;
+                    let x = u16_at(t, size - 2 * (1 + usize::from(area) - i)).ok()?;
+                    if x & 0x3f00 != 0 {
+                        return None;
+                    }
+                    endpoints.push(json!({"cell":address(y.into(),(x&255).into()).ok()?,
+                        "relative_row":x&0x8000!=0,"relative_col":x&0x4000!=0}));
+                }
+                refs.push(json!({"range":[at,at+size],"endpoints":endpoints}));
+                (size, 0)
+            }
+            0x1e => (3, 0),
+            0x1f => (9, 0),
+            0x03..=0x0e => (1, 2),
+            0x12..=0x15 => (1, 1),
+            0x19 if t.get(1..4) == Some(&[0x10, 0, 0]) => (4, 1),
+            _ => return None,
+        };
+        t.get(..size)?;
+        depth = depth.checked_sub(args)? + 1;
+        at += size;
+    }
+    (depth == 1 && !refs.is_empty()).then_some(refs)
+}
+
+#[test]
+fn local_reference_boundaries() {
+    let area = local_refs(&[0x25, 0, 0, 2, 0, 0, 0x80, 1, 0x40, 0x19, 0x10, 0, 0]).unwrap();
+    assert_eq!(
+        area[0],
+        json!({"range":[0,9],"endpoints":[
+            {"cell":"A1","relative_row":true,"relative_col":false},
+            {"cell":"B3","relative_row":false,"relative_col":true}
+        ]})
+    );
+    for invalid in [
+        &[0x5a, 0, 0, 1, 0, 1, 0][..],
+        &[0x44, 1, 0, 1],
+        &[0x44, 0, 0, 1, 1],
+        &[0x44, 0, 0, 0, 0, 3],
+        &[0x44, 0, 0, 0, 0, 0x17, 0, 0],
+    ] {
+        assert!(local_refs(invalid).is_none());
+    }
 }

@@ -69,6 +69,33 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
         ));
     }
     dir.sort();
+    // In the sandbox's C locale libarchive cannot convert UTF-8 entry names.
+    // Request raw bytes on a private copy only for GSFX. Compare the returned
+    // path byte-for-byte with the directory and retain the original flags.
+    let mut stream = std::borrow::Cow::Borrowed(input);
+    if ["Properties.txt", "Data.xml", "Data.sign"]
+        .iter()
+        .all(|n| dir.iter().any(|e| e.1 == n.as_bytes()))
+        && !dir.iter().any(|e| e.1 == b"[Content_Types].xml")
+    {
+        for (offset, name, ..) in &dir {
+            if !name.is_ascii() {
+                let start = usize::try_from(*offset)?;
+                let header = input
+                    .get(start..)
+                    .and_then(|b| b.get(..30 + name.len()))
+                    .ok_or_else(|| anyhow::anyhow!("ambiguous"))?;
+                ensure!(
+                    header.starts_with(b"PK\x03\x04")
+                        && header[7] & 8 != 0
+                        && u16::from_le_bytes([header[26], header[27]]) as usize == name.len()
+                        && header[30..] == **name,
+                    "ambiguous"
+                );
+                stream.to_mut()[start + 7] &= !8;
+            }
+        }
+    }
     let mut names = std::collections::BTreeSet::new();
     let mut files = BTreeMap::new();
     let mut inventory = vec![];
@@ -79,7 +106,7 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
         ensure!(
             !a.0.is_null()
                 && archive_read_support_format_zip_streamable(a.0) == 0
-                && archive_read_open_memory(a.0, input.as_ptr(), input.len()) == 0,
+                && archive_read_open_memory(a.0, stream.as_ptr(), stream.len()) == 0,
             "ambiguous"
         );
         let mut e = ptr::null_mut();
@@ -100,7 +127,9 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             let name = String::from_utf8(name)?;
             ensure!(
                 names.insert(name.to_ascii_lowercase())
-                    && name.is_ascii()
+                    && (name.is_ascii()
+                        || (matches!(stream, std::borrow::Cow::Owned(_))
+                            && !name.chars().any(char::is_control)))
                     && !name.contains(['\\', '%'])
                     && !name
                         .trim_end_matches('/')

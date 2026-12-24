@@ -212,3 +212,56 @@ fn biff_records() -> Result<()> {
     assert!(reader.visit(&workbook(&b)?, &mut |_| Ok(())).is_err());
     Ok(())
 }
+
+#[cfg(feature = "office")]
+#[test]
+#[ignore = "run with FS_INPUTS from benchmarks/corpus.py prepare"]
+fn gsfx() -> Result<()> {
+    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    for (suffix, expected) in [("002", 400), ("001", 110)] {
+        let file = std::path::Path::new(&std::env::var("FS_INPUTS")?)
+            .join(format!("estimates/EST-GSFX-LSR-{suffix}.gsfx"));
+        let catalog = reader.probe(&std::fs::read(file)?)?;
+        ensure!(
+            catalog["format"] == "gsfx" && catalog["sheets"][1]["records"] == expected,
+            "GSFX index 1"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "office")]
+#[test]
+fn gsfx_member_identity() -> Result<()> {
+    use std::io::{Cursor, Write};
+    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    let xml = r#"<?xml version="1.0" encoding="windows-1251"?><Document DocumentType="{2B0470FD-477C-4359-9F34-EEBE36B7D340}"><Chapters><Chapter><Position Caption="A"/></Chapter></Chapters></Document>"#;
+    let mut zip = zip::ZipWriter::new(Cursor::new(vec![]));
+    for (name, body) in [
+        ("Properties.txt", "p"),
+        ("Data.xml", xml),
+        ("Data.sign", "s"),
+        ("dir/файл", "x"),
+        ("More.xml", "y"),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(body.as_bytes())?;
+    }
+    let bytes = zip.finish()?.into_inner();
+    let catalog = reader.probe(&bytes)?;
+    assert_eq!(catalog["inventory"][3]["name"], "dir/файл");
+    let mut bad = bytes.clone();
+    let at = bad.windows(4).position(|w| w == b"dir/").unwrap();
+    bad[at] = b'x';
+    assert!(reader.probe(&bad).is_err());
+    let mut duplicate = bytes;
+    for i in 0..duplicate.len() - 7 {
+        if duplicate[i..].starts_with(b"More.xml") {
+            duplicate[i..i + 4].copy_from_slice(b"Data");
+        }
+    }
+    assert!(reader.probe(&duplicate).is_err());
+    Ok(())
+}

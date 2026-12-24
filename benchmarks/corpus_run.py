@@ -20,6 +20,8 @@ from benchmarks.corpus import (ARCHIVE, PROFILE, ROOT, RUNS, check, documents, e
                     private, publish, scan, sha, summary)
 from ops.volumes import IMAGE_TAG, IMAGES, compose, fresh, images
 
+# PROFILE belongs to the immutable corpus/1 inventory. Version the runtime separately.
+RUNTIME = {"sender": 12 << 20, "local_capacity_bytes": 32 << 20}
 WORK = Path("/work")
 PROJECT = "fs03" + secrets.token_hex(6)
 
@@ -155,7 +157,7 @@ def send(row, raw):
            "--user", "11001:33", "-e", "FS_LOCAL=11001:33:local", "-e", "FS_HOST=11002:33:host",
            "-v", PROJECT + "_ipc:/ipc:ro", IMAGES[0], "send", "/dev/stdin", row["sha"]]
     p = subprocess.run(cmd, input=raw, capture_output=True, timeout=65)
-    if len(raw) > PROFILE["sender"]:
+    if len(raw) > RUNTIME["sender"]:
         check(p.returncode == 1 and p.stderr.strip() == b"Error: Limit", "missing client Limit")
         return {"result": "Limit"}
     if not p.stdout:
@@ -268,6 +270,8 @@ def bench():
     check(len(rows) == 71 and len({r["sha"] for r in rows}) == 71, "source identity")
     check(sorted(r["format"] for r in rows if r["bytes"] > PROFILE["sender"]) ==
           ["gsfx", "pdf"], "oversize cases")
+    check(all(r["bytes"] <= RUNTIME["sender"] for r in rows), "runtime input limit")
+    os.environ["FS_RUNTIME"] = json.dumps({"local_capacity_bytes": RUNTIME["local_capacity_bytes"]})
     try:
         compose(PROJECT, "up", "-d", "--wait", "--wait-timeout", "55")
         check(sql("SELECT count(*) FROM revision") == "0", "not empty")
@@ -311,7 +315,7 @@ def bench():
             passes.append(data)
             print("pass", turn, {k: v for k,v in data.items() if k != "sender_seconds"})
         check(images() == ids, "image changed")
-        (WORK / "run.json").write_bytes(encode(dict(project=PROJECT, images=ids, passes=passes,
+        (WORK / "run.json").write_bytes(encode(dict(project=PROJECT, images=ids, passes=passes, runtime=RUNTIME,
                                                    catalog=catalog, results=results)))
     finally:
         compose(PROJECT, "down", "-v")

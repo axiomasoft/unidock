@@ -1,13 +1,13 @@
 # Пакетное чтение через D18
 
-[Установка](docker.md) · [Чтение адреса](host-read.md) · [По каждому входу](../reports/16/files.csv) · [Контроль](../reports/16/regression.json) · [Сводка](../reports/16/batch.json) · [Переезд команд](commands.md)
+[Установка](docker.md) · [Чтение адреса](host-read.md) · [Текущие результаты](readers.md) · [По входам на этапе 16](../reports/16/files.csv) · [Контроль](../reports/16/regression.json) · [Сводка](../reports/16/batch.json) · [Переезд команд](commands.md)
 
 ## Запуск
 
 Выполняйте из корня проекта на Linux с Python 3.11+ и локальным Docker. Установке нужна сборка с `batch-one`. Для отдельной установки выберите новое имя и не используйте рабочие тома. По умолчанию клиент обращается к `fasynthes-local`. Укажите только каталог самостоятельных файлов с разрешением на локальную обработку.
 
 ```bash
-export FS_IMAGE_TAG=trial-16
+export FS_IMAGE_TAG=read17a
 ./ops/build.sh
 export COMPOSE_PROJECT_NAME=fs-batch-example
 docker compose -f deploy/compose.yaml up -d --wait

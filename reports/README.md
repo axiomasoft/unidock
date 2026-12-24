@@ -21,6 +21,7 @@
 | 14 | [Профили, наблюдения, адреса и отзыв](14/ocr.json), [регрессия](14/regression.json) | [Ограничения и повтор](../docs/ocr.md), `python3 -B -m experiments.check_ocr` |
 | 15 | [Опись, два импорта, доставка и возврат](15/shadow.json), [регрессия](15/regression.json) | [Границы G13](../docs/shadow.md), `python3 -B -m tests.check_shadow` и `python3 -Bm tests.shadow.tests -v` |
 | 16 | [Пакет](16/batch.json), [71 вход](16/files.csv), [две серии](16/regression.json), [инструменты](16/tools.json) и [матрица](16/eval.json) | [Приёмка](../plan/16-done-batch.md) и `python3 -Bm benchmarks.batch` |
+| 17 | [Сравнение 71 входа](17/files.csv) и [контроль](17/regression.json) | [Ограничения и повтор](../docs/readers.md), `python3 -Bm benchmarks.readers` и `python3 -Bm benchmarks.check_regression --stage 17 "$REPORT"` |
 
 ```bash
 (cd reports && sha256sum --quiet -c SHA256SUMS)

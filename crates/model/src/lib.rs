@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-pub const MAX: u64 = 2 << 20;
+pub const MAX: u64 = 12 << 20;
+pub const MAX_ORIGINAL: u64 = 16 << 20;
 pub const EXPANDED: u64 = 16 << 20;
 pub const RSS: u64 = 256 << 20;
 pub fn sha(b: impl AsRef<[u8]>) -> Vec<u8> {
@@ -100,7 +101,7 @@ impl HostCommand {
                 "BadSchema"
             );
         }
-        ensure!(self.bytes <= limit.min(EXPANDED), "Limit");
+        ensure!(self.bytes <= limit.min(MAX_ORIGINAL), "Limit");
         Ok(())
     }
     pub fn fingerprint(&self) -> Vec<u8> {
