@@ -77,7 +77,7 @@ class SavedTrial(unittest.TestCase):
         import json
         from pathlib import Path
         from tools.progress import report, unique
-        from benchmarks.fields18 import SCAN
+        from benchmarks.fields18 import COM, SCAN
 
         def load(name):
             return json.loads(Path("reports/18", name + ".json").read_bytes(), object_pairs_hook=unique)
@@ -90,11 +90,14 @@ class SavedTrial(unittest.TestCase):
         docs = info["documents"]
         self.assertEqual(len(docs), 13)
         self.assertEqual(sum(d["records"]["region"] for d in docs.values()), 34)
-        self.assertEqual(sum(d["controls"] for d in docs.values()), 10)
-        self.assertTrue(all(not d["proposals"]["retry"] for k, d in docs.items() if k.startswith("NEG-")))
+        self.assertEqual(sum(d["controls"] for d in docs.values()), 36)
+        self.assertTrue(all(not d["proposals"]["retry"] for k, d in docs.items()
+                            if k.startswith(("NEG-", "CONT-", "DRAW-", "MIX-"))))
         self.assertEqual(docs[SSR]["arithmetic"]["retry"], "consistent")
+        self.assertEqual(docs[COM]["arithmetic"]["retry"]["grand"], "consistent")
+        self.assertEqual(docs[COM]["arithmetic"]["retry"]["status"], "partial")
         totals = report([run])["runs"][run["run"]]["modes"]
-        for mode, expected in [("ocr", 2), ("prepared", 7), ("combined", 8), ("retry", 9)]:
+        for mode, expected in [("ocr", 2), ("prepared", 26), ("combined", 27), ("retry", 30)]:
             data = totals[mode]["totals"]["all"]
             self.assertEqual(data["fields"], 109)
             self.assertEqual(data["pair"], expected)
@@ -105,7 +108,10 @@ class SavedTrial(unittest.TestCase):
                     [x["target"] for x in hits], [i for i, s in enumerate(row["targets"]) if s == "pair"]
                 )
         self.assertEqual(totals["retry"]["vs_combined"]["lost"], 0)
-        self.assertEqual(totals["retry"]["totals"]["all"]["missing"], 100)
+        self.assertEqual(totals["retry"]["vs_combined"]["gained"], 3)
+        self.assertEqual(totals["retry"]["vs_prepared"]["lost"], 0)
+        self.assertEqual(totals["retry"]["vs_prepared"]["gained"], 4)
+        self.assertEqual(totals["retry"]["totals"]["all"]["missing"], 74)
         control = docs[SCAN]["junction"]
         self.assertEqual(control["prepared"]["pair"], 16)
         self.assertEqual(control["retry"]["pair"], 18)

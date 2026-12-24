@@ -47,16 +47,359 @@
       "seconds": 2.876
     },
     "EST-PDF-COM-001": {
-      "combined": [],
-      "controls": 0,
+      "arithmetic": {
+        "combined": {
+          "grand": "consistent",
+          "rows": {
+            "1": "consistent",
+            "2": "consistent",
+            "3": "unparsed",
+            "4": "consistent"
+          },
+          "status": "partial"
+        },
+        "ocr": {
+          "grand": "missing",
+          "rows": {},
+          "status": "missing"
+        },
+        "prepared": {
+          "grand": "consistent",
+          "rows": {
+            "1": "consistent",
+            "2": "consistent",
+            "3": "unparsed",
+            "4": "consistent"
+          },
+          "status": "partial"
+        },
+        "retry": {
+          "grand": "consistent",
+          "rows": {
+            "1": "consistent",
+            "2": "consistent",
+            "3": "unparsed",
+            "4": "consistent"
+          },
+          "status": "partial"
+        }
+      },
+      "combined": [
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row538",
+          "role": "com_pos1",
+          "target": 1
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row540",
+          "role": "com_unit1",
+          "target": 3
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row541",
+          "role": "com_qty1",
+          "target": 4
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row542",
+          "role": "com_price1",
+          "target": 5
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row543",
+          "role": "com_total1",
+          "target": 6
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row544",
+          "role": "com_pos2",
+          "target": 7
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row546",
+          "role": "com_unit2",
+          "target": 9
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row547",
+          "role": "com_qty2",
+          "target": 10
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row548",
+          "role": "com_price2",
+          "target": 11
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row549",
+          "role": "com_total2",
+          "target": 12
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row550",
+          "role": "com_pos3",
+          "target": 13
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row554",
+          "role": "com_price3",
+          "target": 17
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row555",
+          "role": "com_total3",
+          "target": 18
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row556",
+          "role": "com_pos4",
+          "target": 19
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row559",
+          "role": "com_qty4",
+          "target": 22
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row560",
+          "role": "com_price4",
+          "target": 23
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row561",
+          "role": "com_total4",
+          "target": 24
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row563",
+          "role": "com_grand_label",
+          "target": 25
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row567",
+          "role": "com_grand_total",
+          "target": 26
+        }
+      ],
+      "controls": 26,
       "disk_bytes": 389771,
       "ocr": [],
-      "prepared": [],
+      "prepared": [
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row538",
+          "role": "com_pos1",
+          "target": 1
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row540",
+          "role": "com_unit1",
+          "target": 3
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row541",
+          "role": "com_qty1",
+          "target": 4
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row542",
+          "role": "com_price1",
+          "target": 5
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row543",
+          "role": "com_total1",
+          "target": 6
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row544",
+          "role": "com_pos2",
+          "target": 7
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row546",
+          "role": "com_unit2",
+          "target": 9
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row547",
+          "role": "com_qty2",
+          "target": 10
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row548",
+          "role": "com_price2",
+          "target": 11
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row549",
+          "role": "com_total2",
+          "target": 12
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row550",
+          "role": "com_pos3",
+          "target": 13
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row554",
+          "role": "com_price3",
+          "target": 17
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row555",
+          "role": "com_total3",
+          "target": 18
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row556",
+          "role": "com_pos4",
+          "target": 19
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row559",
+          "role": "com_qty4",
+          "target": 22
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row560",
+          "role": "com_price4",
+          "target": 23
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row561",
+          "role": "com_total4",
+          "target": 24
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row563",
+          "role": "com_grand_label",
+          "target": 25
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row567",
+          "role": "com_grand_total",
+          "target": 26
+        }
+      ],
       "proposals": {
-        "combined": 0,
+        "combined": 26,
         "ocr": 0,
-        "prepared": 0,
-        "retry": 0
+        "prepared": 26,
+        "retry": 26
       },
       "records": {
         "attempt_read": 16,
@@ -74,7 +417,176 @@
         "table": 1,
         "word": 459
       },
-      "retry": [],
+      "retry": [
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row538",
+          "role": "com_pos1",
+          "target": 1
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row539",
+          "role": "com_name1",
+          "target": 2
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row540",
+          "role": "com_unit1",
+          "target": 3
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row541",
+          "role": "com_qty1",
+          "target": 4
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row542",
+          "role": "com_price1",
+          "target": 5
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row543",
+          "role": "com_total1",
+          "target": 6
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row544",
+          "role": "com_pos2",
+          "target": 7
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row545",
+          "role": "com_name2",
+          "target": 8
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row546",
+          "role": "com_unit2",
+          "target": 9
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row547",
+          "role": "com_qty2",
+          "target": 10
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row548",
+          "role": "com_price2",
+          "target": 11
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row549",
+          "role": "com_total2",
+          "target": 12
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row550",
+          "role": "com_pos3",
+          "target": 13
+        },
+        {
+          "conflict": true,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row554",
+          "role": "com_price3",
+          "target": 17
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row555",
+          "role": "com_total3",
+          "target": 18
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row556",
+          "role": "com_pos4",
+          "target": 19
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row559",
+          "role": "com_qty4",
+          "target": 22
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row560",
+          "role": "com_price4",
+          "target": 23
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row561",
+          "role": "com_total4",
+          "target": 24
+        },
+        {
+          "conflict": false,
+          "literal": true,
+          "page": 1,
+          "ref": "ocr1-row563",
+          "role": "com_grand_label",
+          "target": 25
+        },
+        {
+          "conflict": false,
+          "literal": false,
+          "page": 1,
+          "ref": "ocr1-row567",
+          "role": "com_grand_total",
+          "target": 26
+        }
+      ],
       "seconds": 12.555
     },
     "EST-PDF-SCAN-003": {

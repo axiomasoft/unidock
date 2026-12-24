@@ -6,11 +6,57 @@ import re
 from adapters.host.tables import decimal
 
 
+def _is_com_header(by_cell, header_row, columns):
+    if columns != 6 or header_row is None or header_row < 1:
+        return False
+    hdr = {c: " ".join(by_cell[(header_row - 1, c)].text.split()).casefold()
+           for c in range(columns) if (header_row - 1, c) in by_cell}
+    return (
+        len(hdr) == 6
+        and "№" in hdr[0]
+        and "наименование" in hdr[1]
+        and ("объем" in hdr[3] or "объём" in hdr[3] or "кол" in hdr[3])
+        and ("расцен" in hdr[4] or "цена" in hdr[4])
+        and ("стоимость" in hdr[5] or "сумма" in hdr[5])
+    )
+
+
+def _extract_com_table(result, n, table, by_cell, header_row):
+    item_idx = 0
+    for r in range(header_row + 1, len(table.layout["y"]) - 1):
+        row_cells = {c: by_cell[(r, c)] for c in range(6) if (r, c) in by_cell}
+        if not row_cells:
+            continue
+        label = " ".join(row_cells[1].text.split()) if 1 in row_cells else ""
+        if 0 not in row_cells and 5 in row_cells and label.casefold().startswith("итого"):
+            result["com_grand_label"].append((n, row_cells[1]))
+            result["com_grand_total"].append((n, row_cells[5]))
+            continue
+        if 0 in row_cells and re.fullmatch(r"[1-9][0-9]*", row_cells[0].text.strip()):
+            item_idx += 1
+            for role, col in (
+                ("com_pos", 0),
+                ("com_name", 1),
+                ("com_unit", 2),
+                ("com_qty", 3),
+                ("com_price", 4),
+                ("com_total", 5),
+            ):
+                if col in row_cells:
+                    result[role + str(item_idx)].append((n, row_cells[col]))
+
+
 def extract(tables, profiles):
     """Host rules on complete tables, without document identifier, boxes or target strings."""
     result = defaultdict(list)
     for n, table in tables.items():
+        if not table.layout:
+            continue
         by_cell = dict(table.project(profiles))
+        header_row = table.layout.get("column_index_row")
+        if _is_com_header(by_cell, header_row, table.columns):
+            _extract_com_table(result, n, table, by_cell, header_row)
+            continue
         lines = set()
         total = None
         for (r, c), reading in by_cell.items():
@@ -47,3 +93,38 @@ def percent_check(selected):
         return "unparsed"
     expected = (base * decimal(rate[1]) / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return "consistent" if expected == amount else "mismatch"
+
+
+def com_arithmetic_check(selected):
+    # Verify qty * unit_price == total per item and sum(totals) == grand total.
+    indices = sorted(int(k[9:]) for k in selected if k.startswith("com_total"))
+    if not indices:
+        return {"status": "missing", "rows": {}, "grand": "missing"}
+    row_checks = {}
+    running = Decimal(0)
+    all_totals = True
+    for i in indices:
+        qty = decimal(selected[f"com_qty{i}"][1].text) if f"com_qty{i}" in selected else None
+        price = decimal(selected[f"com_price{i}"][1].text) if f"com_price{i}" in selected else None
+        tot = decimal(selected[f"com_total{i}"][1].text) if f"com_total{i}" in selected else None
+        if tot is None:
+            all_totals = False
+            row_checks[str(i)] = "unparsed"
+            continue
+        running += tot
+        if qty is None or price is None:
+            row_checks[str(i)] = "unparsed"
+        else:
+            calc = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            row_checks[str(i)] = "consistent" if calc == tot else "mismatch"
+    if "com_grand_total" not in selected:
+        grand = "missing"
+    elif not all_totals:
+        grand = "unparsed"
+    else:
+        gt = decimal(selected["com_grand_total"][1].text)
+        grand = "unparsed" if gt is None else ("consistent" if running == gt else "mismatch")
+    status = "consistent" if grand == "consistent" and all(v == "consistent" for v in row_checks.values()) else (
+        "partial" if grand == "consistent" and any(v == "consistent" for v in row_checks.values()) else "mismatch"
+    )
+    return {"status": status, "rows": row_checks, "grand": grand}

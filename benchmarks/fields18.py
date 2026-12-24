@@ -13,21 +13,23 @@ from adapters.host.tables import Table, decimal
 from benchmarks import batch
 from benchmarks.corpus import ARCHIVE, check, documents, scan, sha
 from benchmarks.scan18 import SCAN
-from examples.estimates import extract, percent_check
+from examples.estimates import com_arithmetic_check, extract, percent_check
 from tools.progress import report
 
 SCHEMA = Draft202012Validator(
     json.loads((Path(__file__).resolve().parents[1] / "adapters/ocr/observation-v1.json").read_bytes())
 )
 SSR = "EST-PDF-SSR-003"
+COM = "EST-PDF-COM-001"
 MODES = {
     "ocr": ("ocr",),
     "prepared": ("prepared",),
     "combined": ("prepared", "ocr"),
     "retry": ("prepared", "ocr", "local6", "local7"),
 }
-# Original-page visual references. These never enter the projector. Indices in FIELDS order.
-# SCAN upright at 1710x1209, SSR at 1500x1200. Top left, half-open.
+# Original-page visual references measured independently from Poppler renders.
+# These never enter the projector. Indices in FIELDS order.
+# SCAN upright at 1710x1209, SSR at 1500x1200, COM at 595.08x841.68 pt. Top left, half-open.
 CONTROLS = {
     SCAN: [
         (0, "section1", 2, (105, 244, 410, 271)),
@@ -43,12 +45,40 @@ CONTROLS = {
         (5, "name2", 1, (307, 826, 690, 888)),
         (6, "amount2", 1, (1262, 826, 1397, 888)),
     ],
+    COM: [
+        (1, "com_pos1", 1, (58, 259, 79, 303)),
+        (2, "com_name1", 1, (78, 259, 306, 303)),
+        (3, "com_unit1", 1, (305, 259, 326, 303)),
+        (4, "com_qty1", 1, (325, 259, 399, 303)),
+        (5, "com_price1", 1, (399, 259, 464, 303)),
+        (6, "com_total1", 1, (463, 259, 547, 303)),
+        (7, "com_pos2", 1, (58, 301, 79, 344)),
+        (8, "com_name2", 1, (78, 301, 306, 344)),
+        (9, "com_unit2", 1, (305, 301, 326, 344)),
+        (10, "com_qty2", 1, (325, 301, 399, 344)),
+        (11, "com_price2", 1, (399, 301, 464, 344)),
+        (12, "com_total2", 1, (463, 301, 547, 344)),
+        (13, "com_pos3", 1, (58, 342, 79, 403)),
+        (14, "com_name3", 1, (78, 342, 306, 403)),
+        (15, "com_unit3", 1, (305, 342, 326, 403)),
+        (16, "com_qty3", 1, (325, 342, 399, 403)),
+        (17, "com_price3", 1, (399, 342, 464, 403)),
+        (18, "com_total3", 1, (463, 342, 547, 403)),
+        (19, "com_pos4", 1, (58, 401, 79, 457)),
+        (20, "com_name4", 1, (78, 401, 306, 457)),
+        (21, "com_unit4", 1, (305, 401, 326, 457)),
+        (22, "com_qty4", 1, (325, 401, 399, 457)),
+        (23, "com_price4", 1, (399, 401, 464, 457)),
+        (24, "com_total4", 1, (463, 401, 547, 457)),
+        (25, "com_grand_label", 1, (78, 455, 306, 471)),
+        (26, "com_grand_total", 1, (463, 455, 547, 471)),
+    ],
 }
 
 
 def correct(role, text, expected):
     value = " ".join(text.split())
-    if role.startswith("amount"):
+    if role.startswith("amount") or role.startswith(("com_qty", "com_price", "com_total", "com_grand_total")):
         return decimal(value) == Decimal(expected)
     if role.startswith("section"):
         value = re.sub(r"^(Раздел [0-9]+): ", r"\1. ", value)
@@ -64,7 +94,12 @@ def inside(code, n, reading, page, box):
     for word in reading.words:
         points = word["value"]["observation"]["pdf_mpt"]
         x, y = (sum(coords) / 4000 for coords in zip(*points, strict=True))
-        u, v = ((841 - y) * 1710 / 841, (595 - x) * 1209 / 595) if code == SCAN else (x, 1200 - y)
+        if code == SCAN:
+            u, v = (841 - y) * 1710 / 841, (595 - x) * 1209 / 595
+        elif code == COM:
+            u, v = x, 841.68 - y
+        else:
+            u, v = x, 1200 - y
         if not (l <= u < r and t <= v < b):
             return False
     return bool(reading.words)
@@ -256,6 +291,8 @@ def evaluate(folder, visual=None):
             entry[mode] = pairs
             if code == SSR:
                 entry.setdefault("arithmetic", {})[mode] = percent_check(selected)
+            if code == COM:
+                entry.setdefault("arithmetic", {})[mode] = com_arithmetic_check(selected)
             results[mode].append(
                 dict(
                     code=code,
