@@ -7,6 +7,26 @@ pub(crate) fn candidate(pkg: &Package) -> bool {
             .all(|n| pkg.files.contains_key(*n))
 }
 
+// Preserve attributes without evaluating formulas, choosing prices or applying indices.
+// Namespaced lookalikes and implementation acts are not part of this layer.
+fn selected(names: &[&str]) -> bool {
+    matches!(
+        names,
+        ["PriceBase" | "PriceCurr" | "Total" | "ExcludedKfs"]
+            | ["Koefficients", "K"]
+            | [
+                "Resources",
+                "Mat" | "Mch" | "Equipment" | "Work" | "Tzr" | "Tzm"
+            ]
+            | [
+                "Resources",
+                "Mat" | "Mch" | "Equipment" | "Work" | "Tzr" | "Tzm",
+                "PriceBase" | "PriceCurr" | "Tzm2022"
+            ]
+            | ["Itog", "ItogRes", "Itog", "Itog"]
+    )
+}
+
 // Offsets in transcoded XML would not identify the original bytes. Use sibling paths.
 fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
     ensure!(raw.len() <= 4 << 20, "limit");
@@ -18,12 +38,13 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
         .decode_without_bom_handling_and_without_replacement(raw)
         .context("ambiguous")?;
     let mut part = TextPart::new("Data.xml");
-    let mut stack = Vec::new();
-    let mut chapters = 0;
-    let mut chapter = 0;
+    let mut stack = Vec::<String>::new();
+    let mut ordinals = vec![BTreeMap::<String, usize>::new()];
+    let mut path = vec![];
+    let mut catalog = vec![];
     let mut chapter_attributes = Value::Null;
     let mut expanded = 0;
-    let mut position = 0;
+    let mut repeated = 0;
     walk(
         xml.as_bytes(),
         |ns, t, _| {
@@ -35,33 +56,59 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
                             "requires_expansion"
                         );
                     }
-                    stack.push(if ns.is_empty() {
-                        tag.to_owned()
+                    // Bound sibling counters even for hostile XML with many distinct names.
+                    let name = if ns.is_empty() && tag.len() <= 32 {
+                        tag
                     } else {
-                        String::new()
-                    });
-                    if stack == ["Document", "Chapters"] {
-                        chapters += 1;
-                        ensure!(chapters == 1, "ambiguous");
-                    } else if stack == ["Document", "Chapters", "Chapter"] {
-                        chapter += 1;
-                        chapter_attributes = attrs;
-                        position = 0;
-                    } else if stack == ["Document", "Chapters", "Chapter", "Position"] {
-                        position += 1;
-                        expanded += serde_json::to_vec(&chapter_attributes)?.len();
-                        ensure!(expanded <= 4 << 20, "limit");
-                        part.add(json!({"member":index,"tag":"Position","attributes":attrs,"chapter_attributes":chapter_attributes,"quantities":[],
-                        "path":format!("/Document[1]/Chapters[1]/Chapter[{chapter}]/Position[{position}]")}))?;
-                    } else if stack == ["Document", "Chapters", "Chapter", "Position", "Quantity"] {
-                        let row = part.records.last_mut().context("position")?;
-                        let path = row["path"].as_str().context("path")?.to_owned();
-                        let q = row["quantities"].as_array_mut().context("quantities")?;
-                        q.push(json!({"path":format!("{path}/Quantity[{}]",q.len()+1),"attributes":attrs}));
+                        ""
+                    };
+                    let siblings = ordinals.last_mut().context("parent")?;
+                    let n = siblings.entry(name.to_owned()).or_default();
+                    *n += 1;
+                    path.push(format!("{name}[{n}]"));
+                    ensure!(siblings.len() <= 1024, "limit");
+                    ordinals.push(BTreeMap::new());
+                    stack.push(name.to_owned());
+                    let names: Vec<_> = stack.iter().map(String::as_str).collect();
+                    let field = || json!({"path":format!("/{}",path.join("/")),"attributes":attrs});
+                    match names.as_slice() {
+                        ["Document", "Chapters"] => ensure!(path[1] == "Chapters[1]", "ambiguous"),
+                        ["Document", "Chapters", "Chapter"] => chapter_attributes = attrs,
+                        ["Document", "Chapters", "Chapter", "Position"] => {
+                            repeated += serde_json::to_vec(&chapter_attributes)?.len();
+                            ensure!(repeated <= 4 << 20, "limit");
+                            part.add(json!({"member":index,"tag":"Position","attributes":attrs,
+                                "chapter_attributes":chapter_attributes,"quantities":[],
+                                "path":format!("/{}",path.join("/")), "nodes_v1":[]}))?;
+                        }
+                        ["Document", "Chapters", "Chapter", "Position", rest @ ..]
+                            if rest == ["Quantity"] || selected(rest) =>
+                        {
+                            let key = if rest == ["Quantity"] {
+                                "quantities"
+                            } else {
+                                "nodes_v1"
+                            };
+                            let row = part.records.last_mut().context("position")?;
+                            let entry = field();
+                            expanded += serde_json::to_vec(&entry)?.len();
+                            ensure!(expanded <= 12 << 20, "limit");
+                            row[key].as_array_mut().context("nodes")?.push(entry);
+                        }
+                        ["Document", "Indexes", "IndexesPos" | "IndexesRes", "Index"]
+                        | ["Document", "Koefficients", "K"] => {
+                            let entry = field();
+                            expanded += serde_json::to_vec(&entry)?.len();
+                            ensure!(expanded <= 12 << 20, "limit");
+                            catalog.push(entry);
+                        }
+                        _ => (),
                     }
                 }
                 Token::End(_) => {
                     stack.pop();
+                    ordinals.pop();
+                    path.pop();
                 }
                 Token::Text(_) => (),
             }
@@ -69,7 +116,8 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
         },
         Some(("", "Document")),
     )?;
-    ensure!(!part.records.is_empty(), "requires_expansion");
+    // One catalog per member, discoverable by record 1 even if it follows Chapters.
+    part.records.first_mut().context("requires_expansion")?["catalog_v1"] = Value::Array(catalog);
     part.gap = Some("gsfx_partial_structure");
     Ok(part)
 }
@@ -116,4 +164,38 @@ fn reject_lookalikes() {
     ] {
         assert!(positions(invalid.as_bytes(), &index).is_err());
     }
+}
+
+#[test]
+fn scoped_cost_nodes() {
+    let source = r#"<?xml version="1.0" encoding="windows-1251"?>
+<Document DocumentType="{2B0470FD-477C-4359-9F34-EEBE36B7D340}">
+<Chapters><Chapter><Position>
+<Resources><Tzr Quantity="1"/><Tzr xmlns="z"/><Tzr Quantity="2"><PriceCurr Value="7"/></Tzr></Resources>
+<Resources><Mch><Tzm2022 Quantity="1" Price="2"/></Mch></Resources>
+<Koefficients><K Value_OZ="5"/></Koefficients>
+<Implementation_V2><Item><PriceCurr MT="999"/></Item></Implementation_V2>
+<Itog><ItogRes><Itog><Itog DataType="TotalWithNP" TotalCurr="10"/></Itog></ItogRes></Itog>
+</Position><Position><PriceCurr MT="11"/></Position></Chapter></Chapters>
+<Indexes><IndexesRes><Index Code="r"/></IndexesRes></Indexes>
+<ImplemActs><Indexes><IndexesRes><Index Code="ignore"/></IndexesRes></Indexes></ImplemActs>
+</Document>"#;
+    let valid = positions(source.as_bytes(), &json!(3)).unwrap();
+    let row = &valid.records[0];
+    let nodes = row["nodes_v1"].as_array().unwrap();
+    assert_eq!(nodes.len(), 7);
+    let path = row["path"].as_str().unwrap();
+    assert_eq!(
+        nodes[2]["path"],
+        format!("{path}/Resources[1]/Tzr[2]/PriceCurr[1]")
+    );
+    assert_eq!(
+        nodes[4]["path"],
+        format!("{path}/Resources[2]/Mch[1]/Tzm2022[1]")
+    );
+    assert_eq!(nodes[6]["attributes"]["TotalCurr"], "10");
+    assert_eq!(row["catalog_v1"].as_array().unwrap().len(), 1);
+    assert_eq!(row["catalog_v1"][0]["attributes"]["Code"], "r");
+    assert!(valid.records[1].get("catalog_v1").is_none());
+    assert_eq!(valid.records[1]["nodes_v1"][0]["attributes"]["MT"], "11");
 }
