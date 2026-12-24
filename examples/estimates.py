@@ -46,16 +46,76 @@ def _extract_com_table(result, n, table, by_cell, header_row):
                     result[role + str(item_idx)].append((n, row_cells[col]))
 
 
+def _is_ssr8_stream(stream):
+    if stream is None or stream.columns != 8:
+        return False
+    hdr = stream.above_text.casefold()
+    return "сметная стоимость" in hdr
+
+
+def _extract_ssr8_stream(result, n, stream):
+    """Extract numbered items from a borderless 8-column SSR stream table."""
+    item_idx = 0
+    for _, cells, full in stream.rows:
+        if 7 not in cells or decimal(cells[7].text) is None:
+            continue
+        c2 = " ".join(cells[2].text.split()).casefold() if 2 in cells else ""
+        if c2.startswith(("итого по главе", "итого по главам", "всего по главам")):
+            continue
+        c0_raw = cells[0].text.strip() if 0 in cells else ""
+        pos_match = re.fullmatch(r"([1-9][0-9]*)\.?", c0_raw)
+        if (
+            pos_match
+            and 1 in cells
+            and not full.strip().casefold().startswith(("итого по главе", "итого по главам"))
+        ):
+            item_idx += 1
+            result[f"ssr8_pos{item_idx}"].append((n, cells[0]))
+            result[f"ssr8_total{item_idx}"].append((n, cells[7]))
+
+
+def ssr8_arithmetic_check(tables, profiles):
+    """Verify horizontal row sums col3 + col4 + col5 + col6 == col7 across 8-col SSR stream rows."""
+    checked, consistent, mismatch = 0, 0, 0
+    for table in tables.values():
+        stream = table.stream_rows(profiles)
+        if not _is_ssr8_stream(stream):
+            continue
+        for _, cells, _ in stream.rows:
+            if 7 not in cells:
+                continue
+            total = decimal(cells[7].text)
+            comps = [decimal(cells[c].text) for c in (3, 4, 5, 6) if c in cells]
+            if total is None or not comps or any(v is None for v in comps):
+                continue
+            checked += 1
+            if sum(comps, Decimal(0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == total:
+                consistent += 1
+            else:
+                mismatch += 1
+    if not checked:
+        return {"status": "missing", "checked": 0, "consistent": 0, "mismatch": 0}
+    status = "consistent" if mismatch == 0 else ("partial" if consistent else "mismatch")
+    return {"status": status, "checked": checked, "consistent": consistent, "mismatch": mismatch}
+
+
 def extract(tables, profiles):
     """Host rules on complete tables, without document identifier, boxes or target strings."""
     result = defaultdict(list)
     for n, table in tables.items():
         if not table.layout:
+            stream = table.stream_rows(profiles)
+            if _is_ssr8_stream(stream):
+                _extract_ssr8_stream(result, n, stream)
             continue
         by_cell = dict(table.project(profiles))
         header_row = table.layout.get("column_index_row")
         if _is_com_header(by_cell, header_row, table.columns):
             _extract_com_table(result, n, table, by_cell, header_row)
+            continue
+        stream = table.stream_rows(profiles)
+        if _is_ssr8_stream(stream):
+            _extract_ssr8_stream(result, n, stream)
             continue
         lines = set()
         total = None

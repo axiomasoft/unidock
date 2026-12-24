@@ -13,12 +13,14 @@ from adapters.host.tables import Table, decimal
 from benchmarks import batch
 from benchmarks.corpus import ARCHIVE, check, documents, scan, sha
 from benchmarks.scan18 import SCAN
-from examples.estimates import com_arithmetic_check, extract, percent_check
+from examples.estimates import com_arithmetic_check, extract, percent_check, ssr8_arithmetic_check
 from tools.progress import report
 
 SCHEMA = Draft202012Validator(
     json.loads((Path(__file__).resolve().parents[1] / "adapters/ocr/observation-v1.json").read_bytes())
 )
+SSR1 = "EST-PDF-SSR-001"
+SSR2 = "EST-PDF-SSR-002"
 SSR = "EST-PDF-SSR-003"
 COM = "EST-PDF-COM-001"
 MODES = {
@@ -29,12 +31,33 @@ MODES = {
 }
 # Original-page visual references measured independently from Poppler renders.
 # These never enter the projector. Indices in FIELDS order.
-# SCAN upright at 1710x1209, SSR at 1500x1200, COM at 595.08x841.68 pt. Top left, half-open.
+# SCAN upright at 1710x1209, SSR at 1500x1200, COM at 595.08x841.68 pt,
+# SSR1 at 595.0x841.0 pt, SSR2 at 615.36x844.08 pt. Top left, half-open.
 CONTROLS = {
     SCAN: [
         (0, "section1", 2, (105, 244, 410, 271)),
         (3, "section2", 3, (110, 981, 400, 1010)),
         (11, "tax", 13, (300, 607, 419, 635)),
+    ],
+    SSR1: [
+        (1, "ssr8_pos1", 1, (58, 372, 86, 389)),
+        (3, "ssr8_total1", 1, (498, 372, 558, 386)),
+        (5, "ssr8_pos2", 1, (58, 523, 86, 543)),
+        (7, "ssr8_total2", 1, (498, 523, 558, 538)),
+    ],
+    SSR2: [
+        (1, "ssr8_pos1", 1, (48, 275, 68, 287)),
+        (3, "ssr8_total1", 1, (495, 275, 540, 287)),
+        (15, "ssr8_pos2", 1, (48, 408, 68, 418)),
+        (17, "ssr8_total2", 1, (495, 408, 540, 418)),
+        (22, "ssr8_pos3", 1, (48, 506, 68, 518)),
+        (24, "ssr8_total3", 1, (495, 506, 540, 518)),
+        (25, "ssr8_pos4", 1, (48, 526, 68, 538)),
+        (27, "ssr8_total4", 1, (495, 526, 540, 538)),
+        (31, "ssr8_pos5", 1, (48, 576, 68, 588)),
+        (33, "ssr8_total5", 1, (495, 576, 540, 588)),
+        (38, "ssr8_pos6", 1, (48, 660, 68, 672)),
+        (40, "ssr8_total6", 1, (495, 660, 540, 672)),
     ],
     SSR: [
         (0, "chapter", 1, (88, 665, 425, 686)),
@@ -78,8 +101,10 @@ CONTROLS = {
 
 def correct(role, text, expected):
     value = " ".join(text.split())
-    if role.startswith("amount") or role.startswith(("com_qty", "com_price", "com_total", "com_grand_total")):
+    if role.startswith(("amount", "com_qty", "com_price", "com_total", "com_grand_total", "ssr8_total")):
         return decimal(value) == Decimal(expected)
+    if role.startswith("ssr8_pos"):
+        return value.rstrip(".") == expected
     if role.startswith("section"):
         value = re.sub(r"^(Раздел [0-9]+): ", r"\1. ", value)
     if role == "tax":
@@ -98,6 +123,10 @@ def inside(code, n, reading, page, box):
             u, v = (841 - y) * 1710 / 841, (595 - x) * 1209 / 595
         elif code == COM:
             u, v = x, 841.68 - y
+        elif code == SSR1:
+            u, v = x, 841.0 - y
+        elif code == SSR2:
+            u, v = x, 844.08 - y
         else:
             u, v = x, 1200 - y
         if not (l <= u < r and t <= v < b):
@@ -293,6 +322,8 @@ def evaluate(folder, visual=None):
                 entry.setdefault("arithmetic", {})[mode] = percent_check(selected)
             if code == COM:
                 entry.setdefault("arithmetic", {})[mode] = com_arithmetic_check(selected)
+            if code in (SSR1, SSR2):
+                entry.setdefault("arithmetic", {})[mode] = ssr8_arithmetic_check(tables, MODES[mode])
             results[mode].append(
                 dict(
                     code=code,
