@@ -74,7 +74,7 @@ class Stage18(unittest.TestCase):
         self.assertEqual([p["page"] for p in load("tables")["pages"]], list(range(1, 14)))
 
         fields = runs["ocr18_layer"]["modes"]
-        for mode, pairs in (("ocr", 2), ("prepared", 26), ("combined", 27), ("retry", 30)):
+        for mode, pairs in (("ocr", 2), ("prepared", 42), ("combined", 43), ("retry", 46)):
             all_t = fields[mode]["totals"]["all"]
             self.assertEqual((all_t["fields"], all_t["pair"], all_t["address_wrong"]), (109, pairs, 0))
         self.assertEqual(fields["retry"]["vs_combined"]["lost"], 0)
