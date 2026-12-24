@@ -20,11 +20,12 @@ def reconcile(left, right, destination):
     require(before["project"] != after["project"], "independent installations required")
     source, files = corpus.scan(corpus.ARCHIVE, True)
     origin = None
-    if corpus.SOURCE.is_dir():
+    checkout = corpus.checkout()
+    if checkout is not None:
         origin = subprocess.check_output(
-            ["git", "-C", corpus.SOURCE, "rev-parse", "HEAD"], text=True
+            ["git", "-C", checkout, "rev-parse", "HEAD"], text=True
         ).strip()
-        require(corpus.scan(corpus.SOURCE) == (source, files), "checkout drift")
+        require(corpus.scan(checkout) == (source, files), "checkout drift")
     inputs = corpus.prepare()
     rows = []
     for a, b, meta in zip(

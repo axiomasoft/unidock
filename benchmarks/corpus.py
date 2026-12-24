@@ -1,4 +1,4 @@
-"""Repository regression corpus. Only import reads the Agelto checkout."""
+"""Repository regression corpus. Only import needs an explicit source checkout."""
 import argparse
 from collections import Counter
 import gzip
@@ -13,7 +13,6 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT.parents[1] / "agelto/agelto/resources/corpus"
 CORPUS = ROOT / "corpus"
 ARCHIVE = CORPUS / "archive"
 UNPACKED = CORPUS / "unpacked"
@@ -305,6 +304,16 @@ def summary(index, files):
                 stored=sum(len(files[k]) for k in index["files"]) + len(files["index.json"]))
 
 
+def checkout():
+    """Optional read-only comparison. Never discover a sibling working tree."""
+    name = os.environ.get("FS_CORPUS_SOURCE")
+    if name is None:
+        return None
+    path = Path(name)
+    check(path.is_absolute() and path.resolve() == path and path.is_dir(), "unsafe FS_CORPUS_SOURCE")
+    return path
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -318,9 +327,12 @@ def main():
         offline()
         return
     if action == "import":
-        check(SOURCE.resolve() == SOURCE and subprocess.check_output(
-            ["git", "-C", SOURCE, "rev-parse", "HEAD"], text=True).strip() == COMMIT, "source checkout")
-        index, files = scan(SOURCE)
+        source = checkout()
+        if source is None:
+            parser.error("import requires FS_CORPUS_SOURCE pointing to the pinned corpus directory")
+        check(subprocess.check_output(
+            ["git", "-C", source, "rev-parse", "HEAD"], text=True).strip() == COMMIT, "source checkout")
+        index, files = scan(source)
         check(CORPUS.resolve() == CORPUS, "unsafe corpus root")
         CORPUS.mkdir(exist_ok=True)
         print(publish(CORPUS, files), ARCHIVE)

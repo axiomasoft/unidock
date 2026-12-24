@@ -1,6 +1,8 @@
 """Consumer-specific comparison code must remain optional."""
 import ast
 import hashlib
+import os
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
@@ -8,6 +10,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackageBoundary(unittest.TestCase):
+    def test_explicit_corpus_checkout(self):
+        from benchmarks.corpus import checkout
+        from ops.scratch import Scratch
+
+        with patch.dict(os.environ), Scratch() as name:
+            folder = Path(name)
+            os.environ.pop("FS_CORPUS_SOURCE", None)
+            self.assertIsNone(checkout())
+            alias = folder / "alias"
+            alias.symlink_to(folder)
+            for unsafe in ("", "relative", str(alias), str(folder / "absent")):
+                os.environ["FS_CORPUS_SOURCE"] = unsafe
+                with self.assertRaises(ValueError):
+                    checkout()
+            os.environ["FS_CORPUS_SOURCE"] = str(folder)
+            self.assertEqual(checkout(), folder)
+
     def test_d18_v1(self):
         # A breaking contract must coexist under a new name through the rollback window.
         for path, digest in {
