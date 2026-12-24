@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 
+from adapters.host.gsfx import compare, shadow
 from benchmarks import batch
 from benchmarks.corpus import ROOT, check, prepare
 from benchmarks.corpus_run import PROJECT, app, output, memory
@@ -46,7 +47,8 @@ def trial(folder):
                     query = {"address": item["address"]}
                     if not turn:
                         read(LOCAL, row["receipt"], query, lose=True)
-                    check(read(LOCAL, row["receipt"], query)["item"] == item, "point replay")
+                    actual = shadow(lambda r, q: read(LOCAL, r, q), row["receipt"], item["address"], enabled=True)
+                    check(actual == compare(item), "shadow point replay")
                     read(HOST, row["receipt"], query, error="Denied")
                 if turn:
                     check(row == dict(first[i], seconds=row["seconds"], replay=True), "restart")
