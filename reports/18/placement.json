@@ -1,0 +1,147 @@
+{
+  "binary": "b3297a778e3ca48fde736975627bc64a9502eeba557f8c8545d683fef055da01",
+  "controls": {
+    "base": {
+      "image_edge": [
+        "0",
+        "0"
+      ],
+      "page_rotation": 0,
+      "pixels_cw": [
+        0,
+        0
+      ]
+    },
+    "inside90": {
+      "image_edge": [
+        "0",
+        "0"
+      ],
+      "page_rotation": 0,
+      "pixels_cw": [
+        90,
+        90
+      ]
+    },
+    "placement90": {
+      "image_edge": [
+        "90",
+        "90"
+      ],
+      "page_rotation": 0,
+      "pixels_cw": [
+        0,
+        0
+      ]
+    },
+    "rotate90": {
+      "image_edge": [
+        "90",
+        "90"
+      ],
+      "page_rotation": 90,
+      "pixels_cw": [
+        0,
+        0
+      ]
+    }
+  },
+  "dpi": 72,
+  "files": {
+    "EST-PDF-COM-001": {
+      "image_edge": {
+        "0": 1
+      },
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 1
+      },
+      "suggested_clockwise": {}
+    },
+    "EST-PDF-SCAN-003": {
+      "image_edge": {
+        "0": 13
+      },
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 13
+      },
+      "suggested_clockwise": {
+        "unknown": 13
+      }
+    },
+    "EST-PDF-SSR-001": {
+      "image_edge": {
+        "0": 2
+      },
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 2
+      },
+      "suggested_clockwise": {}
+    },
+    "EST-PDF-SSR-002": {
+      "image_edge": {
+        "0": 1
+      },
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 1
+      },
+      "suggested_clockwise": {}
+    },
+    "EST-PDF-SSR-003": {
+      "image_edge": {
+        "0": 4
+      },
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 2
+      },
+      "suggested_clockwise": {}
+    },
+    "NEG-PDF-AOSR-001": {
+      "image_edge": {},
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 1
+      },
+      "suggested_clockwise": {}
+    },
+    "NEG-PDF-DRAWING-001": {
+      "image_edge": {},
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 1
+      },
+      "suggested_clockwise": {}
+    },
+    "NEG-PDF-DRAWING-002": {
+      "image_edge": {
+        "0": 2
+      },
+      "inventory_gaps": 1,
+      "page_rotation": {
+        "0": 2
+      },
+      "suggested_clockwise": {}
+    },
+    "NEG-PDF-JOURNAL-001": {
+      "image_edge": {},
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 4
+      },
+      "suggested_clockwise": {}
+    },
+    "NEG-PDF-VOLUME-001": {
+      "image_edge": {},
+      "inventory_gaps": 0,
+      "page_rotation": {
+        "0": 1
+      },
+      "suggested_clockwise": {}
+    }
+  },
+  "profile": "best"
+}
