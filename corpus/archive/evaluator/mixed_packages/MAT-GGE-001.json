@@ -1,0 +1,41 @@
+{
+  "reader":"native_materials",
+  "id": "MAT-GGE-001",
+  "family": "return-rounding",
+  "analyzer": "estimate",
+  "status": "expected",
+  "forbid": [
+    "tech_spec",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "/Construction/Object/Estimate/Sections/Section/Items/Item[1]/Material",
+        "/Construction/Object/Estimate/Sections/Section/Items/Item[2]/Material"
+      ],
+      "rows": [
+        {
+          "address": "/Construction/Object/Estimate/Sections/Section/Items/Item[1]/Material",
+          "name": "Лента",
+          "unit": "м",
+          "quantity": 1.25,
+          "price": 2.5,
+          "amount": 3.13,
+          "is_return": false
+        },
+        {
+          "address": "/Construction/Object/Estimate/Sections/Section/Items/Item[2]/Material",
+          "name": "Обрезок",
+          "unit": "м",
+          "quantity": -0.25,
+          "price": 2.5,
+          "amount": -0.63,
+          "is_return": true
+        }
+      ]
+    }
+  ],
+  "total": 2.5,
+  "table": "prc_estimates"
+}

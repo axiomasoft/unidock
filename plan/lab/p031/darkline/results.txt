@@ -1,0 +1,49 @@
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+7dec29711fe6b4eca6879e951f1f616124abfb7bd17d2c7c0bd3eed84262b566  repo.tar.gz
+d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e  models/PP-OCRv6_small_det/inference.onnx
+193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516  models/PP-OCRv6_small_det/inference.yml
+5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634  models/PP-OCRv6_small_rec/inference.onnx
+ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1  models/PP-OCRv6_small_rec/inference.yml
+b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd  extra/eslav_PP-OCRv5_mobile_rec/inference.onnx
+025039bac23eb4a308efcefa4d58eab3af440767815c6ba6938468bf6353ee5a  extra/eslav_PP-OCRv5_mobile_rec/inference.yml
+ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280  /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+Pillow 10.2.0
+mixed.pdf 18444 bbe84e652235758ad4fa4437991314f385f7f4cd3ca337e66b5ea567f5541761
+long.pdf 152004 b933aed436d9f2271ff47c609d788fa7ae6c15f849c422ed819c3f3a818e460a
+workspace members 29
+probe lock packages 230 delta from source [('fs-test', '0.0.0', None)]
+path deps ['fs-test', 'hayro-cmap', 'hayro-font', 'hayro-interpret', 'hayro-jbig2', 'hayro-jpeg2000', 'hayro-syntax', 'reader-3d', 'reader-core', 'reader-export', 'reader-ocr', 'reader-ops', 'vello_common', 'vello_cpu', 'zune-jpeg']
+long complete renders=500 auto=[317] empty text=[6] repairs=0
+p1 ImageOnly glyphs=0 coverage=0.80 auto=1 native=""
+p2 Text glyphs=5 coverage=0.80 auto=1 native="Stamp"
+p3 Text glyphs=19 coverage=0.80 auto=1 native="Header ABCDEFGHIJKLM"
+p4 Text glyphs=20 coverage=0.80 auto=0 native="Header ABCDEFGHIJKLMN"
+p5 Text glyphs=27 coverage=0.80 auto=0 native="FAKE OCR LAYER WRONG NUMBER 8000"
+p6 Text glyphs=13 coverage=0.20 auto=0 native="Only small scan"
+p7 Text glyphs=55 coverage=-0.00 auto=0 native="Item\nQuantity\nPrice\nTest A\n0,8\n1 234,56\nTest B\n3\n125,00\nTest C\n7\n42,00"
+p8 Empty glyphs=0 coverage=-0.00 auto=0 native=""
+image hit page=0 place.page=1 id=4 0 bbox=[0.0, 24.0, 360.0, 216.0] dpi=[240.0, 240.0]
+image hit page=5 place.page=6 id=4 0 bbox=[10.0, 84.0, 190.0, 180.0] dpi=[480.0, 480.0]
+attachment index=1 name=same.txt content=one
+attachment index=2 name=same.txt content=two
+export tables=[TableInfo { page: 7, rows: 4, columns: 3, method: Lattice }] failed=[] markdown="| Item | Quantity | Price |\n| --- | --- | --- |\n| Test A | 0,8 | 1 234,56 |\n| Test B | 3 | 125,00 |\n| Test C | 7 | 42,00 |\n"
+engine explicit=false
+models ru p1 error unsupported: OCR failed: no OCR engine: no engine supports ["ru"]
+engine explicit=true
+models lang="ru" p1 auto_words=8 same_arc_changed_dpi=true force=false boxes=8 text=["CMETA 317", "0,8 3", "1 234,56 py.", "987,65"]
+engine explicit=false
+models lang="" p1 auto_words=8 same_arc_changed_dpi=true force=false boxes=8 text=["CMETA 317", "0,8 3", "1 234,56 py.", "987,65"]
+engine explicit=false
+extra lang="ru" p1 auto_words=11 same_arc_changed_dpi=true force=false boxes=11 text=["CMЕТA 317", "Кирпич 0,8 м3", "Цена 1 234,56 руб.", "Итого 987,65"]
+extra lang="ru" p4 auto_words=0 same_arc_changed_dpi=true force=true boxes=13 text=["Header ABCDEFGHIJKLMN", "CMEТA 317", "Кирпич 0,8 м3", "Цена 1 234,56 руб.", "Итого 987,65"]
+extra lang="ru" p5 auto_words=0 same_arc_changed_dpi=true force=true boxes=11 text=["CMЕТA 317", "Кирпич 0,8 м3", "Цена 1 234,56 руб.", "Итого 987,65"]
+merged p5 "CMЕТA 317\nКирпич 0,8 м3\nFAKE OCR LAYER WRONG NUMBER 8000\nЦена 1 234,56 руб.\nИтого 987,65"
+extra lang="ru" p6 auto_words=0 same_arc_changed_dpi=true force=true boxes=14 text=["Only small scan", "CMЕТА 317", "Кирпич 0,8 м3", "Цена 1 234,56 руб.", "Итого 987,65"]
+reader-3d
+reader-core
+reader-export
+reader-ocr
+reader-ops
+ureq v3.6.0
+└── reader-ops v0.1.0
+    └── fs-test v0.0.0

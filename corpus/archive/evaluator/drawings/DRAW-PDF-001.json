@@ -1,0 +1,17 @@
+{
+  "id": "DRAW-PDF-001",
+  "family": "graphic-scan",
+  "analyzer": "drawing",
+  "status": "unsupported",
+  "reason": "drawing_geometry",
+  "forbid": ["estimate", "tech_spec", "contract_draft"],
+  "regions": [
+    {
+      "addresses": ["page:1/block:1", "page:1/vector:1", "page:2/image:1"],
+      "rows": [
+        {"address": "page:1/block:1", "sheet": 1, "scale": "1:50"},
+        {"address": "page:2/image:1", "recognized": false, "keep_original": true}
+      ]
+    }
+  ]
+}

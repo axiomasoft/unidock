@@ -1,0 +1,590 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "local_estimate",
+                "reference": null,
+                "target": "renovation",
+                "address": "Ростовская область, г. Азов, ул. Мира, 41; пер. Красноармейский, 88; ул. Измайлова, 53; ул. Победы, 6; Азовский район, с. Кулешовка, ул. Ленина, 299",
+                "generator": null,
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": "Приказ Минстроя России от 27.02.15 №140/пр",
+                "index_letter": "Письмо Министерства строительства, архитектуры и территориального развития Ростовской области от 19.02.2019 г. № 26/661",
+                "form_variant": "mds_81_35_11col",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1
+            },
+            "estimate_number": null,
+            "currency": "RUB",
+            "base_year": 2001,
+            "price_level": "1 квартал 2019 г.",
+            "regulatory_base": null,
+            "rows_expected": 3,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Итого по разделу 1 Замена оконных и дверных блоков в здании учебного корпуса по адресу:г. Азов, ул. Мира,41",
+                        "value": "178926.00",
+                        "kind": "subtotal_no_vat",
+                        "chapter_number": 1,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Итого прямые затраты по разделу в ценах 2001г.",
+                                "value": "167529.00",
+                                "kind": "direct_costs",
+                                "chapter_number": 1,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Оплата труда рабочих",
+                                        "value": "7820.00",
+                                        "kind": "labor",
+                                        "chapter_number": 1,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Машины и механизмы",
+                                        "value": "1496.00",
+                                        "kind": "machines",
+                                        "chapter_number": 1,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Оплата труда машинистов",
+                                                "value": "68.00",
+                                                "kind": "machinist_salary",
+                                                "chapter_number": 1,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Материалы",
+                                "value": "158213.00",
+                                "kind": "materials",
+                                "chapter_number": 1,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "ФОТ",
+                                "value": "7888.00",
+                                "kind": "labor",
+                                "chapter_number": 1,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "Накладные расходы",
+                                "value": "7210.00",
+                                "kind": "overhead",
+                                "chapter_number": 1,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "Сметная прибыль",
+                                "value": "4187.00",
+                                "kind": "profit",
+                                "chapter_number": 1,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого",
+                        "value": "1469147.00",
+                        "kind": "subtotal_no_vat",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Итого прямые затраты по смете в ценах 2001г.",
+                                "value": "1395518.00",
+                                "kind": "direct_costs",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Оплата труда рабочих",
+                                        "value": "50849.00",
+                                        "kind": "labor",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Машины и механизмы",
+                                        "value": "18412.00",
+                                        "kind": "machines",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Оплата труда машинистов",
+                                                "value": "431.00",
+                                                "kind": "machinist_salary",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Материалы",
+                                "value": "1326257.00",
+                                "kind": "materials",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "ФОТ",
+                                "value": "51280.00",
+                                "kind": "labor",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "Накладные расходы",
+                                "value": "46448.00",
+                                "kind": "overhead",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "Сметная прибыль",
+                                "value": "27181.00",
+                                "kind": "profit",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Перевод в цены 1 кв. 2019 г. Письмо Министерства строительства, архитектуры и территориального развития, Ростовской области от 19.02.2019 г. № 26/661 К=6,86",
+                        "value": "10078348.00",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": "6.860000",
+                        "children": [
+                            {
+                                "label": "НДС 20%",
+                                "value": "2015670.00",
+                                "kind": "vat",
+                                "chapter_number": null,
+                                "rate": "20.000000",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Утилизация строительного мусора",
+                        "value": "7026.00",
+                        "kind": "additional",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": []
+                    },
+                    {
+                        "label": "ВСЕГО по смете",
+                        "value": "12101044.00",
+                        "kind": "grand_total",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": []
+                    },
+                    {
+                        "label": "#REF!",
+                        "value": "1.54",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": []
+                    },
+                    {
+                        "label": "#REF!",
+                        "value": "1.03",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": []
+                    },
+                    {
+                        "label": "#REF!",
+                        "value": "0.95",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": []
+                    },
+                    {
+                        "label": "ВСЕГО по смете в текущих ценах",
+                        "value": "18234700.00",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": []
+                    }
+                ]
+            },
+            "calc_method": "base_index",
+            "labor_hours_workers": "5819.730000",
+            "labor_hours_machinists": null,
+            "document_number": null,
+            "document_date": null,
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "section_header",
+                    "name": "Раздел 1. Замена оконных и дверных блоков в здании учебного корпуса по адресу: г. Азов, ул. Мира,41",
+                    "section_title": "Раздел 1. Замена оконных и дверных блоков в здании учебного корпуса по адресу: г. Азов, ул. Мира,41",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "Демонтаж дверных коробок: в каменных стенах с отбивкой штукатурки в откосах",
+                    "section_title": "Раздел 1. Замена оконных и дверных блоков в здании учебного корпуса по адресу: г. Азов, ул. Мира,41",
+                    "code": "ТЕРр56-9-1",
+                    "unit": "100 коробок",
+                    "quantity": "0.030000",
+                    "unit_price_base": "1807.040000",
+                    "unit_price_curr": null,
+                    "total_price_base": "54.00",
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "Оплата труда рабочих",
+                            "code": null,
+                            "unit": "чел.-ч",
+                            "quantity": "5.380000",
+                            "price_base": "43.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "machine",
+                            "name": "Эксплуатация машин",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "11.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "labor",
+                            "name": "Оплата труда машинистов",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "1.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "overhead",
+                            "name": "Накладные расходы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "36.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "overhead",
+                            "name": "Сметная прибыль",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "27.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "item",
+                    "name": "Снятие дверных полотен",
+                    "section_title": "Раздел 1. Замена оконных и дверных блоков в здании учебного корпуса по адресу: г. Азов, ул. Мира,41",
+                    "code": "ТЕРр56-10-1",
+                    "unit": "100 м2 дверных полотен",
+                    "quantity": "0.106000",
+                    "unit_price_base": "288.060000",
+                    "unit_price_curr": null,
+                    "total_price_base": "31.00",
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "Оплата труда рабочих",
+                            "code": null,
+                            "unit": "чел.-ч",
+                            "quantity": "3.850000",
+                            "price_base": "31.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "overhead",
+                            "name": "Накладные расходы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "25.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "overhead",
+                            "name": "Сметная прибыль",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "19.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "name": "Установка блоков из ПВХ в наружных и внутренних дверных проемах: в каменных стенах площадью проема более 3 м2",
+                    "section_title": "Раздел 1. Замена оконных и дверных блоков в здании учебного корпуса по адресу: г. Азов, ул. Мира,41",
+                    "code": "ТЕР10-01-047-02",
+                    "unit": "100 м2 проемов",
+                    "quantity": "0.106000",
+                    "unit_price_base": "152846.820000",
+                    "unit_price_curr": null,
+                    "total_price_base": "16202.00",
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "3",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "Оплата труда рабочих",
+                            "code": null,
+                            "unit": "чел.-ч",
+                            "quantity": "15.230000",
+                            "price_base": "133.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "machine",
+                            "name": "Эксплуатация машин",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "65.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "labor",
+                            "name": "Оплата труда машинистов",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "1.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "overhead",
+                            "name": "Накладные расходы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "142.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "overhead",
+                            "name": "Сметная прибыль",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": "72.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "ОЗП",
+                                "kind": "price",
+                                "code": "ОЗП",
+                                "value": "1.15",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            },
+                            {
+                                "name": "ЭМ",
+                                "kind": "qty",
+                                "code": "ЭМ",
+                                "value": "1.25",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            },
+                            {
+                                "name": "ЗПМ",
+                                "kind": "price",
+                                "code": "ЗПМ",
+                                "value": "1.25",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            },
+                            {
+                                "name": "ТЗ",
+                                "kind": "qty",
+                                "code": "ТЗ",
+                                "value": "1.15",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            },
+                            {
+                                "name": "ТЗМ",
+                                "kind": "qty",
+                                "code": "ТЗМ",
+                                "value": "1.25",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

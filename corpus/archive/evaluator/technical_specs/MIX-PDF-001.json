@@ -1,0 +1,13 @@
+{
+  "id": "MIX-PDF-001",
+  "family": "mixed-001",
+  "analyzer": "tech_spec",
+  "table": "prc_technical_requirements",
+  "status": "expected",
+  "regions": [
+    {
+      "addresses": ["page:1/block:2", "page:1/block:3"],
+      "rows": [{"address": "page:1/block:3", "name": "высота ограждения", "min": 3, "unit": "м"}]
+    }
+  ]
+}

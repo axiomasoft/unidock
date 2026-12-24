@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=38362, est_id=457): ЛСР по Методике 2020 (РИМ) в бинарном .xls (ГРАНД-Смета 2024.3), 25 поз., итог 5 608.02 тыс. ₽, Δ=0.00.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

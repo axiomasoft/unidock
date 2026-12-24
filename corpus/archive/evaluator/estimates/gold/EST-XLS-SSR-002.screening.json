@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=37212, est_id=459): ССР ремонта жилых помещений соцдома в бинарном .xls, 7 поз., итог 2 832 150.24 ₽.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

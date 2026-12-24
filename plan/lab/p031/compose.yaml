@@ -1,0 +1,50 @@
+# Only for docker compose config. Local prototype image and paths are placeholders.
+name: fasynthes-probe
+services:
+  sender:
+    image: localhost/host-sender-demo:p032
+    pull_policy: never
+    command: ["send-synthetic", "--socket", "/ipc/library.sock"]
+    user: "20003:20000"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    volumes: [ipc:/ipc:ro]
+  coordinator:
+    image: localhost/fasynthes-demo:p031
+    pull_policy: never
+    command: ["serve", "--config", "/etc/fs/profile.toml", "--socket", "/ipc/library.sock"]
+    user: "20001:20000"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    volumes:
+      - ipc:/ipc
+      - policy:/policy:ro
+      - originals:/var/lib/fs
+      - ../../contracts/p031/agelto.example.toml:/etc/fs/profile.toml:ro
+    tmpfs: ["/tmp:size=64m"]
+    secrets: [pg_access]
+  policy:
+    image: localhost/host-policy-demo:p031
+    pull_policy: never
+    command: ["policy", "--socket", "/policy/check.sock"]
+    user: "20002:20000"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    volumes: [policy:/policy]
+    tmpfs: ["/tmp:size=16m"]
+volumes:
+  ipc:
+  originals:
+  policy:
+networks:
+  backend:
+    internal: true
+secrets:
+  pg_access:
+    file: /run/fasynthes-demo/pg-access

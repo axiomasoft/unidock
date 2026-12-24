@@ -1,0 +1,108 @@
+./ops/verify.sh
+postgres (PostgreSQL) 18.4 (Ubuntu 18.4-1.pgdg24.04+1) rejected before bootstrap and A1
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo 1.99.1 (5f94df478 2026-08-27)
+registry empty []
+registry xlsx ['xlsx', 'xlsm']
+registry pdf []
+registry office,pdf ['xlsx', 'xlsm', 'docx', 'xls', 'doc', 'rtf', 'xml', 'txt']
+Ran 13 tests in 3.837s
+OK
+test portal::tests::loopback_tls ... ok
+test legacy_and_text ... ok
+test physical ... ok
+P04 pass 1
+test ancestor_after_send ... ok
+test revoke_before_effect ... ok
+test invalid_answer ... ok
+test local_and_simulated ... P04 runs=2 targets=4 evidence=4 calls=1 wallet=99
+test unknown_and_late_bill ... ok
+test contracts ... ok
+test empty_gap_and_shifted_cells ... ok
+test nested_docx ... ok
+test registry_and_wire_rejections ... ok
+test roles_and_ready ... ok
+test shared_and_cache ... ok
+test typed_projection ... typed MIX-XLSX-001 pairs=43
+typed SPEC-XLSX-002 pairs=10
+typed RATE-XLSX-001 pairs=16
+test corpus ... P04 bytes=7051 docs=2 rev=2 blobs=1 blocks=26 gaps=0 reads=4 calls=1 wallet=99 ack=8 direct_head_ack=2 sets=fea6e0521f743f10295bef5fa84dd59e0626d4b6af14f54bab8b6425a20bf3c9
+test lost_ack_and_restore ... ok
+test out_of_order ... ok
+test enospc ... ok
+test parallel_and_conflict ... ok
+test refuse_packages ... ok
+test uncertain_commit ... ok
+test wire_refusals ... ok
+test block_faults ... ok
+test concurrent_puts ... ok
+test coordinator_without_originals ... ok
+test kill_during_inventory_and_shared_string ... ok
+test large_cell_segments ... ok
+test partial_inventory ... ok
+test previous_head_survives_corrupt_replica ... ok
+test scratch_exhaustion_and_timeout ... ok
+test two_stages_and_immutable_head ... ok
+P04 pass 2
+test ancestor_after_send ... ok
+test revoke_before_effect ... ok
+test invalid_answer ... ok
+test local_and_simulated ... P04 runs=2 targets=4 evidence=4 calls=1 wallet=99
+test unknown_and_late_bill ... ok
+test contracts ... ok
+test empty_gap_and_shifted_cells ... ok
+test nested_docx ... ok
+test registry_and_wire_rejections ... ok
+test roles_and_ready ... ok
+test shared_and_cache ... ok
+test typed_projection ... typed MIX-XLSX-001 pairs=43
+typed SPEC-XLSX-002 pairs=10
+typed RATE-XLSX-001 pairs=16
+test corpus ... P04 bytes=7051 docs=2 rev=2 blobs=1 blocks=26 gaps=0 reads=4 calls=1 wallet=99 ack=8 direct_head_ack=2 sets=fea6e0521f743f10295bef5fa84dd59e0626d4b6af14f54bab8b6425a20bf3c9
+test lost_ack_and_restore ... ok
+test out_of_order ... ok
+test enospc ... ok
+test parallel_and_conflict ... ok
+test refuse_packages ... ok
+test uncertain_commit ... ok
+test wire_refusals ... ok
+test block_faults ... ok
+test concurrent_puts ... ok
+test coordinator_without_originals ... ok
+test kill_during_inventory_and_shared_string ... ok
+test large_cell_segments ... ok
+test partial_inventory ... ok
+test previous_head_survives_corrupt_replica ... ok
+test scratch_exhaustion_and_timeout ... ok
+test two_stages_and_immutable_head ... ok
+P04 normalized results match
+python3 -Bu ops/verify-docker.py
+project fs0205940c05d8 images ['sha256:3accf40da0bf452489b025115486cb3c772d101395269ba7e5b96ae7d6b4962a', 'sha256:7648d0feddb8691c308201685a8402a98eea83230a5103c73fb9dfbcaacb85d2']
+one writer, migrations=7, SHA mismatch blocked, no TCP, init {'fresh': False, 'space': '01a2a6b7-9fb9-7ff1-a58b-9b5ed5672793'}
+recreated, inputs detached, search=3 {'calls': 0, 'epoch': 1, 'gaps': 0, 'incomplete': 0, 'lost': 0, 'opens': 2, 'queue': 0, 'ready': True, 'replays': 0, 'space': '01a2a6b7-9fb9-7ff1-a58b-9b5ed5672793'}
+foreign UID/GID, unsupported, quota, worker substitution rejected
+sheet2 and XML records, BOM, namespace and physical ranges verified
+SIGKILL worker, coordinator, DB outage, retained prefix 36 same eid blocks 947 anchors 120000 recovery seconds 7.162
+ancestor denied, policy stopped/restarted, live, barrier w2, direct allowed
+restore fs0205940c05d8copy SHA/bytes, same address, stale journal closed, revocation retained, source online
+same-size corruption isolated on copy, verified head readable
+0.2.0 -> 0.4.0 explicit registration, old F3 unchanged, no original opens
+PASS fs0205940c05d8
+python3 -Bu ops/corpus.py verify
+independent 31 Counter({'cells': 589803, 'styled': 429294, 'absent': 318857, 'present': 265470, 'sst_refs': 76502, 'formulas': 53663, 'rows': 18591, 'merges': 10954, 'error': 3576, 'hidden_columns': 2285, 'empty_string': 1900, 'hidden_rows': 823, 'members': 358, 'sheets': 67})
+P04
+schemas 22 v1 positive/negative pairs 16
+wire strict, D18 fingerprint, forbidden fields, origin, accepted, G0 probe, D17 registry OK
+address, shared master, cache, OriginalPinned denied, event v1/v2 OK
+D14 two usage projections, synthetic admin only, portal and Agelto demo policies OK
+48 fs tables, 43 PREPARE, D00-D18, review IDs OK
+fs tables 48, prepared 43
+G1 restricted, contention, lost ACK, immutable origin, two retention floors OK
+G2-G3 read+ocr, block replay, seal expected=1, G10 latest gap, scan guard, event mask OK
+G4-G9 missing, expired and wrong-action grants denied, received without digest denied, stub token, unknown→terminal frozen, settle+adjust replay, cancel OK
+G11 versioned effect, resync after ACK, v1 shadow, G14-G17 whole_snapshot, joint + historical fix OK
+D13 scan with all votes, no png1 denied, png1 marker allows one ticket only
+D13 building veto, orphan ticket, no resurrection, replica_alive=false, revoked replay denied, D15 negative checks OK
+test capability_boundary ... ok
+test disclosure ... ok
+Mermaid OK 9

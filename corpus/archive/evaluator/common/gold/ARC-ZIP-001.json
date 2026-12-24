@@ -1,0 +1,12 @@
+{
+  "id": "ARC-ZIP-001",
+  "family": "nested-crc",
+  "coverage": "partial",
+  "gaps": [{"address": "member:1/member:1", "reason": "crc_mismatch"}],
+  "parts": [
+    {"address": "member:1", "name": "nested.zip", "depth": 1, "bytes": 207, "sha256": "e95a1c358d160a45c557f7db30cca788397348ea646f0a9105148d6b3c66e71c", "status": "nested"},
+    {"address": "member:1/member:1", "name": "a.txt", "depth": 2, "bytes": 7, "sha256": null, "status": "crc_mismatch"},
+    {"address": "member:1/member:2", "name": "b.txt", "depth": 2, "bytes": 6, "sha256": "e6d7ddd8f414a22d8935148498c32ce0acdcf5c0c71db2455033f9be0a6cbc0a", "status": "read"},
+    {"address": "member:2", "name": "last.txt", "depth": 1, "bytes": 6, "sha256": "e6d7ddd8f414a22d8935148498c32ce0acdcf5c0c71db2455033f9be0a6cbc0a", "status": "duplicate"}
+  ]
+}

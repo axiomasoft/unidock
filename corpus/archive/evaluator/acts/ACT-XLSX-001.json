@@ -1,0 +1,17 @@
+{
+  "id": "ACT-XLSX-001",
+  "family": "act-cumulative",
+  "analyzer": "act",
+  "status": "unsupported",
+  "reason": "period_balance",
+  "forbid": ["estimate", "tech_spec", "contract_draft"],
+  "regions": [
+    {
+      "addresses": ["sheet:1!A1:D4"],
+      "rows": [
+        {"address": "sheet:1!A1", "period": 2},
+        {"address": "sheet:1!A3:D3", "name": "Сборка", "opening": 100, "delta": 50, "cumulative": 150}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "MIX-XLSX-001",
+  "family": "mixed-001",
+  "analyzer": "estimate",
+  "table": "prc_estimates",
+  "status": "expected",
+  "total": 1200,
+  "regions": [
+    {
+      "addresses": ["sheet:2!A1:F3", "sheet:1!A2:F3"],
+      "rows": [
+        {"address": "sheet:2!A3:F3", "name": "Монтаж ограждения", "unit": "м", "quantity": 5, "price": 120, "amount": 600}
+      ]
+    },
+    {
+      "addresses": ["sheet:2!A5:F7"],
+      "rows": [
+        {"address": "sheet:2!A7:F7", "name": "Окраска ворот", "unit": "м²", "quantity": 3, "price": 200, "amount": 600}
+      ]
+    }
+  ]
+}

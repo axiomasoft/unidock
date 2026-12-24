@@ -1,0 +1,217 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "summary_estimate",
+                "reference": null,
+                "target": "construction",
+                "address": "ул. Чкалова, рабочий поселок Сосновоборск, Сосновоборский район, Пензенская область",
+                "generator": null,
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": null,
+                "index_letter": null,
+                "form_variant": "summary_estimate_3_01",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1000
+            },
+            "estimate_number": "ССРСС",
+            "currency": "RUB",
+            "base_year": null,
+            "price_level": "текущий уровень цен 3 кв. 2024 г.",
+            "regulatory_base": null,
+            "rows_expected": 4,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Всего по сводному расчету в текущих ценах 3 кв. 2024 г.",
+                        "value": "4071.55",
+                        "kind": "grand_total",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Итого с непредвиденными затратами",
+                                "value": "3392.96",
+                                "kind": "subtotal_no_vat",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Итого по Главам 1-12",
+                                        "value": "3326.43",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Итого по Главе 2",
+                                                "value": "3326.43",
+                                                "kind": "other",
+                                                "chapter_number": 2,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "Непредвиденные затраты 2%",
+                                        "value": "66.53",
+                                        "kind": "contingency_reserve",
+                                        "chapter_number": null,
+                                        "rate": "2.000000",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Затраты, связанные с уплатой налога на добавленную стоимость (НДС) (20%)",
+                                "value": "678.59",
+                                "kind": "vat",
+                                "chapter_number": null,
+                                "rate": "20.000000",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            "calc_method": null,
+            "labor_hours_workers": null,
+            "labor_hours_machinists": null,
+            "document_number": null,
+            "document_date": null,
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "section_header",
+                    "name": "Глава 2. Основные объекты строительства",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "Благоустройство общественной территории (пруд Горский) по ул. Чкалова рабочего поселка Сосновоборск Сосновоборского района Пензенской области",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": "ЛСР 02-01-01",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "3326.43",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "item",
+                    "name": "Непредвиденные затраты 2%",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": "Методика (приказ Минстроя РФ №421/пр от 04.08.2029)",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "66.53",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "2",
+                                "kind": "other",
+                                "code": null,
+                                "value": "2",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "name": "Затраты, связанные с уплатой налога на добавленную стоимость (НДС) (20%) (ПИР и проверка сметной стоимости)",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": "ФЗ от 03.08.2018 №303",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "678.59",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "item",
+                    "name": "Всего по сводному расчету в текущих ценах 3 кв. 2024 г.",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "4071.55",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

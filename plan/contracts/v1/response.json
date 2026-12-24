@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:v1:response",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "partial",
+        "pending",
+        "error"
+      ]
+    },
+    "data": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "retry": {
+      "type": "string",
+      "enum": [
+        "none",
+        "lookup",
+        "local",
+        "reconcile",
+        "review"
+      ]
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "status",
+    "data",
+    "error",
+    "retry",
+    "epoch"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "accepted"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "const": "accepted"
+              },
+              "doc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "rev": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "request_sha": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "maxLength": 64
+              },
+              "replica_alive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "state",
+              "doc",
+              "rev",
+              "request_sha",
+              "replica_alive"
+            ]
+          },
+          "status": {
+            "const": "ok"
+          },
+          "error": {
+            "type": "null"
+          },
+          "retry": {
+            "const": "none"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "error"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "null"
+          },
+          "error": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "error": {
+            "type": "null"
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ]
+}

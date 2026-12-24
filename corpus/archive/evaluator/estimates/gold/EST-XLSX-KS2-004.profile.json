@@ -1,0 +1,135 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-KS2-004",
+    "estimates": [
+        {
+            "sheet": "Этап А",
+            "header_rows": [
+                2,
+                3
+            ],
+            "data_row_start": 4,
+            "data_row_end": 5,
+            "columns": {
+                "source_position_number": "A",
+                "name": "B",
+                "unit": "C",
+                "quantity": "F",
+                "unit_price_curr": "G",
+                "total_price_curr": "H"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A2",
+                        "text": "№ п/п"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "B2",
+                        "text": "Наименование работ"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "C2",
+                        "text": "Ед. изм."
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "D2",
+                        "text": "Количество"
+                    },
+                    {
+                        "cell": "F3",
+                        "text": "фактически"
+                    }
+                ],
+                "unit_price_curr": [
+                    {
+                        "cell": "G2",
+                        "text": "Цена за единицу"
+                    }
+                ],
+                "total_price_curr": [
+                    {
+                        "cell": "H2",
+                        "text": "Стоимость, руб."
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A"
+            },
+            "ordinal": 1
+        },
+        {
+            "sheet": "Этап Б",
+            "header_rows": [
+                2,
+                2
+            ],
+            "data_row_start": 3,
+            "data_row_end": 3,
+            "columns": {
+                "source_position_number": "A",
+                "code": "B",
+                "name": "C",
+                "unit": "D",
+                "quantity": "E",
+                "unit_price_curr": "F",
+                "total_price_curr": "G"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A2",
+                        "text": "Номер"
+                    }
+                ],
+                "code": [
+                    {
+                        "cell": "B2",
+                        "text": "Обоснование"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "C2",
+                        "text": "Наименование работ"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "D2",
+                        "text": "Единица измерения"
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "E2",
+                        "text": "Объем"
+                    }
+                ],
+                "unit_price_curr": [
+                    {
+                        "cell": "F2",
+                        "text": "Цена за единицу"
+                    }
+                ],
+                "total_price_curr": [
+                    {
+                        "cell": "G2",
+                        "text": "Всего, руб."
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A"
+            },
+            "ordinal": 2
+        }
+    ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "SPEC-XLSX-002",
+  "family": "missing-price",
+  "analyzer": "specification",
+  "status": "partial",
+  "forbid": [
+    "estimate",
+    "tech_spec",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "sheet:1!A1:F3"
+      ],
+      "rows": [
+        {
+          "address": "sheet:1!A3:C3",
+          "name": "Гайка",
+          "quantity": 4,
+          "reserve": 0
+        },
+        {
+          "address": "sheet:1!D3:E3",
+          "reason": "unresolved_price",
+          "keep_original": true
+        }
+      ]
+    }
+  ]
+}

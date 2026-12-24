@@ -1,0 +1,168 @@
+use super::*;
+use encoding_rs::{Encoding, WINDOWS_1251, WINDOWS_1252};
+
+#[derive(Clone, Copy)]
+struct Group {
+    start: usize,
+    skip: bool,
+    uc: usize,
+    encoding: &'static Encoding,
+}
+struct Paragraph {
+    start: usize,
+    units: Vec<u16>,
+    fallback: usize,
+}
+impl Paragraph {
+    fn byte(&mut self, c: u8, g: Group) -> Result<()> {
+        if self.fallback > 0 {
+            self.fallback -= 1;
+        } else if !g.skip {
+            if c < 128 {
+                self.units.push(c as u16)
+            } else {
+                self.units.extend(
+                    g.encoding
+                        .decode_without_bom_handling_and_without_replacement(&[c])
+                        .context("encoding")?
+                        .encode_utf16(),
+                )
+            }
+        }
+        Ok(())
+    }
+    fn flush(
+        &mut self,
+        parts: &mut [TextPart],
+        end: usize,
+        stack: &[Group],
+        g: Group,
+    ) -> Result<()> {
+        if !self.units.is_empty() {
+            parts.last_mut().unwrap().add(json!({"range":[self.start,end],"groups":stack.iter().map(|g|g.start).chain([g.start]).collect::<Vec<_>>(),"encoding":g.encoding.name(),"text":String::from_utf16(&self.units)?}))?;
+            self.units.clear();
+        }
+        self.start = end;
+        Ok(())
+    }
+}
+pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
+    let mut parts = vec![TextPart::new("/")];
+    let mut g = Group {
+        start: 0,
+        skip: false,
+        uc: 1,
+        encoding: WINDOWS_1252,
+    };
+    let mut stack = vec![];
+    let mut line = Paragraph {
+        start: 0,
+        units: vec![],
+        fallback: 0,
+    };
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        i += 1;
+        match c {
+            b'{' => {
+                ensure!(stack.len() < 64, "limit");
+                stack.push(g);
+                g.start = i - 1;
+            }
+            b'}' => {
+                if stack.len() == 1 {
+                    line.flush(&mut parts, i, &stack, g)?
+                }
+                g = stack.pop().context("rtf")?;
+            }
+            b'\n' | b'\r' => {}
+            b'\\' => {
+                let begin = i;
+                let sym = *b.get(i).context("rtf")?;
+                if !sym.is_ascii_alphabetic() {
+                    i += 1;
+                    match sym {
+                        b'\'' => {
+                            let c = u8::from_str_radix(
+                                std::str::from_utf8(b.get(i..i + 2).context("rtf")?)?,
+                                16,
+                            )?;
+                            line.byte(c, g)?;
+                            i += 2;
+                        }
+                        b'*' => g.skip = true,
+                        b'\\' | b'{' | b'}' => line.byte(sym, g)?,
+                        b'~' => line.byte(160, g)?,
+                        _ => {}
+                    }
+                    continue;
+                }
+                while b.get(i).is_some_and(u8::is_ascii_alphabetic) {
+                    i += 1
+                }
+                let cmd = &b[begin..i];
+                let begin = i;
+                if b.get(i) == Some(&b'-') {
+                    i += 1
+                }
+                while b.get(i).is_some_and(u8::is_ascii_digit) {
+                    i += 1
+                }
+                let num = if i == begin {
+                    None
+                } else {
+                    Some(std::str::from_utf8(&b[begin..i])?.parse::<i32>()?)
+                };
+                if b.get(i) == Some(&b' ') {
+                    i += 1
+                }
+                match cmd {
+                    b"bin" => {
+                        let n = usize::try_from(num.context("bin")?)?;
+                        ensure!(n <= b.len() - i, "bin");
+                        i += n;
+                        parts.last_mut().unwrap().gap = Some("binary_layer");
+                    }
+                    b"object" | b"pict" | b"header" | b"footer" | b"footnote" => {
+                        parts.last_mut().unwrap().gap = Some("embedded_layer");
+                        g.skip = true;
+                    }
+                    b"fonttbl" | b"colortbl" | b"stylesheet" | b"info" | b"fldinst"
+                    | b"listtable" => g.skip = true,
+                    _ if g.skip => {}
+                    b"ansicpg" => {
+                        g.encoding = match num {
+                            Some(1251) => WINDOWS_1251,
+                            Some(1252) => WINDOWS_1252,
+                            _ => bail!("unsupported"),
+                        }
+                    }
+                    b"uc" => {
+                        g.uc = usize::try_from(num.context("uc")?)?;
+                        ensure!(g.uc <= 32, "limit");
+                    }
+                    b"u" => {
+                        line.units.push(num.context("unicode")? as u16);
+                        line.fallback = g.uc;
+                    }
+                    b"tab" | b"cell" => line.byte(b'\t', g)?,
+                    b"par" | b"line" | b"row" | b"page" => {
+                        line.flush(&mut parts, i, &stack, g)?;
+                        if cmd == b"page" {
+                            ensure!(parts.len() < 1024, "limit");
+                            parts.push(TextPart::new("/"))
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {
+                ensure!(!stack.is_empty() || c.is_ascii_whitespace(), "rtf");
+                line.byte(c, g)?;
+            }
+        }
+    }
+    ensure!(stack.is_empty(), "rtf");
+    Ok(parts)
+}

@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Синтетика. 41 позиция без цен пересекает границу окна. У каждой есть ссылка на veryHidden лист и видимая формула объёма.",
+    "estimate_cardinality": "single",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": false,
+        "has_multi_row_headers": false,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "medium"
+    },
+    "estimate_subtype": "vor",
+    "classification_note": null
+}

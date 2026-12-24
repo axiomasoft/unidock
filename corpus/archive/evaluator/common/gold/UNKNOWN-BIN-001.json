@@ -1,0 +1,8 @@
+{
+  "expected_stop":"unsupported_format",
+  "id": "UNKNOWN-BIN-001",
+  "family": "unknown-binary",
+  "coverage": "unsupported",
+  "gaps": [{"address": "bytes:0-7", "reason": "unknown_format"}],
+  "parts": [{"address": "bytes:0-7", "hex": "000000ffdeadbeef"}]
+}

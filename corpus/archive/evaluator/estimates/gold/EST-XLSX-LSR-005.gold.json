@@ -1,0 +1,84 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "local_estimate"
+            },
+            "currency": "RUB",
+            "rows_expected": 2,
+            "rows": [
+                {
+                    "row_type": "item",
+                    "source_position_number": "7.",
+                    "name": "Подготовка основания",
+                    "unit": "м²",
+                    "quantity": "5",
+                    "unit_price_base": "100",
+                    "total_price_base": "500",
+                    "unit_price_curr": null,
+                    "total_price_curr": "1500",
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "code": "04.1.02.05",
+                            "name": "Щебень",
+                            "unit": "т",
+                            "quantity": "2",
+                            "price_base": "50",
+                            "index_value": "3",
+                            "price_curr": null
+                        },
+                        {
+                            "resource_type": "machine",
+                            "code": "91.01.01",
+                            "name": "Каток",
+                            "unit": "маш.-ч",
+                            "quantity": "4",
+                            "price_base": "100",
+                            "index_value": "3",
+                            "price_curr": null
+                        }
+                    ],
+                    "code": "ФЕР01-01-001",
+                    "index_value": "3",
+                    "row_index": 1
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "8",
+                    "name": "Обратная засыпка",
+                    "unit": "м³",
+                    "quantity": "3",
+                    "unit_price_base": "30",
+                    "total_price_base": "90",
+                    "unit_price_curr": null,
+                    "total_price_curr": "180",
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "code": "01.1.01",
+                            "name": "Песок",
+                            "unit": "м³",
+                            "quantity": "6",
+                            "price_base": "15",
+                            "index_value": "2",
+                            "price_curr": null
+                        }
+                    ],
+                    "code": "ФЕР01-02-001",
+                    "index_value": "2",
+                    "row_index": 2
+                }
+            ],
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Итого по смете",
+                        "value": "1680"
+                    }
+                ]
+            },
+            "calc_method": "base_index"
+        }
+    ]
+}

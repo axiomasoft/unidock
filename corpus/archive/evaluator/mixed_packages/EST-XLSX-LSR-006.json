@@ -1,0 +1,18 @@
+{
+  "id":"EST-XLSX-LSR-006", "family":"SYN-RESOURCE-RETURN", "analyzer":"estimate", "table":"prc_estimates",
+  "status":"expected", "total":150, "forbid":["contract_draft","tech_spec"],
+  "regions":[{
+    "columns":{"name":"B","unit":"C","quantity":"D","price":"E","amount":"F"},
+    "addresses":["sheet:1!A1:F10"],
+    "rows":[
+      {"address":"sheet:1!A3:F3","name":"Монтаж опор","unit":"шт","quantity":2,"price":45,"amount":90},
+      {"address":"sheet:1!A7:F7","name":"Монтаж консолей","unit":"шт","quantity":3,"price":20,"amount":60}
+    ],
+    "resources":[
+      {"address":"sheet:1!B5:F5","owner":"sheet:1!A3:F3","name":"Болт анкерный","unit":"шт","quantity":10,"price":10,"amount":100},
+      {"address":"sheet:1!B6:F6","owner":"sheet:1!A3:F3","name":"Возврат крепежа","unit":"шт","quantity":-1,"price":10,"amount":-10},
+      {"address":"sheet:1!B9:F9","owner":"sheet:1!A7:F7","name":"Болт анкерный","unit":"шт","quantity":6,"price":10,"amount":60}
+    ],
+    "total_address":"sheet:1!F10"
+  }]
+}

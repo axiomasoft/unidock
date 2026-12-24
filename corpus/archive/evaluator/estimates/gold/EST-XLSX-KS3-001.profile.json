@@ -1,0 +1,75 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-KS3-001",
+    "estimates": [
+        {
+            "sheet": "КС-3",
+            "header_rows": [
+                2,
+                3
+            ],
+            "data_row_start": 4,
+            "data_row_end": 6,
+            "columns": {
+                "source_position_number": "A",
+                "name": "B",
+                "amount_since_start": "C",
+                "amount_since_year_start": "D",
+                "amount_reporting_period": "E"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A2",
+                        "text": "№"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "B2",
+                        "text": "Наименование объектов"
+                    }
+                ],
+                "amount_since_start": [
+                    {
+                        "cell": "C2",
+                        "text": "Стоимость выполненных работ и затрат, руб."
+                    },
+                    {
+                        "cell": "C3",
+                        "text": "с начала работ"
+                    }
+                ],
+                "amount_since_year_start": [
+                    {
+                        "cell": "C2",
+                        "text": "Стоимость выполненных работ и затрат, руб."
+                    },
+                    {
+                        "cell": "D3",
+                        "text": "с начала года"
+                    }
+                ],
+                "amount_reporting_period": [
+                    {
+                        "cell": "C2",
+                        "text": "Стоимость выполненных работ и затрат, руб."
+                    },
+                    {
+                        "cell": "E3",
+                        "text": "за отчетный период"
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A",
+                "summary_prefixes": [
+                    "Корпус",
+                    "Пристройка",
+                    "Итого"
+                ]
+            },
+            "ordinal": 1
+        }
+    ]
+}

@@ -1,0 +1,4323 @@
+{
+  "schema": "offline-profile/1",
+  "image": "agelto/worker-prepare:local-dba6a3545-p4",
+  "fixtures": [
+    {
+      "code": "EST-GSFX-LSR-001",
+      "sha256": "d175edac8b7a3032eee20cfd941cb2178b471e75f288e3fcc4fc8e44fc52708b",
+      "declared": "gsfx",
+      "format": "gsfx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 863,
+          "sha256": "8e0c151ce8c41b8b3559927ae7aa32e23c8711081e052ac9921b9807b4c29a96",
+          "member": 1
+        },
+        {
+          "address": "data",
+          "bytes": 209449,
+          "sha256": "020ef31891c73fc20bd2248f0ded417c56a109ab76037c786ccefc6829e63c66",
+          "member": 2,
+          "chapters": 8,
+          "positions": 110,
+          "resources": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 5159725,
+          "sha256": "19ad6368597ce95b4047857f64f9b3e8298d51e296848b681e8bc0b09fbba87c",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 1646693,
+          "sha256": "def6ddad7a9febf40233283661ff373053cf1f3e32b014d96fe9c94a216288d2",
+          "member": 4
+        },
+        {
+          "address": "member:5",
+          "bytes": 788,
+          "sha256": "0c0ee972e2db841e49f22354509b7da3b8abbb68d9d424d89a84fe530f150bfc",
+          "member": 5
+        },
+        {
+          "address": "member:6",
+          "bytes": 4438,
+          "sha256": "ec74ad440de665fd66ce6901665687190cc44da4946c480d00940c1e2a0f9d42",
+          "member": 6
+        },
+        {
+          "address": "member:7",
+          "bytes": 49,
+          "sha256": "54ced27fe6b4a6e8a0d99c2446b50c3971361db78057d83119c890f231f8f279",
+          "member": 7
+        }
+      ],
+      "unverified": [
+        "business_fields",
+        "attachment_content"
+      ]
+    },
+    {
+      "code": "EST-XLS-KS2-001",
+      "sha256": "9461adc4a9a8899d9ba24eef6d0908151ea60589ce674529d0ec5dceca3baa9f",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "829e53d38c3a2b8d63fa780ad7729227b9180072314786998a0f64f19033e143"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "befce4fcf3d4c5706dcc0624580b514dd8d25ed0ce58ca86900ce6db5cc4a077"
+        },
+        {
+          "address": "workbook",
+          "bytes": 413287,
+          "sha256": "44d6978f0a009909ad7e20fe99aaefcb3c859a8513115607b83c631fcce53101",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 391306,
+          "sha256": "36403d2cfe8b018957b6498835c8e86a4904717772644ec1a9e7c9bc2c71eea3",
+          "offset": 21981,
+          "visibility": "visible",
+          "cells": 381,
+          "formulas": 2,
+          "merges": 36,
+          "rows": 88,
+          "first_row": 1,
+          "last_row": 100
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLS-KS3-001",
+      "sha256": "625da41a05cb297916df76396ece997f3087096075b3fc60c7770b122491c3e2",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "c66a0f7ceaf8278a7f0238dbed75db51f9156aa63fc34831dc207b8f5222de6c"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "49722fbdce45d7f7321a2162b668801a8264dd02818486f3c7ceea6ce68835df"
+        },
+        {
+          "address": "workbook",
+          "bytes": 28631,
+          "sha256": "ff268a26e7d1b07647bf3287f18dda2f52ea24fd66b704fca6d331e50de62a4d",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 9427,
+          "sha256": "bca043337279133d0cc221060818e78dbf860eaeabb372fddadb52a3e6d31bdc",
+          "offset": 19204,
+          "visibility": "visible",
+          "cells": 91,
+          "formulas": 11,
+          "merges": 70,
+          "rows": 35,
+          "first_row": 1,
+          "last_row": 46
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS2-001",
+      "sha256": "60ea7d73cd829178e290cb317fbeff3fc4851eea94e33cd4e96825a90d2a4530",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1284,
+          "sha256": "3cac03a6b44a4ceba3b876808a07b551bb95018ef3db07c555d0545c9ae5e3f8",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 698,
+          "sha256": "353383fbe90f202be596bdf0a86439c704d7024f4f8c19ebc9d06b42a341dba1",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 875,
+          "sha256": "acd8ef67a744e6c5949a22d15033b787d6eed752365aa7075b06602837cb5d78",
+          "member": 4
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 14547,
+          "sha256": "4f85ac492aaf9a7db64962c9c3c47f8e49495466e7a52983471397fc8e234637",
+          "member": 5,
+          "strings": 234
+        },
+        {
+          "address": "member:6",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "member:7",
+          "bytes": 7130,
+          "sha256": "36981d2de353abe9b80037f7d1d5e759e1558d7b46b45f7ba98d05a8084656f1",
+          "member": 7
+        },
+        {
+          "address": "styles",
+          "bytes": 36572,
+          "sha256": "01b094dc416b362f4af31deb19a7aa1ced16043efee683a9d08f439834a1fc50",
+          "member": 8,
+          "formats": 148
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 165106,
+          "sha256": "a375e97460936d9e04a84e2322fb0dce4bb1bb55cd84fc8a6fb69e338b889d96",
+          "member": 9,
+          "visibility": "visible",
+          "cells": 5140,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 902,
+          "blank": 3506,
+          "first": "A1",
+          "last": "N256",
+          "rows": 255,
+          "merges": 256,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 21
+        },
+        {
+          "address": "member:10",
+          "bytes": 627,
+          "sha256": "30852be2874f7c1adb1d997b64797173a956f6e746653601900ce0e82cb89f37",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 4156,
+          "sha256": "df890bef26a5ee43f34833c881bd234f3aee8b1e9cbefd2c50862cdbed4f62f9",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 1163,
+          "sha256": "f459adfe37c8957b20f9db8b37aab7fe209d3bdb730854c22f61fa494ce79673",
+          "member": 12
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS2-002",
+      "sha256": "84673b630651c78a22f0ba04568a431771d7b5bb7c8ca5430d7b355d6204b7d3",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1284,
+          "sha256": "3cac03a6b44a4ceba3b876808a07b551bb95018ef3db07c555d0545c9ae5e3f8",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 2032,
+          "sha256": "0319e106b35b352432ad70d34b077068927b361d716d7821483cd71eb7cb93e9",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 698,
+          "sha256": "353383fbe90f202be596bdf0a86439c704d7024f4f8c19ebc9d06b42a341dba1",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 43585,
+          "sha256": "495af9160e07e47ff86823a41b4aacc694fd1eb224ff64a8528286bbf71344e8",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 1444,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 201,
+          "blank": 1200,
+          "first": "A1",
+          "last": "O72",
+          "rows": 71,
+          "merges": 72,
+          "hidden_rows": 2,
+          "hidden_column_ranges": 18
+        },
+        {
+          "address": "member:6",
+          "bytes": 7127,
+          "sha256": "60d787e49f89f51c6eb5acd19da581ad85395e6e68433049ecbaebddb34d709c",
+          "member": 6
+        },
+        {
+          "address": "styles",
+          "bytes": 21784,
+          "sha256": "f295bbd75de11bc4e3a19d716c0cf3466223903e3f186f800f32e8bc7d626dc4",
+          "member": 7,
+          "formats": 102
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 6226,
+          "sha256": "e95c91b08374af606fd1da7d7690d6bf4c907f564747145128a6dd1cac534f7c",
+          "member": 8,
+          "strings": 92
+        },
+        {
+          "address": "member:9",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 5428,
+          "sha256": "10a10e7cb4f1ba6350cd603f38abec9ea4422b8c3a9e2c9603b9615c68fd5144",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 623,
+          "sha256": "7705db74444094e9bb6f47c9eb82374238e21cc17e48b4c3e3ce8183fc98de84",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 1145,
+          "sha256": "7d82e928708b21c009de6661c9c9c37016654e625905ba84f1ab4c38c5013f9a",
+          "member": 12
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS2-003",
+      "sha256": "0960e17e8b0703e65e64d2d4d2974e1d1a0acd74f8fba0a3fe348578ed141982",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1412,
+          "sha256": "7eb45e027df80c370f1c029a2346c90924122ee59ffa583b06b3bd211bb04bc0",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 2597,
+          "sha256": "fabce6daed92ab64cbb7a4ab66ede353c3d57d792844928abd6afa9c228a36ab",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 831,
+          "sha256": "371ca5b9d79477a00c2a6f29d90f2c1ee9f14f96a2f931ca6a5943cffa08d7a9",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 54762,
+          "sha256": "3db350c215edd2b8c960cf5e19a846436b5a5fc4fcc94ac9fc5216a74cbcbd30",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 1822,
+          "formulas": 3,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 301,
+          "blank": 1382,
+          "first": "A1",
+          "last": "N74",
+          "rows": 74,
+          "merges": 79,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 22
+        },
+        {
+          "address": "member:6",
+          "bytes": 7127,
+          "sha256": "60d787e49f89f51c6eb5acd19da581ad85395e6e68433049ecbaebddb34d709c",
+          "member": 6
+        },
+        {
+          "address": "styles",
+          "bytes": 18946,
+          "sha256": "a559c0005db7fa5022050e0303e25353806dc7896a88be79cb0e5f0fb0f8759f",
+          "member": 7,
+          "formats": 86
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 10589,
+          "sha256": "637ddd21f3bac3e9fc3fffb6a734ccb9925e50bbde195cd23699fa4a441bc89e",
+          "member": 8,
+          "strings": 148
+        },
+        {
+          "address": "member:9",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 5428,
+          "sha256": "5de5032080d75feaf3c165fda1fc875e7fe695fa7892b4e6b71051ba4c927702",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 206,
+          "sha256": "10f7e2ab1544f8e71acf7142f8ad811a8336907c13c1b4001099761692cc557e",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 630,
+          "sha256": "b7f39d9d5fd856f1ee9c39aa17d41a468a3b34087f4899e269eaebb513b92f8b",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 1154,
+          "sha256": "69f5b58126a0e92f594e73f47560ef2fd6fca56e8fd12a8392fbb025c46a7b12",
+          "member": 13
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-001",
+      "sha256": "f591a274bcec9dea29230e09606d7fc60c9da7b80b37eed06caa3be5564b8351",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 125,
+          "sha256": "763c3def3fec348b4df6b99dfe958cb2e6245aa20dfbc0efdece5359c6b89610",
+          "member": 1,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 523504,
+          "sha256": "a66804a719b318eb4f1b106a232193e78cf434bd10d0b0bd6650bc20f28a0305",
+          "member": 2,
+          "visibility": "visible",
+          "cells": 20747,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 1822,
+          "blank": 17820,
+          "first": "A1",
+          "last": "A539",
+          "rows": 538,
+          "merges": 465,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 39
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 33573,
+          "sha256": "c5f36095dfdee8e7d8e24925780808431145222591329a471695058e839acf11",
+          "member": 3,
+          "strings": 438
+        },
+        {
+          "address": "styles",
+          "bytes": 65193,
+          "sha256": "cc25dc12e43732ce018de77550545294720c302e1b8358d107ded067a69b1dfb",
+          "member": 4,
+          "formats": 188
+        },
+        {
+          "address": "member:5",
+          "bytes": 549,
+          "sha256": "b04c02e6369adf8db8c87adae5b0f7f69e8e456b7bfc51d9cbea56a9038021e1",
+          "member": 5,
+          "external_refs": 0
+        },
+        {
+          "address": "member:6",
+          "bytes": 786,
+          "sha256": "ab0054bb4a54573a9f72ebc8266adfb22ae592bff7ba336b8d977905fa3743bb",
+          "member": 6
+        },
+        {
+          "address": "member:7",
+          "bytes": 577,
+          "sha256": "b8714bc8ff647239f2443a79abc07be1899a69710f995eb8b363dee9dcedf421",
+          "member": 7
+        },
+        {
+          "address": "member:8",
+          "bytes": 425,
+          "sha256": "e0d1d577e26c36919a2da7a33c0e63908d4b555a71b90cabde0320839b18c0f5",
+          "member": 8,
+          "external_refs": 0
+        },
+        {
+          "address": "member:9",
+          "bytes": 1117,
+          "sha256": "89cf5e6f2ad52c8f59a8e4da0fa19cfcf9917cc35b592ebd5f39b77b9e813b12",
+          "member": 9
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-002",
+      "sha256": "81e6bd3ffae62a073b1dcd3d84f8d5a0f0b79a87ff70e63781e393140aec9e4d",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 2092,
+          "sha256": "9edd32e5450f994a490fad795045542ad4819ebe98ed9b73c31ddb1265c95392",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 4337,
+          "sha256": "33887ea68410af8f8f6a91a0822b138619d9a6f3e816248178b0cc16468ac4f3",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 1537,
+          "sha256": "d0025cfd2ac71defde9eae38aa43cccfa53a5fcfce91d4af200f3d244a1ba676",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 563308,
+          "sha256": "39e1e4f54dbc0bbc131152a8e537c943304b056a592566c4a2abba1269ddf488",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 20435,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 2444,
+          "blank": 16736,
+          "first": "A1",
+          "last": "A645",
+          "rows": 644,
+          "merges": 558,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 34
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 887231,
+          "sha256": "610722f31b10802ca045f65fe993d7c04bafac7ed0b1b30cb4ccb73836e5d13d",
+          "member": 6,
+          "visibility": "visible",
+          "cells": 32335,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 3631,
+          "blank": 26524,
+          "first": "A1",
+          "last": "A983",
+          "rows": 982,
+          "merges": 883,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 33
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 4098293,
+          "sha256": "d99c320d58793ca49a44d62900eb8e113a0cb79525b68de71655188c2daa5425",
+          "member": 7,
+          "visibility": "visible",
+          "cells": 144380,
+          "formulas": 2,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 16870,
+          "blank": 116626,
+          "first": "A1",
+          "last": "A4292",
+          "rows": 4291,
+          "merges": 3929,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 35
+        },
+        {
+          "address": "sheet:4",
+          "bytes": 1250750,
+          "sha256": "333b8bb3c00c39a7d03be692823d573378d459e23cbeb5c44f7b0187c8d382ac",
+          "member": 8,
+          "visibility": "visible",
+          "cells": 44560,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 5582,
+          "blank": 35683,
+          "first": "A1",
+          "last": "A1385",
+          "rows": 1384,
+          "merges": 1232,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 33
+        },
+        {
+          "address": "sheet:5",
+          "bytes": 760363,
+          "sha256": "f11594767efb7bcf2f8a6b0fc12414a41ebe71d04846f8debe872c66cb075938",
+          "member": 9,
+          "visibility": "visible",
+          "cells": 27013,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 3504,
+          "blank": 21450,
+          "first": "A1",
+          "last": "A889",
+          "rows": 888,
+          "merges": 784,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 34
+        },
+        {
+          "address": "sheet:6",
+          "bytes": 1702307,
+          "sha256": "2d4172897717d0e466a00bf282c7f23ad2ffadc860b7291a820dc4856552f955",
+          "member": 10,
+          "visibility": "visible",
+          "cells": 59694,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 8259,
+          "blank": 46919,
+          "first": "A1",
+          "last": "A1899",
+          "rows": 1898,
+          "merges": 1664,
+          "hidden_rows": 1,
+          "hidden_column_ranges": 35
+        },
+        {
+          "address": "member:11",
+          "bytes": 7127,
+          "sha256": "60d787e49f89f51c6eb5acd19da581ad85395e6e68433049ecbaebddb34d709c",
+          "member": 11
+        },
+        {
+          "address": "styles",
+          "bytes": 50498,
+          "sha256": "7ed5223f0f11a83208258bd646094da87b7bad0917beeb4b19d83338933dd8e7",
+          "member": 12,
+          "formats": 266
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 229835,
+          "sha256": "3ab052511445d50e945c1081e4d5de0b3efab35fbec681ca630e36076d594e38",
+          "member": 13,
+          "strings": 3156
+        },
+        {
+          "address": "member:14",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 14,
+          "external_refs": 0
+        },
+        {
+          "address": "member:15",
+          "bytes": 322,
+          "sha256": "fe0fffb5ec78558e2b46557177888c220c2b7d2389c24965089ed5618d66be54",
+          "member": 15,
+          "external_refs": 0
+        },
+        {
+          "address": "member:16",
+          "bytes": 322,
+          "sha256": "08bb3cc2258e8b92a5b8837d7580917fafdf0341a466d85361d3543a9960f1ef",
+          "member": 16,
+          "external_refs": 0
+        },
+        {
+          "address": "member:17",
+          "bytes": 322,
+          "sha256": "65f64f2d5485665d95c01d2fd7736b1b05aa5026aa5d53ae853cd62c2a4a11be",
+          "member": 17,
+          "external_refs": 0
+        },
+        {
+          "address": "member:18",
+          "bytes": 322,
+          "sha256": "e5ff5e7ca6d52c4b1d0f88b5a214642250a64161743925acd2934d3fadbe5016",
+          "member": 18,
+          "external_refs": 0
+        },
+        {
+          "address": "member:19",
+          "bytes": 322,
+          "sha256": "39732beec8e33802039ec2e74c623524abd6b1a30a53373a778b7eb6003983a0",
+          "member": 19,
+          "external_refs": 0
+        },
+        {
+          "address": "member:20",
+          "bytes": 3812,
+          "sha256": "4c1d5c0da8ce0cfc6a65ec5ed0762f80753144b21e8f2244d1e36f816f034e73",
+          "member": 20
+        },
+        {
+          "address": "member:21",
+          "bytes": 3812,
+          "sha256": "4c1d5c0da8ce0cfc6a65ec5ed0762f80753144b21e8f2244d1e36f816f034e73",
+          "member": 21
+        },
+        {
+          "address": "member:22",
+          "bytes": 3812,
+          "sha256": "4c1d5c0da8ce0cfc6a65ec5ed0762f80753144b21e8f2244d1e36f816f034e73",
+          "member": 22
+        },
+        {
+          "address": "member:23",
+          "bytes": 3812,
+          "sha256": "4c1d5c0da8ce0cfc6a65ec5ed0762f80753144b21e8f2244d1e36f816f034e73",
+          "member": 23
+        },
+        {
+          "address": "member:24",
+          "bytes": 3812,
+          "sha256": "4c1d5c0da8ce0cfc6a65ec5ed0762f80753144b21e8f2244d1e36f816f034e73",
+          "member": 24
+        },
+        {
+          "address": "member:25",
+          "bytes": 3812,
+          "sha256": "4c1d5c0da8ce0cfc6a65ec5ed0762f80753144b21e8f2244d1e36f816f034e73",
+          "member": 25
+        },
+        {
+          "address": "member:26",
+          "bytes": 190,
+          "sha256": "7ab67012c0d6912714e5be2607135fd9b78829b3e83d4280222505cb1be825ab",
+          "member": 26
+        },
+        {
+          "address": "member:27",
+          "bytes": 606,
+          "sha256": "d935da41249777acc1c8bca4288b553fd3ef2766b9266643bdf39f4f50481c58",
+          "member": 27
+        },
+        {
+          "address": "member:28",
+          "bytes": 2567,
+          "sha256": "5ebe9ef877452b5501254277df75b27ebea74fbb1c541b31f0d0186884a93baf",
+          "member": 28
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-003",
+      "sha256": "5c75590d4189072916683b57c4bc09336035969fa6e938342fabbb802426d42d",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 2637,
+          "sha256": "0e0f1e8ba70e27bb4ba7536084e62becfd85609188bc688012f67d38bd79d222",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 2106,
+          "sha256": "0cb65885267dbf9bfface96745ba4ba3cd76afb9b0028097bf0efa1c85b16d73",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 2359,
+          "sha256": "c183f14791e325deedfc0716f2c49b608341c57245475a8d5963ed5977fbc9c2",
+          "member": 4
+        },
+        {
+          "address": "sheet:4",
+          "bytes": 103021,
+          "sha256": "4ab3045a31681f64816ae6bdd0f14a2ff9049b4ef2d77258c419666a0d008042",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 1601,
+          "formulas": 514,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 531,
+          "blank": 396,
+          "first": "A2",
+          "last": "F242",
+          "rows": 241,
+          "merges": 118,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 2
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 92567,
+          "sha256": "6226ecc494d78bbc678001716d2054c9a5bb6c48a2e900b1682a424bd2243093",
+          "member": 6,
+          "strings": 909
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 692785,
+          "sha256": "91ce801d146f328ae0ce64235477666fa3d9ae836b948e5e39a9aa89823cf9c7",
+          "member": 7,
+          "visibility": "hidden",
+          "cells": 13322,
+          "formulas": 9392,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 43,
+          "blank": 0,
+          "first": "A1",
+          "last": "A577",
+          "rows": 575,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 115170,
+          "sha256": "ce4cf0a8b584d60beb926eda94873d881cd24b86a23b2272e828de32b5ee3058",
+          "member": 8,
+          "visibility": "visible",
+          "cells": 1278,
+          "formulas": 688,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 14,
+          "blank": 350,
+          "first": "A1",
+          "last": "E263",
+          "rows": 261,
+          "merges": 25,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 2
+        },
+        {
+          "address": "member:9",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 322,
+          "sha256": "fe0fffb5ec78558e2b46557177888c220c2b7d2389c24965089ed5618d66be54",
+          "member": 10,
+          "external_refs": 0
+        },
+        {
+          "address": "member:11",
+          "bytes": 322,
+          "sha256": "08bb3cc2258e8b92a5b8837d7580917fafdf0341a466d85361d3543a9960f1ef",
+          "member": 11,
+          "external_refs": 0
+        },
+        {
+          "address": "styles",
+          "bytes": 16946,
+          "sha256": "982ee1ad326734ba76a4077b726b9f330530e808a3a33ad1a1336662c1cc359b",
+          "member": 12,
+          "formats": 86
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 1019519,
+          "sha256": "92667698620f35a4a1dd9ac83e8c00cb1252c56660ba9a097f74075bd43ad7db",
+          "member": 13,
+          "visibility": "visible",
+          "cells": 22110,
+          "formulas": 7847,
+          "uncached": 299,
+          "errors": 0,
+          "shared_refs": 2199,
+          "blank": 11832,
+          "first": "A1",
+          "last": "K1959",
+          "rows": 1892,
+          "merges": 328,
+          "hidden_rows": 7,
+          "hidden_column_ranges": 3
+        },
+        {
+          "address": "sheet:10",
+          "bytes": 1957,
+          "sha256": "3f6e606d4cfb1c0c4dad2ce53e5dbfe1e5ad578c37a74ebdee9ccbe109f7482a",
+          "member": 14,
+          "visibility": "hidden",
+          "cells": 28,
+          "formulas": 2,
+          "uncached": 1,
+          "errors": 0,
+          "shared_refs": 15,
+          "blank": 0,
+          "first": "A1",
+          "last": "CY12",
+          "rows": 2,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:8",
+          "bytes": 870339,
+          "sha256": "850efa5abe36290fec93cd41a1b69efd61639474585a0eba7c7f1dc02022e7a9",
+          "member": 15,
+          "visibility": "hidden",
+          "cells": 29341,
+          "formulas": 793,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 4758,
+          "blank": 0,
+          "first": "A1",
+          "last": "AR793",
+          "rows": 793,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:7",
+          "bytes": 2181173,
+          "sha256": "ae4e81392693902cb6eeb1272839012308374f06bbd9b90bf03b6646adff422c",
+          "member": 16,
+          "visibility": "hidden",
+          "cells": 70016,
+          "formulas": 10870,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 8723,
+          "blank": 0,
+          "first": "A1",
+          "last": "DO793",
+          "rows": 793,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:6",
+          "bytes": 21866,
+          "sha256": "93df3f5d3a3488b418e10c7628daa6e59b899bad9d540f94dee5fa178d7b65cf",
+          "member": 17,
+          "visibility": "hidden",
+          "cells": 660,
+          "formulas": 7,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 134,
+          "blank": 146,
+          "first": "A1",
+          "last": "O51",
+          "rows": 34,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:5",
+          "bytes": 2329129,
+          "sha256": "2daa6640c8cb6194963c474a71ac5e736bc38e08f53ceb5674c7adbcf6c80b95",
+          "member": 18,
+          "visibility": "hidden",
+          "cells": 66991,
+          "formulas": 15904,
+          "uncached": 2,
+          "errors": 0,
+          "shared_refs": 12738,
+          "blank": 11843,
+          "first": "A1",
+          "last": "E1042",
+          "rows": 919,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:9",
+          "bytes": 5385,
+          "sha256": "a357654ed22314909729b3989a502c5990d27edd6780ee5ca6911a5ff04224a9",
+          "member": 19,
+          "visibility": "hidden",
+          "cells": 147,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 133,
+          "blank": 0,
+          "first": "A1",
+          "last": "U7",
+          "rows": 7,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "member:20",
+          "bytes": 8441,
+          "sha256": "3598d57dfe24bae9036ba156d22b81a357af3c716ba82b40ee30cbd54550f143",
+          "member": 20
+        },
+        {
+          "address": "member:21",
+          "bytes": 601,
+          "sha256": "46d738cc786ce8482f66747661ee890a97270771ff0a2991cdfd44b59bb119a6",
+          "member": 21
+        },
+        {
+          "address": "member:22",
+          "bytes": 5108,
+          "sha256": "1e4480e9db7335b522003830ba6efa2c30c43e91e540c72ea0565adb0d937eff",
+          "member": 22
+        },
+        {
+          "address": "member:23",
+          "bytes": 5108,
+          "sha256": "dbf93e413262029f0e54922e83aa5452b38c30b019a22d836d6957d15a502864",
+          "member": 23
+        },
+        {
+          "address": "member:24",
+          "bytes": 5108,
+          "sha256": "1e4480e9db7335b522003830ba6efa2c30c43e91e540c72ea0565adb0d937eff",
+          "member": 24
+        },
+        {
+          "address": "member:25",
+          "bytes": 948298,
+          "sha256": "e89402cf8f0edab12f6a4f4a1579c88174fbbcc1375bdc361813c7c263e1f15d",
+          "member": 25
+        },
+        {
+          "address": "member:26",
+          "bytes": 1835,
+          "sha256": "66d8db396a4e2810bb9848e1920d1feefc4fb5873321dfc26e097bbdfa318a94",
+          "member": 26
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-VOR-001",
+      "sha256": "3fe82a4a401ff3b3db65c8db1fc59d348b996fe137079d4ca801941a422723f8",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1284,
+          "sha256": "3cac03a6b44a4ceba3b876808a07b551bb95018ef3db07c555d0545c9ae5e3f8",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 698,
+          "sha256": "353383fbe90f202be596bdf0a86439c704d7024f4f8c19ebc9d06b42a341dba1",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 862,
+          "sha256": "95a04431837c66cc0cb2e970956591aa46268b67e9201c29625609d08eba353d",
+          "member": 4
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 7741,
+          "sha256": "8fd4d21bf9045a7bf741979cb0c3b051b8ff12a6e48680297302583804950e42",
+          "member": 5,
+          "strings": 122
+        },
+        {
+          "address": "member:6",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "member:7",
+          "bytes": 7130,
+          "sha256": "36981d2de353abe9b80037f7d1d5e759e1558d7b46b45f7ba98d05a8084656f1",
+          "member": 7
+        },
+        {
+          "address": "styles",
+          "bytes": 14054,
+          "sha256": "26dc5d233f82218c4e02fba116f829e55d4c16db60143e3be978c5e82c0c41c8",
+          "member": 8,
+          "formats": 48
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 27814,
+          "sha256": "5785826f2a8c9beacb3aba0ed9b6a3a8ca3aabd37800385f516ec84c234f4ac0",
+          "member": 9,
+          "visibility": "visible",
+          "cells": 687,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 223,
+          "blank": 400,
+          "first": "A1",
+          "last": "CQ77",
+          "rows": 77,
+          "merges": 14,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 16
+        },
+        {
+          "address": "member:10",
+          "bytes": 658,
+          "sha256": "7af83da5687873a7d5eaeb8f5cecec786c90a01feb3668a58941f55b4bc019e5",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 4156,
+          "sha256": "df890bef26a5ee43f34833c881bd234f3aee8b1e9cbefd2c50862cdbed4f62f9",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 1151,
+          "sha256": "6d38e7051cd03bbd66658a44b09228419121fa8616fc28a3157d0cba231117ba",
+          "member": 12
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "NEG-DOCX-CONTRACT-001",
+      "sha256": "ea128c8cd0ab7c3054540c81d7c05e99fe1a125042d91f76bdac72648ce8d707",
+      "declared": "docx",
+      "format": "docx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 270,
+          "sha256": "c8092edbb672f8c93f1d5ef66539a6f169462ba8738b785b59cc5d96f4aca59a",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 344,
+          "sha256": "38fed9b0023a7f17771eaa2f859b60930be1d4dfc1ad0a732ce46fdacf00da66",
+          "member": 2
+        },
+        {
+          "address": "member:3",
+          "bytes": 298,
+          "sha256": "2a7a8724966d554e169ac6e01f96dfd87a52c3ef50ebe15ceae563b00a0ae733",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 1275,
+          "sha256": "58f57a8a509b6fad56f951fb4af780396d568aa8f407d97e2245893494adaee3",
+          "member": 4
+        },
+        {
+          "address": "member:5",
+          "bytes": 699,
+          "sha256": "8a17a52a5d8f9bece35cc482338f3e8bb3407e36028752b152e99fcb1f9f35e9",
+          "member": 5
+        },
+        {
+          "address": "document",
+          "bytes": 286668,
+          "sha256": "612d7da9176e2d5ac35edeed48f3a61f7a6ef9ea99262b0e2d1f527c20464e28",
+          "member": 6,
+          "paragraphs": 252,
+          "tables": 3,
+          "rows": 6,
+          "cells": 12,
+          "sections": 2
+        },
+        {
+          "address": "member:7",
+          "bytes": 6565,
+          "sha256": "1757f999c63d74c0d42cccbcbe31d32c297048f2bc76849ea803d6f742a6b56e",
+          "member": 7
+        },
+        {
+          "address": "member:8",
+          "bytes": 1311,
+          "sha256": "d95d553661b0eb8642070e925fbc1dbeea522eeedc9e86e58c44cc5f47d328e4",
+          "member": 8
+        },
+        {
+          "address": "member:9",
+          "bytes": 41059,
+          "sha256": "777c475a0a2b238a4ea93b7e1f259f69c3cfb241d5da4991f63713564bc10cb9",
+          "member": 9
+        },
+        {
+          "address": "member:10",
+          "bytes": 110472,
+          "sha256": "4099255837078dbe191196440756e55413b55548fcf9bb6236fc20d584a7c8c3",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 1920,
+          "sha256": "628a0193b64ccec63a8e64a90b6ac9d3721c0555072acd94534f01293730f3a8",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 577156,
+          "sha256": "0791614aa7a8378332ff288ef196bc4159fd2c74aabf303e1dbbb39a58a579c4",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 7127,
+          "sha256": "774eb91201717128f51f462a6bc1dbefe18948f3efabfedd32edc94cda8ae754",
+          "member": 13
+        },
+        {
+          "address": "member:14",
+          "bytes": 515,
+          "sha256": "aab1dbae368e405386540a9b616702473e092478a13cf6aac28d3be3e9986239",
+          "member": 14
+        },
+        {
+          "address": "member:15",
+          "bytes": 1363,
+          "sha256": "c8b2976079ec5002d92d2eec78256e60dcacd574d1136517624b92601cf40e3e",
+          "member": 15,
+          "external_refs": 0
+        },
+        {
+          "address": "member:16",
+          "bytes": 1927,
+          "sha256": "c267b7ee1a0b6a46b9e23d7457343865da86215be815d03b9d05238089a8f127",
+          "member": 16
+        },
+        {
+          "address": "member:17",
+          "bytes": 594,
+          "sha256": "597d181a79b8ba6d8f66d0ede828adbe2974f373c4987b631e40945f108d7066",
+          "member": 17,
+          "external_refs": 0
+        }
+      ],
+      "unverified": [
+        "layout",
+        "pagination"
+      ]
+    },
+    {
+      "code": "NEG-DOCX-SPEC-001",
+      "sha256": "bdcf16e6e179a2ffe8fa4356971e13f9c918796d56bf5516d668d82ebdc34f9d",
+      "declared": "docx",
+      "format": "docx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1312,
+          "sha256": "dfa90f373b8fd8147ee3e4bfe1ee059e536cc1b068f7ec140c3fc0e6554f331a",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 590,
+          "sha256": "e19238d7a71fa7a2490776252686f70e2de6238c87cd509b5e3a3cc07c2ea4df",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "document",
+          "bytes": 174475,
+          "sha256": "a90cb1ace9fd3ca427574d29169af5694be9dae97617a932a076dea823239e1d",
+          "member": 3,
+          "paragraphs": 260,
+          "tables": 3,
+          "rows": 75,
+          "cells": 251,
+          "sections": 1
+        },
+        {
+          "address": "member:4",
+          "bytes": 817,
+          "sha256": "b725d5476e76f555fc24ecb908474fd29b671687336e5e1177a5c4c35cb5939f",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "member:5",
+          "bytes": 8768,
+          "sha256": "f30025866e79066f6ea25bc2c5a5808db63a4f88812a5da3e4bce488903c5c4a",
+          "member": 5
+        },
+        {
+          "address": "member:6",
+          "bytes": 4058,
+          "sha256": "039c2aa6a9f7c3daf0ff317c5f0472d952635d8151debb7f5638466cc3062d9e",
+          "member": 6
+        },
+        {
+          "address": "member:7",
+          "bytes": 42702,
+          "sha256": "ff0460574440bd600f4ab12ee3c09ba66ae3823f0e194e86d1a973e87404bef1",
+          "member": 7
+        },
+        {
+          "address": "member:8",
+          "bytes": 1069,
+          "sha256": "f2f6fe7679634963bf49bae65f941f41934de42ceeb3a806afac4bab92274853",
+          "member": 8
+        },
+        {
+          "address": "member:9",
+          "bytes": 2020,
+          "sha256": "eb66c980506ac10cd73e0c0ad51cbc2c265afa38b15c45582d05f7050fdb70f7",
+          "member": 9
+        },
+        {
+          "address": "member:10",
+          "bytes": 756,
+          "sha256": "84be36495e8cb0362b2daed132cef6fdac4e3392ba6d134ace1db50a2f80fadb",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 999,
+          "sha256": "aa92323e449d7a219f1cd08b3b3bcab4d7d7f73d2825e874a7c1a6f32d27b83e",
+          "member": 11
+        }
+      ],
+      "unverified": [
+        "layout",
+        "pagination"
+      ]
+    },
+    {
+      "code": "NEG-JPG-PHOTO-001",
+      "sha256": "262e025876060b22b38dde2f3ae1b2f36959a760651fd6bc8b18b653951536e4",
+      "declared": "jpg",
+      "format": "jpg",
+      "parts": [
+        {
+          "address": "image:1",
+          "bytes": 186205,
+          "sha256": "262e025876060b22b38dde2f3ae1b2f36959a760651fd6bc8b18b653951536e4",
+          "width": 960,
+          "height": 1280,
+          "bands": 3
+        }
+      ],
+      "unverified": [
+        "pixels",
+        "ocr"
+      ]
+    },
+    {
+      "code": "NEG-PDF-AOSR-001",
+      "sha256": "d5a5238cf833d7197fd0c7acb7565de22e9540c47c9273b4af9d422d55124e1f",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "c8292f23b9ad4e6e9323bf52c8108f1e0b543e462813306b787af07a013daa3d",
+          "preview_sha256": "0d6a4c75d75942630a0e1905c874907a3d5327f95180af3f580bce3ca3e057ff",
+          "ink_pixels": 10477,
+          "rotation": 0,
+          "points": [
+            640.0,
+            905.1612
+          ],
+          "lines": 63,
+          "words": 406,
+          "no_text": false
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "NEG-PDF-DRAWING-001",
+      "sha256": "58c3d580b1b2fe690358fd66ed88bcf40032be8c8af05e5d72b8935cc03ea004",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "54586e17b0d742e7dfb7f021fa113193c75363da2d48494c455e5aff6a9ec5da",
+          "preview_sha256": "78faa4ffa1093f51ece86350f46f733e7994fcd1c91f8a8a8688ce7aeb13d412",
+          "ink_pixels": 18407,
+          "rotation": 0,
+          "points": [
+            842.0,
+            595.0
+          ],
+          "lines": 94,
+          "words": 169,
+          "no_text": false
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "NEG-PDF-DRAWING-002",
+      "sha256": "16b2a66e42eb63071dc364ac663a01c8c142032213f4d248298457e289d72873",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "f9618424539320877653fcc7e8d5d6c9dbac374550c213bfc054a81643c8c1e3",
+          "preview_sha256": "0f8ab7c2036ec54ae198039c3851936d0d786e384789f8de8c696b22e039ddbc",
+          "ink_pixels": 13083,
+          "rotation": 0,
+          "points": [
+            611.0,
+            845.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:2",
+          "layout_sha256": "87ab84784d196c0d0164340563b9cf953564e66ec0e99bf88bfb48f2e93790dc",
+          "preview_sha256": "ff0b4e1b99ba4a3b4151388e2f5dac8d1a407959f1aeea8ba608b31b9596dbf0",
+          "ink_pixels": 4528,
+          "rotation": 0,
+          "points": [
+            611.0,
+            849.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "NEG-PDF-JOURNAL-001",
+      "sha256": "96e837da2497f14284f404420713304103db2b140857cac70ac346081bafd9ea",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "1a70847708882971300b87c958c4a93161531d50fd88036ff54ab2c6659f47be",
+          "preview_sha256": "44f824698cebcf9416bb73d8e93e11de2ace141f05fe7597f3b0f9038d7a1f15",
+          "ink_pixels": 13270,
+          "rotation": 0,
+          "points": [
+            1102.2198,
+            1558.8882
+          ],
+          "lines": 333,
+          "words": 758,
+          "no_text": false
+        },
+        {
+          "address": "page:2",
+          "layout_sha256": "41faa0bde1463dc2770c309a75c0c0b8fbe16c77bb4eb6f48bdd4b39de7525df",
+          "preview_sha256": "f543175922269779e985813334ffcaeb46d8149971563da246223933af2c01ff",
+          "ink_pixels": 16565,
+          "rotation": 0,
+          "points": [
+            1102.2198,
+            1558.8882
+          ],
+          "lines": 410,
+          "words": 918,
+          "no_text": false
+        },
+        {
+          "address": "page:3",
+          "layout_sha256": "f899b3c20fbc4be3c700e1bc2cc8a0fcc87fdd369900dda3f243b4787f506e30",
+          "preview_sha256": "e69465b2a9fc1d41aa5570e073a0cc02caf98022426fd94760a9b08f513e909e",
+          "ink_pixels": 11561,
+          "rotation": 0,
+          "points": [
+            1102.2198,
+            1558.8882
+          ],
+          "lines": 255,
+          "words": 621,
+          "no_text": false
+        },
+        {
+          "address": "page:4",
+          "layout_sha256": "729333686efea56a83e6188abdc81670808ac0bf305d511251d2c19fbf2eec01",
+          "preview_sha256": "c9a769be31706c2c38b612a49a0ce4878b5fdd1927baf3509a0f4c3223defa55",
+          "ink_pixels": 6809,
+          "rotation": 0,
+          "points": [
+            1102.2198,
+            1558.8882
+          ],
+          "lines": 115,
+          "words": 278,
+          "no_text": false
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "NEG-PDF-VOLUME-001",
+      "sha256": "0eeaf93a24bf2d75080f1e392db7bf9b15a5cd8e593a594af93ff2577b521436",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "a17aaa8b2b79949c0b1071b7e559609b78d2e0888723c3e02fef3e58bdff30a2",
+          "preview_sha256": "3b3be8f80007fbbd4750c4431ca645adad3774b21c2f1b2012baf7d3d6300b36",
+          "ink_pixels": 6793,
+          "rotation": 0,
+          "points": [
+            841.92,
+            595.32
+          ],
+          "lines": 74,
+          "words": 388,
+          "no_text": false
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "NEG-XLS-AOSR-001",
+      "sha256": "a1251a3030690d15c9f28af059be600ccf3c1a33c2eecba36b63c4eb56859590",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "1abf7fdb0d72a0e0ab605abd9c1ece51d6fa65abf609039ace9fa840b0a167ce"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "927e7182895cc21443738d07d359f6ca940326bdc68f2ca42138c8f65a18adc0"
+        },
+        {
+          "address": "workbook",
+          "bytes": 27316,
+          "sha256": "7e7343a50273236d0584a109363150d1220af5e76c57b424d6a1bbad82632286",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 8162,
+          "sha256": "52ac1e96d0a74b4052d970dfa0440e8efd5cab6934815032e8b4b3de2588f224",
+          "offset": 19154,
+          "visibility": "visible",
+          "cells": 20,
+          "formulas": 0,
+          "merges": 11,
+          "rows": 14,
+          "first_row": 1,
+          "last_row": 14
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "NEG-XLSX-NMCK-001",
+      "sha256": "5d70e05e403c6343f039b34a1304d47fd9885ec4a0e84f264f30e5f0e12d5f2f",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1537,
+          "sha256": "d9bd0092b2b8fc27f7dbba7be368cbedb5f6bee521066a39af25137b7f10b231",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 735,
+          "sha256": "ad78dfe44ec71f967f96e95bdf6baf2545c39e1a5e4413e7b8e9413eb95fd922",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 1693,
+          "sha256": "5b318ee91f58e9892cd7715c5f9f374fa24a731f722542bc488c670269d0351e",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 831,
+          "sha256": "371ca5b9d79477a00c2a6f29d90f2c1ee9f14f96a2f931ca6a5943cffa08d7a9",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 13589,
+          "sha256": "d3da1f8f6f3720f76336d12c930cf2a34b4f37156f64e85b28da585995bf6ac4",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 328,
+          "formulas": 29,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 51,
+          "blank": 220,
+          "first": "A1",
+          "last": "AT25",
+          "rows": 22,
+          "merges": 29,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "member:6",
+          "bytes": 11113,
+          "sha256": "e6500a1a867b24e154b231d2aea7da92f59b5749c026076ef139fe56841b13c9",
+          "member": 6
+        },
+        {
+          "address": "styles",
+          "bytes": 14578,
+          "sha256": "2813bfa8d38472aa80e561843f9aae271f442a61c9b4e36958f21729711687e1",
+          "member": 7,
+          "formats": 53
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 6174,
+          "sha256": "4078b3be1bc6d84a26c85608e2003ac91e936e8e2557d25c58a6c15126be9508",
+          "member": 8,
+          "strings": 46
+        },
+        {
+          "address": "member:9",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 5120,
+          "sha256": "bef31dc21589c7c524eee6d858bde160877498b92e9c38199448a75b00b7cd7f",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 752,
+          "sha256": "8b80257636d669ba153fa5f8ccfc1a84f01f41ef1e3a8b50d087222e769c3bb5",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 654,
+          "sha256": "f3c55ef7b8608c8f3697fcf24ee55e4323950bcbb000e6eb3985fe13b03d5904",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 962,
+          "sha256": "8bcc72abaeadd3af01d4131c26ea07e7db848d91852263c8179e0f2bfa1bfb5d",
+          "member": 13
+        },
+        {
+          "address": "member:14",
+          "bytes": 384,
+          "sha256": "ee474cd2cc41a6d0da1d46fbc22fec3a2ece0151f46253e63d2a6c66744104c2",
+          "member": 14
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "NEG-XLSX-NMCK-002",
+      "sha256": "45259e433a40f45f40c7ee686f6500d204d5b8365ff5dad02ca5233c534e4fc0",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 963,
+          "sha256": "52a8b1538183f5de580ec649662a5d069852b3fbe23f85f9bed04a60ca92dacd",
+          "member": 1,
+          "external_refs": 0
+        },
+        {
+          "address": "member:2",
+          "bytes": 1013,
+          "sha256": "45417491f6dbd48ccda57bfb12fdba55e71fc3345c234cf5d27937876f3a0bce",
+          "member": 2
+        },
+        {
+          "address": "member:3",
+          "bytes": 3463,
+          "sha256": "5c889c461aa220a194b01b776419e17b0fc6751891c5332e956b8e4461f40d34",
+          "member": 3
+        },
+        {
+          "address": "styles",
+          "bytes": 16479,
+          "sha256": "656a9ff6ad1e3ae728c45c768233ab9ebe0b2d5210677ee78aac327d73fbedf2",
+          "member": 4,
+          "formats": 32
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 64458,
+          "sha256": "7baabeafb51ee34e52289e0340977c22b7742ade9fc7e7e9f50c36f0ee438bdf",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 895,
+          "formulas": 421,
+          "uncached": 0,
+          "errors": 20,
+          "shared_refs": 105,
+          "blank": 175,
+          "first": "P1",
+          "last": "S50",
+          "rows": 50,
+          "merges": 16,
+          "hidden_rows": 5,
+          "hidden_column_ranges": 2
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 1775,
+          "sha256": "9772bee1b0bd11cc5d0ae5de8e42f6e0cd077bd4f948c324d633f4ca5bd7be73",
+          "member": 6,
+          "visibility": "visible",
+          "first": null,
+          "last": null,
+          "rows": 0,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 1775,
+          "sha256": "9772bee1b0bd11cc5d0ae5de8e42f6e0cd077bd4f948c324d633f4ca5bd7be73",
+          "member": 7,
+          "visibility": "visible",
+          "first": null,
+          "last": null,
+          "rows": 0,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 6119,
+          "sha256": "84ecee31ca99243d9c9f8b451eddae1d9538b053f2b71f28a70f9a2087cd7269",
+          "member": 8,
+          "strings": 62
+        },
+        {
+          "address": "member:9",
+          "bytes": 718,
+          "sha256": "944c8be478bd8a0f7bc1d1aecdeccad5699b195a23479cd1536bec5397d89f20",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 791,
+          "sha256": "59874b26e43cc3363a6c899738f14ae180132659169545eb43f5575830deda22",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 412,
+          "sha256": "fc40fd7e3669a406bf8f9dd70f3a02ca95ccd3a12705359a343d6e6ada711cfa",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 241,
+          "sha256": "9b1afafd2d4a7132c3f88bb8c1a6976f0e722be9949d6e72eb441608283c4d01",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 1877,
+          "sha256": "bfa9bd85a3f327923beac6f796e088640612e93ef8832f0fad6d6041042cb2eb",
+          "member": 13
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "NEG-XLSX-VOLUME-001",
+      "sha256": "1353166f3d4f617eedfea1f5d9772c815f240bb55040d983855e23332970c83c",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 2364,
+          "sha256": "c83e05dd39c9327db1c315da82cbb27a5b38fa62e033b16d8eb2985a41da039f",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 1821,
+          "sha256": "9e1df305298d1fd253ccac1c495ffd6b3093d3c2d9e269dac07432cfb1a67046",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 2242,
+          "sha256": "eae0c0b635e2de88f475f534f858d3ab5b043f044f712cc23b32e29ec763c5a8",
+          "member": 4
+        },
+        {
+          "address": "sheet:4",
+          "bytes": 4282,
+          "sha256": "17fbece3449cd25d99d75c75542d4f6ed6e715b4178cab575e80fc9bf44ce934",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 61,
+          "formulas": 8,
+          "uncached": 4,
+          "errors": 0,
+          "shared_refs": 10,
+          "blank": 40,
+          "first": "A1",
+          "last": "A27",
+          "rows": 27,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 3830,
+          "sha256": "11f5a6696389b78ffe1e18acb305f05c452c9a6d7665b3f643a67ea787e9434e",
+          "member": 6,
+          "visibility": "visible",
+          "cells": 47,
+          "formulas": 13,
+          "uncached": 6,
+          "errors": 0,
+          "shared_refs": 13,
+          "blank": 15,
+          "first": "A1",
+          "last": "E9",
+          "rows": 9,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "member:7",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 7,
+          "external_refs": 0
+        },
+        {
+          "address": "member:8",
+          "bytes": 322,
+          "sha256": "fe0fffb5ec78558e2b46557177888c220c2b7d2389c24965089ed5618d66be54",
+          "member": 8,
+          "external_refs": 0
+        },
+        {
+          "address": "member:9",
+          "bytes": 322,
+          "sha256": "08bb3cc2258e8b92a5b8837d7580917fafdf0341a466d85361d3543a9960f1ef",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 322,
+          "sha256": "65f64f2d5485665d95c01d2fd7736b1b05aa5026aa5d53ae853cd62c2a4a11be",
+          "member": 10,
+          "external_refs": 0
+        },
+        {
+          "address": "member:11",
+          "bytes": 322,
+          "sha256": "e5ff5e7ca6d52c4b1d0f88b5a214642250a64161743925acd2934d3fadbe5016",
+          "member": 11,
+          "external_refs": 0
+        },
+        {
+          "address": "member:12",
+          "bytes": 322,
+          "sha256": "39732beec8e33802039ec2e74c623524abd6b1a30a53373a778b7eb6003983a0",
+          "member": 12,
+          "external_refs": 0
+        },
+        {
+          "address": "member:13",
+          "bytes": 322,
+          "sha256": "fe6233c26910d6f4c48aa116527b5acc779a4b3f1fc0ff15a86d17a7d52d2326",
+          "member": 13,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 4288,
+          "sha256": "acb97b8c6f3763902dfbb8f105365d4cae24379e6a13f364907ad64cf2857800",
+          "member": 14,
+          "visibility": "visible",
+          "cells": 61,
+          "formulas": 8,
+          "uncached": 4,
+          "errors": 0,
+          "shared_refs": 10,
+          "blank": 40,
+          "first": "A1",
+          "last": "A27",
+          "rows": 27,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 4281,
+          "sha256": "31744ee6920938805a535f25cb393b1e46d3b92465e1f28409f4c0f810a67a12",
+          "member": 15,
+          "visibility": "visible",
+          "cells": 60,
+          "formulas": 9,
+          "uncached": 4,
+          "errors": 0,
+          "shared_refs": 12,
+          "blank": 35,
+          "first": "A1",
+          "last": "A27",
+          "rows": 27,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "styles",
+          "bytes": 7145,
+          "sha256": "a80089bfe4801699a506c983501955dacb30ae06ad0b8cc839bac7e975429859",
+          "member": 16,
+          "formats": 26
+        },
+        {
+          "address": "member:17",
+          "bytes": 8781,
+          "sha256": "d63aecdd68d01ccb6c82255c18e5ab81e9bb8996adaeec9858162c67a884e2a9",
+          "member": 17
+        },
+        {
+          "address": "sheet:8",
+          "bytes": 933,
+          "sha256": "3fa2ae75307de507a8462daef33875549f9c8ed6c32018dc8974458423f32b06",
+          "member": 18,
+          "visibility": "visible",
+          "cells": 2,
+          "formulas": 1,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 1,
+          "blank": 0,
+          "first": "B3",
+          "last": "C3",
+          "rows": 1,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:7",
+          "bytes": 3926,
+          "sha256": "7825da7c0ab92e5a4e0b549fe1f0039dfed82c173e5ceb5a637a0ce9a8b157c3",
+          "member": 19,
+          "visibility": "visible",
+          "cells": 47,
+          "formulas": 9,
+          "uncached": 4,
+          "errors": 0,
+          "shared_refs": 12,
+          "blank": 22,
+          "first": "A1",
+          "last": "A18",
+          "rows": 18,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:6",
+          "bytes": 3954,
+          "sha256": "76ea7c5df6c865377d6755fb52088666e8bfa21194b470e55cc124e65c721567",
+          "member": 20,
+          "visibility": "visible",
+          "cells": 64,
+          "formulas": 3,
+          "uncached": 2,
+          "errors": 0,
+          "shared_refs": 8,
+          "blank": 52,
+          "first": "A1",
+          "last": "A27",
+          "rows": 27,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:5",
+          "bytes": 4266,
+          "sha256": "87a632ba33860573fe993954471ff89a137c3524f2e39dc6dedb3c91e4ae7082",
+          "member": 21,
+          "visibility": "visible",
+          "cells": 61,
+          "formulas": 8,
+          "uncached": 4,
+          "errors": 0,
+          "shared_refs": 10,
+          "blank": 40,
+          "first": "A1",
+          "last": "A27",
+          "rows": 27,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 919,
+          "sha256": "2d3b0094179d2074b0afdf5cf8f370bf4d592add472a0fe68dcb72aa979dbe04",
+          "member": 22,
+          "strings": 18
+        },
+        {
+          "address": "member:23",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 23
+        },
+        {
+          "address": "member:24",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 24
+        },
+        {
+          "address": "member:25",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 25
+        },
+        {
+          "address": "member:26",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 26
+        },
+        {
+          "address": "member:27",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 27
+        },
+        {
+          "address": "member:28",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 28
+        },
+        {
+          "address": "member:29",
+          "bytes": 1220,
+          "sha256": "f6239390d654579a01667fc86065bb8330568f470fca1fba8afa050d46f3b90e",
+          "member": 29
+        },
+        {
+          "address": "member:30",
+          "bytes": 661,
+          "sha256": "a801abb8dee564c63759ac0ddf35cb0fb1787f35d07b9950c6e51a3342378ef2",
+          "member": 30
+        },
+        {
+          "address": "member:31",
+          "bytes": 1659,
+          "sha256": "034bc337f40a7350bc4d8f35d3dc5d45dda4e50b1b4db8a2626c70ffddac4a3c",
+          "member": 31
+        },
+        {
+          "address": "member:32",
+          "bytes": 4156,
+          "sha256": "1891c92755be0ba0662c9302f4301a72994cc6198d7c7a9bee196e6c7afe9426",
+          "member": 32
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "NEG-XLSX-VOLUME-002",
+      "sha256": "8d3b082a46130aabc622452d2da2cea7985f90bbf0a8ce546d98ad681eb77a6e",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1684,
+          "sha256": "b950ad5e6f3794d404af7baec201c38333d6d5758e27f8b8baaf1a5cd569d55c",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 1113,
+          "sha256": "e78d068ac070c3530957983264003e584de786a9534cf67e667be243370a96dd",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 632,
+          "sha256": "5e9604aca44955b4e74bdb0eff5438668edd38e0963e8c68f8d9c3a5c2317baa",
+          "member": 4
+        },
+        {
+          "address": "member:5",
+          "bytes": 7130,
+          "sha256": "36981d2de353abe9b80037f7d1d5e759e1558d7b46b45f7ba98d05a8084656f1",
+          "member": 5
+        },
+        {
+          "address": "member:6",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 629,
+          "sha256": "c1fdd66fad04c3d35c7163cb5f09899c2d25323bf5a83f47e1255d125a08519b",
+          "member": 7,
+          "visibility": "visible",
+          "first": null,
+          "last": null,
+          "rows": 0,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 629,
+          "sha256": "c1fdd66fad04c3d35c7163cb5f09899c2d25323bf5a83f47e1255d125a08519b",
+          "member": 8,
+          "visibility": "visible",
+          "first": null,
+          "last": null,
+          "rows": 0,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 4374,
+          "sha256": "4d424fb61607d8155d35f954340a9bc6063a447dff8f770ad40128f657057403",
+          "member": 9,
+          "visibility": "visible",
+          "cells": 43,
+          "formulas": 22,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "B3",
+          "last": "C25",
+          "rows": 23,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "styles",
+          "bytes": 2338,
+          "sha256": "8f099fc61fd0c15149b4c29be791d7c746d981bf2c1c592e778f6a69d8b9ac7e",
+          "member": 10,
+          "formats": 4
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 129,
+          "sha256": "a866ab72e121ef9c848c44b5e7bb0ab5874edc9496917c4ee6b29d734dede60d",
+          "member": 11,
+          "strings": 0
+        },
+        {
+          "address": "member:12",
+          "bytes": 605,
+          "sha256": "89c405d79963e87402b88a28ac081866edb7549458f12597ba42898edd824e00",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 4156,
+          "sha256": "112d44cb6fd7525d7907d75d35c5fc95f1b51b531b27d27d9f2a6e1656df5171",
+          "member": 13
+        },
+        {
+          "address": "member:14",
+          "bytes": 829,
+          "sha256": "e2af07c442ffe79e506b5eb1e9683b7489e78c564437ffca3135557a05bee386",
+          "member": 14
+        },
+        {
+          "address": "member:15",
+          "bytes": 541,
+          "sha256": "1bbba65e79cee187ca4f0277fa8bee8fd363a131b5e955ddad591f0787b20bbb",
+          "member": 15
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-COM-001",
+      "sha256": "45b7a00514af1db6ac9fa315d1d9173dc23d21566b6e08e4cb5503816ecd8c71",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1561,
+          "sha256": "8d2e81620dfd3ec6d3c80c20d0f79cf88a89a5a2f844d0902572b08fe0bc859d",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 985,
+          "sha256": "7b77ef50aef2fd35105528a35ba3fc762ff98b489bd28e28078ae39079d37520",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 3317,
+          "sha256": "f2d60f4cbea37aa27f0a7e44151756e491c071a813840226fc21726a953d24c5",
+          "member": 4
+        },
+        {
+          "address": "styles",
+          "bytes": 16582,
+          "sha256": "4126c3c725510395709024b3bac39a23125eacef71c09511db478ebedf72d12c",
+          "member": 5,
+          "formats": 73
+        },
+        {
+          "address": "member:6",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "member:7",
+          "bytes": 6847,
+          "sha256": "868bbfaabb40a5ba3c37c759423c9cb78442b0c304f01c6527ee4f257f1b1c2c",
+          "member": 7
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 667648,
+          "sha256": "d5c21eb1f9dc2801c18adf9928887848f059f18c1069529245b18d43c5390afd",
+          "member": 8,
+          "visibility": "visible",
+          "cells": 10299,
+          "formulas": 5426,
+          "uncached": 1565,
+          "errors": 3555,
+          "shared_refs": 1298,
+          "blank": 999,
+          "first": "A1",
+          "last": "G8065",
+          "rows": 746,
+          "merges": 3,
+          "hidden_rows": 719,
+          "hidden_column_ranges": 5
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 5516,
+          "sha256": "eaf0b2909f20e40b524155835c0ae7fc65493e28fe87f1588a31902edb56b327",
+          "member": 9,
+          "strings": 51
+        },
+        {
+          "address": "member:10",
+          "bytes": 697,
+          "sha256": "b0a0a14161ce135677aa366a25f89f82111a60933f72aa3627a05f44bc432750",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 426,
+          "sha256": "31f0ae5dd6737738a1c4e11f1d0e5a668dd0a4a14650f311491c2d31cd91993a",
+          "member": 11,
+          "external_refs": 1
+        },
+        {
+          "address": "member:12",
+          "bytes": 449596,
+          "sha256": "1dc6785f2a76fc25a7b0245fd2962385bbc9c589d1c40f105a9e7660de9d43b5",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 10728,
+          "sha256": "e16c96345f6f1a67ea57b21d7ffddcee924f69d36be94b12c93bf3bea2bfb8d9",
+          "member": 13
+        },
+        {
+          "address": "member:14",
+          "bytes": 1029,
+          "sha256": "fa5deb5a02d2707c83b894ced0da2c9a94d5ac1fcae361dd2e8251d409a19e94",
+          "member": 14
+        },
+        {
+          "address": "member:15",
+          "bytes": 112806,
+          "sha256": "0dab7c69b44773466fd5fcc507515b88c6b6e84efc561fcdff41d96389d62faf",
+          "member": 15
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-PDF-SSR-001",
+      "sha256": "a569b0d886e17d4c8aec17f49c5b5ae41c5cd300b789e9b2a474a1ca0f3cf0ea",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "91e55de4c508ce786288fc20a42cca00e6f8833e23d582a59121cb2522c70b90",
+          "preview_sha256": "b45bfca0ffca0ab032c45c48e05301e12d0a6c5bb00879ef65ddd1ca6e1490e4",
+          "ink_pixels": 10773,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:2",
+          "layout_sha256": "b0b1b025b569f11dbf3241f2e4781a580372c636cacbcacdc5f8eaa83dc82019",
+          "preview_sha256": "5c7ff16caf685c1186148c304b690c08fdf857aa7de140d6783eb704899d9b2f",
+          "ink_pixels": 2026,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "EST-PDF-SSR-002",
+      "sha256": "87fa5f2f2c7a70c7e86791a285e6e2015cf2171474308e7edab5aa14f7177158",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "3fae23836f5f433a9d74d3e996c790a8fcfd489cafec982be984f22175cb8ca7",
+          "preview_sha256": "90c86743a6f7a970a0aff00f751b292b2a8a675c32ea25542ec4fbee0c33e86b",
+          "ink_pixels": 16287,
+          "rotation": 0,
+          "points": [
+            615.36,
+            844.08
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "EST-PDF-COM-001",
+      "sha256": "55ed84abbeae244d6fa5837c361458dc870136c12ae200e55a1428e6f338feb8",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "e61c25c53ced900359700b927da63807abeef7fab7833fb3787c55650b560c2b",
+          "preview_sha256": "aa225a55fe373ee80a29aaaaad339a533c93e4a130a6b6422128b1a39f49fdea",
+          "ink_pixels": 5956,
+          "rotation": 0,
+          "points": [
+            595.08,
+            841.68
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "EST-XLS-SSR-001",
+      "sha256": "cd2b4d8827f44efb0efbc0d63c49c0361e6e7ae1efb43108380017aceba9284d",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "0fd79584e21b958ed69ee4ef8b5131375646614b108cbbc8f2b23f0267afbdf7"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "0e75d593a7800d6d5ed1f86cd0613289f8288f0ddef73823074b629c44fd7c6f"
+        },
+        {
+          "address": "workbook",
+          "bytes": 51024,
+          "sha256": "3e5920917a9a1b3a3720d25eae2b5bed06f1e426661ba317208d7d2be0f9b131",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 24229,
+          "sha256": "5124c4042024703504962accb24219cbb5d49ca9112b3ca6b5440b8fd6c87d6d",
+          "offset": 26795,
+          "visibility": "visible",
+          "cells": 303,
+          "formulas": 0,
+          "merges": 46,
+          "rows": 77,
+          "first_row": 1,
+          "last_row": 89
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-PDF-SSR-003",
+      "sha256": "3fbb61d08c9711cb273c282c80b6761ec2e8d859a083d74ee06ccd25ccc7ef9e",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "84dce5640772e78ad716eee499c43ff72cc960391759bf3cca98461db3854ba9",
+          "preview_sha256": "bf1350b2d94faee9f0885cbbd83d7c5ff2fa97de92c73661fe5063067e117b40",
+          "ink_pixels": 7499,
+          "rotation": 0,
+          "points": [
+            1500.0,
+            1200.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:2",
+          "layout_sha256": "3f21a8db18a672ee69ce863703da3e2044e60e7a817c5409ee834078710ded9d",
+          "preview_sha256": "e5350dc3b124856b20131ca1fd442d5610060a62f2d62cb799d23303da2b0cb2",
+          "ink_pixels": 3885,
+          "rotation": 0,
+          "points": [
+            1500.0,
+            1200.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "EST-XLSX-LSR-004",
+      "sha256": "ba4ddddb4d2ab354f98770f73f8f333b3cd7b6bbffd4fbe00882de5f4263a8c7",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1820,
+          "sha256": "7ef72e7f247dafd066ee1abb88adcb5db85136207c2282bfbb110312853ac787",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 2454,
+          "sha256": "bc7b55402c7c58bb3e28cbd8c8e934336dd022d2b5a0c5625c100d02522d99aa",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 1254,
+          "sha256": "98c8229e1a7af3ea1a9fdc29e39be9bbb31151dc835437a32c08b6a66709fa67",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 85727,
+          "sha256": "070f95727ed6b4920f570f41852239b05499381e7095885032f56f5565720e0a",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 2256,
+          "formulas": 269,
+          "uncached": 3,
+          "errors": 0,
+          "shared_refs": 224,
+          "blank": 1731,
+          "first": "J1",
+          "last": "L198",
+          "rows": 191,
+          "merges": 153,
+          "hidden_rows": 64,
+          "hidden_column_ranges": 3
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 177975,
+          "sha256": "d3398da541dcf87741a8f66968044d905b79c165d928e8e020ff5349adf287a9",
+          "member": 6,
+          "visibility": "visible",
+          "cells": 5383,
+          "formulas": 971,
+          "uncached": 2,
+          "errors": 0,
+          "shared_refs": 916,
+          "blank": 1558,
+          "first": "A1",
+          "last": "E140",
+          "rows": 112,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 63447,
+          "sha256": "20522717fb325604474869ef455742d2659a28a3d17ddcb7d60e1e2e05527990",
+          "member": 7,
+          "visibility": "visible",
+          "cells": 2026,
+          "formulas": 314,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 256,
+          "blank": 0,
+          "first": "A1",
+          "last": "DO23",
+          "rows": 23,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:4",
+          "bytes": 21744,
+          "sha256": "e816070a1753557103e1c978ddc4682fa6a1f06063ba114a9c77373e8809a671",
+          "member": 8,
+          "visibility": "visible",
+          "cells": 740,
+          "formulas": 20,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 120,
+          "blank": 0,
+          "first": "A1",
+          "last": "AR20",
+          "rows": 20,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "member:9",
+          "bytes": 4078,
+          "sha256": "ab48d520e8473d3da6a05f30b08bf7c0cc69329dcb5b6d214e1fd8fe2efcc7ae",
+          "member": 9
+        },
+        {
+          "address": "styles",
+          "bytes": 20530,
+          "sha256": "8987387ba1369adcc2d1612852e547fa8de8292c9144cab3f2a883d0c80c71a1",
+          "member": 10,
+          "formats": 111
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 34143,
+          "sha256": "072ff3e91e3ecd66f17d922815bb8e962e56cfda415ae212d0bc9007cd0786e2",
+          "member": 11,
+          "strings": 376
+        },
+        {
+          "address": "member:12",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 12,
+          "external_refs": 0
+        },
+        {
+          "address": "member:13",
+          "bytes": 3416,
+          "sha256": "957030ec62ffe2290f712a1324a7712c893b1245f2d69433d71d39d952eb4797",
+          "member": 13
+        },
+        {
+          "address": "member:14",
+          "bytes": 30596,
+          "sha256": "f6173d04c2489a97fcb584c6f558df5b7dee02cfd913e81ba6d761e6fe089708",
+          "member": 14
+        },
+        {
+          "address": "member:15",
+          "bytes": 701,
+          "sha256": "f58037f463507c798f424fca04626a05cfb2766b6d7046fe924a127023cacc4a",
+          "member": 15
+        },
+        {
+          "address": "member:16",
+          "bytes": 1185,
+          "sha256": "fb2081dd633f1253524eb044263dc53c2342dabbd4ef30308c047775001920a0",
+          "member": 16
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLS-LSR-001",
+      "sha256": "969aa8212b5ffce6fc8640dc9f4ab6bb0461d7f2a589ee8acdf982c9c4f264e7",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "c6b9a49cee4354c85e346fa7b71c7d2a3842d74b46ac5776d6da5a22bb6f6133"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "5205020af7dd64235c72b5997fb3c0a8bc3f45bd2a5048bafcd3d79b8be99382"
+        },
+        {
+          "address": "workbook",
+          "bytes": 73513,
+          "sha256": "e4eaa9f8bc6f31dbd2af5a4524687a71239eeecb5c9005b2cdbe9efdc9c623d1",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 46843,
+          "sha256": "7fd0469bdfe2597d9c27a22cd9c206099e2dcb4525cf8137c97acb3eec6f3d9d",
+          "offset": 26670,
+          "visibility": "visible",
+          "cells": 401,
+          "formulas": 3,
+          "merges": 72,
+          "rows": 66,
+          "first_row": 1,
+          "last_row": 79
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-PDF-SCAN-003",
+      "sha256": "16e86bdc950759a0ef977d52ce5555df40464a495f0aa05c4fd8de5c645cf9b5",
+      "declared": "pdf",
+      "format": "pdf",
+      "parts": [
+        {
+          "address": "page:1",
+          "layout_sha256": "91e55de4c508ce786288fc20a42cca00e6f8833e23d582a59121cb2522c70b90",
+          "preview_sha256": "fa3e3bbf0dcf1670009a87c95b58fe4f94febe0390e4f5482e91574c469696b4",
+          "ink_pixels": 5046,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:2",
+          "layout_sha256": "b0b1b025b569f11dbf3241f2e4781a580372c636cacbcacdc5f8eaa83dc82019",
+          "preview_sha256": "3901b8a23f98c32f2233231b1605ae42728fb92322800519260050d101f7a65e",
+          "ink_pixels": 13635,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:3",
+          "layout_sha256": "00ee6047b04d5f317423257f0b84e30bdfbb6baa746e076630a5b119fbbd1ff6",
+          "preview_sha256": "ee7831d8d3e4e78b64e59591bc97cc40c7a62c81d5e386f0406e9f0f87d8542b",
+          "ink_pixels": 12385,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:4",
+          "layout_sha256": "43226f9458f49e548fef21cbdf5c75b8783709c5343eae4b8ac0f3fff9f7d7c5",
+          "preview_sha256": "18088419bf0e515e7110538cc382b30e9cefa9d8e9f7a63229660b8ba449c368",
+          "ink_pixels": 12491,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:5",
+          "layout_sha256": "3287fad114c02db2602ac251d0fb89933507cc8bab27f13655db9b1041af0f96",
+          "preview_sha256": "9e519e5291771272043647dd0a926c3eacc78f288899326c325b00f6df927332",
+          "ink_pixels": 13570,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:6",
+          "layout_sha256": "f6bb0e1f13181eb98dc2b71d784ab5802de558f3416114f60f14d822d031d1b5",
+          "preview_sha256": "30954704994340aa0c26abb4eaf95c27ee1bbffa782cf2d8ef433f7df1d5b83e",
+          "ink_pixels": 13746,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:7",
+          "layout_sha256": "72f2f8bd2a5f37ff37af55523efe6706c644175ac9c60e4a62f7ed066c98f313",
+          "preview_sha256": "9732fec9e35eb02eb210d736b86280e685cedece3b410178385d86f5cc30829b",
+          "ink_pixels": 13085,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:8",
+          "layout_sha256": "611d905917217f3970bf753ad5aff777dccda5cd0ba2faf766b5b562b0c6b975",
+          "preview_sha256": "764977affa080c638690cecf91177dc6aa84a008494d96d3c238169b6cf12fee",
+          "ink_pixels": 13852,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:9",
+          "layout_sha256": "fe03955b9699b67d98ce68e85c229271cf59540b6110da7875a5fb10495e6d0d",
+          "preview_sha256": "b10baa2c03230456f6f96071674540abcd0f51e253402e8acfce85be9ca2a5b9",
+          "ink_pixels": 13255,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:10",
+          "layout_sha256": "49cd67bead0a5a2f2460c7ead22b92716a0e996f05717c574848b169dfa268b1",
+          "preview_sha256": "5d0a1073d408e4c596e585b3e07990b90b3105d98ba7b2a25e5d1dd20d54103b",
+          "ink_pixels": 12835,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:11",
+          "layout_sha256": "525e686a6ac46531bcb513d5108025ea76b4f6bf95d30ce842e242af98a36809",
+          "preview_sha256": "5ec662e9fac3cbaeb60140a15d08939cc8802bc145f61b3d0bdd1934eb11dac0",
+          "ink_pixels": 14230,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:12",
+          "layout_sha256": "613b8d1415f3fc0054593da5cfb4d038e6e5af50c790df5ef848d7d3705d061c",
+          "preview_sha256": "12edce34908858f99834203a5ceb080dc2d4779dc986d42cd8698b56138afddd",
+          "ink_pixels": 13708,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        },
+        {
+          "address": "page:13",
+          "layout_sha256": "96416561b29ff5f9b6fc61730bab23595b07df871e65574894cf88061f0576e8",
+          "preview_sha256": "6abf9c39b26b3d8166e3de643206984c17f8fb7b0a904f31f6b688321f5dd349",
+          "ink_pixels": 9540,
+          "rotation": 0,
+          "points": [
+            595.0,
+            841.0
+          ],
+          "lines": 0,
+          "words": 0,
+          "no_text": true
+        }
+      ],
+      "unverified": [
+        "full_resolution",
+        "ocr",
+        "vector_paths"
+      ],
+      "embedded_files": 0
+    },
+    {
+      "code": "EST-XLS-SSR-002",
+      "sha256": "d0172483d4e832a17e0f1339ac42ba222d868e756ac245c49c910b6ce152b8d7",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "f6f32c887c3ea3d9499752c97f276443c4642d9551247b73a98769fc1e6d6bfe"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "3addbc291d9cf3d44b8038bc0dbafb128bfb0a197ac357a1b2b2f9403555d275"
+        },
+        {
+          "address": "workbook",
+          "bytes": 31933,
+          "sha256": "a79254200fbc476a5fd7f427191ccc93e02a47c8d226163a7731089f786f6da4",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 13044,
+          "sha256": "1b560bd2b30730f621f7e8cae777e08eccd54ee5811e2f53f55fda10c6299dc4",
+          "offset": 18045,
+          "visibility": "visible",
+          "cells": 61,
+          "formulas": 8,
+          "merges": 13,
+          "rows": 17,
+          "first_row": 2,
+          "last_row": 23
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 422,
+          "sha256": "b18e7a84d8c4c45cb8de4212068e30eec81998a5dacf310c8aeb227049c2bc24",
+          "offset": 31089,
+          "visibility": "visible",
+          "cells": 0,
+          "formulas": 0,
+          "merges": 0,
+          "rows": 0,
+          "first_row": null,
+          "last_row": null
+        },
+        {
+          "address": "sheet:3",
+          "bytes": 422,
+          "sha256": "986b2a43bdb0900810d31c9a9dfda27e83e12425da5de0b2ccbc0a996a293198",
+          "offset": 31511,
+          "visibility": "visible",
+          "cells": 0,
+          "formulas": 0,
+          "merges": 0,
+          "rows": 0,
+          "first_row": null,
+          "last_row": null
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-SSR-001",
+      "sha256": "2e37b1b946c7fd732799d461c8366d5d234ec578f66cbac022183cbe3093cd42",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1582,
+          "sha256": "1b08495b9ef3a0b6dd0fb4e1d096a5ab399cbd134c8e0b129758391c6287372d",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 831,
+          "sha256": "371ca5b9d79477a00c2a6f29d90f2c1ee9f14f96a2f931ca6a5943cffa08d7a9",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 714,
+          "sha256": "000412303320f20b4fcc7d9f069ec0c25f7008977a599eeae936682b3ef25473",
+          "member": 4
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 5179,
+          "sha256": "4f7c2da94c67aab56af0e01742bdb3ea2c05ff88d918808fb1de7bc10d9e2906",
+          "member": 5,
+          "strings": 49
+        },
+        {
+          "address": "member:6",
+          "bytes": 562,
+          "sha256": "ce7d45e65169400a7620e3a35e87c7cbec91abfcbc2813b0a10b43af039cc726",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "member:7",
+          "bytes": 464,
+          "sha256": "046f319d2b01bf9529da901ae33cb1cf8c7c7d06395167875fa0c4add6bf34c3",
+          "member": 7,
+          "external_refs": 0
+        },
+        {
+          "address": "member:8",
+          "bytes": 8390,
+          "sha256": "ad0be53698aa59d045f60a1c75e58fdb9e40304ae7182bba87d12e63ba91acb2",
+          "member": 8
+        },
+        {
+          "address": "styles",
+          "bytes": 16764,
+          "sha256": "519835fc659bb1130e87838bd201e1b10407e09b5e5f9f00916224f63a28f00f",
+          "member": 9,
+          "formats": 60
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 17498,
+          "sha256": "b57358e774ef4bc00002ccd55228405c79e49060d4dc08e4db5b7d0cc0b11a00",
+          "member": 10,
+          "visibility": "visible",
+          "cells": 436,
+          "formulas": 1,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 60,
+          "blank": 345,
+          "first": "A1",
+          "last": "H50",
+          "rows": 50,
+          "merges": 31,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 3455,
+          "sha256": "afd351a56145073ba51ba5cb2e0c629d532372f0f0f9aa6e956951830a477085",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 62119,
+          "sha256": "301b71010f413aacaec22cc03b9b5986308a1f5a726e37d64bed9d2bd86766fc",
+          "member": 12,
+          "binary_object": true
+        },
+        {
+          "address": "member:13",
+          "bytes": 92871,
+          "sha256": "2471bcd42bc038c9001348e6a597ba33372aa09999467cd73b9aa01d10d94a4c",
+          "member": 13,
+          "binary_object": true
+        },
+        {
+          "address": "member:14",
+          "bytes": 107069,
+          "sha256": "47e5b0d94ed396efaee87713b5ca18266b16fa7369c44eaa2dc3bcf56dddddea",
+          "member": 14,
+          "binary_object": true
+        },
+        {
+          "address": "member:15",
+          "bytes": 678,
+          "sha256": "b3a2b2722b7cfcccc7c1123ac4ba3c645caafc3969c47b21b63ec19005cbd64e",
+          "member": 15
+        },
+        {
+          "address": "member:16",
+          "bytes": 170,
+          "sha256": "6db5d37448b9cc4e43c295faca8f2bce0f07c782613cd741df7c7928262f1895",
+          "member": 16
+        },
+        {
+          "address": "member:17",
+          "bytes": 3408,
+          "sha256": "848a4dd498ed282d6ab24d1b3c12a19167e630a2dfc74a00b3bd472e8c233479",
+          "member": 17
+        },
+        {
+          "address": "member:18",
+          "bytes": 1054,
+          "sha256": "7a93a2cb772837a1b0e7c7a0a8f7f5b6cd09949fd13179278f7826c45ea3df65",
+          "member": 18
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-VOR-002",
+      "sha256": "adb68d49139604cd7e8af777c9960e28a738009428e71a5d0d14a112684400ed",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1548,
+          "sha256": "560559e61e094050cefaf5d76ce32185fcfa607536d5b2fba2a2bfec86fb0d5d",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 972,
+          "sha256": "cdfadfc3644446f546a1e23248eaa72a0f11d256d49678b775947450308e2c0f",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 1827,
+          "sha256": "943944b4955cda86f9f1143eb5b21d506f096ad34ba93dfb0d7cac3884b25fdf",
+          "member": 4
+        },
+        {
+          "address": "styles",
+          "bytes": 16405,
+          "sha256": "b95e2659825c7e19818cdcf2caf38b9d03e6c972a57ac078a00bdcb28132dd82",
+          "member": 5,
+          "formats": 58
+        },
+        {
+          "address": "member:6",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 4181,
+          "sha256": "03d8ed7458e47d39ed2c549f8b2266509d650c6759cdd32d26b2d8e34afd3c58",
+          "member": 7,
+          "visibility": "hidden",
+          "cells": 73,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 9,
+          "blank": 58,
+          "first": "A1",
+          "last": "F11",
+          "rows": 11,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "member:8",
+          "bytes": 7190,
+          "sha256": "597c99a65c9846ce20c1ac476a45766f08bd84958058eb00846e57693bb5fe98",
+          "member": 8
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 16612,
+          "sha256": "476d96f0a4388e7c57fe58f1c0fff6fe7ae281fda5d72460bdf343e9342d0813",
+          "member": 9,
+          "visibility": "visible",
+          "cells": 307,
+          "formulas": 18,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 178,
+          "blank": 106,
+          "first": "A1",
+          "last": "E63",
+          "rows": 63,
+          "merges": 8,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 8586,
+          "sha256": "6fb099a9c37c639eba78aa07e6c4f8ad5b97ff21dbdb0cfc0110ad92923c9833",
+          "member": 10,
+          "strings": 128
+        },
+        {
+          "address": "member:11",
+          "bytes": 1359,
+          "sha256": "88fd850d46c7369d8d71c8804db413a9e56ecd73e6945465bd018b58a41f85b0",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 476,
+          "sha256": "9970ee188b7796ed39906a1301fc6fa403482106f2977b412599f23613708b26",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 4821,
+          "sha256": "2cb46ffb851ad453ecc193e8a663eacbcba9a0101a01c773857f601bbe61e8e4",
+          "member": 13
+        },
+        {
+          "address": "member:14",
+          "bytes": 635,
+          "sha256": "c8a24b5b33e3becb8bd6c284577b95d502a6f81eba1958981436371497556d40",
+          "member": 14
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLS-VOR-001",
+      "sha256": "0ee24527809667be9b712f191108563f27449855fc91bc75422663bbe9580c06",
+      "declared": "xls",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "6f0f6146fc1a36c528940fba48f58a7fa419f5defb8dd5071df8c81212c87a9d"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "96137d48722d2806cd598317e7aa3c1b3d9d4edcca03021db5bfe4cf07f501f1"
+        },
+        {
+          "address": "workbook",
+          "bytes": 57131,
+          "sha256": "fc10961c4154f91a872d17d4e6725dee6415e226b4582e0a54e0c6d26fde1992",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 37604,
+          "sha256": "20ad73905e3d1801e6a60a6480d2ba5836eba94326fcf3b6fa3eb50c7b1cd469",
+          "offset": 19527,
+          "visibility": "visible",
+          "cells": 223,
+          "formulas": 26,
+          "merges": 16,
+          "rows": 40,
+          "first_row": 1,
+          "last_row": 41
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-SSR-002",
+      "sha256": "af29d776af9b65a5b9e786d48df878a00961d95874e74b7a524bb19d14939cfb",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1284,
+          "sha256": "3cac03a6b44a4ceba3b876808a07b551bb95018ef3db07c555d0545c9ae5e3f8",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 1812,
+          "sha256": "02a5404ebf98e74a637981b3122b5e53b5f5eb683d2598698526827fff358fed",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 698,
+          "sha256": "353383fbe90f202be596bdf0a86439c704d7024f4f8c19ebc9d06b42a341dba1",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 23716,
+          "sha256": "e43d5c9e7d8eb604212f9aadec50b647ec817ad34e7d1f02079209aae4d7b2df",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 635,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 88,
+          "blank": 489,
+          "first": "H1",
+          "last": "U62",
+          "rows": 62,
+          "merges": 50,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 10
+        },
+        {
+          "address": "member:6",
+          "bytes": 8441,
+          "sha256": "3598d57dfe24bae9036ba156d22b81a357af3c716ba82b40ee30cbd54550f143",
+          "member": 6
+        },
+        {
+          "address": "styles",
+          "bytes": 16746,
+          "sha256": "d4c6a7cccf9743945201c391f24f26b782d84a1e27addda776aac305241c449f",
+          "member": 7,
+          "formats": 63
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 6568,
+          "sha256": "520c5337d0c920154546a04773aabb4e0b8ff33ceb6401c87e7ee7def14a61db",
+          "member": 8,
+          "strings": 65
+        },
+        {
+          "address": "member:9",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 9,
+          "external_refs": 0
+        },
+        {
+          "address": "member:10",
+          "bytes": 2836,
+          "sha256": "e2631459de474da1910b16b9bc8faff58adfe3cc22748ec106cd7f705d3d9a6f",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 694,
+          "sha256": "366c7b646003c3ede34d72718fdcaaf27281761d0b61b86491802d7f202899ad",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 1054,
+          "sha256": "06ba3870c777f218837e0013a715b411290b68ce02c027521b9a785f5ec703cc",
+          "member": 12
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-VOR-003",
+      "sha256": "f1503edc7964fecee7590bd306485d1536b86123a282df9849ca945210beb47f",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 1412,
+          "sha256": "7eb45e027df80c370f1c029a2346c90924122ee59ffa583b06b3bd211bb04bc0",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 588,
+          "sha256": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 831,
+          "sha256": "371ca5b9d79477a00c2a6f29d90f2c1ee9f14f96a2f931ca6a5943cffa08d7a9",
+          "member": 3,
+          "external_refs": 0
+        },
+        {
+          "address": "member:4",
+          "bytes": 1246,
+          "sha256": "a2f436123cc732033bc308a7d293a13ed57cbe03559527aa257aa575b37b14c4",
+          "member": 4
+        },
+        {
+          "address": "shared_strings",
+          "bytes": 4981,
+          "sha256": "2d76190538bd77b28eb59e302fed7eedcb42d6902986e215335faf52e1742584",
+          "member": 5,
+          "strings": 40
+        },
+        {
+          "address": "member:6",
+          "bytes": 322,
+          "sha256": "65cefb6727e21f882eb83bb6c10370afa59aafda7f007f531df0c30026dc4684",
+          "member": 6,
+          "external_refs": 0
+        },
+        {
+          "address": "member:7",
+          "bytes": 6847,
+          "sha256": "868bbfaabb40a5ba3c37c759423c9cb78442b0c304f01c6527ee4f257f1b1c2c",
+          "member": 7
+        },
+        {
+          "address": "styles",
+          "bytes": 14807,
+          "sha256": "ba68956ee1a5a4ba4fe8dd61626f253c015ed3302ba5d328dd30cef79e3ebe08",
+          "member": 8,
+          "formats": 41
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 12465,
+          "sha256": "64b2652faeb43c22bc215dc9ac2e69c693cd211d21ef1e89191c4149c3bf0e88",
+          "member": 9,
+          "visibility": "visible",
+          "cells": 239,
+          "formulas": 17,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 83,
+          "blank": 117,
+          "first": "A2",
+          "last": "B41",
+          "rows": 35,
+          "merges": 13,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 6
+        },
+        {
+          "address": "member:10",
+          "bytes": 666,
+          "sha256": "96e097f0f68abeb19f68ecbabb9b908b6ae24c7e4df5dffd65d38848e77be174",
+          "member": 10
+        },
+        {
+          "address": "member:11",
+          "bytes": 457,
+          "sha256": "b6876f36b0b1ca5a678661956581f67966414870e0890745648cf2d0d1ef5fe4",
+          "member": 11
+        },
+        {
+          "address": "member:12",
+          "bytes": 1040,
+          "sha256": "004b25c031d78722caef58958c198d8a89b3c6665a0fcf12fa61a57cd22362a1",
+          "member": 12
+        },
+        {
+          "address": "member:13",
+          "bytes": 1058,
+          "sha256": "45ad4482c27a6d7fbd2b19bba0387fd1dc96297b58cadb2e806c30bcd6489cb3",
+          "member": 13
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-RTF-SSR-001",
+      "sha256": "ce99e4b4f92a9956068c0251c0a14527e8a16f80c3a3559c4c96da131b4abbca",
+      "declared": "rtf",
+      "format": "rtf",
+      "parts": [
+        {
+          "address": "rtf:1",
+          "bytes": 153251,
+          "sha256": "ce99e4b4f92a9956068c0251c0a14527e8a16f80c3a3559c4c96da131b4abbca",
+          "paragraphs": 109,
+          "sections": 0,
+          "rows": 32,
+          "cells": 159,
+          "pictures": 0,
+          "objects": 0,
+          "fields": 0
+        }
+      ],
+      "unverified": [
+        "layout",
+        "pagination"
+      ]
+    },
+    {
+      "code": "EST-DOC-LSR-001",
+      "sha256": "08b4dc56eed6bc5805023f9e5eeeda1e360795cba80a8901591824b8c286a01b",
+      "declared": "doc",
+      "format": "xls",
+      "parts": [
+        {
+          "address": "stream:1",
+          "bytes": 4096,
+          "sha256": "708d3a68b177cf35db2b3abccb9cc13f3d461cdf00f4202ba735c3e7e0068a8e"
+        },
+        {
+          "address": "stream:2",
+          "bytes": 4096,
+          "sha256": "cb1adc27215ab065e4e18d570a56e399313778b0a50b7893fd3ecfd05c1014e6"
+        },
+        {
+          "address": "workbook",
+          "bytes": 325490,
+          "sha256": "193431c4c4a1a6682f98794c4bd4a524dff638ec5e6575c7e942eae763b80625",
+          "stream": 3
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 242616,
+          "sha256": "2d7ee297ec06a38aff7429ad1e35f20e34b584ce134439ae980ad782ff4c8d01",
+          "offset": 82874,
+          "visibility": "visible",
+          "cells": 1685,
+          "formulas": 5,
+          "merges": 152,
+          "rows": 301,
+          "first_row": 1,
+          "last_row": 311
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-GSFX-LSR-002",
+      "sha256": "7213e0f626dea4b2194a7e16af52f3bfa9273cdb2488820aefa3e0dbc67da307",
+      "declared": "gsfx",
+      "format": "gsfx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 320,
+          "sha256": "60471410550df04a8fbfbd1423e5dc4051e0b23d47950054865ff021d55a4845",
+          "member": 1
+        },
+        {
+          "address": "data",
+          "bytes": 963749,
+          "sha256": "3c94f1a12e3d82e85e95dd7f19c5a055acd89206774151873275e3b93de41f22",
+          "member": 2,
+          "chapters": 11,
+          "positions": 400,
+          "resources": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 36,
+          "sha256": "d421bddc3137463e1bb6d333ebce53822a8c2759d5a5db7f128885bae19d9b14",
+          "member": 3
+        }
+      ],
+      "unverified": [
+        "business_fields",
+        "attachment_content"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-005",
+      "sha256": "ad336311729e16ed178a06ee5692571917749a1016790cb7094add23f14c6c95",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 557,
+          "sha256": "68df920c7a1ce7d882e2fbc6decf71b4c5fbae01312d76a426368d142835f7ad",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 299,
+          "sha256": "f6f1cc18ab3f85978d44ef57dc06189087aab12a1f7d451071113947900a61ea",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 296,
+          "sha256": "62e4000e34e65f9a8d5f6af30f676a870db552afd3bd0b9e300175b6edd2c235",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 3425,
+          "sha256": "c92f9df7a5fbe7e18782e758ce1a436581ef6c165ccb386f3e1883cc95321e29",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 72,
+          "formulas": 11,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "L9",
+          "rows": 9,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-VOR-004",
+      "sha256": "4b58425bbfb2524106a924a5aae8a2aff8cfefb37e0081ca972c270f770c15f9",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 693,
+          "sha256": "df29112a78cd07d85d12c1cbc13e13ee657afe25fa9d80abe544897898dc9e4f",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 372,
+          "sha256": "6abbb158098061782517f139b7c13ecc5b525b9f74c5249874562031a25bdbe6",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 437,
+          "sha256": "5e3997f4949185abd307fbdaa827acf7878b69c56761a7fab6853cd00ea13506",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 12578,
+          "sha256": "d59cedac0966773641b7ec7852abedd84d8b0d75d552da021f2003115ae2e410",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 211,
+          "formulas": 41,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "E43",
+          "rows": 43,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 3952,
+          "sha256": "4f4cfb7f0be2dbf8f6b4b84b3cf4af581b59371835e17ead8922acc410119f37",
+          "member": 6,
+          "visibility": "veryHidden",
+          "cells": 126,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "C42",
+          "rows": 42,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-006",
+      "sha256": "baeec7adab30db8dc319e00458db23b0210a0694056dd1d57d50dd6f3440b1de",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 557,
+          "sha256": "68df920c7a1ce7d882e2fbc6decf71b4c5fbae01312d76a426368d142835f7ad",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 307,
+          "sha256": "e3a0bbdf1db563969de9e0ab8a596ecf7fa559d26115c835746cdddd7fc8fda7",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 296,
+          "sha256": "62e4000e34e65f9a8d5f6af30f676a870db552afd3bd0b9e300175b6edd2c235",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 2068,
+          "sha256": "61d1c7611eb381128fff16b499b8c582def301b3e33cce4936136f444c30015d",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 38,
+          "formulas": 1,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "F10",
+          "rows": 10,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS2-004",
+      "sha256": "2453f40b66b2cee861812e659c4a9a70729ad36e4c84f78ae19b19cbcee33210",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 693,
+          "sha256": "df29112a78cd07d85d12c1cbc13e13ee657afe25fa9d80abe544897898dc9e4f",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 371,
+          "sha256": "3c21505ecdf85ee943f60550dc9f6c4663a2e1616634d40db21d10b66bcc5fe5",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 437,
+          "sha256": "5e3997f4949185abd307fbdaa827acf7878b69c56761a7fab6853cd00ea13506",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 1637,
+          "sha256": "14a66616aea1170f040e7207fa3aff07e8f7487b7d2fbf3e6fc3d821205310a6",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 28,
+          "formulas": 3,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "H6",
+          "rows": 6,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        },
+        {
+          "address": "sheet:2",
+          "bytes": 1123,
+          "sha256": "e09c6a2a9615c56011f0f0827262afc8840e2332fdb02c444bab80c165ba7155",
+          "member": 6,
+          "visibility": "visible",
+          "cells": 17,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "G4",
+          "rows": 4,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS3-001",
+      "sha256": "4036e6580e6d2720af70a4604f3e93e99c5c6171fad275747e2f8754e7a82697",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 557,
+          "sha256": "68df920c7a1ce7d882e2fbc6decf71b4c5fbae01312d76a426368d142835f7ad",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 299,
+          "sha256": "1c3255d99b05219a2a1b1182485fe089b0e18c5bbb95a6d6cdda642e1f948973",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 296,
+          "sha256": "62e4000e34e65f9a8d5f6af30f676a870db552afd3bd0b9e300175b6edd2c235",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 1357,
+          "sha256": "6ca1d78c22d0be5b6eb659a8d13f58f1b5f3d43904239387cacc3bd12afc3f63",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 21,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "E6",
+          "rows": 6,
+          "merges": 1,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-DOCX-COM-001",
+      "sha256": "1859dfc70d1d9ee135edb0d27eaae507b2176aef516149f39027546fa5d6d5b2",
+      "declared": "docx",
+      "format": "docx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 429,
+          "sha256": "f74571be43c4a670a93b49a64f27bab9e9e2341238a1e0b5b654daceb3023b12",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 297,
+          "sha256": "d8b0bad955075e5c5a427fe596520be989739fbcaddd9d837b319ea620740fde",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "document",
+          "bytes": 2322,
+          "sha256": "0f53ef11f364103c8b2002b508fcdac8c3ec76e7ff9d2778871bb73b5b45acb9",
+          "member": 3,
+          "paragraphs": 29,
+          "tables": 2,
+          "rows": 4,
+          "cells": 24,
+          "sections": 0
+        }
+      ],
+      "unverified": [
+        "layout",
+        "pagination"
+      ]
+    },
+    {
+      "code": "NEG-DOCX-CONTRACT-002",
+      "sha256": "fd8be0d3e14dd9c6a577b5cf40270c44626261f0243b0e3833b7191662d4613f",
+      "declared": "docx",
+      "format": "docx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 429,
+          "sha256": "f74571be43c4a670a93b49a64f27bab9e9e2341238a1e0b5b654daceb3023b12",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 297,
+          "sha256": "d8b0bad955075e5c5a427fe596520be989739fbcaddd9d837b319ea620740fde",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "document",
+          "bytes": 1736,
+          "sha256": "5f0d05aed3911078159c6446a06d811ec55eb4355d6895a3d92b31443f115daa",
+          "member": 3,
+          "paragraphs": 20,
+          "tables": 1,
+          "rows": 3,
+          "cells": 18,
+          "sections": 0
+        }
+      ],
+      "unverified": [
+        "layout",
+        "pagination"
+      ]
+    },
+    {
+      "code": "NEG-XLSX-SPEC-001",
+      "sha256": "364f179f747c9aa552bb5c3463209fdae722403a14f0edf691e2f21e4ae60f97",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 557,
+          "sha256": "68df920c7a1ce7d882e2fbc6decf71b4c5fbae01312d76a426368d142835f7ad",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 313,
+          "sha256": "6dca1daf3ba567fd9fc178b154b2d4029fcacca888b1aa4e6ce90bbe35839c00",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 296,
+          "sha256": "62e4000e34e65f9a8d5f6af30f676a870db552afd3bd0b9e300175b6edd2c235",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 1631,
+          "sha256": "a1f8abe0202f157693ea226615e623e5aa0928d0169d1708bd31dc1f80df7905",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 25,
+          "formulas": 1,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A1",
+          "last": "D7",
+          "rows": 7,
+          "merges": 0,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 0
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-007",
+      "sha256": "6f66ae8c7774ac886339cbb9d3dcd1c30b87aa1a75925566f139812e66290fa2",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 557,
+          "sha256": "68df920c7a1ce7d882e2fbc6decf71b4c5fbae01312d76a426368d142835f7ad",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 320,
+          "sha256": "98d6b5f9511724c3f8ac7ae331235b96fa08948de6f5f93a06a4f58d197d5019",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 296,
+          "sha256": "62e4000e34e65f9a8d5f6af30f676a870db552afd3bd0b9e300175b6edd2c235",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 10346,
+          "sha256": "fa1e38baa4fabb4495f91e6600ffd4fce17efcd8ae3d7dd7634ea74d2d432c67",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 139,
+          "formulas": 0,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A30",
+          "last": "V1662",
+          "rows": 45,
+          "merges": 38,
+          "hidden_rows": 16,
+          "hidden_column_ranges": 1
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    },
+    {
+      "code": "EST-XLSX-COM-002",
+      "sha256": "04739719209027c94e19dc4818e66ee730ed4bc87a31fae30c7fc5397d9a26aa",
+      "declared": "xlsx",
+      "format": "xlsx",
+      "parts": [
+        {
+          "address": "member:1",
+          "bytes": 557,
+          "sha256": "68df920c7a1ce7d882e2fbc6decf71b4c5fbae01312d76a426368d142835f7ad",
+          "member": 1
+        },
+        {
+          "address": "member:2",
+          "bytes": 295,
+          "sha256": "f2f3948a1b6f661f2a5169a86b7029166acd4b79d7abfd37fa2b646fe302bfd6",
+          "member": 2,
+          "external_refs": 0
+        },
+        {
+          "address": "member:3",
+          "bytes": 293,
+          "sha256": "bfa6261ff9b02c93e1bd9856529c17310b6f0360b2f7dfc3055fe0551586c893",
+          "member": 3
+        },
+        {
+          "address": "member:4",
+          "bytes": 296,
+          "sha256": "62e4000e34e65f9a8d5f6af30f676a870db552afd3bd0b9e300175b6edd2c235",
+          "member": 4,
+          "external_refs": 0
+        },
+        {
+          "address": "sheet:1",
+          "bytes": 68408,
+          "sha256": "360ff2c446c361a3a4a1f8161d8d222365068547d96bcbaeac2fc04efd118569",
+          "member": 5,
+          "visibility": "visible",
+          "cells": 1193,
+          "formulas": 8,
+          "uncached": 0,
+          "errors": 0,
+          "shared_refs": 0,
+          "blank": 0,
+          "first": "A4",
+          "last": "AF197",
+          "rows": 190,
+          "merges": 193,
+          "hidden_rows": 0,
+          "hidden_column_ranges": 1
+        }
+      ],
+      "unverified": [
+        "formula_execution",
+        "rendering"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=16004, est_id=458): Скан-PDF 13 стр. ремонта входной группы (Белгород), 4 сводные поз., итог 2 176 137.26 ₽.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

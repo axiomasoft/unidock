@@ -1,0 +1,22 @@
+{
+  "id":"EST-XLSX-LSR-005","family":"SYN-BIM-DOT","coverage":"complete",
+  "parts":[{"name":"БИМ","address":"sheet:1","merged":[],"visibility":"visible","rows":{
+    "1":["Локальный сметный расчет. Базисно-индексный метод"],
+    "2":["№ п/п","Обоснование","Наименование работ и затрат","Ед. изм.","Кол-во на ед.","Коэфф.","Кол-во всего","Баз. цена на ед.","Коэффициенты","Всего в баз. ценах","Индексы","Всего в текущем уровне цен"],
+    "3":[1,2,3,4,5,6,7,8,9,10,11,12],
+    "4":["7.","ФЕР01-01-001","Подготовка основания","м²",null,null,5,100,null,{"formula":"G4*H4","cache":500},3,{"formula":"J4*K4","cache":1500}],
+    "5":["7.1.","04.1.02.05","Щебень","т",null,null,2,50,null,{"formula":"G5*H5","cache":100},3,{"formula":"J5*K5","cache":300}],
+    "6":["7.2","91.01.01","Каток","маш.-ч",null,null,4,100,null,{"formula":"G6*H6","cache":400},3,{"formula":"J6*K6","cache":1200}],
+    "7":["8","ФЕР01-02-001","Обратная засыпка","м³",null,null,3,30,null,{"formula":"G7*H7","cache":90},2,{"formula":"J7*K7","cache":180}],
+    "8":["8.1.","01.1.01","Песок","м³",null,null,6,15,null,{"formula":"G8*H8","cache":90},2,{"formula":"J8*K8","cache":180}],
+    "9":[null,null,"Итого по смете",null,null,null,null,null,null,null,null,{"formula":"L4+L7","cache":1680}]
+  }}],
+  "links":[
+    ["sheet:1!J4","sheet:1!G4"],["sheet:1!J4","sheet:1!H4"],["sheet:1!L4","sheet:1!J4"],["sheet:1!L4","sheet:1!K4"],
+    ["sheet:1!J5","sheet:1!G5"],["sheet:1!J5","sheet:1!H5"],["sheet:1!L5","sheet:1!J5"],["sheet:1!L5","sheet:1!K5"],
+    ["sheet:1!J6","sheet:1!G6"],["sheet:1!J6","sheet:1!H6"],["sheet:1!L6","sheet:1!J6"],["sheet:1!L6","sheet:1!K6"],
+    ["sheet:1!J7","sheet:1!G7"],["sheet:1!J7","sheet:1!H7"],["sheet:1!L7","sheet:1!J7"],["sheet:1!L7","sheet:1!K7"],
+    ["sheet:1!J8","sheet:1!G8"],["sheet:1!J8","sheet:1!H8"],["sheet:1!L8","sheet:1!J8"],["sheet:1!L8","sheet:1!K8"],
+    ["sheet:1!L9","sheet:1!L4"],["sheet:1!L9","sheet:1!L7"]
+  ]
+}

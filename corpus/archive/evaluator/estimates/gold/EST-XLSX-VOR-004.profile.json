@@ -1,0 +1,51 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-VOR-004",
+    "estimates": [
+        {
+            "sheet": "ВОР",
+            "header_rows": [
+                2,
+                2
+            ],
+            "data_row_start": 3,
+            "data_row_end": 43,
+            "columns": {
+                "source_position_number": "A",
+                "name": "B",
+                "unit": "C",
+                "quantity": "D"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A2",
+                        "text": "№ п/п"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "B2",
+                        "text": "Наименование работ"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "C2",
+                        "text": "Ед. изм."
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "D2",
+                        "text": "Количество"
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A"
+            },
+            "ordinal": 1
+        }
+    ]
+}

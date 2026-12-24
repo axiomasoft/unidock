@@ -1,0 +1,93 @@
+name: fasynthes
+x-safe: &safe
+  network_mode: none
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 48
+  mem_limit: 512m
+  cpus: 2
+  stop_grace_period: 75s
+x-app: &app
+  <<: *safe
+  image: fasynthes/application:${FS_VERSION:-0.2.0}
+  group_add: ["999"]
+  environment: &bindings
+    FS_LOCAL: ${FS_LOCAL:-11001:33:local}
+    FS_HOST: ${FS_HOST:-11002:33:host}
+  # The intake, snapshot reader and readiness probe can overlap.
+  tmpfs: ["/scratch:size=48m,uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
+  volumes:
+    - pgipc:/pg:ro
+    - originals:/originals
+    - journal:/journal
+    - ipc:/ipc
+    - policy:/policy:ro
+    - authority:/authority:ro
+services:
+  db:
+    <<: *safe
+    restart: unless-stopped
+    image: fasynthes/database:${FS_VERSION:-0.2.0}
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    volumes:
+      - data:/var/lib/postgresql
+      - pgipc:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "fs"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+  policy:
+    <<: *safe
+    restart: unless-stopped
+    image: fasynthes/application:${FS_VERSION:-0.2.0}
+    user: "34:33"
+    command: [policy]
+    environment: *bindings
+    volumes:
+      - policy:/policy
+      - authority:/authority
+    healthcheck:
+      test: ["CMD", "/fasynthes", "policy-live"]
+      interval: 2s
+      timeout: 4s
+      retries: 10
+  init:
+    <<: *app
+    command: [init]
+    depends_on:
+      db: {condition: service_healthy}
+      policy: {condition: service_healthy}
+  app:
+    <<: *app
+    command: [serve]
+    restart: unless-stopped
+    depends_on:
+      init: {condition: service_completed_successfully}
+      policy: {condition: service_healthy}
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/fasynthes", "ready"]
+      interval: 5s
+      timeout: 8s
+      retries: 4
+  client:
+    <<: *safe
+    image: fasynthes/application:${FS_VERSION:-0.2.0}
+    profiles: [client]
+    user: "${FS_CLIENT_USER:-11001:33}"
+    group_add: ["33"]
+    environment: *bindings
+    volumes:
+      - ipc:/ipc:ro
+      - ${FS_INPUT:-./empty}:/input:ro
+volumes:
+  data:
+  pgipc:
+  originals:
+  journal:
+  ipc:
+  policy:
+  authority:

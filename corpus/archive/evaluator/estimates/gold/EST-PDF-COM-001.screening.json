@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=37289, est_id=450): Коммерческая смета ремонта а/д А-104 (PDF), 5 поз., итог 9 706 930.89 ₽, Δ=0.00.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

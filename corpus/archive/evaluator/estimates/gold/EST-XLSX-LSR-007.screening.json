@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Производная синтетика по документу пилота 29410. Сохранены только адреса и типы заполненных ячеек, объединения и видимость A30:V32 и A1621:V1662. Все значения заданы заново. Скрытые M:V повторяют шапку и подписи. Семь одинаковых итогов раздела, часть за пределами видимой области.",
+    "estimate_cardinality": "single",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": true,
+        "has_multi_row_headers": true,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "small"
+    },
+    "estimate_subtype": "lsr_rim",
+    "classification_note": null
+}

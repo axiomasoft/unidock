@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Синтетика. Равные итоги двух актов при разных работах. Второй лист меняет колонки и начинает нумерацию заново. В первом акте количество учитывает коэффициент.",
+    "estimate_cardinality": "multiple",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": false,
+        "has_multi_row_headers": true,
+        "has_multiple_estimates": true,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "small"
+    },
+    "estimate_subtype": "ks2",
+    "classification_note": null
+}

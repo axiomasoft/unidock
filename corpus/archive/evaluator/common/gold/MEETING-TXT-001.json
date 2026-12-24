@@ -1,0 +1,27 @@
+{
+  "id": "MEETING-TXT-001",
+  "family": "rejected-amendment",
+  "coverage": "complete",
+  "parts": [
+    {
+      "address": "page:1",
+      "blocks": [
+        [
+          null,
+          null,
+          "Протокол рассмотрения заявок"
+        ],
+        [
+          null,
+          null,
+          "Пункт 1. Отклонить предложение о переносе срока договора на 5 дней."
+        ],
+        [
+          null,
+          null,
+          "Пункт 2. Утвердить перечень приложений."
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1521 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "summary_estimate",
+                "reference": null,
+                "target": "renovation",
+                "address": "Костромская область, г. Галич, ул. Клары Цеткин, д.25",
+                "generator": null,
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": null,
+                "index_letter": null,
+                "form_variant": "summary_estimate_3_01",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1000
+            },
+            "estimate_number": null,
+            "currency": "RUB",
+            "base_year": null,
+            "price_level": "текущий уровень цен на III квартал 2022 года",
+            "regulatory_base": null,
+            "rows_expected": 13,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Итого по главе 2:",
+                        "value": "67562.97",
+                        "kind": "other",
+                        "chapter_number": 2,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "58568.21",
+                                "kind": "other",
+                                "chapter_number": 2,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "7213.20",
+                                "kind": "other",
+                                "chapter_number": 2,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "1781.56",
+                                "kind": "equipment",
+                                "chapter_number": 2,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 2,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого по главам 1-2:",
+                        "value": "67562.97",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "58568.21",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "7213.20",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "1781.56",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого по главе 9:",
+                        "value": "195.93",
+                        "kind": "limited",
+                        "chapter_number": 9,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 9,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 9,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "0.00",
+                                "kind": "equipment",
+                                "chapter_number": 9,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "195.93",
+                                "kind": "other",
+                                "chapter_number": 9,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого по главам 1-9:",
+                        "value": "67758.90",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "58568.21",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "7213.20",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "1781.56",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "195.93",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого по главе 10",
+                        "value": "1450.04",
+                        "kind": "limited",
+                        "chapter_number": 10,
+                        "rate": "2.140000",
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 10,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 10,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "0.00",
+                                "kind": "equipment",
+                                "chapter_number": 10,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "1450.04",
+                                "kind": "other",
+                                "chapter_number": 10,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "ИТОГО по главам 1-10",
+                        "value": "69208.94",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "58568.21",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "7213.20",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "1781.56",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "1645.97",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого по главе 12",
+                        "value": "0.00",
+                        "kind": "other",
+                        "chapter_number": 12,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 12,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 12,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "0.00",
+                                "kind": "equipment",
+                                "chapter_number": 12,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": 12,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого по главам 1-12",
+                        "value": "69208.94",
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "58568.21",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "7213.20",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "1781.56",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "1645.97",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Итого «Непредвиденные затраты»",
+                        "value": "1355.17",
+                        "kind": "contingency_reserve",
+                        "chapter_number": null,
+                        "rate": "2.000000",
+                        "children": [
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "1171.36",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "144.26",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "35.63",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "3.92",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "label": "Всего по сводному сметному расчету в текущем уровне цен на III квартал 2022 года с НДС",
+                        "value": "84676.93",
+                        "kind": "grand_total",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Итого по сводному сметному расчету с учётом «Непредвиденные затраты» в текущем уровне цен на III квартал 2022 года без НДС",
+                                "value": "70564.11",
+                                "kind": "subtotal_no_vat",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                        "value": "59739.57",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "монтажные работы",
+                                        "value": "7357.46",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "оборудование, мебель, инвентарь",
+                                        "value": "1817.19",
+                                        "kind": "equipment",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "прочие затраты",
+                                        "value": "1649.89",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "НДС 20%",
+                                "value": "14112.82",
+                                "kind": "vat",
+                                "chapter_number": null,
+                                "rate": "20.000000",
+                                "children": [
+                                    {
+                                        "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                        "value": "11947.91",
+                                        "kind": "vat",
+                                        "chapter_number": null,
+                                        "rate": "20.000000",
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "монтажные работы",
+                                        "value": "1471.49",
+                                        "kind": "vat",
+                                        "chapter_number": null,
+                                        "rate": "20.000000",
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "оборудование, мебель, инвентарь",
+                                        "value": "363.44",
+                                        "kind": "vat",
+                                        "chapter_number": null,
+                                        "rate": "20.000000",
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "прочие затраты",
+                                        "value": "329.98",
+                                        "kind": "vat",
+                                        "chapter_number": null,
+                                        "rate": "20.000000",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                                "value": "71687.48",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "монтажные работы",
+                                "value": "8828.95",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "оборудование, мебель, инвентарь",
+                                "value": "2180.63",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "прочие затраты",
+                                "value": "1979.87",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            "calc_method": null,
+            "labor_hours_workers": null,
+            "labor_hours_machinists": null,
+            "document_number": null,
+            "document_date": "2022-12-28",
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "section_header",
+                    "name": "ГЛАВА 2. ОСНОВНЫЕ ОБЪЕКТЫ СТРОИТЕЛЬСТВА",
+                    "section_title": "ГЛАВА 2. ОСНОВНЫЕ ОБЪЕКТЫ СТРОИТЕЛЬСТВА",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "Капитальный ремонт детского сада",
+                    "section_title": "ГЛАВА 2. ОСНОВНЫЕ ОБЪЕКТЫ СТРОИТЕЛЬСТВА",
+                    "code": "02-01",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "67562.97",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "58568.21",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "7213.20",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1781.56",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "item",
+                    "name": "Итого по главам 1-2:",
+                    "section_title": "ГЛАВА 2. ОСНОВНЫЕ ОБЪЕКТЫ СТРОИТЕЛЬСТВА",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "67562.97",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "4",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "58568.21",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "7213.20",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1781.56",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "0.00",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "section_header",
+                    "name": "ГЛАВА 9. ПРОЧИЕ РАБОТЫ И ЗАТРАТЫ",
+                    "section_title": "ГЛАВА 9. ПРОЧИЕ РАБОТЫ И ЗАТРАТЫ",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "item",
+                    "name": "Захоронение строительного мусора",
+                    "section_title": "ГЛАВА 9. ПРОЧИЕ РАБОТЫ И ЗАТРАТЫ",
+                    "code": "Постановление Департамента государственного регулирования цен и тарифов Костромской области от 17.12.2021 № 21/430",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "195.93",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "6",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "195.93",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 6,
+                    "row_type": "item",
+                    "name": "Итого по главам 1-9:",
+                    "section_title": "ГЛАВА 9. ПРОЧИЕ РАБОТЫ И ЗАТРАТЫ",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "67758.90",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "8",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "195.93",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "58568.21",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "7213.20",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1781.56",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 7,
+                    "row_type": "section_header",
+                    "name": "ГЛАВА 10. СОДЕРЖАНИЕ СЛУЖБЫ ЗАКАЗЧИКА. СТРОИТЕЛЬНЫЙ КОНТРОЛЬ",
+                    "section_title": "ГЛАВА 10. СОДЕРЖАНИЕ СЛУЖБЫ ЗАКАЗЧИКА. СТРОИТЕЛЬНЫЙ КОНТРОЛЬ",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 8,
+                    "row_type": "item",
+                    "name": "Строительный контроль 2,14%",
+                    "section_title": "ГЛАВА 10. СОДЕРЖАНИЕ СЛУЖБЫ ЗАКАЗЧИКА. СТРОИТЕЛЬНЫЙ КОНТРОЛЬ",
+                    "code": "Постановление правительства РФ от 21.06.2010г. №468",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "1450.04",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "10",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1450.04",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "2.14",
+                                "kind": "price",
+                                "code": null,
+                                "value": "2.14",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 9,
+                    "row_type": "item",
+                    "name": "ИТОГО по главам 1-10",
+                    "section_title": "ГЛАВА 10. СОДЕРЖАНИЕ СЛУЖБЫ ЗАКАЗЧИКА. СТРОИТЕЛЬНЫЙ КОНТРОЛЬ",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "69208.94",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "12",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "58568.21",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "7213.20",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1781.56",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1645.97",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 10,
+                    "row_type": "section_header",
+                    "name": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "section_title": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 11,
+                    "row_type": "item",
+                    "name": "Проверка достоверности определения сметной стоимости капитального ремонта",
+                    "section_title": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": "Договор от 24.10.2022 г. № 22Д-0218",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "0.00",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "14",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "0.00",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 12,
+                    "row_type": "item",
+                    "name": "Выполнение работ по разработке сметной документации",
+                    "section_title": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": "Договор №17-п/22",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "0.00",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "15",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "0.00",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 13,
+                    "row_type": "item",
+                    "name": "Итого по главам 1-12",
+                    "section_title": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "69208.94",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "17",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "58568.21",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "7213.20",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1781.56",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1645.97",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 14,
+                    "row_type": "item",
+                    "name": "Непредвиденные затраты для объектов капитального строительства непроизводственного назначения - 2%",
+                    "section_title": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": "Методика утв. Приказом № 421/пр от 04.08.2020 г п. 179",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "1355.17",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "18",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "3.92",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1171.36",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "144.26",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "35.63",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "2",
+                                "kind": "price",
+                                "code": null,
+                                "value": "2",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 15,
+                    "row_type": "item",
+                    "name": "Итого по сводному сметному расчету с учётом «Непредвиденные затраты» в текущем уровне цен на III квартал 2022 года без НДС",
+                    "section_title": "Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "70564.11",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "20",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "59739.57",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "7357.46",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1817.19",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1649.89",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 16,
+                    "row_type": "section_header",
+                    "name": "Налоги и обязательные платежи",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 17,
+                    "row_type": "item",
+                    "name": "НДС 20%",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": "№ 303-ФЗ от 03.08.2018",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "14112.82",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "21",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "11947.91",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1471.49",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "363.44",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "329.98",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "20",
+                                "kind": "price",
+                                "code": null,
+                                "value": "20",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 18,
+                    "row_type": "item",
+                    "name": "Всего по сводному сметному расчету в текущем уровне цен на III квартал 2022 года с НДС",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "84676.93",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "23",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "строительные (ремонтно-строительные, ремонтно-реставрационные) работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "71687.48",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "монтажные работы",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "8828.95",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "equipment",
+                            "name": "оборудование, мебель, инвентарь",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "2180.63",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        },
+                        {
+                            "resource_type": "other",
+                            "name": "прочие затраты",
+                            "code": null,
+                            "unit": null,
+                            "quantity": null,
+                            "price_base": null,
+                            "price_curr": "1979.87",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

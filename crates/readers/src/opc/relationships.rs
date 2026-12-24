@@ -1,0 +1,219 @@
+use crate::{archive::Package, markup::*};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn field<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
+    a[k].as_str().context("ambiguous")
+}
+
+fn relationships(data: &[u8]) -> Result<BTreeMap<String, (String, String)>> {
+    let mut rels = BTreeMap::new();
+    scan(
+        data,
+        "http://schemas.openxmlformats.org/package/2006/relationships",
+        "Relationships",
+        |t, _| {
+            if let Token::Start("Relationship", a) = t {
+                let path = field(&a, "Target")?;
+                let ty = field(&a, "Type")?;
+                let kind = ty
+                    .strip_prefix(
+                        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
+                    )
+                    .unwrap_or(ty);
+                ensure!(
+                    a["TargetMode"].as_str().is_none_or(|m| m == "Internal")
+                        && !path.contains([':', '%', '\\'])
+                        && !path.split('/').any(|p| matches!(p, "." | "..")),
+                    "ambiguous"
+                );
+                ensure!(
+                    rels.insert(
+                        field(&a, "Id")?.to_owned(),
+                        (kind.to_owned(), path.to_owned())
+                    )
+                    .is_none(),
+                    "ambiguous"
+                );
+            }
+            Ok(())
+        },
+    )?;
+    Ok(rels)
+}
+pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
+    ensure!(
+        pkg.files.contains_key("[Content_Types].xml"),
+        "requires_expansion"
+    );
+    let mut types = BTreeMap::new();
+    scan(
+        pkg.get("[Content_Types].xml")?,
+        "http://schemas.openxmlformats.org/package/2006/content-types",
+        "Types",
+        |t, _| {
+            if let Token::Start("Override", a) = t {
+                ensure!(
+                    types
+                        .insert(
+                            field(&a, "PartName")?.to_owned(),
+                            field(&a, "ContentType")?.to_owned()
+                        )
+                        .is_none(),
+                    "ambiguous"
+                );
+            }
+            Ok(())
+        },
+    )?;
+    let rels = relationships(pkg.get("_rels/.rels")?)?;
+    let mut paths = rels
+        .values()
+        .filter(|(k, _)| k == "officeDocument")
+        .map(|(_, v)| v.trim_start_matches('/'));
+    let path = paths.next().context("ambiguous")?;
+    ensure!(paths.next().is_none(), "ambiguous");
+    pkg.get(path)?;
+    let ty = types.get(&format!("/{path}")).context("ambiguous")?;
+    let fmt = match (path, ty.as_str()) {
+        (
+            "xl/workbook.xml",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+        ) => "xlsx",
+        ("xl/workbook.xml", "application/vnd.ms-excel.sheet.macroEnabled.main+xml") => "xlsm",
+        (
+            "word/document.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+        ) => "docx",
+        _ => anyhow::bail!("unsupported"),
+    };
+    Ok((fmt.into(), types))
+}
+
+#[derive(Default)]
+pub struct Workbook<'a> {
+    pub sheets: Vec<Value>,
+    pub styles: usize,
+    pub strings: Vec<std::borrow::Cow<'a, str>>,
+    pub ranges: Vec<(usize, usize)>,
+    pub style_path: Option<String>,
+    pub string_path: Option<String>,
+    pub date1904: bool,
+}
+
+fn path(target: &str) -> String {
+    target
+        .strip_prefix('/')
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("xl/{target}"))
+}
+pub fn workbook<'a>(
+    pkg: &'a Package,
+    types: &BTreeMap<String, String>,
+    mut checkpoint: impl FnMut(&str, usize) -> Result<()>,
+) -> Result<Workbook<'a>> {
+    let parts = relationships(pkg.get("xl/_rels/workbook.xml.rels")?)?;
+    let mut book = Workbook::default();
+    let (mut used, mut names, mut ids) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    scan(pkg.get("xl/workbook.xml")?, MAIN, "workbook", |t, pos| {
+        match t {
+            Token::Start("workbookPr", a) => {
+                book.date1904 = matches!(a["date1904"].as_str(), Some("1" | "true"))
+            }
+            Token::Start("sheet", a) => {
+                if book.sheets.is_empty() {
+                    checkpoint("xml", pos)?;
+                }
+                let id = field(&a, "r:id")?;
+                let (kind, target) = parts.get(id).context("ambiguous")?;
+                let path = path(target);
+                let name = field(&a, "name")?;
+                let visibility = a["state"].as_str().unwrap_or("visible");
+                let sheet_id = field(&a, "sheetId")?.parse::<u32>()?;
+                ensure!(
+                    ids.insert(sheet_id)
+                        && sheet_id > 0
+                        && names.insert(name.to_lowercase())
+                        && used.insert(path.clone())
+                        && matches!(visibility, "visible" | "hidden" | "veryHidden"),
+                    "ambiguous"
+                );
+                if kind == "worksheet" {
+                    ensure!(types.get(&format!("/{path}")).is_some_and(|s|s=="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),"ambiguous");
+                }
+                book.sheets.push(json!({"path":path,"id":id,"sheetId":sheet_id,"name":name,"visibility":visibility,"kind":kind}));
+            }
+            _ => {}
+        }
+        Ok(())
+    })?;
+    ensure!(
+        !book.sheets.is_empty()
+            && parts
+                .values()
+                .filter(|(k, _)| k == "worksheet")
+                .all(|(_, v)| used.contains(&path(v))),
+        "ambiguous"
+    );
+    for (kind, target) in parts.values() {
+        let key = path(target);
+        match kind.as_str() {
+            "styles" => {
+                let mut active = false;
+                ensure!(book.style_path.replace(key.clone()).is_none(), "ambiguous");
+                scan(pkg.get(&key)?, MAIN, "styleSheet", |t, _| {
+                    match t {
+                        Token::Start("cellXfs", _) => active = true,
+                        Token::End("cellXfs") => active = false,
+                        Token::Start("xf", _) if active => book.styles += 1,
+                        _ => {}
+                    }
+                    Ok(())
+                })?;
+            }
+            "sharedStrings" => {
+                ensure!(book.string_path.replace(key.clone()).is_none(), "ambiguous");
+                let xml = pkg.get(&key)?;
+                let (mut item, mut text, mut phonetic) = (None, false, false);
+                let mut buf = String::new();
+                scan(xml, MAIN, "sst", |t, pos| {
+                    match t {
+                        Token::Start("si", _) => {
+                            ensure!(
+                                item.replace(pos).is_none() && book.strings.len() < 500000,
+                                "limit"
+                            );
+                            buf.clear();
+                        }
+                        Token::Start("rPh", _) => phonetic = true,
+                        Token::End("rPh") => phonetic = false,
+                        Token::Start("t", _) => text = true,
+                        Token::End("t") => text = false,
+                        Token::Text(s) if text && !phonetic => buf.push_str(&s),
+                        Token::End("si") => {
+                            let start = item.take().context("sst")?;
+                            if book.strings.is_empty() {
+                                checkpoint("sst", pos)?;
+                            }
+                            book.ranges.push((start, pos));
+                            // Plain strings borrow the mapped SST. Rich text retains its source range.
+                            let raw = std::str::from_utf8(&xml[start..pos])?;
+                            book.strings.push(if buf.is_empty() {
+                                "".into()
+                            } else if let Some(i) = raw.find(&buf) {
+                                (&raw[i..i + buf.len()]).into()
+                            } else {
+                                std::mem::take(&mut buf).into()
+                            });
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                })?;
+            }
+            _ => {}
+        }
+    }
+    Ok(book)
+}

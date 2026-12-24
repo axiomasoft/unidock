@@ -1,0 +1,18 @@
+{
+  "id":"EST-XLSX-LSR-005","family":"SYN-BIM-DOT","analyzer":"estimate","table":"prc_estimates",
+  "status":"expected","total":1680,"forbid":["contract_draft","tech_spec"],
+  "regions":[{
+    "columns":{"name":"C","unit":"D","quantity":"G","base_price":"H","base_amount":"J","index":"K","amount":"L"},
+    "addresses":["sheet:1!A1:L9"],
+    "rows":[
+      {"address":"sheet:1!A4:L4","name":"Подготовка основания","unit":"м²","quantity":5,"base_price":100,"base_amount":500,"index":3,"amount":1500},
+      {"address":"sheet:1!A7:L7","name":"Обратная засыпка","unit":"м³","quantity":3,"base_price":30,"base_amount":90,"index":2,"amount":180}
+    ],
+    "resources":[
+      {"address":"sheet:1!A5:L5","owner":"sheet:1!A4:L4","name":"Щебень","unit":"т","quantity":2,"base_price":50,"base_amount":100,"index":3,"amount":300},
+      {"address":"sheet:1!A6:L6","owner":"sheet:1!A4:L4","name":"Каток","unit":"маш.-ч","quantity":4,"base_price":100,"base_amount":400,"index":3,"amount":1200},
+      {"address":"sheet:1!A8:L8","owner":"sheet:1!A7:L7","name":"Песок","unit":"м³","quantity":6,"base_price":15,"base_amount":90,"index":2,"amount":180}
+    ],
+    "total_address":"sheet:1!L9"
+  }]
+}

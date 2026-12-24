@@ -1,0 +1,37 @@
+Python 3.12.3
+jsonschema 4.26.0
+rustc 1.97.1 (8bab26f4f 2026-07-14)
+sha256:d4bc84774caeb69f85d1453368c340824392d6ca9bca20ba8594b7f47ffa39e2
+schemas 22 v1 positive/negative pairs 16
+5 inline JSON examples, first delivery pair and probe_result OK
+wire strict, D18 fingerprint, forbidden fields, origin, accepted, G0 probe, D17 registry OK
+address, shared master, cache, OriginalPinned denied, event v1/v2 OK
+D14 two usage projections, synthetic admin only, portal and Agelto demo policies OK
+48 fs tables, 43 PREPARE, D00-D18, review IDs OK
+MIX-XLSX-001 SHA, length 7051, D3/E3/F3 OK
+
+running 2 tests
+test capability_boundary ... ok
+test disclosure ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+
+['19.0 (Debian 19.0-2.pgdg13+1)', 'read committed']
+fs tables 48, prepared 43
+G1 restricted, contention, lost ACK, immutable origin, two retention floors OK
+G2-G3 read+ocr, block replay, seal expected=1, G10 latest gap, scan guard, event mask OK
+G4-G9 missing, expired and wrong-action grants denied, received without digest denied, stub token, unknown→terminal frozen, settle+adjust replay, cancel OK
+G11 versioned effect, resync after ACK, v1 shadow, G14-G17 whole_snapshot, joint + historical fix OK
+D13 scan with all votes, no png1 denied, png1 marker allows one ticket only
+D13 building veto, orphan ticket, no resurrection, replica_alive=false, revoked replay denied, D15 negative checks OK
+v26.13.1
+plan/contracts/modules.md flowchart-v2
+plan/contracts/p031/correction.md flowchart-v2
+plan/contracts/p031/registry.md flowchart-v2
+plan/contracts/state.md stateDiagram
+plan/contracts/walkthrough.md sequence
+plan/decisions/architecture.md flowchart-v2
+plan/decisions/integration.md sequence
+plan/decisions/policies.md flowchart-v2
+plan/phases/README.md flowchart-v2
+Mermaid OK 9

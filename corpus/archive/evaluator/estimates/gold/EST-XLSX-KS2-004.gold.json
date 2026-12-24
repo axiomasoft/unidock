@@ -1,0 +1,98 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "act"
+            },
+            "currency": "RUB",
+            "rows_expected": 2,
+            "rows": [
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "name": "Прокладка кабеля",
+                    "unit": "м",
+                    "quantity": "50",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "8",
+                    "total_price_curr": "400",
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "коэффициент",
+                                "kind": "qty",
+                                "value": "0.5"
+                            }
+                        ]
+                    },
+                    "row_index": 1
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "2",
+                    "name": "Подключение линии",
+                    "unit": "шт",
+                    "quantity": "3",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "100",
+                    "total_price_curr": "300",
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "коэффициент",
+                                "kind": "qty",
+                                "value": "0.75"
+                            }
+                        ]
+                    },
+                    "row_index": 2
+                }
+            ],
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Всего по акту",
+                        "value": "700"
+                    }
+                ]
+            },
+            "document_number": "1"
+        },
+        {
+            "passport": {
+                "type": "act"
+            },
+            "currency": "RUB",
+            "rows_expected": 1,
+            "rows": [
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "name": "Монтаж шкафа",
+                    "unit": "шт",
+                    "quantity": "2",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "350",
+                    "total_price_curr": "700",
+                    "resources": [],
+                    "code": "ФЕРм08-01-001",
+                    "row_index": 1
+                }
+            ],
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Всего по акту",
+                        "value": "700"
+                    }
+                ]
+            },
+            "document_number": "2"
+        }
+    ]
+}

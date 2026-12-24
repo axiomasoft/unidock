@@ -1,0 +1,48 @@
+{
+  "id": "NEG-DOCX-CONTRACT-002",
+  "family": "SYN-PENALTY",
+  "analyzer": "contract_draft",
+  "status": "partial",
+  "forbid": [
+    "estimate",
+    "tech_spec"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "page:1/block:1",
+        "page:1/block:2",
+        "page:1/block:3",
+        "page:1/block:4",
+        "page:1/block:5"
+      ],
+      "rows": [
+        {
+          "address": "page:1/block:3",
+          "term": "penalty_example",
+          "name": "Локальный сметный расчет",
+          "days": 5,
+          "rate": 100,
+          "amount": 500,
+          "unit": "руб.",
+          "unit_address": "page:1/block:2"
+        },
+        {
+          "address": "page:1/block:4",
+          "term": "penalty_example",
+          "name": "Акт КС-2",
+          "days": 3,
+          "rate": 200,
+          "amount": 600,
+          "unit": "руб.",
+          "unit_address": "page:1/block:2"
+        },
+        {
+          "address": "page:1/block:5",
+          "example_only": true
+        }
+      ]
+    }
+  ],
+  "reason": "illustration_only"
+}

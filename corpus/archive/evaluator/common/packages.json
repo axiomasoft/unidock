@@ -1,0 +1,21 @@
+[
+  {
+    "procurement": "training-A",
+    "family": "mixed-001",
+    "sources": [
+      {"version": "book-A", "code": "MIX-XLSX-001", "revision": 1},
+      {"version": "zip-A", "code": "MIX-ZIP-001", "revision": 1},
+      {"version": "copy-A", "code": "MIX-XLSX-001", "revision": 1, "parent": "zip-A", "address": "member:1"},
+      {"version": "amendment-A", "code": "MIX-PDF-001", "revision": 2, "supersedes": "book-A"}
+    ],
+    "active": ["amendment-A"],
+    "expected_total": 1200
+  },
+  {
+    "procurement": "training-B",
+    "family": "mixed-001",
+    "sources": [{"version": "book-B", "code": "MIX-XLSX-001", "revision": 1}],
+    "active": ["book-B"],
+    "expected_total": 1200
+  }
+]

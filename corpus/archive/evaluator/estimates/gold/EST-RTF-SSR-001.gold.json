@@ -1,0 +1,319 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "summary_estimate",
+                "reference": "Машинный номер 01-06811",
+                "target": "construction",
+                "address": null,
+                "generator": "СМЕТА-БАГИРА, версия 6.0, выпуск 1, сборка 209",
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": "Приказ Минстроя России от 07.07.2022 N 557/пр",
+                "index_letter": null,
+                "form_variant": "summary_estimate_3_01",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1000
+            },
+            "estimate_number": "ССРСС-01",
+            "currency": "RUB",
+            "base_year": null,
+            "price_level": "IV квартал 2024г.",
+            "regulatory_base": "Методика определения сметной стоимости строительства, реконструкции, капитального ремонта, сноса объектов капитального строительства, работ по сохранению объектов культурного наследия, утвержденная приказом Минстроя России от 4 августа 2020 г. N 421/пр",
+            "rows_expected": 3,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Всего по смете, тыс.руб",
+                        "value": "7114.27",
+                        "kind": "grand_total",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Строительные работы",
+                                "value": "7010.20",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "Монтажные работы",
+                                "value": "104.08",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            },
+                            {
+                                "label": "ИТОГО, тыс.руб",
+                                "value": "5928.55",
+                                "kind": "subtotal_no_vat",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Строительные работы",
+                                        "value": "5841.83",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Монтажные работы",
+                                        "value": "86.73",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "ИТОГО по Главам 1-12, тыс.руб",
+                                        "value": "5928.55",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Строительные работы",
+                                                "value": "5841.83",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "Монтажные работы",
+                                                "value": "86.73",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "ИТОГО по Главам 1-7, тыс.руб",
+                                                "value": "5928.55",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "Строительные работы",
+                                                        "value": "5841.83",
+                                                        "kind": "other",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    },
+                                                    {
+                                                        "label": "Монтажные работы",
+                                                        "value": "86.73",
+                                                        "kind": "other",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    },
+                                                    {
+                                                        "label": "Итого по Главе 2, тыс.руб",
+                                                        "value": "5928.55",
+                                                        "kind": "other",
+                                                        "chapter_number": 2,
+                                                        "rate": null,
+                                                        "children": [
+                                                            {
+                                                                "label": "Строительные работы",
+                                                                "value": "5841.83",
+                                                                "kind": "other",
+                                                                "chapter_number": 2,
+                                                                "rate": null,
+                                                                "children": []
+                                                            },
+                                                            {
+                                                                "label": "Монтажные работы",
+                                                                "value": "86.73",
+                                                                "kind": "other",
+                                                                "chapter_number": 2,
+                                                                "rate": null,
+                                                                "children": []
+                                                            },
+                                                            {
+                                                                "label": "Устройство тротуара",
+                                                                "value": "5928.55",
+                                                                "kind": "other",
+                                                                "chapter_number": 2,
+                                                                "rate": null,
+                                                                "children": [
+                                                                    {
+                                                                        "label": "Строительные работы",
+                                                                        "value": "5841.83",
+                                                                        "kind": "other",
+                                                                        "chapter_number": 2,
+                                                                        "rate": null,
+                                                                        "children": []
+                                                                    },
+                                                                    {
+                                                                        "label": "Монтажные работы",
+                                                                        "value": "86.73",
+                                                                        "kind": "other",
+                                                                        "chapter_number": 2,
+                                                                        "rate": null,
+                                                                        "children": []
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "НДС, 20%",
+                                "value": "1185.72",
+                                "kind": "vat",
+                                "chapter_number": null,
+                                "rate": "20.000000",
+                                "children": [
+                                    {
+                                        "label": "Строительные работы",
+                                        "value": "1168.37",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Монтажные работы",
+                                        "value": "17.35",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            "calc_method": "base_index",
+            "labor_hours_workers": "1074.750000",
+            "labor_hours_machinists": "103.590000",
+            "document_number": null,
+            "document_date": null,
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "section_header",
+                    "name": "Глава 2. Основные объекты строительства",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "Устройство тротуара",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": "ЛСР 02-01-01",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "5928.55",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "section_header",
+                    "name": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу вэксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "section_title": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу вэксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "name": "НДС, 20%",
+                    "section_title": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу вэксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": "Мет. №421/пр, п.143; ФЗ от 07.07.2003г № 117-ФЗ",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "1185.72",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "item",
+                    "name": "Всего по смете, тыс.руб",
+                    "section_title": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу вэксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "7114.27",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

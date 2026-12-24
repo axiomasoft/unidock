@@ -1,0 +1,20 @@
+{
+  "id": "ACT-XLSX-001",
+  "family": "act-cumulative",
+  "coverage": "complete",
+  "parts": [
+    {
+      "address": "sheet:1",
+      "name": "Акт",
+      "visibility": "visible",
+      "merged": [],
+      "rows": {
+        "1": ["Акт приёмки. Период 2"],
+        "2": ["Работа", "До начала периода", "За период", "С начала работ"],
+        "3": ["Сборка", 100, 50, {"formula": "B3+C3", "cache": 150}],
+        "4": ["Итого", 100, 50, 150]
+      }
+    }
+  ],
+  "links": [["sheet:1!D3", "sheet:1!B3"], ["sheet:1!D3", "sheet:1!C3"]]
+}

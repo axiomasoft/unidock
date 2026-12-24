@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=8164, est_id=456): ЛСР текущего ремонта (Smeta.RU, РИМ, .xlsx), 22 поз., итог 599 991.58 ₽, Δ=0.00.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

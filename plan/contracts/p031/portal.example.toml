@@ -1,0 +1,32 @@
+schema = 1
+profile = "portal-demo"
+version = "trial-1"
+default_action = "deny"
+hook = "portal-policy-v1"
+hook_timeout_ms = 250
+[ingest]
+transport = "standalone"
+allow_url = true
+allow_path = false
+allow_archives = false
+inherit_proxy = false
+storage = "managed"
+[retention]
+original = "keep"
+external = "disabled"
+disposition = "preview"
+[analysis]
+allowed = ["local"]
+optional = ["openai"]
+paid_fallback = false
+[quality]
+on_conflict = "invalidate_and_verify"
+on_lost_input = "blocked"
+local_rechecks = 1
+external_rechecks = 0
+cascade = "declared_dependencies"
+unmapped = "whole_snapshot"
+[sync]
+mode = "shadow"
+consumer = "portal-demo"
+required_acks = ["portal-demo"]

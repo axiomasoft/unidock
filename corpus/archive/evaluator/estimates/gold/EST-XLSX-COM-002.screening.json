@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Синтетическая смета контракта по структуре пилота 27174. У 158 позиций скрытые копии названий в U. Расхождения НДС в разделах 2 и 3 на одну копейку противоположны, общий итог сходится. Все названия, объёмы и цены вымышлены.",
+    "estimate_cardinality": "single",
+    "tags": [],
+    "complexity_tier": "high",
+    "complexity_signals": {
+        "has_two_level_pricing": false,
+        "has_multi_row_headers": true,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "large"
+    },
+    "estimate_subtype": "commercial",
+    "classification_note": null
+}

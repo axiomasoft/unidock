@@ -1,0 +1,45 @@
+{
+  "id": "NEG-XLSX-SPEC-001",
+  "family": "SYN-FIELD-DICTIONARY",
+  "analyzer": "tech_spec",
+  "status": "expected",
+  "forbid": [
+    "estimate",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "sheet:1!A1:D7"
+      ],
+      "rows": [
+        {
+          "address": "sheet:1!B3:C3",
+          "name": "Наименование работ",
+          "field_type": "Строка"
+        },
+        {
+          "address": "sheet:1!B4:C4",
+          "name": "Ед. изм.",
+          "field_type": "Строка"
+        },
+        {
+          "address": "sheet:1!B5:C5",
+          "name": "Количество",
+          "field_type": "Число"
+        },
+        {
+          "address": "sheet:1!B6:C6",
+          "name": "Цена за единицу",
+          "field_type": "Число"
+        },
+        {
+          "address": "sheet:1!B7:C7",
+          "name": "Итого по смете",
+          "field_type": "Формула"
+        }
+      ]
+    }
+  ],
+  "table": "prc_technical_requirements"
+}

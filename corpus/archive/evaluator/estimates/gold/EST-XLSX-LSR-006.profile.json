@@ -1,0 +1,71 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-LSR-006",
+    "estimates": [
+        {
+            "sheet": "Ресурсы",
+            "header_rows": [
+                2,
+                2
+            ],
+            "data_row_start": 3,
+            "data_row_end": 9,
+            "columns": {
+                "source_position_number": "A",
+                "name": "B",
+                "unit": "C",
+                "quantity": "D",
+                "unit_price_curr": "E",
+                "total_price_curr": "F"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A2",
+                        "text": "№"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "B2",
+                        "text": "Наименование работ и затрат"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "C2",
+                        "text": "Ед. изм."
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "D2",
+                        "text": "Количество"
+                    }
+                ],
+                "unit_price_curr": [
+                    {
+                        "cell": "E2",
+                        "text": "Цена за единицу"
+                    }
+                ],
+                "total_price_curr": [
+                    {
+                        "cell": "F2",
+                        "text": "Стоимость всего, руб."
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A",
+                "resource_groups": [
+                    {
+                        "label": "Материалы",
+                        "resource_type": "material"
+                    }
+                ]
+            },
+            "ordinal": 1
+        }
+    ]
+}

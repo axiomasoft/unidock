@@ -1,0 +1,14 @@
+[package]
+name = "fasynthes-pg"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fasynthes-model.workspace = true
+fasynthes-core.workspace = true
+sqlx.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+hex.workspace = true
+jsonschema.workspace = true

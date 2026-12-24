@@ -1,0 +1,46 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "ks3"
+            },
+            "currency": "RUB",
+            "rows_expected": 0,
+            "rows": [
+                {
+                    "row_type": "summary_row",
+                    "source_position_number": "1",
+                    "name": "Корпус",
+                    "attributes": {
+                        "amount_since_start": "5000",
+                        "amount_since_year_start": "2500",
+                        "amount_reporting_period": "0"
+                    },
+                    "row_index": 1
+                },
+                {
+                    "row_type": "summary_row",
+                    "source_position_number": "2",
+                    "name": "Пристройка",
+                    "attributes": {
+                        "amount_since_start": "6000",
+                        "amount_since_year_start": "2100",
+                        "amount_reporting_period": "350"
+                    },
+                    "row_index": 2
+                },
+                {
+                    "row_type": "summary_row",
+                    "source_position_number": null,
+                    "name": "Итого",
+                    "attributes": {
+                        "amount_since_start": "11000",
+                        "amount_since_year_start": "4600",
+                        "amount_reporting_period": "350"
+                    },
+                    "row_index": 3
+                }
+            ]
+        }
+    ]
+}

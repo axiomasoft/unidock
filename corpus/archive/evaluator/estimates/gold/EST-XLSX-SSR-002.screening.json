@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=37506, est_id=463): ССРСС по Методике 2020 РИМ г. Никольск (.xlsx), 14 поз., итог 2 753.94 тыс. ₽, Δ=0.00.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

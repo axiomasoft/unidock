@@ -1,0 +1,104 @@
+{
+  "mixed-001": {
+    "split": "tune",
+    "members": [
+      "MIX-XLSX-001",
+      "MIX-PDF-001",
+      "MIX-ZIP-001"
+    ]
+  },
+  "nested-crc": {
+    "split": "tune",
+    "members": [
+      "ARC-ZIP-001"
+    ]
+  },
+  "graphic-scan": {
+    "split": "holdout",
+    "hard": true,
+    "members": [
+      "DRAW-PDF-001"
+    ]
+  },
+  "act-cumulative": {
+    "split": "holdout",
+    "members": [
+      "ACT-XLSX-001"
+    ]
+  },
+  "spec-exclusion": {
+    "split": "holdout",
+    "hard": true,
+    "members": [
+      "SPEC-XLSX-001"
+    ]
+  },
+  "unknown-binary": {
+    "split": "tune",
+    "members": [
+      "UNKNOWN-BIN-001"
+    ]
+  },
+  "contract-party": {
+    "split": "tune",
+    "members": [
+      "TERM-DOCX-001"
+    ]
+  },
+  "tape-exclusion": {
+    "split": "tune",
+    "members": [
+      "REQ-TXT-001"
+    ]
+  },
+  "rejected-amendment": {
+    "split": "holdout",
+    "members": [
+      "MEETING-TXT-001"
+    ]
+  },
+  "missing-price": {
+    "split": "tune",
+    "members": [
+      "SPEC-XLSX-002"
+    ]
+  },
+  "missing-directory": {
+    "split": "tune",
+    "members": [
+      "ARC-ZIP-002"
+    ]
+  },
+  "return-rounding": {
+    "split": "tune",
+    "members": [
+      "MAT-GGE-001"
+    ]
+  },
+  "shared-rate": {
+    "split": "tune",
+    "members": [
+      "RATE-XLSX-001"
+    ]
+  },
+  "deadline-not-estimate": {
+    "split": "tune",
+    "members": [
+      "TIME-XLSX-001"
+    ]
+  },
+  "continued-works": {
+    "split": "tune",
+    "members": [
+      "CONT-PDF-001",
+      "CONT-RTF-001",
+      "CONT-DOCX-001"
+    ]
+  },
+  "rejected-row": {
+    "split": "tune",
+    "members": [
+      "NEG-RTF-001"
+    ]
+  }
+}

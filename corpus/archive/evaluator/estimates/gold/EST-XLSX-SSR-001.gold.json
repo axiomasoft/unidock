@@ -1,0 +1,341 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "summary_estimate",
+                "reference": "Приложение № 6, утверждено приказом № 421 от 4 августа 2020 г. Минстроя РФ",
+                "target": "renovation",
+                "address": null,
+                "generator": null,
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": null,
+                "index_letter": "Письмо Минэкономразвития России от 03.05.2024 № 15354-ВД/Д14и",
+                "form_variant": "summary_estimate_3_01",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1000
+            },
+            "estimate_number": "ССРСС",
+            "currency": "RUB",
+            "base_year": null,
+            "price_level": "Составлен в  текущем  уровне цен 4 квартал 2023г. с пересчетом на 2025 год",
+            "regulatory_base": null,
+            "rows_expected": 5,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Всего по сводному сметному расчету (Письмо Минэкономразвития России от 03.05.2024 № 15354-ВД/Д14и) с учетом индекс дефляторов = 108,4% на 2024 год, 107,3% на 2025 год",
+                        "value": "9509.12",
+                        "kind": "grand_total",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Всего по сводному расчету",
+                                "value": "8175.44",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Итого с учетом \"Непредвиденные затраты\"",
+                                        "value": "6812.87",
+                                        "kind": "subtotal_no_vat",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Итого по Главам 1-12",
+                                                "value": "6712.19",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "Итого по Главе 2. \"Основные объекты строительства\"",
+                                                        "value": "6712.19",
+                                                        "kind": "other",
+                                                        "chapter_number": 2,
+                                                        "rate": null,
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "Итого \"Непредвиденные затраты\"",
+                                                "value": "100.68",
+                                                "kind": "contingency_reserve",
+                                                "chapter_number": null,
+                                                "rate": "1.500000",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "Итого \"Налоги и обязательные платежи\"",
+                                        "value": "1362.57",
+                                        "kind": "vat",
+                                        "chapter_number": null,
+                                        "rate": "20.000000",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            "calc_method": null,
+            "labor_hours_workers": null,
+            "labor_hours_machinists": null,
+            "document_number": null,
+            "document_date": null,
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "section_header",
+                    "name": "Глава 2. Основные объекты строительства",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "\"Ремонт автомобильной дороги общего пользования местного значения по ул. Мира (от автомобильной дороги «Обход ст-цы Курской») в ст-це Курской Курского муниципального округа Ставропольского края\"",
+                    "section_title": "Глава 2. Основные объекты строительства",
+                    "code": "ЛСР-02-01",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "6712.19",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "section_header",
+                    "name": "Непредвиденные затраты",
+                    "section_title": "Непредвиденные затраты",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "name": "Непредвиденные работы и затраты 1,5%",
+                    "section_title": "Непредвиденные затраты",
+                    "code": "Приказ Минстроя РФ №421/пр от 04.08.2020, п.179",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "100.68",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "421/пр п.179",
+                                "kind": "other",
+                                "code": "421/пр п.179",
+                                "value": "1.5",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "section_header",
+                    "name": "Налоги и обязательные платежи",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 6,
+                    "row_type": "item",
+                    "name": "НДС-20%",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": "Приказ Минстроя РФ №421/пр от 04.08.2020, п.180",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "1362.57",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "3",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "421/пр п.180",
+                                "kind": "other",
+                                "code": "421/пр п.180",
+                                "value": "20",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 7,
+                    "row_type": "item",
+                    "name": "Всего по сводному расчету",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "8175.44",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 8,
+                    "row_type": "item",
+                    "name": "Всего по сводному сметному расчету (Письмо Минэкономразвития России от 03.05.2024 № 15354-ВД/Д14и) с учетом индекс дефляторов = 108,4% на 2024 год, 107,3% на 2025 год",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "9509.12",
+                    "index_code": "15354-ВД/Д14и",
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "15354-ВД/Д14и",
+                                "kind": "recalculation",
+                                "code": "15354-ВД/Д14и",
+                                "value": "108.4",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            },
+                            {
+                                "name": "15354-ВД/Д14и",
+                                "kind": "recalculation",
+                                "code": "15354-ВД/Д14и",
+                                "value": "107.3",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

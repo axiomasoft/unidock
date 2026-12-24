@@ -1,0 +1,54 @@
+{
+  "id": "TERM-DOCX-001",
+  "family": "contract-party",
+  "analyzer": "contract_draft",
+  "status": "expected",
+  "forbid": [
+    "estimate",
+    "tech_spec"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "page:1/block:1",
+        "page:1/block:2",
+        "page:1/block:3",
+        "page:1/block:4",
+        "page:1/block:5"
+      ],
+      "rows": [
+        {
+          "address": "page:1/block:1",
+          "term": "customer",
+          "name": "Учебная лаборатория"
+        },
+        {
+          "address": "page:1/block:1",
+          "term": "contractor",
+          "name": "Мастерская макетов"
+        },
+        {
+          "address": "page:1/block:3",
+          "term": "amount",
+          "amount": 2400,
+          "unit": "руб.",
+          "unit_address": "page:1/block:2"
+        },
+        {
+          "address": "page:1/block:4",
+          "term": "security",
+          "amount": 240,
+          "unit": "руб.",
+          "unit_address": "page:1/block:2"
+        },
+        {
+          "address": "page:1/block:5",
+          "term": "deadline",
+          "days": 14,
+          "calendar": true
+        }
+      ]
+    }
+  ],
+  "table": "prc_contract_terms"
+}

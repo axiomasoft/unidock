@@ -1,0 +1,51 @@
+{
+  "id": "SPEC-XLSX-002",
+  "family": "missing-price",
+  "coverage": "partial",
+  "parts": [
+    {
+      "address": "sheet:1",
+      "name": "Заявка",
+      "visibility": "visible",
+      "merged": [],
+      "rows": {
+        "1": [
+          "Спецификация"
+        ],
+        "2": [
+          "Товар",
+          "Количество",
+          "Резерв",
+          "Цена",
+          "Сумма",
+          "Примечание"
+        ],
+        "3": [
+          "Гайка",
+          4,
+          0,
+          {
+            "formula": "'[1]Прайс'!B2",
+            "cache": null
+          },
+          {
+            "error": "#N/A"
+          },
+          {
+            "blank": true
+          }
+        ]
+      }
+    }
+  ],
+  "gaps": [
+    {
+      "address": "sheet:1!D3",
+      "reason": "external_reference_without_cache"
+    },
+    {
+      "address": "sheet:1!E3",
+      "reason": "cell_error"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "ARC-ZIP-002",
+  "family": "missing-directory",
+  "coverage": "partial",
+  "parts": [
+    {
+      "address": "bytes:0-44",
+      "status": "truncated",
+      "name": "readme.txt",
+      "declared_size": 16,
+      "available_size": 5
+    }
+  ],
+  "gaps": [
+    {
+      "address": "bytes:0-44",
+      "reason": "missing_central_directory"
+    }
+  ]
+}

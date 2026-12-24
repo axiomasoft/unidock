@@ -1,0 +1,6 @@
+# The corpus hashes cover the original bytes, including line endings.
+corpus/archive/** -text
+corpus/archive/**/*.gz binary
+# The historical snapshots are byte-pinned. A space denotes an empty context line in unified diffs.
+plan/*/** -text
+plan/reviews/**/*.patch -text whitespace=-blank-at-eol,-blank-at-eof

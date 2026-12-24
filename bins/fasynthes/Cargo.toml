@@ -1,0 +1,30 @@
+[package]
+name = "fasynthes-fasynthes"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fasynthes"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+fasynthes-model.workspace = true
+fasynthes-core.workspace = true
+fasynthes-pg.workspace = true
+fasynthes-io.workspace = true
+sqlx.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+hex.workspace = true
+jsonschema.workspace = true
+
+[dev-dependencies]
+zstd = "0.13"
+calamine = "0.40"
+tempfile.workspace = true
+zip.workspace = true
+fasynthes-reader-api.workspace = true
+fasynthes-process.workspace = true

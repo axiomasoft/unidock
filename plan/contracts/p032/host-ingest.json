@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:host-ingest:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "delivery_key",
+    "external",
+    "version_no",
+    "origin",
+    "acl",
+    "bytes",
+    "sha"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "delivery_key": {
+      "$ref": "#/$defs/id"
+    },
+    "external": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "object_key",
+        "version_key",
+        "occurrence"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/id"
+        },
+        "object_key": {
+          "$ref": "#/$defs/id"
+        },
+        "version_key": {
+          "$ref": "#/$defs/id"
+        },
+        "occurrence": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "version_no": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "origin": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "id",
+          "version",
+          "ordinal",
+          "inventory"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/id"
+          },
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "version": {
+            "$ref": "#/$defs/id"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "inventory": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      },
+      "uniqueItems": true
+    },
+    "acl": {
+      "$ref": "#/$defs/id"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "maxLength": 64
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "not": {
+        "pattern": "[^A-Za-z0-9_-]"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "external": {
+            "properties": {
+              "occurrence": {
+                "const": "direct"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "origin": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "origin": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

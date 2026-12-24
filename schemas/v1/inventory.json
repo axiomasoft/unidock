@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:v1:inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "space": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "rev": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "snap": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "reader": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "partial",
+        "complete"
+      ]
+    },
+    "expected": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "from": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "part": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "stored",
+              "empty",
+              "gap"
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ordinal",
+          "part",
+          "kind",
+          "state",
+          "reason"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 4096
+    },
+    "next": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "proof": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "v",
+    "space",
+    "rev",
+    "snap",
+    "reader",
+    "state",
+    "expected",
+    "from",
+    "parts",
+    "next",
+    "proof"
+  ],
+  "if": {
+    "properties": {
+      "state": {
+        "const": "complete"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "expected": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "proof": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    }
+  }
+}

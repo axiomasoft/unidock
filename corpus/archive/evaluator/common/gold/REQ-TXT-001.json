@@ -1,0 +1,27 @@
+{
+  "id": "REQ-TXT-001",
+  "family": "tape-exclusion",
+  "coverage": "complete",
+  "parts": [
+    {
+      "address": "page:1",
+      "blocks": [
+        [
+          null,
+          null,
+          "Техническое задание"
+        ],
+        [
+          null,
+          null,
+          "Поставка 6 рулонов ленты."
+        ],
+        [
+          null,
+          null,
+          "Ширина от 10 до 15 мм, кроме 12 мм."
+        ]
+      ]
+    }
+  ]
+}

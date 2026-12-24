@@ -1,0 +1,119 @@
+{
+  "v": 1,
+  "protocol": "reader/1",
+  "handlers": [
+    {
+      "id": "xlsx",
+      "unit": "reader-worker",
+      "formats": [
+        "xlsx",
+        "xlsm"
+      ],
+      "ops": [
+        "sheets",
+        "cells",
+        "formulas",
+        "probe"
+      ],
+      "requires": [],
+      "independence_group": "opc"
+    },
+    {
+      "id": "docx",
+      "unit": "reader-worker",
+      "formats": [
+        "docx"
+      ],
+      "ops": [
+        "body",
+        "tables",
+        "notes",
+        "probe"
+      ],
+      "requires": [],
+      "independence_group": "opc"
+    },
+    {
+      "id": "pdf",
+      "unit": "reader-worker",
+      "formats": [
+        "pdf"
+      ],
+      "ops": [
+        "pages",
+        "text",
+        "raster",
+        "probe"
+      ],
+      "requires": [
+        "poppler"
+      ],
+      "independence_group": "poppler"
+    },
+    {
+      "id": "dl.pdf",
+      "unit": "darkline-worker",
+      "formats": [
+        "pdf"
+      ],
+      "ops": [
+        "pages",
+        "text",
+        "raster",
+        "placements",
+        "layout"
+      ],
+      "requires": [
+        "darkline"
+      ],
+      "independence_group": "hayro"
+    },
+    {
+      "id": "dl.ocr.ru",
+      "unit": "darkline-worker",
+      "formats": [
+        "rgba"
+      ],
+      "ops": [
+        "words.ru"
+      ],
+      "requires": [
+        "darkline",
+        "small.det",
+        "small.rec",
+        "eslav.rec",
+        "ru.probe"
+      ],
+      "independence_group": "paddle"
+    },
+    {
+      "id": "lopdf",
+      "unit": "reader-worker",
+      "formats": [
+        "pdf"
+      ],
+      "ops": [
+        "objects",
+        "af"
+      ],
+      "requires": [],
+      "independence_group": "lopdf"
+    },
+    {
+      "id": "tesseract",
+      "unit": "reader-worker",
+      "formats": [
+        "rgba"
+      ],
+      "ops": [
+        "words.ru"
+      ],
+      "requires": [
+        "tesseract",
+        "rus",
+        "ru.probe"
+      ],
+      "independence_group": "tesseract"
+    }
+  ]
+}

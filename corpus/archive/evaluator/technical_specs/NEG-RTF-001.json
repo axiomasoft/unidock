@@ -1,0 +1,12 @@
+{
+  "id":"NEG-RTF-001","family":"rejected-row","analyzer":"tech_spec",
+  "status":"expected","table":"prc_technical_requirements","forbid":["estimate","contract_draft"],
+  "regions":[{
+    "addresses":["page:1/block:1","page:1/block:2","page:1/block:3","page:1/block:4","page:1/block:5"],
+    "rows":[
+      {"address":"page:1/block:2","name":"Сервис проверки смет должен отклонять строку ниже."},
+      {"address":"page:1/block:3","name":"сумма не равна произведению количества и цены"}
+    ]
+  }],
+  "counterexample":{"address":"page:1/block:5","name":"Маркировка образца","quantity":3,"price":8,"amount":25}
+}

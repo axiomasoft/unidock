@@ -1,0 +1,26 @@
+[package]
+name = "fasynthes-reader-worker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "reader-worker"
+path = "src/main.rs"
+
+[dependencies]
+tempfile.workspace=true
+memmap2="0.9"
+seccompiler.workspace = true
+libc.workspace = true
+fasynthes-model.workspace = true
+fasynthes-reader-api.workspace = true
+fasynthes-readers.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[features]
+default = ["office"]
+office = ["xlsx","fasynthes-readers/office"]
+pdf = []
+xlsx = ["fasynthes-readers/xlsx"]

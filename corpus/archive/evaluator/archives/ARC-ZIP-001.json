@@ -1,0 +1,16 @@
+{
+  "id": "ARC-ZIP-001",
+  "family": "nested-crc",
+  "analyzer": "archive",
+  "status": "partial",
+  "forbid": ["estimate", "tech_spec", "contract_draft"],
+  "regions": [
+    {
+      "addresses": ["member:1", "member:1/member:1", "member:1/member:2", "member:2"],
+      "rows": [
+        {"address": "member:1/member:1", "reason": "crc_mismatch", "keep_original": true},
+        {"address": "member:2", "same_as": "member:1/member:2"}
+      ]
+    }
+  ]
+}

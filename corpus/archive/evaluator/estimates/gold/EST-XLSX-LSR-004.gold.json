@@ -1,0 +1,1423 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "local_estimate",
+                "reference": null,
+                "target": "renovation",
+                "address": null,
+                "generator": "Программа для ЭВМ «Программа: «Smeta.RU» версия 11»",
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": "Приказ Минстроя России от 18.05.2022 г. № 378/пр, Приказ Минстроя России от 26.08.2022 г. № 703/пр, Приказ Минстроя России от 26.10.2022 г. № 905/пр; Приказ Минстроя России от 27.12.2022 г. № 1133/пр; Приказ Минстроя России от 10.02.2023 г. № 84/пр; Приказ Минстроя России от 11.05.2023 г. № 335/пр; Приказ Минстроя России от 02.08.2023 г. № 551/пр; Приказ Минстроя России от 14.11.2023 г. № 817/пр; Приказ Минстроя России от 16.02.2024 г. № 102/пр; Приказ Минстроя России от 13.05.2024 г. № 323/пр; Приказ Минстроя России от 09.08.2024 г. № 524/пр; Приказ Минстроя России от 07.07.2022 г. № 557/пр, Приказ Минстроя России от 30.01.2024 г. № 55/пр; Приказ Минстроя России от 02.09.2021 г. № 636/пр, Приказ Минстроя России от 26.07.2022 г. № 611/пр; Приказ Минстроя России от 22.04.2022 г. № 317/пр",
+                "index_letter": "Письмо Минстроя России от 23.08.2024 № 48886-ИФ/09",
+                "form_variant": "rim_421_12col",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1
+            },
+            "estimate_number": null,
+            "currency": "RUB",
+            "base_year": 2022,
+            "price_level": "III квартал 2024 года",
+            "regulatory_base": "Приказ Минстроя России от 30.12.2021 г. № 1046/пр; Приказ Минстроя России от 04.08.2020 г. № 421/пр; Приказ Минстроя России от 21.12.2020 г. № 812/пр; Приказ Минстроя России от 11.12.2020 г. № 774/пр",
+            "rows_expected": 22,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "ИТОГИ ПО СМЕТЕ",
+                        "value": null,
+                        "kind": "other",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "ВСЕГО строительные работы",
+                                "value": "499992.98",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Всего прямые затраты",
+                                        "value": "361688.29",
+                                        "kind": "direct_costs",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "оплата труда (ОТ)",
+                                                "value": "82574.49",
+                                                "kind": "labor",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "эксплуатация машин и механизмов",
+                                                "value": "18842.58",
+                                                "kind": "machines",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "эксплуатация машин и механизмов",
+                                                        "value": "12760.22",
+                                                        "kind": "machines",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": [
+                                                            {
+                                                                "label": "оплата труда машинистов (ОТм)",
+                                                                "value": "6082.36",
+                                                                "kind": "machinist_salary",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            },
+                                                            {
+                                                                "label": "доплаты к оплате труда машинистов",
+                                                                "value": "0.00",
+                                                                "kind": "machinist_salary",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "материальные ресурсы",
+                                                "value": "233690.80",
+                                                "kind": "materials",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "материальные ресурсы без учета дополнительной перевозки",
+                                                        "value": "227824.10",
+                                                        "kind": "materials",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    },
+                                                    {
+                                                        "label": "дополнительная перевозка материальных ресурсов",
+                                                        "value": "5866.70",
+                                                        "kind": "other",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "перевозка",
+                                                "value": "26580.42",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "ФОТ (справочно)",
+                                        "value": "88656.85",
+                                        "kind": "labor",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "накладные расходы",
+                                        "value": "90429.99",
+                                        "kind": "overhead",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "сметная прибыль",
+                                        "value": "47874.70",
+                                        "kind": "profit",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "ВСЕГО монтажные работы",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Всего прямые затраты",
+                                        "value": "0.00",
+                                        "kind": "direct_costs",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "оплата труда (ОТ)",
+                                                "value": "0.00",
+                                                "kind": "labor",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "эксплуатация машин и механизмов",
+                                                "value": "0.00",
+                                                "kind": "machines",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "эксплуатация машин и механизмов",
+                                                        "value": "0.00",
+                                                        "kind": "machines",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": [
+                                                            {
+                                                                "label": "оплата труда машинистов (ОТм)",
+                                                                "value": "0.00",
+                                                                "kind": "machinist_salary",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            },
+                                                            {
+                                                                "label": "доплаты к оплате труда машинистов",
+                                                                "value": "0.00",
+                                                                "kind": "machinist_salary",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "материальные ресурсы",
+                                                "value": "0.00",
+                                                "kind": "materials",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "материальные ресурсы без учета дополнительной перевозки",
+                                                        "value": "0.00",
+                                                        "kind": "materials",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    },
+                                                    {
+                                                        "label": "дополнительная перевозка материальных ресурсов",
+                                                        "value": "0.00",
+                                                        "kind": "other",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "перевозка",
+                                                "value": "0.00",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "ФОТ (справочно)",
+                                        "value": "0.00",
+                                        "kind": "labor",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "накладные расходы",
+                                        "value": "0.00",
+                                        "kind": "overhead",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "сметная прибыль",
+                                        "value": "0.00",
+                                        "kind": "profit",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "ВСЕГО оборудование",
+                                "value": "0.00",
+                                "kind": "equipment",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "оборудование без учета дополнительной перевозки",
+                                        "value": "0.00",
+                                        "kind": "equipment",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "дополнительная перевозка оборудования",
+                                        "value": "0.00",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "ВСЕГО прочие затраты",
+                                "value": "0.00",
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "прочие затраты",
+                                        "value": null,
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Хозяйственный инвентарь",
+                                        "value": "0.00",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Пусконаладочные работы",
+                                        "value": "0.00",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Всего прямые затраты",
+                                                "value": "0.00",
+                                                "kind": "direct_costs",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "оплата труда (ОТ)",
+                                                        "value": "0.00",
+                                                        "kind": "labor",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    },
+                                                    {
+                                                        "label": "эксплуатация машин и механизмов",
+                                                        "value": "0.00",
+                                                        "kind": "machines",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": [
+                                                            {
+                                                                "label": "эксплуатация машин и механизмов",
+                                                                "value": "0.00",
+                                                                "kind": "machines",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": [
+                                                                    {
+                                                                        "label": "оплата труда машинистов (ОТм)",
+                                                                        "value": "0.00",
+                                                                        "kind": "machinist_salary",
+                                                                        "chapter_number": null,
+                                                                        "rate": null,
+                                                                        "children": []
+                                                                    },
+                                                                    {
+                                                                        "label": "доплаты к оплате труда машинистов",
+                                                                        "value": "0.00",
+                                                                        "kind": "machinist_salary",
+                                                                        "chapter_number": null,
+                                                                        "rate": null,
+                                                                        "children": []
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    },
+                                                    {
+                                                        "label": "материальные ресурсы",
+                                                        "value": "0.00",
+                                                        "kind": "materials",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": [
+                                                            {
+                                                                "label": "материальные ресурсы без учета дополнительной перевозки",
+                                                                "value": "0.00",
+                                                                "kind": "materials",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            },
+                                                            {
+                                                                "label": "дополнительная перевозка материальных ресурсов",
+                                                                "value": "0.00",
+                                                                "kind": "other",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            }
+                                                        ]
+                                                    },
+                                                    {
+                                                        "label": "перевозка",
+                                                        "value": "0.00",
+                                                        "kind": "other",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "ФОТ (справочно)",
+                                                "value": "0.00",
+                                                "kind": "labor",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "накладные расходы",
+                                                "value": "0.00",
+                                                "kind": "overhead",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "сметная прибыль",
+                                                "value": "0.00",
+                                                "kind": "profit",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "ВСЕГО по смете",
+                                "value": "499992.98",
+                                "kind": "subtotal_no_vat",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Всего прямые затраты",
+                                        "value": "361688.29",
+                                        "kind": "direct_costs",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "оплата труда (ОТ)",
+                                                "value": "82574.49",
+                                                "kind": "labor",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "эксплуатация машин и механизмов",
+                                                "value": "18842.58",
+                                                "kind": "machines",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "эксплуатация машин и механизмов",
+                                                        "value": "12760.22",
+                                                        "kind": "machines",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": [
+                                                            {
+                                                                "label": "оплата труда машинистов (ОТм)",
+                                                                "value": "6082.36",
+                                                                "kind": "machinist_salary",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            },
+                                                            {
+                                                                "label": "доплаты к оплате труда машинистов",
+                                                                "value": "0.00",
+                                                                "kind": "machinist_salary",
+                                                                "chapter_number": null,
+                                                                "rate": null,
+                                                                "children": []
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "материальные ресурсы",
+                                                "value": "233690.80",
+                                                "kind": "materials",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": [
+                                                    {
+                                                        "label": "материальные ресурсы без учета дополнительной перевозки",
+                                                        "value": "227824.10",
+                                                        "kind": "materials",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    },
+                                                    {
+                                                        "label": "дополнительная перевозка материальных ресурсов",
+                                                        "value": "5866.70",
+                                                        "kind": "other",
+                                                        "chapter_number": null,
+                                                        "rate": null,
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "label": "перевозка",
+                                                "value": "26580.42",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "Всего ФОТ (справочно)",
+                                        "value": "88656.85",
+                                        "kind": "labor",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Всего накладные расходы",
+                                        "value": "90429.99",
+                                        "kind": "overhead",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Всего сметная прибыль",
+                                        "value": "47874.70",
+                                        "kind": "profit",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "Всего оборудование",
+                                        "value": "0.00",
+                                        "kind": "equipment",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "оборудование без учета дополнительной перевозки",
+                                                "value": "0.00",
+                                                "kind": "equipment",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            },
+                                            {
+                                                "label": "дополнительная перевозка оборудования",
+                                                "value": "0.00",
+                                                "kind": "other",
+                                                "chapter_number": null,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "Всего прочие затраты",
+                                        "value": "0.00",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Справочно",
+                                "value": null,
+                                "kind": "other",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "материальные ресурсы, отсутствующие в ФРСН",
+                                        "value": "0.00",
+                                        "kind": "materials",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "оборудование, отсутствующие в ФРСН",
+                                        "value": "0.00",
+                                        "kind": "equipment",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "затраты труда рабочих",
+                                        "value": "200.20",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "затраты труда машинистов",
+                                        "value": "11.90",
+                                        "kind": "other",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "НДС 20%",
+                                "value": "99998.60",
+                                "kind": "vat",
+                                "chapter_number": null,
+                                "rate": "20.000000",
+                                "children": []
+                            },
+                            {
+                                "label": "Итого с НДС",
+                                "value": "599991.58",
+                                "kind": "grand_total",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            "calc_method": "resource_index",
+            "labor_hours_workers": "200.200000",
+            "labor_hours_machinists": "11.900000",
+            "document_number": null,
+            "document_date": null,
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "item",
+                    "name": "Ремонт асфальтобетонного покрытия дорог однослойного толщиной: 50 мм площадью ремонта до 5 м2",
+                    "section_title": null,
+                    "code": "ГЭСНр 68-02-007-01",
+                    "unit": "100 м2",
+                    "quantity": "2.000000",
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "Объем: 2=200/100",
+                    "section_title": null,
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": {
+                        "modifiers": [
+                            {
+                                "name": "2=200/100",
+                                "kind": "qty",
+                                "code": null,
+                                "value": "2=200/100",
+                                "value_labor": null,
+                                "value_machines": null,
+                                "value_machinists_wage": null,
+                                "value_materials": null,
+                                "level": null
+                            }
+                        ],
+                        "amount_since_start": null,
+                        "amount_since_year_start": null,
+                        "amount_reporting_period": null,
+                        "is_deductible": false,
+                        "vor_formula": null,
+                        "vor_project_link": null,
+                        "equipment_transport_cost": null,
+                        "equipment_zsr_cost": null
+                    },
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "item",
+                    "name": "Затраты труда рабочих (Средний разряд - 2,7)",
+                    "section_title": null,
+                    "code": "1-100-27",
+                    "unit": "чел.-ч.",
+                    "quantity": "200.200000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "412.460000",
+                    "total_price_base": null,
+                    "total_price_curr": "82574.49",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "Затраты труда рабочих (Средний разряд - 2,7)",
+                            "code": "1-100-27",
+                            "unit": "чел.-ч.",
+                            "quantity": "200.200000",
+                            "price_base": null,
+                            "price_curr": "412.46",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "name": "Катки самоходные гладкие вибрационные, масса 8 т",
+                    "section_title": null,
+                    "code": "91.08.03-016",
+                    "unit": "маш.-ч",
+                    "quantity": "5.800000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "1771.020000",
+                    "total_price_base": null,
+                    "total_price_curr": "10271.92",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "machine",
+                            "name": "Катки самоходные гладкие вибрационные, масса 8 т",
+                            "code": "91.08.03-016",
+                            "unit": "маш.-ч",
+                            "quantity": "5.800000",
+                            "price_base": null,
+                            "price_curr": "1771.02",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "item",
+                    "name": "ОТм(ЗТм) Средний разряд машинистов 5",
+                    "section_title": null,
+                    "code": "4-100-050",
+                    "unit": "чел.-ч.",
+                    "quantity": "5.800000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "547.580000",
+                    "total_price_base": null,
+                    "total_price_curr": "3175.96",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "ОТм(ЗТм) Средний разряд машинистов 5",
+                            "code": "4-100-050",
+                            "unit": "чел.-ч.",
+                            "quantity": "5.800000",
+                            "price_base": null,
+                            "price_curr": "547.58",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 6,
+                    "row_type": "item",
+                    "name": "Котлы битумные передвижные электрические с центробежной мешалкой, объем загрузочной емкости 400 л",
+                    "section_title": null,
+                    "code": "91.08.04-021",
+                    "unit": "маш.-ч",
+                    "quantity": "2.000000",
+                    "unit_price_base": "95.250000",
+                    "unit_price_curr": "118.110000",
+                    "total_price_base": null,
+                    "total_price_curr": "236.22",
+                    "index_code": null,
+                    "index_value": "1.240000",
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "machine",
+                            "name": "Котлы битумные передвижные электрические с центробежной мешалкой, объем загрузочной емкости 400 л",
+                            "code": "91.08.04-021",
+                            "unit": "маш.-ч",
+                            "quantity": "2.000000",
+                            "price_base": "95.25",
+                            "price_curr": "118.11",
+                            "index_code": null,
+                            "index_value": "1.240000",
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 7,
+                    "row_type": "item",
+                    "name": "Автомобили бортовые, грузоподъемность до 5 т",
+                    "section_title": null,
+                    "code": "91.14.02-001",
+                    "unit": "маш.-ч",
+                    "quantity": "0.200000",
+                    "unit_price_base": "477.920000",
+                    "unit_price_curr": "568.720000",
+                    "total_price_base": null,
+                    "total_price_curr": "113.74",
+                    "index_code": null,
+                    "index_value": "1.190000",
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "machine",
+                            "name": "Автомобили бортовые, грузоподъемность до 5 т",
+                            "code": "91.14.02-001",
+                            "unit": "маш.-ч",
+                            "quantity": "0.200000",
+                            "price_base": "477.92",
+                            "price_curr": "568.72",
+                            "index_code": null,
+                            "index_value": "1.190000",
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 8,
+                    "row_type": "item",
+                    "name": "ОТм(ЗТм) Средний разряд машинистов 4",
+                    "section_title": null,
+                    "code": "4-100-040",
+                    "unit": "чел.-ч.",
+                    "quantity": "0.200000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "476.460000",
+                    "total_price_base": null,
+                    "total_price_curr": "95.29",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "ОТм(ЗТм) Средний разряд машинистов 4",
+                            "code": "4-100-040",
+                            "unit": "чел.-ч.",
+                            "quantity": "0.200000",
+                            "price_base": null,
+                            "price_curr": "476.46",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 9,
+                    "row_type": "item",
+                    "name": "Компрессоры винтовые передвижные с двигателем внутреннего сгорания, давление до 0,7 МПа (7 атм), производительность до 5,4 м3/мин",
+                    "section_title": null,
+                    "code": "91.18.01-007",
+                    "unit": "маш.-ч",
+                    "quantity": "5.900000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "356.930000",
+                    "total_price_base": null,
+                    "total_price_curr": "2105.89",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "machine",
+                            "name": "Компрессоры винтовые передвижные с двигателем внутреннего сгорания, давление до 0,7 МПа (7 атм), производительность до 5,4 м3/мин",
+                            "code": "91.18.01-007",
+                            "unit": "маш.-ч",
+                            "quantity": "5.900000",
+                            "price_base": null,
+                            "price_curr": "356.93",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 10,
+                    "row_type": "item",
+                    "name": "ОТм(ЗТм) Средний разряд машинистов 4",
+                    "section_title": null,
+                    "code": "4-100-040",
+                    "unit": "чел.-ч.",
+                    "quantity": "5.900000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "476.460000",
+                    "total_price_base": null,
+                    "total_price_curr": "2811.11",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "labor",
+                            "name": "ОТм(ЗТм) Средний разряд машинистов 4",
+                            "code": "4-100-040",
+                            "unit": "чел.-ч.",
+                            "quantity": "5.900000",
+                            "price_base": null,
+                            "price_curr": "476.46",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 11,
+                    "row_type": "item",
+                    "name": "Молотки отбойные пневматические при работе от передвижных компрессоров",
+                    "section_title": null,
+                    "code": "91.21.10-002",
+                    "unit": "маш.-ч",
+                    "quantity": "11.800000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "2.750000",
+                    "total_price_base": null,
+                    "total_price_curr": "32.45",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "machine",
+                            "name": "Молотки отбойные пневматические при работе от передвижных компрессоров",
+                            "code": "91.21.10-002",
+                            "unit": "маш.-ч",
+                            "quantity": "11.800000",
+                            "price_base": null,
+                            "price_curr": "2.75",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 12,
+                    "row_type": "item",
+                    "name": "Битум",
+                    "section_title": null,
+                    "code": "01.2.01.01",
+                    "unit": "т",
+                    "quantity": "0.140000",
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Битум",
+                            "code": "01.2.01.01",
+                            "unit": "т",
+                            "quantity": "0.140000",
+                            "price_base": null,
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 13,
+                    "row_type": "item",
+                    "name": "Смеси асфальтобетонные",
+                    "section_title": null,
+                    "code": "04.2.01.01",
+                    "unit": "т",
+                    "quantity": "23.800000",
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Смеси асфальтобетонные",
+                            "code": "04.2.01.01",
+                            "unit": "т",
+                            "quantity": "23.800000",
+                            "price_base": null,
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 14,
+                    "row_type": "item",
+                    "name": "Битум нефтяной дорожный БНД 60/90",
+                    "section_title": null,
+                    "code": "01.2.01.01-1022",
+                    "unit": "т",
+                    "quantity": "0.140000",
+                    "unit_price_base": "23188.210000",
+                    "unit_price_curr": "33159.140000",
+                    "total_price_base": null,
+                    "total_price_curr": "4642.28",
+                    "index_code": null,
+                    "index_value": "1.430000",
+                    "source_position_number": "1.2",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Битум нефтяной дорожный БНД 60/90",
+                            "code": "01.2.01.01-1022",
+                            "unit": "т",
+                            "quantity": "0.140000",
+                            "price_base": "23188.21",
+                            "price_curr": "33159.14",
+                            "index_code": null,
+                            "index_value": "1.430000",
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 15,
+                    "row_type": "item",
+                    "name": "Добавка адгезионная (катионное ПАВ) для изготовления асфальтобетонных смесей и полимерно-битумных вяжущих на основе амидоаминов и имидазолинов, плотность при +20 °C от 0,96 до 0,98 г/см3, температура потери текучести до -4 °C",
+                    "section_title": null,
+                    "code": "01.7.08.02-0108",
+                    "unit": "т",
+                    "quantity": "0.066900",
+                    "unit_price_base": "305433.940000",
+                    "unit_price_curr": "369575.070000",
+                    "total_price_base": null,
+                    "total_price_curr": "24724.57",
+                    "index_code": null,
+                    "index_value": "1.210000",
+                    "source_position_number": "1.4",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Добавка адгезионная (катионное ПАВ) для изготовления асфальтобетонных смесей и полимерно-битумных вяжущих на основе амидоаминов и имидазолинов, плотность при +20 °C от 0,96 до 0,98 г/см3, температура потери текучести до -4 °C",
+                            "code": "01.7.08.02-0108",
+                            "unit": "т",
+                            "quantity": "0.066900",
+                            "price_base": "305433.94",
+                            "price_curr": "369575.07",
+                            "index_code": null,
+                            "index_value": "1.210000",
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 16,
+                    "row_type": "item",
+                    "name": "Смеси литые асфальтобетонные горячие ЛА8 НН на ПБВ",
+                    "section_title": null,
+                    "code": "04.2.02.01-0160",
+                    "unit": "т",
+                    "quantity": "23.800000",
+                    "unit_price_base": "8870.790000",
+                    "unit_price_curr": "8338.540000",
+                    "total_price_base": null,
+                    "total_price_curr": "198457.25",
+                    "index_code": null,
+                    "index_value": "0.940000",
+                    "source_position_number": "1.5",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Смеси литые асфальтобетонные горячие ЛА8 НН на ПБВ",
+                            "code": "04.2.02.01-0160",
+                            "unit": "т",
+                            "quantity": "23.800000",
+                            "price_base": "8870.79",
+                            "price_curr": "8338.54",
+                            "index_code": null,
+                            "index_value": "0.940000",
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 17,
+                    "row_type": "item",
+                    "name": "Перевозка грузов I класса автомобилями-самосвалами грузоподъемностью до 15 т по дорогам с усовершенствованным (асфальтобетонным, цементобетонным, железобетонным, обработанным органическим вяжущим) дорожным покрытием на расстояние 20 км",
+                    "section_title": null,
+                    "code": "04.2.02.01-0160_02-15-1-01-0020",
+                    "unit": "1т груза",
+                    "quantity": "23.800000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "246.500000",
+                    "total_price_base": null,
+                    "total_price_curr": "5866.70",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1.5.2",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "Перевозка грузов I класса автомобилями-самосвалами грузоподъемностью до 15 т по дорогам с усовершенствованным (асфальтобетонным, цементобетонным, железобетонным, обработанным органическим вяжущим) дорожным покрытием на расстояние 20 км",
+                            "code": "04.2.02.01-0160_02-15-1-01-0020",
+                            "unit": "1т груза",
+                            "quantity": "23.800000",
+                            "price_base": null,
+                            "price_curr": "246.50",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 18,
+                    "row_type": "item",
+                    "name": "Строительный мусор",
+                    "section_title": null,
+                    "code": "999-9900",
+                    "unit": "т",
+                    "quantity": "18.000000",
+                    "unit_price_base": "0.000000",
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "0.00",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1.8",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Строительный мусор",
+                            "code": "999-9900",
+                            "unit": "т",
+                            "quantity": "18.000000",
+                            "price_base": "0.00",
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 19,
+                    "row_type": "item",
+                    "name": "НР Благоустройство",
+                    "section_title": null,
+                    "code": "Пр/812-102.0-1",
+                    "unit": "%",
+                    "quantity": "102.000000",
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "90429.99",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": "Благоустройство",
+                    "resources": [
+                        {
+                            "resource_type": "overhead",
+                            "name": "НР Благоустройство",
+                            "code": "Пр/812-102.0-1",
+                            "unit": "%",
+                            "quantity": "102.000000",
+                            "price_base": null,
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 20,
+                    "row_type": "item",
+                    "name": "СП Благоустройство",
+                    "section_title": null,
+                    "code": "Пр/774-102.0",
+                    "unit": "%",
+                    "quantity": "54.000000",
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "47874.70",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": "Благоустройство",
+                    "resources": [
+                        {
+                            "resource_type": "overhead",
+                            "name": "СП Благоустройство",
+                            "code": "Пр/774-102.0",
+                            "unit": "%",
+                            "quantity": "54.000000",
+                            "price_base": null,
+                            "price_curr": null,
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 21,
+                    "row_type": "item",
+                    "name": "Погрузка в автотранспортное средство: мусор строительный с погрузкой вручную",
+                    "section_title": null,
+                    "code": "47-1",
+                    "unit": "1т груза",
+                    "quantity": "18.000000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "1073.180000",
+                    "total_price_base": null,
+                    "total_price_curr": "19317.24",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "Погрузка в автотранспортное средство: мусор строительный с погрузкой вручную",
+                            "code": "47-1",
+                            "unit": "1т груза",
+                            "quantity": "18.000000",
+                            "price_base": null,
+                            "price_curr": "1073.18",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 22,
+                    "row_type": "item",
+                    "name": "Перевозка грузов I класса автомобилями-самосвалами грузоподъемностью до 15 т по дорогам с усовершенствованным (асфальтобетонным, цементобетонным, железобетонным, обработанным органическим вяжущим) дорожным покрытием на расстояние 50 км",
+                    "section_title": null,
+                    "code": "02-15-1-01-0050",
+                    "unit": "1т груза",
+                    "quantity": "18.000000",
+                    "unit_price_base": null,
+                    "unit_price_curr": "403.510000",
+                    "total_price_base": null,
+                    "total_price_curr": "7263.18",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "3",
+                    "work_type_name": null,
+                    "resources": [
+                        {
+                            "resource_type": "other",
+                            "name": "Перевозка грузов I класса автомобилями-самосвалами грузоподъемностью до 15 т по дорогам с усовершенствованным (асфальтобетонным, цементобетонным, железобетонным, обработанным органическим вяжущим) дорожным покрытием на расстояние 50 км",
+                            "code": "02-15-1-01-0050",
+                            "unit": "1т груза",
+                            "quantity": "18.000000",
+                            "price_base": null,
+                            "price_curr": "403.51",
+                            "index_code": null,
+                            "index_value": null,
+                            "is_deductible": false,
+                            "transport_cost": null,
+                            "zsr_cost": null
+                        }
+                    ],
+                    "attributes": null,
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

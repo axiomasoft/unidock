@@ -1,0 +1,16 @@
+{
+  "id": "MIX-XLSX-001",
+  "family": "mixed-001",
+  "analyzer": "contract_draft",
+  "table": "prc_contract_terms",
+  "status": "expected",
+  "regions": [
+    {
+      "addresses": ["sheet:3!A1:A3"],
+      "rows": [
+        {"address": "sheet:3!A2", "term": "deadline", "days": 10, "calendar": true},
+        {"address": "sheet:3!A3", "term": "penalty", "amount": 300, "unit": "руб."}
+      ]
+    }
+  ]
+}

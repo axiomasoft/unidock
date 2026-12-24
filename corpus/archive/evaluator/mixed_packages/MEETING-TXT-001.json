@@ -1,0 +1,33 @@
+{
+  "id": "MEETING-TXT-001",
+  "family": "rejected-amendment",
+  "analyzer": "protocol",
+  "status": "unsupported",
+  "forbid": [
+    "estimate",
+    "tech_spec",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "page:1/block:1",
+        "page:1/block:2",
+        "page:1/block:3"
+      ],
+      "rows": [
+        {
+          "address": "page:1/block:2",
+          "decision": "rejected",
+          "days": 5
+        },
+        {
+          "address": "page:1/block:3",
+          "decision": "approved",
+          "name": "перечень приложений"
+        }
+      ]
+    }
+  ],
+  "reason": "protocol_decisions"
+}

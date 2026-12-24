@@ -1,0 +1,86 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-LSR-005",
+    "estimates": [
+        {
+            "sheet": "БИМ",
+            "header_rows": [
+                2,
+                3
+            ],
+            "data_row_start": 4,
+            "data_row_end": 8,
+            "columns": {
+                "source_position_number": "A",
+                "code": "B",
+                "name": "C",
+                "unit": "D",
+                "quantity": "G",
+                "unit_price_base": "H",
+                "total_price_base": "J",
+                "index_value": "K",
+                "total_price_curr": "L"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A2",
+                        "text": "№ п/п"
+                    }
+                ],
+                "code": [
+                    {
+                        "cell": "B2",
+                        "text": "Обоснование"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "C2",
+                        "text": "Наименование работ и затрат"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "D2",
+                        "text": "Ед. изм."
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "G2",
+                        "text": "Кол-во всего"
+                    }
+                ],
+                "unit_price_base": [
+                    {
+                        "cell": "H2",
+                        "text": "Баз. цена на ед."
+                    }
+                ],
+                "total_price_base": [
+                    {
+                        "cell": "J2",
+                        "text": "Всего в баз. ценах"
+                    }
+                ],
+                "index_value": [
+                    {
+                        "cell": "K2",
+                        "text": "Индексы"
+                    }
+                ],
+                "total_price_curr": [
+                    {
+                        "cell": "L2",
+                        "text": "Всего в текущем уровне цен"
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A"
+            },
+            "ordinal": 1
+        }
+    ]
+}

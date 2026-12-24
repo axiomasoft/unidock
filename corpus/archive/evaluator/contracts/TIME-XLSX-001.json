@@ -1,0 +1,8 @@
+{
+  "id":"TIME-XLSX-001","family":"deadline-not-estimate","analyzer":"contract_draft",
+  "table":"prc_contract_terms","status":"expected","forbid":["estimate","tech_spec"],
+  "regions":[{"addresses":["sheet:2!A1:A4"],"rows":[
+    {"address":"sheet:2!A2","term":"deadline","days":5,"calendar":true},
+    {"address":"sheet:2!A3","term":"penalty","amount":900,"unit":"руб."}
+  ]}]
+}

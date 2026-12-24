@@ -1,0 +1,24 @@
+[package]
+name = "fasynthes-io"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+jsonschema.workspace=true
+fasynthes-model.workspace = true
+fasynthes-core.workspace = true
+fasynthes-process.workspace = true
+fasynthes-reader-api.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+libc.workspace = true
+hex.workspace = true
+reqwest = {version="0.12.28", default-features=false, features=["blocking","rustls-tls"], optional=true}
+
+[features]
+portal=["dep:reqwest"]
+
+[dev-dependencies]
+rcgen = {version="0.14.12",default-features=false,features=["ring","crypto"]}
+rustls={version="0.23",default-features=false,features=["ring","std","tls12"]}

@@ -1,0 +1,23 @@
+{
+  "id": "DRAW-PDF-001",
+  "family": "graphic-scan",
+  "coverage": "partial",
+  "gaps": [{"address": "page:2/image:1", "reason": "image_without_text_layer"}],
+  "coordinates": "pdf_user_space_before_rotation",
+  "parts": [
+    {
+      "address": "page:1",
+      "media_box": [0, 0, 600, 800],
+      "rotation": 0,
+      "blocks": [[40, 50, "Лист 1. Схема ограждения. Масштаб 1:50"]],
+      "vectors": [[40, 100, 520, 600]]
+    },
+    {
+      "address": "page:2",
+      "media_box": [0, 0, 800, 600],
+      "rotation": 90,
+      "blocks": [],
+      "images": [[60, 40, 680, 520]]
+    }
+  ]
+}

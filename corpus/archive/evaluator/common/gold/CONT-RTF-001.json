@@ -1,0 +1,24 @@
+{
+  "id":"CONT-RTF-001", "family":"continued-works", "coverage":"complete",
+  "parts":[
+    {
+      "address":"page:1",
+      "blocks":[
+        [null,null,"Локальная смета"],
+        [null,null,"№ | Наименование работ | Ед. изм. | Количество | Цена | Сумма"],
+        [null,null,"1 | Оклейка стенда | м2 | 1,5 | 60 | 90"],
+        [null,null,"Перенос 90"]
+      ]
+    },
+    {
+      "address":"page:2",
+      "blocks":[
+        [null,null,"Продолжение сметы"],
+        [null,null,"№ | Наименование работ | Ед. изм. | Количество | Цена | Сумма"],
+        [null,null,"2 | Установка таблички | шт | 1 | 40 | 40"],
+        [null,null,"Итого 130"]
+      ]
+    }
+  ],
+  "links":[["page:2/block:2","page:1/block:2"]]
+}

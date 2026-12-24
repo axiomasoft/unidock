@@ -1,0 +1,65 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-COM-002",
+    "estimates": [
+        {
+            "sheet": "Контракт",
+            "ordinal": 1,
+            "header_rows": [
+                9,
+                11
+            ],
+            "data_row_start": 14,
+            "data_row_end": 191,
+            "columns": {
+                "source_position_number": "A",
+                "name": "B",
+                "unit": "E",
+                "quantity": "F",
+                "unit_price_curr": "G",
+                "total_price_curr": "H"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A9",
+                        "text": "№"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "B9",
+                        "text": "Наименование работ"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "E9",
+                        "text": "Единица измерения"
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "F9",
+                        "text": "Количество"
+                    }
+                ],
+                "unit_price_curr": [
+                    {
+                        "cell": "G10",
+                        "text": "за единицу"
+                    }
+                ],
+                "total_price_curr": [
+                    {
+                        "cell": "H10",
+                        "text": "всего"
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A"
+            }
+        }
+    ]
+}

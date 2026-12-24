@@ -1,0 +1,25 @@
+{
+  "id": "ARC-ZIP-002",
+  "family": "missing-directory",
+  "analyzer": "archive",
+  "status": "partial",
+  "forbid": [
+    "estimate",
+    "tech_spec",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "bytes:0-44"
+      ],
+      "rows": [
+        {
+          "address": "bytes:0-44",
+          "reason": "missing_central_directory",
+          "keep_original": true
+        }
+      ]
+    }
+  ]
+}

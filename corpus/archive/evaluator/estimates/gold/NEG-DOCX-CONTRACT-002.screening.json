@@ -1,0 +1,18 @@
+{
+    "document_type": "contract_draft",
+    "confidence": 1.0,
+    "summary": "Синтетика. Штрафы за просрочку сдачи ЛСР и КС-2 в таблице со ставками и суммами. Работ нет.",
+    "estimate_cardinality": "none",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": false,
+        "has_multi_row_headers": false,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "small"
+    },
+    "estimate_subtype": null,
+    "classification_note": "Синтетика. Штрафы за просрочку сдачи ЛСР и КС-2 в таблице со ставками и суммами. Работ нет."
+}

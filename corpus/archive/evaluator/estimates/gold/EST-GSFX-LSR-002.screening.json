@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=38425, baseline est_id=264 + итог est_id=452): ЛСР внутренние общестроительные работы (.gsfx, ГрандСмета 14.3, РИМ/ресурсный), 400 поз. (411 строк с разделами), итог 47 101 703.50 ₽.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

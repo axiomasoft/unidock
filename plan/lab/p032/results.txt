@@ -1,0 +1,4 @@
+19.0 (Debian 19.0-2.pgdg13+1)
+synthetic bytes 161000 request_sha 3019acd6fca38417397b010575a44a395312d9d986da80e0f1674ff3dbc4fc7d
+OK 5 schema refusals, 7 damaged streams, host.status absent, 0 revisions
+OK commit with lost reply, lookup, replay, 1 revision/acquisition/binding/event, conflict and revoked status denied

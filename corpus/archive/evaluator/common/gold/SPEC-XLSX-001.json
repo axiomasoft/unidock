@@ -1,0 +1,34 @@
+{
+  "id": "SPEC-XLSX-001",
+  "family": "spec-exclusion",
+  "coverage": "complete",
+  "parts": [
+    {
+      "address": "sheet:1",
+      "name": "Спецификация",
+      "visibility": "visible",
+      "merged": [],
+      "hidden_rows": [2],
+      "hidden_columns": [5],
+      "rows": {
+        "1": ["Спецификация к техническому заданию"],
+        "2": ["Товар", "Размер, мм", "Ед. изм.", "Количество", "Цена", "Сумма"],
+        "3": ["Крепёж", "8–10", "шт", 4, 25, {"formula": "D3*E3", "cache": 100}]
+      }
+    },
+    {
+      "address": "sheet:2",
+      "name": "Допуск",
+      "visibility": "hidden",
+      "merged": [],
+      "hidden_rows": [2],
+      "hidden_columns": [5],
+      "rows": {
+        "1": ["Техническое задание"],
+        "2": ["Крепёж от 8 до 10 мм, кроме 9 мм."],
+        "3": ["Резерв", 0]
+      }
+    }
+  ],
+  "links": [["sheet:1!F3", "sheet:1!D3"], ["sheet:1!F3", "sheet:1!E3"], ["sheet:1!B3", "sheet:2!A2"]]
+}

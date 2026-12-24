@@ -1,0 +1,47 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "commercial"
+            },
+            "currency": "RUB",
+            "rows_expected": 2,
+            "rows": [
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "name": "Установка окон",
+                    "unit": "шт",
+                    "quantity": "2",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "1250.50",
+                    "total_price_curr": "2501.00",
+                    "resources": [],
+                    "row_index": 1
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "2",
+                    "name": "Установка отливов",
+                    "unit": "м",
+                    "quantity": "2.5",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "200",
+                    "total_price_curr": "500",
+                    "resources": [],
+                    "row_index": 2
+                }
+            ],
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Итого по смете",
+                        "value": "3001.00"
+                    }
+                ]
+            }
+        }
+    ]
+}

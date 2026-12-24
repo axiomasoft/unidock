@@ -1,0 +1,9 @@
+{
+  "id":"TIME-XLSX-001","family":"deadline-not-estimate","analyzer":"schedule",
+  "status":"expected","table":"prc_schedule_intervals","forbid":["estimate","tech_spec"],
+  "regions":[{"columns":{"name":"A","first_day":"B","last_day":"C","days":"D"},
+    "addresses":["sheet:1!A1:D4"],"rows":[
+    {"address":"sheet:1!A3:D3","name":"Согласование сметы","first_day":1,"last_day":2,"days":2},
+    {"address":"sheet:1!A4:D4","name":"Сдача макета","first_day":3,"last_day":5,"days":3}
+  ]}]
+}

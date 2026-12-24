@@ -1,0 +1,13 @@
+{
+  "id": "MIX-ZIP-001",
+  "family": "mixed-001",
+  "analyzer": "archive",
+  "status": "inventory",
+  "forbid": ["estimate", "tech_spec", "contract_draft"],
+  "regions": [
+    {
+      "addresses": ["member:1"],
+      "rows": [{"address": "member:1", "target": "MIX-XLSX-001", "additional_cost": 0}]
+    }
+  ]
+}

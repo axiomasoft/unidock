@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "origin": "synthetic",
+  "generator": "scripts/corpus/universal_inputs.py",
+  "fixtures": [
+    {
+      "code": "MIX-XLSX-001",
+      "source_path": "sources/MIX-XLSX-001.xlsx.gz",
+      "source_format": "xlsx",
+      "sha256": "8601f359eee37c8749abb9d19e8aabe9fcf7de23306dfa4ceb5bcf6cd16134f6",
+      "size_bytes": 7051,
+      "gold": "gold/MIX-XLSX-001.json",
+      "analyses": [
+        "contracts/MIX-XLSX-001.json",
+        "mixed_packages/MIX-XLSX-001.json",
+        "technical_specs/MIX-XLSX-001.json"
+      ],
+      "family": "mixed-001"
+    },
+    {
+      "code": "MIX-PDF-001",
+      "source_path": "sources/MIX-PDF-001.pdf.gz",
+      "source_format": "pdf",
+      "sha256": "eecc1f5cc935dc768b30c37dac3557f3ed97982e8c9b053d887cea268e0b3010",
+      "size_bytes": 4546,
+      "gold": "gold/MIX-PDF-001.json",
+      "analyses": [
+        "contracts/MIX-PDF-001.json",
+        "mixed_packages/MIX-PDF-001.json",
+        "technical_specs/MIX-PDF-001.json"
+      ],
+      "family": "mixed-001"
+    },
+    {
+      "code": "MIX-ZIP-001",
+      "source_path": "sources/MIX-ZIP-001.zip.gz",
+      "source_format": "zip",
+      "sha256": "c29683ad8b6c81e0cb280a12d07f5bf11f991009d1845eadd3afe755f1a287a5",
+      "size_bytes": 7167,
+      "gold": "gold/MIX-ZIP-001.json",
+      "analyses": [
+        "archives/MIX-ZIP-001.json"
+      ],
+      "family": "mixed-001"
+    },
+    {
+      "code": "ARC-ZIP-001",
+      "source_path": "sources/ARC-ZIP-001.zip.gz",
+      "source_format": "zip",
+      "sha256": "516bbd2b4e7df668708a1351387220a5b3ce57d837dbd29b2043a532fe2e460d",
+      "size_bytes": 423,
+      "gold": "gold/ARC-ZIP-001.json",
+      "analyses": [
+        "archives/ARC-ZIP-001.json"
+      ],
+      "family": "nested-crc"
+    },
+    {
+      "code": "DRAW-PDF-001",
+      "source_path": "sources/DRAW-PDF-001.pdf.gz",
+      "source_format": "pdf",
+      "sha256": "ee9f34594050035c288f60028586adb844f78c13a72a505e3f3631f9386fec4d",
+      "size_bytes": 3022,
+      "gold": "gold/DRAW-PDF-001.json",
+      "analyses": [
+        "drawings/DRAW-PDF-001.json"
+      ],
+      "family": "graphic-scan"
+    },
+    {
+      "code": "ACT-XLSX-001",
+      "source_path": "sources/ACT-XLSX-001.xlsx.gz",
+      "source_format": "xlsx",
+      "sha256": "f770abb5408be6b1128b8e29b5ce9fc9a08cb7b9d73a93473c4a9a001fbe1f87",
+      "size_bytes": 3652,
+      "gold": "gold/ACT-XLSX-001.json",
+      "analyses": [
+        "acts/ACT-XLSX-001.json"
+      ],
+      "family": "act-cumulative"
+    },
+    {
+      "code": "SPEC-XLSX-001",
+      "source_path": "sources/SPEC-XLSX-001.xlsx.gz",
+      "source_format": "xlsx",
+      "sha256": "8d57d95aa277d7c21b827cdf4785b1967fe4aac54e3094607816a9f8bdafc46e",
+      "size_bytes": 4789,
+      "gold": "gold/SPEC-XLSX-001.json",
+      "analyses": [
+        "specifications/SPEC-XLSX-001.json",
+        "technical_specs/SPEC-XLSX-001.json"
+      ],
+      "family": "spec-exclusion"
+    },
+    {
+      "code": "UNKNOWN-BIN-001",
+      "source_path": "sources/UNKNOWN-BIN-001.bin.gz",
+      "source_format": "bin",
+      "sha256": "5c47ef2681f064419b029faac090d6e2e738ac63f3a19382f327dc583cce2ff1",
+      "size_bytes": 8,
+      "gold": "gold/UNKNOWN-BIN-001.json",
+      "analyses": [
+        "mixed_packages/UNKNOWN-BIN-001.json"
+      ],
+      "family": "unknown-binary"
+    },
+    {
+      "code": "TERM-DOCX-001",
+      "family": "contract-party",
+      "gold": "gold/TERM-DOCX-001.json",
+      "analyses": [
+        "contracts/TERM-DOCX-001.json"
+      ],
+      "source_path": "sources/TERM-DOCX-001.docx.gz",
+      "source_format": "docx",
+      "sha256": "6ac54fdcc1604a8bd8d7213f225aefc3ad26bda81df9b72fa9aabf919e6e6bf5",
+      "size_bytes": 2101
+    },
+    {
+      "code": "REQ-TXT-001",
+      "family": "tape-exclusion",
+      "gold": "gold/REQ-TXT-001.json",
+      "analyses": [
+        "technical_specs/REQ-TXT-001.json"
+      ],
+      "source_path": "sources/REQ-TXT-001.txt.gz",
+      "source_format": "txt",
+      "sha256": "58a31999f0303ac4410187cc51448fd7901aadf02e233eb65c948c2d330de7d9",
+      "size_bytes": 139
+    },
+    {
+      "code": "MEETING-TXT-001",
+      "family": "rejected-amendment",
+      "gold": "gold/MEETING-TXT-001.json",
+      "analyses": [
+        "mixed_packages/MEETING-TXT-001.json"
+      ],
+      "source_path": "sources/MEETING-TXT-001.txt.gz",
+      "source_format": "txt",
+      "sha256": "ceab914d86271f5aa7a3f829483140c8bf15cf5317b43a1db0931e7d98d4927f",
+      "size_bytes": 248
+    },
+    {
+      "code": "SPEC-XLSX-002",
+      "family": "missing-price",
+      "gold": "gold/SPEC-XLSX-002.json",
+      "analyses": [
+        "specifications/SPEC-XLSX-002.json"
+      ],
+      "source_path": "sources/SPEC-XLSX-002.xlsx.gz",
+      "source_format": "xlsx",
+      "sha256": "2b08a563895b646c4b6c750d30169de62219369a0a5b61987c6462fed758c967",
+      "size_bytes": 3624
+    },
+    {
+      "code": "ARC-ZIP-002",
+      "family": "missing-directory",
+      "gold": "gold/ARC-ZIP-002.json",
+      "analyses": [
+        "archives/ARC-ZIP-002.json"
+      ],
+      "source_path": "sources/ARC-ZIP-002.zip.gz",
+      "source_format": "zip",
+      "sha256": "1d31bf807197a68932b6547ed2cb31b97d50eeda60a4e0fd139487b94a8339f3",
+      "size_bytes": 45
+    },
+    {
+      "code": "MAT-GGE-001",
+      "family": "return-rounding",
+      "gold": "gold/MAT-GGE-001.json",
+      "analyses": [
+        "mixed_packages/MAT-GGE-001.json"
+      ],
+      "source_path": "sources/MAT-GGE-001.gge.gz",
+      "source_format": "gge",
+      "sha256": "3bf5582f364b7d38b395972c4cc8c9361b2717f1f3fd00cc46468f634bec44da",
+      "size_bytes": 797
+    },
+    {
+      "code": "RATE-XLSX-001",
+      "family": "shared-rate",
+      "gold": "gold/RATE-XLSX-001.json",
+      "analyses": [
+        "mixed_packages/RATE-XLSX-001.json"
+      ],
+      "source_path": "sources/RATE-XLSX-001.xlsx.gz",
+      "source_format": "xlsx",
+      "sha256": "538366d8fa9467d1db1faacc6eb83e39570deecee11b35f74b189e5cd87d546e",
+      "size_bytes": 5362
+    },
+    {
+      "code": "TIME-XLSX-001",
+      "family": "deadline-not-estimate",
+      "gold": "gold/TIME-XLSX-001.json",
+      "analyses": [
+        "contracts/TIME-XLSX-001.json",
+        "schedules/TIME-XLSX-001.json"
+      ],
+      "source_path": "sources/TIME-XLSX-001.xlsx.gz",
+      "source_format": "xlsx",
+      "sha256": "926937d43bf64a5ab08ecb9eedeef4aea5faa271a856ea19f1c01468063c4469",
+      "size_bytes": 4817
+    },
+    {
+      "code": "CONT-PDF-001",
+      "family": "continued-works",
+      "gold": "gold/CONT-PDF-001.json",
+      "analyses": [
+        "mixed_packages/CONT-PDF-001.json"
+      ],
+      "source_path": "sources/CONT-PDF-001.pdf.gz",
+      "source_format": "pdf",
+      "sha256": "bea82435321b2676cfe53145afa4fe91d99021246cd4fd2cf6fa6e7122c9dc45",
+      "size_bytes": 4178
+    },
+    {
+      "code": "CONT-RTF-001",
+      "family": "continued-works",
+      "gold": "gold/CONT-RTF-001.json",
+      "analyses": [
+        "mixed_packages/CONT-RTF-001.json"
+      ],
+      "source_path": "sources/CONT-RTF-001.rtf.gz",
+      "source_format": "rtf",
+      "sha256": "dc6721e298dc8aa7983bedcf0bd9e3fd9f445e6a67f9c7f600a59abc3ecf60c1",
+      "size_bytes": 900
+    },
+    {
+      "code": "NEG-RTF-001",
+      "family": "rejected-row",
+      "gold": "gold/NEG-RTF-001.json",
+      "analyses": [
+        "technical_specs/NEG-RTF-001.json"
+      ],
+      "source_path": "sources/NEG-RTF-001.rtf.gz",
+      "source_format": "rtf",
+      "sha256": "1967d529f0e25a6f5728b49e0d8800abf1bb4a5cefac02cc7ce4887e13f0c7ca",
+      "size_bytes": 904
+    },
+    {
+      "code": "CONT-DOCX-001",
+      "family": "continued-works",
+      "gold": "gold/CONT-DOCX-001.json",
+      "analyses": [
+        "mixed_packages/CONT-DOCX-001.json"
+      ],
+      "source_path": "sources/CONT-DOCX-001.docx.gz",
+      "source_format": "docx",
+      "sha256": "550c0585ce6b0ef65ebc8fcb59343eb32d62a2d094223fc41c30284dd0cd0103",
+      "size_bytes": 3256
+    }
+  ],
+  "include": {
+    "manifest": "estimates/manifest.json",
+    "splits": "estimates/eval-splits.json",
+    "rights": "existing_corpus_only"
+  },
+  "rights": "synthetic",
+  "overlays": [
+    {
+      "code": "NEG-DOCX-CONTRACT-002",
+      "family": "SYN-PENALTY",
+      "gold": "gold/NEG-DOCX-CONTRACT-002.json",
+      "analyses": [
+        "contracts/NEG-DOCX-CONTRACT-002.json"
+      ]
+    },
+    {
+      "code": "NEG-XLSX-SPEC-001",
+      "family": "SYN-FIELD-DICTIONARY",
+      "gold": "gold/NEG-XLSX-SPEC-001.json",
+      "analyses": [
+        "technical_specs/NEG-XLSX-SPEC-001.json"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS2-004",
+      "family": "SYN-ACT-RESTART",
+      "gold": "gold/EST-XLSX-KS2-004.json",
+      "analyses": [
+        "acts/EST-XLSX-KS2-004.json"
+      ]
+    },
+    {
+      "code": "EST-XLSX-KS3-001",
+      "family": "SYN-KS3-ZERO",
+      "gold": "gold/EST-XLSX-KS3-001.json",
+      "analyses": [
+        "acts/EST-XLSX-KS3-001.json"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-005",
+      "family": "SYN-BIM-DOT",
+      "gold": "gold/EST-XLSX-LSR-005.json",
+      "analyses": [
+        "mixed_packages/EST-XLSX-LSR-005.json"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-006",
+      "family": "SYN-RESOURCE-RETURN",
+      "gold": "gold/EST-XLSX-LSR-006.json",
+      "analyses": [
+        "mixed_packages/EST-XLSX-LSR-006.json"
+      ]
+    },
+    {
+      "code": "EST-XLSX-LSR-007",
+      "family": "SYN-RIM-HIDDEN",
+      "gold": "gold/EST-XLSX-LSR-007.json",
+      "analyses": [
+        "mixed_packages/EST-XLSX-LSR-007.json"
+      ]
+    },
+    {
+      "code": "EST-XLSX-VOR-004",
+      "family": "SYN-VOR-41",
+      "gold": "gold/EST-XLSX-VOR-004.json",
+      "analyses": [
+        "mixed_packages/EST-XLSX-VOR-004.json"
+      ]
+    },
+    {
+      "code": "EST-DOCX-COM-001",
+      "family": "SYN-PAGE-CARRY",
+      "gold": "gold/EST-DOCX-COM-001.json",
+      "analyses": [
+        "mixed_packages/EST-DOCX-COM-001.json"
+      ]
+    }
+  ],
+  "packages": "packages.json"
+}

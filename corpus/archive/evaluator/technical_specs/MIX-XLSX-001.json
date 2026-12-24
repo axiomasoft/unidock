@@ -1,0 +1,16 @@
+{
+  "id": "MIX-XLSX-001",
+  "family": "mixed-001",
+  "analyzer": "tech_spec",
+  "table": "prc_technical_requirements",
+  "status": "expected",
+  "regions": [
+    {
+      "addresses": ["sheet:1!A1:F4"],
+      "rows": [
+        {"address": "sheet:1!B3:D3", "name": "Монтаж ограждения", "quantity": 5, "unit": "м"},
+        {"address": "sheet:1!A4", "name": "высота ограждения", "min": 2, "unit": "м"}
+      ]
+    }
+  ]
+}

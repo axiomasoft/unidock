@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=37402, est_id=454): ССРСС-01 г. Николаевск в бинарном .xls (legacy BIFF), 26 поз., итог 75 995.82 тыс. ₽, Δ=0.00.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

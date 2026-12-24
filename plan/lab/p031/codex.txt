@@ -1,0 +1,9 @@
+codex preflight True rc 0
+2026-12-23T16:21:50.276918+00:00 label 777201 png_sha256 139b88dfde867118cdb68cc0495bf8377b7483c2890e75ea231836eb9eaf8048 bytes 6847 requested default
+exit 0 seconds 10.27 stdout_sha256 2e2d5766166f03b794958184ad36ed1e955c4ac17b8758961dc36e3a0423f7cf stderr_bytes 471
+event thread.started  model unreported usage {}
+event item.completed error model unreported usage {}
+event turn.started  model unreported usage {}
+event item.completed agent_message model unreported usage {}
+event turn.completed  model unreported usage {'input_tokens': 9280, 'cached_input_tokens': 0, 'cache_write_input_tokens': 0, 'output_tokens': 16, 'reasoning_output_tokens': 0}
+exact True digits 777201

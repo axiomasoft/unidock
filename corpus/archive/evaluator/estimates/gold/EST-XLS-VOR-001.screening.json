@@ -1,0 +1,10 @@
+{
+    "document_type": "estimate",
+    "confidence": 1,
+    "summary": "hard50-v1 (doc_id=37224, est_id=462): ВОР благоустройства МБОУ Семигородская ООШ (.xls legacy BIFF), 26/26 поз., без цен.",
+    "estimate_cardinality": "single",
+    "tags": [
+        "hard50-v1"
+    ],
+    "classification_note": null
+}

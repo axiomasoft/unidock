@@ -1,0 +1,10 @@
+[package]
+name = "fasynthes-process"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fasynthes-model.workspace = true
+libc.workspace = true
+anyhow.workspace = true

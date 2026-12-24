@@ -1,0 +1,8 @@
+# The release context is assembled separately by ops/build.sh.
+corpus/
+**/target/
+.git/
+.checkpoints/
+materials/
+plan/
+research/

@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Синтетика. Три разреза КС-3. При накопленной стоимости у первого объекта за период явный ноль. Строки сводные, позиций нет.",
+    "estimate_cardinality": "single",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": false,
+        "has_multi_row_headers": true,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "small"
+    },
+    "estimate_subtype": "ks3",
+    "classification_note": null
+}

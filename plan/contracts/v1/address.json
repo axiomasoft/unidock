@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:v1:address",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "space": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "rev": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "snap": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "part": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "selector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cell": {
+              "type": "string",
+              "pattern": "^(?:[A-Z]{1,2}|[A-W][A-Z]{2}|X[A-E][A-Z]|XF[A-D])(?:[1-9][0-9]{0,5}|10[0-3][0-9]{4}|104[0-7][0-9]{3}|1048[0-4][0-9]{2}|10485[0-6][0-9]|104857[0-6])$",
+              "not": {
+                "pattern": "[^A-Z0-9]"
+              }
+            }
+          },
+          "required": [
+            "cell"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "layer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "polygon": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 64
+            },
+            "transform": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "page",
+            "layer",
+            "polygon",
+            "transform"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entry": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "entry"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "offset",
+            "length"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "minItems": 1,
+              "maxItems": 128
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        }
+      ]
+    }
+  },
+  "required": [
+    "v",
+    "space",
+    "rev",
+    "snap",
+    "part",
+    "ref",
+    "selector"
+  ]
+}

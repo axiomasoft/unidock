@@ -1,0 +1,10 @@
+{
+  "reader":"rate_review",
+  "id":"RATE-XLSX-001", "family":"shared-rate", "analyzer":"estimate", "table":"prc_estimates",
+  "status":"expected", "forbid":["contract_draft","tech_spec"], "total":3,
+  "regions":[{
+    "columns":{"name":"B","unit":"C","quantity":"D","price":"E","amount":"F"},
+    "addresses":["sheet:1!A1:F3"],
+    "rows":[{"address":"sheet:1!A3:F3","name":"Резка профиля","unit":"м","quantity":2.4,"price":1.25,"amount":3}]
+  }]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "MIX-ZIP-001",
+  "family": "mixed-001",
+  "coverage": "complete",
+  "parts": [
+    {"address": "member:1", "name": "copy.xlsx", "depth": 1, "bytes": 7051, "sha256": "8601f359eee37c8749abb9d19e8aabe9fcf7de23306dfa4ceb5bcf6cd16134f6", "status": "duplicate", "target": "MIX-XLSX-001"}
+  ]
+}

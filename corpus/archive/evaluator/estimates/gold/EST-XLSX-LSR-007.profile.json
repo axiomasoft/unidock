@@ -1,0 +1,112 @@
+{
+    "version": 2,
+    "code": "EST-XLSX-LSR-007",
+    "estimates": [
+        {
+            "ordinal": 1,
+            "sheet": "Учебный раздел",
+            "header_rows": [
+                30,
+                32
+            ],
+            "data_row_start": 1621,
+            "data_row_end": 1641,
+            "columns": {
+                "source_position_number": "A",
+                "code": "B",
+                "name": "C",
+                "unit": "D",
+                "quantity": "G",
+                "unit_price_base": "H",
+                "index_value": "I",
+                "unit_price_curr": "J",
+                "total_price_curr": "L"
+            },
+            "header_cells": {
+                "source_position_number": [
+                    {
+                        "cell": "A30",
+                        "text": "№ позиции"
+                    }
+                ],
+                "code": [
+                    {
+                        "cell": "B30",
+                        "text": "Обоснование"
+                    }
+                ],
+                "name": [
+                    {
+                        "cell": "C30",
+                        "text": "Наименование работ и затрат"
+                    }
+                ],
+                "unit": [
+                    {
+                        "cell": "D30",
+                        "text": "Ед. изм."
+                    }
+                ],
+                "quantity": [
+                    {
+                        "cell": "E30",
+                        "text": "Количество"
+                    },
+                    {
+                        "cell": "G31",
+                        "text": "всего с учетом коэффициента"
+                    }
+                ],
+                "unit_price_base": [
+                    {
+                        "cell": "H30",
+                        "text": "Сметная стоимость, руб."
+                    },
+                    {
+                        "cell": "H31",
+                        "text": "на единицу в базисных ценах"
+                    }
+                ],
+                "index_value": [
+                    {
+                        "cell": "I31",
+                        "text": "индекс"
+                    }
+                ],
+                "unit_price_curr": [
+                    {
+                        "cell": "H30",
+                        "text": "Сметная стоимость, руб."
+                    },
+                    {
+                        "cell": "J31",
+                        "text": "на единицу в текущих ценах"
+                    }
+                ],
+                "total_price_curr": [
+                    {
+                        "cell": "H30",
+                        "text": "Сметная стоимость, руб."
+                    },
+                    {
+                        "cell": "L31",
+                        "text": "всего в текущих ценах"
+                    }
+                ]
+            },
+            "row_rules": {
+                "item_number_column": "A",
+                "section_prefixes": [
+                    "Раздел "
+                ],
+                "subtotal_prefixes": [
+                    "Всего по позиции"
+                ],
+                "ignored_prefixes": [
+                    "Примечание к образцу"
+                ]
+            },
+            "note": "Пять позиций в строках 1622, 1626, 1630, 1634 и 1638. Подытоги через две строки. Единственный итог к оплате в L1647. Прочие суммы раздела служат сверке."
+        }
+    ]
+}

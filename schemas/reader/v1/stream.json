@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:v1:stream",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "inventory"
+        },
+        "protocol": {
+          "const": "reader/1"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        },
+        "spec": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "limits": {
+          "type": "object"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "snap": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        }
+      },
+      "required": [
+        "op",
+        "protocol",
+        "nonce",
+        "spec",
+        "limits",
+        "bytes",
+        "input_sha",
+        "snap"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "Checkpoint"
+        },
+        "layer": {
+          "enum": [
+            "xml",
+            "sst"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "op",
+        "layer",
+        "offset"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "Inventory"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "sheets",
+            "inventory",
+            "format"
+          ],
+          "properties": {
+            "sheets": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1024,
+              "items": {
+                "type": "object",
+                "required": [
+                  "part"
+                ],
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,160}$"
+                  }
+                }
+              }
+            },
+            "inventory": {
+              "type": "array"
+            },
+            "format": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,160}$"
+            }
+          }
+        }
+      },
+      "required": [
+        "op",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "Part"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        },
+        "locator": {
+          "type": "object"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "op",
+        "part",
+        "locator",
+        "ordinal"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "Begin"
+        },
+        "version": {
+          "const": 1
+        },
+        "spec": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "snap": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        },
+        "input_sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "limits": {
+          "type": "object"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        },
+        "fence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "op",
+        "version",
+        "spec",
+        "snap",
+        "input_sha",
+        "limits",
+        "part",
+        "fence"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "Block"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "op",
+        "part",
+        "n",
+        "bytes",
+        "sha"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "Gap"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,160}$"
+        }
+      },
+      "required": [
+        "op",
+        "part",
+        "reason"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "End"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inventory": {
+          "type": "array"
+        },
+        "proof": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "styles": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "strings": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "count",
+        "inventory",
+        "proof",
+        "styles",
+        "strings"
+      ]
+    }
+  ]
+}

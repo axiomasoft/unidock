@@ -1,0 +1,60 @@
+{
+  "id": "EST-XLSX-KS2-004",
+  "family": "SYN-ACT-RESTART",
+  "analyzer": "act",
+  "status": "unsupported",
+  "forbid": [
+    "tech_spec",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "sheet:1!A1:H6"
+      ],
+      "rows": [
+        {
+          "address": "sheet:1!A4:H4",
+          "name": "Прокладка кабеля",
+          "unit": "м",
+          "quantity": 50,
+          "price": 8,
+          "amount": 400
+        },
+        {
+          "address": "sheet:1!A5:H5",
+          "name": "Подключение линии",
+          "unit": "шт",
+          "quantity": 3,
+          "price": 100,
+          "amount": 300
+        },
+        {
+          "address": "sheet:1!H6",
+          "subtotal": 700
+        }
+      ]
+    },
+    {
+      "addresses": [
+        "sheet:2!A1:G4"
+      ],
+      "rows": [
+        {
+          "address": "sheet:2!A3:G3",
+          "name": "Монтаж шкафа",
+          "unit": "шт",
+          "quantity": 2,
+          "price": 350,
+          "amount": 700
+        },
+        {
+          "address": "sheet:2!G4",
+          "subtotal": 700
+        }
+      ]
+    }
+  ],
+  "reason": "act_boundaries",
+  "total": 1400
+}

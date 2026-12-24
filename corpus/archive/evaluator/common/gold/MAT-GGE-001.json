@@ -1,0 +1,39 @@
+{
+  "id": "MAT-GGE-001",
+  "family": "return-rounding",
+  "coverage": "complete",
+  "parts": [
+    {
+      "address": "/Construction/Object/Estimate/Sections/Section/Items/Item[1]/Material",
+      "fields": {
+        "Num": "1",
+        "Name": "Лента",
+        "Code": "Л-1",
+        "Unit": "м",
+        "Consumption": "1.25",
+        "PriceCur": "2.50",
+        "PriceTotalCur": "3.13",
+        "IsReturnMat": "false"
+      }
+    },
+    {
+      "address": "/Construction/Object/Estimate/Sections/Section/Items/Item[2]/Material",
+      "fields": {
+        "Num": "2",
+        "Name": "Обрезок",
+        "Code": "Л-2",
+        "Unit": "м",
+        "Consumption": "-0.25",
+        "PriceCur": "2.50",
+        "PriceTotalCur": "-0.63",
+        "IsReturnMat": "true"
+      }
+    }
+  ],
+  "section": {
+    "Num": "1",
+    "Name": "Учебный возврат"
+  },
+  "schema_hint": "LocalEstimateResourceIndexMethod-3_01.xsd",
+  "scope": "materials"
+}

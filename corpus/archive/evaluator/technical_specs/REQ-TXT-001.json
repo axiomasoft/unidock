@@ -1,0 +1,38 @@
+{
+  "id": "REQ-TXT-001",
+  "family": "tape-exclusion",
+  "analyzer": "tech_spec",
+  "status": "expected",
+  "forbid": [
+    "estimate",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "page:1/block:1",
+        "page:1/block:2",
+        "page:1/block:3"
+      ],
+      "rows": [
+        {
+          "address": "page:1/block:2",
+          "name": "ленты",
+          "quantity": 6,
+          "unit": "рулонов"
+        },
+        {
+          "address": "page:1/block:3",
+          "name": "Ширина",
+          "min": 10,
+          "max": 15,
+          "except": [
+            12
+          ],
+          "unit": "мм"
+        }
+      ]
+    }
+  ],
+  "table": "prc_technical_requirements"
+}

@@ -1,0 +1,16 @@
+{
+  "id":"EST-XLSX-LSR-007","family":"SYN-RIM-HIDDEN","analyzer":"estimate","table":"prc_estimates",
+  "status":"expected","total":220,"forbid":["contract_draft","tech_spec"],
+  "regions":[{
+    "columns":{"name":"C","unit":"D","quantity":"G","price":"J","amount":"L"},
+    "addresses":["sheet:1!A30:L32","sheet:1!A1621:L1647"],
+    "rows":[
+      {"address":"sheet:1!A1622:L1622","name":"Сборка макета","unit":"шт","quantity":2,"price":15,"amount":30},
+      {"address":"sheet:1!A1626:L1626","name":"Окраска корпуса","unit":"шт","quantity":3,"price":25,"amount":75},
+      {"address":"sheet:1!A1630:L1630","name":"Установка флажков","unit":"шт","quantity":4,"price":9,"amount":36},
+      {"address":"sheet:1!A1634:L1634","name":"Крепление табличек","unit":"шт","quantity":5,"price":11,"amount":55},
+      {"address":"sheet:1!A1638:L1638","name":"Наклейка меток","unit":"шт","quantity":6,"price":4,"amount":24}
+    ],
+    "total_address":"sheet:1!L1647"
+  }]
+}

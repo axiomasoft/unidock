@@ -1,0 +1,142 @@
+use anyhow::{Context, Result, ensure};
+use fasynthes_core::Probe;
+use fasynthes_model::*;
+use fasynthes_reader_api::*;
+use serde_json::{Value, json};
+use std::{
+    io::{Read, Write},
+    path::PathBuf,
+    process::{Child, ChildStdin, ChildStdout},
+};
+#[derive(Clone)]
+pub struct Worker {
+    pub path: PathBuf,
+    pub binary: String,
+    pub work: PathBuf,
+}
+pub struct Session {
+    child: Child,
+    input: ChildStdin,
+    output: ChildStdout,
+    hello: Value,
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+impl Worker {
+    pub fn start(&self) -> Result<Session> {
+        let mut c = fasynthes_process::spawn(&self.path, &self.binary, &self.work)?;
+        let h = hello(&self.binary, &crate::nonce()?);
+        let mut s = Session {
+            input: c.stdin.take().context("pipe")?,
+            output: c.stdout.take().context("pipe")?,
+            child: c,
+            hello: h,
+        };
+        // An early scratch refusal may race the hello write on a closed pipe.
+        let sent = write(&mut s.input, &s.hello);
+        let reply = read(&mut s.output)?;
+        ensure!(
+            reply != json!({"op":"unavailable","reason":"scratch"}),
+            "Limit"
+        );
+        sent?;
+        ensure!(reply == s.hello, "Unavailable");
+        Ok(s)
+    }
+    pub fn ready(&self) -> Result<Value> {
+        let mut s = self.start()?;
+        write(&mut s.input, &json!({"op":"stop"}))?;
+        s.finish()?;
+        Ok(manifest(&self.binary))
+    }
+}
+fn validate_probe(value: &Value) -> Result<()> {
+    static SCHEMA: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    let schema = SCHEMA.get_or_init(|| {
+        jsonschema::validator_for(
+            &serde_json::from_str(include_str!("../../../schemas/reader/v1/probe.json"))
+                .expect("probe schema"),
+        )
+        .expect("validator")
+    });
+    ensure!(schema.is_valid(value), "SchemaMismatch");
+    Ok(())
+}
+fn validate_stream(value: &Value) -> Result<()> {
+    static SCHEMA: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    let schema = SCHEMA.get_or_init(|| {
+        jsonschema::validator_for(
+            &serde_json::from_str(include_str!("../../../schemas/reader/v1/stream.json"))
+                .expect("stream schema"),
+        )
+        .expect("validator")
+    });
+    ensure!(schema.is_valid(value), "SchemaMismatch");
+    Ok(())
+}
+impl Session {
+    pub fn begin(&mut self, b: &[u8], snapshot: Option<&str>) -> Result<()> {
+        ensure!(b.len() <= MAX as usize, "Limit");
+        let mut cmd = json!({"protocol":"reader/1","nonce":self.hello["nonce"],"spec":self.hello["spec"],"limits":limits(),"bytes":b.len(),"input_sha":hash(b),"op":"probe"});
+        if let Some(snap) = snapshot {
+            cmd["op"] = json!("inventory");
+            cmd["snap"] = json!(snap);
+        }
+        if snapshot.is_none() {
+            validate_probe(&cmd)?;
+        } else {
+            validate_stream(&cmd)?;
+        }
+        write(&mut self.input, &cmd)?;
+        self.input.write_all(b)?;
+        Ok(())
+    }
+    pub fn lease(&mut self, snap: &str, input_sha: &str, part: &str, fence: i64) -> Result<()> {
+        let cmd = json!({"op":"Begin","version":1,"spec":self.hello["spec"],"snap":snap,"input_sha":input_sha,"limits":limits(),"part":part,"fence":fence});
+        validate_stream(&cmd)?;
+        write(&mut self.input, &cmd)
+    }
+    pub fn body(&mut self) -> Result<Value> {
+        read(&mut self.output)
+    }
+    pub fn receive(&mut self) -> Result<Value> {
+        let msg = self.body()?;
+        validate_stream(&msg)?;
+        Ok(msg)
+    }
+    pub fn resume(&mut self, layer: &str) -> Result<()> {
+        write(&mut self.input, &json!({"resume":layer}))
+    }
+    pub fn ack(&mut self, part: &str, n: i32) -> Result<()> {
+        write(&mut self.input, &json!({"ack":n,"part":part}))
+    }
+    pub fn finish(&mut self) -> Result<()> {
+        ensure!(
+            self.output.read(&mut [0])? == 0 && self.child.wait()?.success(),
+            "Unavailable"
+        );
+        Ok(())
+    }
+}
+impl Probe for Worker {
+    fn probe(&self, b: &[u8]) -> Result<Value> {
+        let mut s = self.start()?;
+        s.begin(b, None)?;
+        let result = s.body()?;
+        validate_probe(&result)?;
+        ensure!(
+            result["op"] == "probe_result"
+                && result["protocol"] == "reader/1"
+                && result["nonce"] == s.hello["nonce"]
+                && result["spec"] == s.hello["spec"]
+                && result["evidence"].as_str().is_some_and(|s| s.len() == 64),
+            "Unavailable"
+        );
+        s.finish()?;
+        Ok(result)
+    }
+}

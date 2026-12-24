@@ -1,0 +1,14 @@
+{
+  "id": "SPEC-XLSX-001",
+  "family": "spec-exclusion",
+  "analyzer": "specification",
+  "status": "expected",
+  "forbid": ["estimate", "contract_draft"],
+  "total": 100,
+  "regions": [
+    {
+      "addresses": ["sheet:1!A1:F3"],
+      "rows": [{"address": "sheet:1!A3:F3", "name": "Крепёж", "size_mm": [8, 10], "unit": "шт", "quantity": 4, "price": 25, "amount": 100}]
+    }
+  ]
+}

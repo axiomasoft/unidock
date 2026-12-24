@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:v1:finding",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "command": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "snap": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "root": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "category": {
+      "enum": [
+        "source",
+        "reader",
+        "ocr",
+        "analysis",
+        "consumer",
+        "unknown"
+      ]
+    },
+    "proof": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "observed_epoch": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "v",
+    "command",
+    "snap",
+    "root",
+    "reason",
+    "category",
+    "proof",
+    "observed_epoch"
+  ]
+}

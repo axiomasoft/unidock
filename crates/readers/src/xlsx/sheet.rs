@@ -1,0 +1,241 @@
+use crate::{
+    markup::*,
+    opc::{Workbook, field},
+};
+use anyhow::{Context, Result, ensure};
+use fasynthes_model::{anchor, column, coordinate};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+fn flag(v: &Value) -> bool {
+    matches!(v.as_str(), Some("1" | "true"))
+}
+fn cache(kind: &str, value: Option<String>) -> Value {
+    let Some(s) = value else {
+        return json!({"state":"absent"});
+    };
+    if s.is_empty() {
+        return json!({"state":if matches!(kind,"str"|"inlineStr"){"empty_string"}else{"empty"}});
+    }
+    let state = match kind {
+        "e" => "error",
+        "b" if !matches!(s.as_str(), "0" | "1" | "true" | "false") => "invalid",
+        "n" if !s.parse::<f64>().is_ok_and(f64::is_finite) => "invalid",
+        _ => "present",
+    };
+    json!({"state":state,"lexeme":s})
+}
+struct Span {
+    raw: String,
+    left: u32,
+    right: u32,
+    top: u32,
+    bottom: u32,
+}
+impl Span {
+    fn parse(raw: &str) -> Result<Self> {
+        let (a, b) = raw.split_once(':').unwrap_or((raw, raw));
+        let (left, top) = coordinate(a)?;
+        let (right, bottom) = coordinate(b)?;
+        ensure!(left <= right && top <= bottom, "range");
+        Ok(Self {
+            raw: raw.to_owned(),
+            left,
+            right,
+            top,
+            bottom,
+        })
+    }
+    fn has(&self, col: u32, row: u32) -> bool {
+        (self.left..=self.right).contains(&col) && (self.top..=self.bottom).contains(&row)
+    }
+}
+
+// Merge definitions follow sheetData. Index spans and shared masters first,
+// then sweep only ranges intersecting the current row. Never expand a rectangle.
+pub fn rows(
+    data: &[u8],
+    book: &Workbook,
+    sheet: &Value,
+    part: &str,
+    mut emit: impl FnMut(Value) -> Result<()>,
+) -> Result<()> {
+    let mut hidden = [false; 16385];
+    let mut masters = BTreeMap::new();
+    let mut merges = Vec::new();
+    let mut address = None;
+    let mut cols = vec![];
+    let mut first = true;
+    let mut sheet_data = false;
+    scan(data, MAIN, "worksheet", |t, _| {
+        match t {
+            Token::Start("sheetData", _) => {
+                ensure!(!sheet_data, "sheetData");
+                sheet_data = true;
+            }
+            Token::Start("col", a) => {
+                let l = field(&a, "min")?.parse::<usize>()?;
+                let r = field(&a, "max")?.parse::<usize>()?;
+                ensure!(l > 0 && l <= r && r <= 16384 && cols.len() < 16384, "col");
+                hidden[l..=r].fill(flag(&a["hidden"]));
+                cols.push(a);
+            }
+            Token::Start("mergeCell", a) => {
+                ensure!(merges.len() < 100000, "limit");
+                merges.push(Span::parse(field(&a, "ref")?)?);
+            }
+            Token::Start("c", a) => address = Some(a),
+            Token::Start("f", a) if a["t"] == "shared" && a["ref"].is_string() => {
+                let name = field(address.as_ref().context("missing cell")?, "r")?;
+                let (x, y) = coordinate(name)?;
+                let span = Span::parse(field(&a, "ref")?)?;
+                let si = field(&a, "si")?.parse::<u32>()?;
+                ensure!(
+                    span.has(x, y)
+                        && masters.len() < 100000
+                        && masters
+                            .insert(si, (name.to_owned(), anchor(part, y), span))
+                            .is_none(),
+                    "master"
+                );
+            }
+            _ => {}
+        }
+        Ok(())
+    })?;
+    ensure!(sheet_data, "sheetData");
+    merges.sort_by_key(|s| s.top);
+    let mut next = merges.iter().peekable();
+    let mut active: Vec<&Span> = vec![];
+    let (mut row, mut col, mut start, mut row_start) = (0u32, 0u32, 0, 0);
+    let (mut cell, mut block) = (Value::Null, Value::Null);
+    let mut text = String::new();
+    let (mut target, mut value) = (None, None);
+    let (mut phonetic, mut inside) = (false, false);
+    let mut cost = 0usize;
+    scan(data, MAIN, "worksheet", |t, pos| {
+        match t {
+            Token::Start("sheetData", _) => inside = true,
+            Token::End("sheetData") => inside = false,
+            Token::Start("row", a) => {
+                ensure!(inside && block.is_null(), "row");
+                let r = a["r"]
+                    .as_str()
+                    .map(str::parse)
+                    .transpose()?
+                    .unwrap_or(row + 1);
+                ensure!(r > row && r <= 1048576, "duplicate row");
+                row = r;
+                col = 0;
+                row_start = pos;
+                cost = 0;
+                active.retain(|s| s.bottom >= row);
+                while let Some(s) = next.next_if(|s| s.top <= row) {
+                    if s.bottom >= row {
+                        active.push(s)
+                    }
+                }
+                active.sort_by_key(|s| s.left);
+                ensure!(
+                    active.windows(2).all(|p| p[0].right < p[1].left),
+                    "merge conflict"
+                );
+                block = json!({"row":row,"attrs":a,"hidden":flag(&a["hidden"]),"cells":{},"raw":{},"ranges":{},"strings":{},"sst":{},"merges":active.iter().filter(|s|s.top==row).map(|s|&s.raw).collect::<Vec<_>>()});
+                if first {
+                    block["columns"] = Value::Array(std::mem::take(&mut cols));
+                    block["merge_spans"] = json!(merges.iter().map(|s| &s.raw).collect::<Vec<_>>());
+                    first = false;
+                }
+            }
+            Token::Start("c", a) => {
+                ensure!(inside && cell.is_null() && !block.is_null(), "nested cell");
+                start = pos;
+                let addr = match a["r"].as_str() {
+                    Some(s) => s.to_owned(),
+                    None => format!("{}{row}", column(col + 1)?),
+                };
+                let (x, r) = coordinate(&addr)?;
+                ensure!(
+                    r == row && block["cells"][&addr].is_null(),
+                    "duplicate cell"
+                );
+                col = x;
+                let style = a["s"].as_str().map(str::parse::<usize>).transpose()?;
+                ensure!(style.is_none_or(|s| s < book.styles.max(1)), "style");
+                let origin = active
+                    .get(active.partition_point(|s| s.right < col))
+                    .filter(|s| s.has(col, row))
+                    .and_then(|s| s.raw.split(':').next());
+                let kind = a["t"].as_str().unwrap_or("n");
+                ensure!(
+                    matches!(kind, "n" | "b" | "s" | "e" | "str" | "inlineStr" | "d"),
+                    "cell type"
+                );
+                cell = json!({"v":1,"cell":addr,"type":kind,"style":style,"formula":null,"cache":null,"raw_ref":addr,
+                    "visibility":{"sheet":sheet["visibility"],"row":block["hidden"],"col":hidden[col as usize]},
+                    "master_cell":null,"master_anchor":null,"sst_index":null,"merge_origin":origin});
+            }
+            Token::Start("rPh", _) => phonetic = true,
+            Token::End("rPh") => phonetic = false,
+            Token::Start(tag @ ("v" | "t" | "f"), a) if !cell.is_null() && !phonetic => {
+                ensure!(
+                    target.is_none() && (tag != "v" || value.is_none()),
+                    "duplicate cache"
+                );
+                target = Some(tag == "f");
+                text.clear();
+                if tag == "f" {
+                    ensure!(cell["formula"].is_null(), "duplicate formula");
+                    if a["t"] == "shared" {
+                        let (master, key, span) = masters
+                            .get(&field(&a, "si")?.parse::<u32>()?)
+                            .context("missing master")?;
+                        ensure!(span.has(col, row), "shared range");
+                        cell["master_cell"] = json!(master);
+                        cell["master_anchor"] = json!(key);
+                    }
+                    cell["formula"] = json!({"source":"","attributes":a});
+                }
+            }
+            Token::Text(s) if target.is_some() => text.push_str(&s),
+            Token::End("v" | "t" | "f") if target.is_some() => {
+                if target.take() == Some(true) {
+                    if cell["formula"]["attributes"]["t"] == "shared" {
+                        ensure!(
+                            (cell["master_cell"] == cell["cell"]) != text.is_empty(),
+                            "master"
+                        );
+                    }
+                    cell["formula"]["source"] = json!(text)
+                } else {
+                    value.get_or_insert_with(String::new).push_str(&text)
+                }
+            }
+            Token::End("c") => {
+                let addr = field(&cell, "cell")?.to_owned();
+                cost += pos - start + 400;
+                if cell["type"] == "s" {
+                    let idx = value.as_deref().context("sst")?.parse::<usize>()?;
+                    let s = book.strings.get(idx).context("sst")?;
+                    cost += s.len();
+                    ensure!(cost <= 12 << 20, "limit");
+                    block["strings"][&addr] = json!(s);
+                    block["sst"][&addr] = json!(book.ranges[idx]);
+                    cell["sst_index"] = json!(idx);
+                }
+                cell["cache"] = cache(field(&cell, "type")?, value.take());
+                block["raw"][&addr] = json!(std::str::from_utf8(&data[start..pos])?);
+                block["ranges"][&addr] = json!([start, pos]);
+                block["cells"][addr] = cell.take();
+            }
+            Token::End("row") => {
+                ensure!(cell.is_null(), "row");
+                block["range"] = json!([row_start, pos]);
+                emit(block.take())?;
+            }
+            _ => {}
+        }
+        Ok(())
+    })?;
+    Ok(())
+}

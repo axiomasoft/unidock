@@ -1,0 +1,41 @@
+{
+  "id": "EST-XLSX-KS3-001",
+  "family": "SYN-KS3-ZERO",
+  "analyzer": "act",
+  "status": "unsupported",
+  "forbid": [
+    "tech_spec",
+    "contract_draft"
+  ],
+  "regions": [
+    {
+      "addresses": [
+        "sheet:1!A1:E6"
+      ],
+      "rows": [
+        {
+          "address": "sheet:1!A4:E4",
+          "name": "Корпус",
+          "cumulative": 5000,
+          "year": 2500,
+          "delta": 0
+        },
+        {
+          "address": "sheet:1!A5:E5",
+          "name": "Пристройка",
+          "cumulative": 6000,
+          "year": 2100,
+          "delta": 350
+        },
+        {
+          "address": "sheet:1!C6:E6",
+          "cumulative": 11000,
+          "year": 4600,
+          "delta": 350,
+          "summary": true
+        }
+      ]
+    }
+  ],
+  "reason": "period_balance"
+}

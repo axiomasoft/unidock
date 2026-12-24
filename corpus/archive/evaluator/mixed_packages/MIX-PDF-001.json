@@ -1,0 +1,18 @@
+{
+  "reader":"flow",
+  "id": "MIX-PDF-001",
+  "family": "mixed-001",
+  "analyzer": "estimate",
+  "table": "prc_estimates",
+  "status": "expected",
+  "total": 1200,
+  "regions": [
+    {
+      "addresses": ["page:1/block:6", "page:1/block:7", "page:1/block:8", "page:2/block:1", "page:2/block:2", "page:2/block:3"],
+      "rows": [
+        {"address": "page:1/block:8", "name": "Монтаж ограждения", "unit": "м", "quantity": 5, "price": 120, "amount": 600},
+        {"address": "page:2/block:2", "name": "Окраска ворот", "unit": "м2", "quantity": 3, "price": 200, "amount": 600}
+      ]
+    }
+  ]
+}

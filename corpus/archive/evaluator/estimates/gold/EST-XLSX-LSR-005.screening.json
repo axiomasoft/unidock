@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Синтетика. В БИМ точка после печатного номера встречается у работы и у ресурсов. Текущий итог ресурса в L отличается от цены единицы.",
+    "estimate_cardinality": "single",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": true,
+        "has_multi_row_headers": false,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "small"
+    },
+    "estimate_subtype": "lsr_bim",
+    "classification_note": null
+}

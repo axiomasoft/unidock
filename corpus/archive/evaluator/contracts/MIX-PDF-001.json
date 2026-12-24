@@ -1,0 +1,13 @@
+{
+  "id": "MIX-PDF-001",
+  "family": "mixed-001",
+  "analyzer": "contract_draft",
+  "table": "prc_contract_terms",
+  "status": "expected",
+  "regions": [
+    {
+      "addresses": ["page:1/block:4", "page:1/block:5"],
+      "rows": [{"address": "page:1/block:5", "term": "deadline", "days": 12}]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+    "document_type": "estimate",
+    "confidence": 1.0,
+    "summary": "Синтетика. Повторный материал у двух владельцев с разным количеством. Отрицательный возврат относится только к первой работе.",
+    "estimate_cardinality": "single",
+    "tags": [],
+    "complexity_tier": "medium",
+    "complexity_signals": {
+        "has_two_level_pricing": false,
+        "has_multi_row_headers": false,
+        "has_multiple_estimates": false,
+        "ocr_degraded": false,
+        "requires_raw_pdf_vision": false,
+        "estimated_positions_bucket": "small"
+    },
+    "estimate_subtype": "lsr_resource",
+    "classification_note": null
+}

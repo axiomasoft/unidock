@@ -1,0 +1,669 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "vor"
+            },
+            "currency": "RUB",
+            "rows_expected": 41,
+            "rows": [
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "name": "Разметка участка 1",
+                    "unit": "м²",
+                    "quantity": "4",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "2 × 2"
+                    },
+                    "row_index": 1
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "2",
+                    "name": "Разметка участка 2",
+                    "unit": "м²",
+                    "quantity": "6",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "3 × 2"
+                    },
+                    "row_index": 2
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "3",
+                    "name": "Разметка участка 3",
+                    "unit": "м²",
+                    "quantity": "8",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "4 × 2"
+                    },
+                    "row_index": 3
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "4",
+                    "name": "Разметка участка 4",
+                    "unit": "м²",
+                    "quantity": "10",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "5 × 2"
+                    },
+                    "row_index": 4
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "5",
+                    "name": "Разметка участка 5",
+                    "unit": "м²",
+                    "quantity": "12",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "6 × 2"
+                    },
+                    "row_index": 5
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "6",
+                    "name": "Разметка участка 6",
+                    "unit": "м²",
+                    "quantity": "14",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "7 × 2"
+                    },
+                    "row_index": 6
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "7",
+                    "name": "Разметка участка 7",
+                    "unit": "м²",
+                    "quantity": "16",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "8 × 2"
+                    },
+                    "row_index": 7
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "8",
+                    "name": "Разметка участка 8",
+                    "unit": "м²",
+                    "quantity": "18",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "9 × 2"
+                    },
+                    "row_index": 8
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "9",
+                    "name": "Разметка участка 9",
+                    "unit": "м²",
+                    "quantity": "20",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "10 × 2"
+                    },
+                    "row_index": 9
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "10",
+                    "name": "Разметка участка 10",
+                    "unit": "м²",
+                    "quantity": "22",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "11 × 2"
+                    },
+                    "row_index": 10
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "11",
+                    "name": "Разметка участка 11",
+                    "unit": "м²",
+                    "quantity": "24",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "12 × 2"
+                    },
+                    "row_index": 11
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "12",
+                    "name": "Разметка участка 12",
+                    "unit": "м²",
+                    "quantity": "26",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "13 × 2"
+                    },
+                    "row_index": 12
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "13",
+                    "name": "Разметка участка 13",
+                    "unit": "м²",
+                    "quantity": "28",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "14 × 2"
+                    },
+                    "row_index": 13
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "14",
+                    "name": "Разметка участка 14",
+                    "unit": "м²",
+                    "quantity": "30",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "15 × 2"
+                    },
+                    "row_index": 14
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "15",
+                    "name": "Разметка участка 15",
+                    "unit": "м²",
+                    "quantity": "32",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "16 × 2"
+                    },
+                    "row_index": 15
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "16",
+                    "name": "Разметка участка 16",
+                    "unit": "м²",
+                    "quantity": "34",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "17 × 2"
+                    },
+                    "row_index": 16
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "17",
+                    "name": "Разметка участка 17",
+                    "unit": "м²",
+                    "quantity": "36",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "18 × 2"
+                    },
+                    "row_index": 17
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "18",
+                    "name": "Разметка участка 18",
+                    "unit": "м²",
+                    "quantity": "38",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "19 × 2"
+                    },
+                    "row_index": 18
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "19",
+                    "name": "Разметка участка 19",
+                    "unit": "м²",
+                    "quantity": "40",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "20 × 2"
+                    },
+                    "row_index": 19
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "20",
+                    "name": "Разметка участка 20",
+                    "unit": "м²",
+                    "quantity": "42",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "21 × 2"
+                    },
+                    "row_index": 20
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "21",
+                    "name": "Разметка участка 21",
+                    "unit": "м²",
+                    "quantity": "44",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "22 × 2"
+                    },
+                    "row_index": 21
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "22",
+                    "name": "Разметка участка 22",
+                    "unit": "м²",
+                    "quantity": "46",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "23 × 2"
+                    },
+                    "row_index": 22
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "23",
+                    "name": "Разметка участка 23",
+                    "unit": "м²",
+                    "quantity": "48",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "24 × 2"
+                    },
+                    "row_index": 23
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "24",
+                    "name": "Разметка участка 24",
+                    "unit": "м²",
+                    "quantity": "50",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "25 × 2"
+                    },
+                    "row_index": 24
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "25",
+                    "name": "Разметка участка 25",
+                    "unit": "м²",
+                    "quantity": "52",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "26 × 2"
+                    },
+                    "row_index": 25
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "26",
+                    "name": "Разметка участка 26",
+                    "unit": "м²",
+                    "quantity": "54",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "27 × 2"
+                    },
+                    "row_index": 26
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "27",
+                    "name": "Разметка участка 27",
+                    "unit": "м²",
+                    "quantity": "56",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "28 × 2"
+                    },
+                    "row_index": 27
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "28",
+                    "name": "Разметка участка 28",
+                    "unit": "м²",
+                    "quantity": "58",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "29 × 2"
+                    },
+                    "row_index": 28
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "29",
+                    "name": "Разметка участка 29",
+                    "unit": "м²",
+                    "quantity": "60",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "30 × 2"
+                    },
+                    "row_index": 29
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "30",
+                    "name": "Разметка участка 30",
+                    "unit": "м²",
+                    "quantity": "62",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "31 × 2"
+                    },
+                    "row_index": 30
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "31",
+                    "name": "Разметка участка 31",
+                    "unit": "м²",
+                    "quantity": "64",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "32 × 2"
+                    },
+                    "row_index": 31
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "32",
+                    "name": "Разметка участка 32",
+                    "unit": "м²",
+                    "quantity": "66",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "33 × 2"
+                    },
+                    "row_index": 32
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "33",
+                    "name": "Разметка участка 33",
+                    "unit": "м²",
+                    "quantity": "68",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "34 × 2"
+                    },
+                    "row_index": 33
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "34",
+                    "name": "Разметка участка 34",
+                    "unit": "м²",
+                    "quantity": "70",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "35 × 2"
+                    },
+                    "row_index": 34
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "35",
+                    "name": "Разметка участка 35",
+                    "unit": "м²",
+                    "quantity": "72",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "36 × 2"
+                    },
+                    "row_index": 35
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "36",
+                    "name": "Разметка участка 36",
+                    "unit": "м²",
+                    "quantity": "74",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "37 × 2"
+                    },
+                    "row_index": 36
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "37",
+                    "name": "Разметка участка 37",
+                    "unit": "м²",
+                    "quantity": "76",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "38 × 2"
+                    },
+                    "row_index": 37
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "38",
+                    "name": "Разметка участка 38",
+                    "unit": "м²",
+                    "quantity": "78",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "39 × 2"
+                    },
+                    "row_index": 38
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "39",
+                    "name": "Разметка участка 39",
+                    "unit": "м²",
+                    "quantity": "80",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "40 × 2"
+                    },
+                    "row_index": 39
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "40",
+                    "name": "Разметка участка 40",
+                    "unit": "м²",
+                    "quantity": "82",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "41 × 2"
+                    },
+                    "row_index": 40
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "41",
+                    "name": "Разметка участка 41",
+                    "unit": "м²",
+                    "quantity": "84",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_curr": null,
+                    "resources": [],
+                    "attributes": {
+                        "vor_formula": "42 × 2"
+                    },
+                    "row_index": 41
+                }
+            ]
+        }
+    ]
+}

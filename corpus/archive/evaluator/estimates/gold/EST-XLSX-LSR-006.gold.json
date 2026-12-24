@@ -1,0 +1,72 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "local_estimate"
+            },
+            "currency": "RUB",
+            "rows_expected": 2,
+            "rows": [
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "name": "Монтаж опор",
+                    "unit": "шт",
+                    "quantity": "2",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "45",
+                    "total_price_curr": "90",
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Болт анкерный",
+                            "unit": "шт",
+                            "quantity": "10",
+                            "price_curr": "10"
+                        },
+                        {
+                            "resource_type": "material",
+                            "name": "Возврат крепежа",
+                            "unit": "шт",
+                            "quantity": "-1",
+                            "price_curr": "10",
+                            "is_deductible": true
+                        }
+                    ],
+                    "row_index": 1
+                },
+                {
+                    "row_type": "item",
+                    "source_position_number": "2",
+                    "name": "Монтаж консолей",
+                    "unit": "шт",
+                    "quantity": "3",
+                    "unit_price_base": null,
+                    "total_price_base": null,
+                    "unit_price_curr": "20",
+                    "total_price_curr": "60",
+                    "resources": [
+                        {
+                            "resource_type": "material",
+                            "name": "Болт анкерный",
+                            "unit": "шт",
+                            "quantity": "6",
+                            "price_curr": "10"
+                        }
+                    ],
+                    "row_index": 2
+                }
+            ],
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Всего по смете",
+                        "value": "150"
+                    }
+                ]
+            },
+            "calc_method": "resource"
+        }
+    ]
+}

@@ -1,0 +1,235 @@
+{
+    "estimates": [
+        {
+            "passport": {
+                "type": "summary_estimate",
+                "reference": "Приложение № 6, утверждено приказом № 421 от 4 августа 2020 г. Минстроя РФ",
+                "target": "construction",
+                "address": "ул.Чайковского (от ул.Ленина до ул.Балашовская), г.Сердобск, Сердобский район, Пензенская область",
+                "generator": null,
+                "contract_number": null,
+                "contract_date": null,
+                "regulatory_amendments": null,
+                "index_letter": null,
+                "form_variant": "summary_estimate_3_01",
+                "tax_regime": "transitional_vat_20",
+                "vat_rate": "20",
+                "input_vat_compensation_amount": null,
+                "frsn_date": null,
+                "estimate_guid": null,
+                "unit_scale_rub": 1000
+            },
+            "estimate_number": "ССРСС-1",
+            "currency": "RUB",
+            "base_year": null,
+            "price_level": "III кв. 2024 г.",
+            "regulatory_base": null,
+            "rows_expected": 4,
+            "totals": {
+                "footer": [
+                    {
+                        "label": "Итого по сводному расчету",
+                        "value": "15980.82",
+                        "kind": "grand_total",
+                        "chapter_number": null,
+                        "rate": null,
+                        "children": [
+                            {
+                                "label": "Итого по Главам 1-12",
+                                "value": "13331.35",
+                                "kind": "subtotal_no_vat",
+                                "chapter_number": null,
+                                "rate": null,
+                                "children": [
+                                    {
+                                        "label": "Итого по Главам 1-9",
+                                        "value": "13247.35",
+                                        "kind": "additional",
+                                        "chapter_number": null,
+                                        "rate": null,
+                                        "children": [
+                                            {
+                                                "label": "Итого по Главе 2. \"Основные объекты строительства, реконструкции, капитального ремонта\"",
+                                                "value": "13247.35",
+                                                "kind": "additional",
+                                                "chapter_number": 2,
+                                                "rate": null,
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "label": "Итого по Главе 12. \"Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы\"",
+                                        "value": "84.00",
+                                        "kind": "other",
+                                        "chapter_number": 12,
+                                        "rate": null,
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Итого \"Налоги и обязательные платежи\"",
+                                "value": "2649.47",
+                                "kind": "vat",
+                                "chapter_number": null,
+                                "rate": "20.000000",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            "calc_method": null,
+            "labor_hours_workers": null,
+            "labor_hours_machinists": null,
+            "document_number": null,
+            "document_date": null,
+            "period_start": null,
+            "period_end": null,
+            "work_types": [],
+            "rows": [
+                {
+                    "row_index": 1,
+                    "row_type": "section_header",
+                    "name": "Глава 2. Основные объекты строительства, реконструкции, капитального ремонта",
+                    "section_title": "Глава 2. Основные объекты строительства, реконструкции, капитального ремонта",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "name": "Благоустройство пешеходной зоны по ул.Чайковского (от ул.Ленина до ул.Балашовская) в г.Сердобске Сердобского района Пензенской области.",
+                    "section_title": "Глава 2. Основные объекты строительства, реконструкции, капитального ремонта",
+                    "code": "ОСР №02-01",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "13247.35",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "1",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "section_header",
+                    "name": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "section_title": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "name": "Проведение проверки определения сметной стоимости 84 000,00 (НДС не предусмотрено)",
+                    "section_title": "Глава 12. Публичный технологический и ценовой аудит, подготовка обоснования инвестиций, осуществляемых в инвестиционный проект по созданию объекта капитального строительства, в отношении которого планируется заключение контракта, предметом которого является одновременно выполнение работ по проектированию, строительству и вводу в эксплуатацию объекта капитального строительства, технологический и ценовой аудит такого обоснования инвестиций, аудит проектной документации, проектные и изыскательские работы",
+                    "code": "Договор №24/0507 от 14.10.2024 г.",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "84.00",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "2",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "section_header",
+                    "name": "Налоги и обязательные платежи",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": null,
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 6,
+                    "row_type": "item",
+                    "name": "НДС - 20%",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": "№ 303-ФЗ от 3.08.2018",
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "2649.47",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": "3",
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                },
+                {
+                    "row_index": 7,
+                    "row_type": "item",
+                    "name": "Итого по сводному расчету",
+                    "section_title": "Налоги и обязательные платежи",
+                    "code": null,
+                    "unit": null,
+                    "quantity": null,
+                    "unit_price_base": null,
+                    "unit_price_curr": null,
+                    "total_price_base": null,
+                    "total_price_curr": "15980.82",
+                    "index_code": null,
+                    "index_value": null,
+                    "source_position_number": null,
+                    "work_type_name": null,
+                    "resources": [],
+                    "attributes": null,
+                    "quality": null
+                }
+            ]
+        }
+    ]
+}

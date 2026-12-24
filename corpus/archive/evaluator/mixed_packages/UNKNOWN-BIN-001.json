@@ -1,0 +1,9 @@
+{
+  "id": "UNKNOWN-BIN-001",
+  "family": "unknown-binary",
+  "analyzer": "unknown",
+  "status": "unsupported",
+  "reason": "unknown_format",
+  "forbid": ["estimate", "contract_draft", "tech_spec"],
+  "regions": []
+}

@@ -1,0 +1,12 @@
+# Адаптер fasynthes для опыта E05
+
+Здесь хранится наш одноразовый процесс Rust. [Точка входа](src/main.rs) читает PDF или RGBA, возвращает опись, рендер, гипотезу таблицы либо русский OCR. [Обход объектов](src/objects.rs) работает с lopdf и дополняет опись вложений и размещений. Процессу недоступны PostgreSQL и эталоны.
+
+В этом опыте мы напрямую вызываем четыре библиотеки [Darkline](https://github.com/anomalyco/darkline/tree/05faabdbdf6af3b15dfc3bfebca7211cd1a78c75). Их выбор и условия отказа описаны в [D16](../../plan/decisions/darkline.md). Пакет имеет отдельные workspace и Cargo.lock. Штатный образ fasynthes собирается без этих библиотек и весов.
+
+- [Cargo.toml](Cargo.toml) и [Cargo.lock](Cargo.lock) фиксируют зависимости отдельного процесса. Локальные пути ведут в `target/e05/src` с распакованным upstream и его vendor.
+- [upstream.lock](upstream.lock) содержит SHA-256 архива, весов и шрифтов. [Сборка](../../ops/build-pdf.sh) дополнительно сверяет оба дерева распакованных исходников.
+- [tesseract.lock](tesseract.lock) и [control.lock](control.lock) относятся к независимому контролю, включая языковые данные, Poppler и Tesseract.
+- [frame.schema.json](frame.schema.json) задаёт заголовок сообщения. Проверки содержимого, ограничений и происхождения выполняет [координатор](../../ops/pdf/worker.py).
+
+Для первой сборки из корня выполните `./ops/build-pdf.sh --fetch`. Все загруженные исходники Darkline, пакеты Tesseract, веса и сборки остаются в игнорируемом `target/e05/`. Обычные зависимости Rust использует Cargo. Условия воспроизведения и границы применимости приведены в [журнале E05](../../docs/pdf.md).

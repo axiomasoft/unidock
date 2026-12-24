@@ -1,0 +1,48 @@
+{
+  "reader":"flow",
+  "id": "CONT-DOCX-001",
+  "family": "continued-works",
+  "analyzer": "estimate",
+  "status": "expected",
+  "table": "prc_estimates",
+  "forbid": [
+    "tech_spec",
+    "contract_draft"
+  ],
+  "total": 63,
+  "regions": [
+    {
+      "addresses": [
+        "page:1/block:1",
+        "page:1/block:2",
+        "page:1/block:3",
+        "page:1/block:4",
+        "page:2/block:1",
+        "page:2/block:2",
+        "page:2/block:3",
+        "page:2/block:4"
+      ],
+      "rows": [
+        {
+          "address": "page:1/block:3",
+          "name": "Печать плакатов",
+          "unit": "шт",
+          "quantity": 3,
+          "price": 11,
+          "amount": 33
+        },
+        {
+          "address": "page:2/block:3",
+          "name": "Резка ленты",
+          "unit": "м",
+          "quantity": 6,
+          "price": 5,
+          "amount": 30
+        }
+      ],
+      "carry_address": "page:1/block:4",
+      "carry": 33,
+      "total_address": "page:2/block:4"
+    }
+  ]
+}

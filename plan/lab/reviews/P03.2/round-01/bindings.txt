@@ -1,0 +1,10 @@
+wire: 4 forbidden fields rejected; 3 invalid origins, integral float and incomplete acceptance pass schema alone
+['19.0 (Debian 19.0-2.pgdg13+1)', 'read committed']
+wait confirmed; same-statement map absent; next statement d; stale doc rolled back; duplicate+v2 => 1 doc, 2 revisions/events
+concurrent identical command after absent: wait confirmed, same receipt, 1 joined event, no second revision
+colliding external version_no rejected at bind, acquisition rollback
+roundtrip 5 typed bindings, 1 SHA, 0 parents, 2 sources; old path locally open after new parent
+all replicas marked lost: path_ok true, status accepted, 0 held
+without origin comparison: 2 proofs for same rev accepted under distinct commands, 1 event (rolled back)
+committed receive alone: 1 unbound event with delivery visible in second session; status binding missing
+revoke one rev only: stale/denied; same occurrence v2, sibling, new parent, other source still locally open

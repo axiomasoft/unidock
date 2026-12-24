@@ -1,0 +1,23 @@
+name: demo-host
+services:
+  sender:
+    image: fasynthes/application:${FS_VERSION:-0.2.0}
+    pull_policy: never
+    network_mode: none
+    user: "${FS_SENDER_USER:-11002:33}"
+    group_add: ["33"]
+    environment:
+      FS_LOCAL: ${FS_LOCAL:-11001:33:local}
+      FS_HOST: ${FS_HOST:-11002:33:host}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    mem_limit: 128m
+    pids_limit: 8
+    volumes:
+      - ipc:/ipc:ro
+      - ${FS_INPUT:-./empty}:/input:ro
+volumes:
+  ipc:
+    external: true
+    name: ${FS_PROJECT:-fasynthes}_ipc

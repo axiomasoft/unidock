@@ -1,0 +1,13 @@
+{
+  "id": "SPEC-XLSX-001",
+  "family": "spec-exclusion",
+  "analyzer": "tech_spec",
+  "table": "prc_technical_requirements",
+  "status": "expected",
+  "regions": [
+    {
+      "addresses": ["sheet:2!A1:B3"],
+      "rows": [{"address": "sheet:2!A2", "name": "Крепёж", "min": 8, "max": 10, "except": [9], "unit": "мм"}]
+    }
+  ]
+}

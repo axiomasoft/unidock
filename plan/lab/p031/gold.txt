@@ -1,0 +1,16 @@
+manifest 6e36a31e16a61d4ff9ec2a3a75e7d570d1a9396b116768726abc3eba6885ae6f
+sources gunzip unique hash+length 51
+provenance, is_verified, has_gold [(('deterministic', False, True), 6), (('deterministic', True, True), 1), (('llm_assisted', False, False), 4), (('llm_assisted', True, True), 17), (('none', False, False), 15), (('synthetic', False, True), 8)]
+manifest 51 hashes 51 matching source hash+length 51 clusters 50 formats [('doc', 1), ('docx', 4), ('gsfx', 2), ('jpg', 1), ('pdf', 10), ('rtf', 1), ('xls', 7), ('xlsx', 25)]
+gold 32 hashes 32 matching source hash+length 32 clusters 32 formats [('doc', 1), ('docx', 1), ('gsfx', 2), ('pdf', 5), ('rtf', 1), ('xls', 5), ('xlsx', 17)]
+estimates 33 rows 1343 empty cases 0 manifest count mismatch 0
+row types Counter({'item': 1072, 'subtotal': 185, 'section_header': 74, 'subsection_header': 9, 'summary_row': 3}) non-null nonempty Counter({'name': 1343, 'source_position_number': 1028, 'total_price_curr': 1013, 'unit': 998, 'quantity': 996, 'unit_price_curr': 269})
+items only Counter({'name': 1072, 'source_position_number': 1010, 'unit': 950, 'quantity': 948, 'total_price_curr': 828, 'unit_price_curr': 240})
+gold verified 18 hashes 18 matching source hash+length 18 clusters 18 formats [('doc', 1), ('gsfx', 1), ('pdf', 5), ('rtf', 1), ('xls', 4), ('xlsx', 6)]
+estimates 18 rows 703 empty cases 0 manifest count mismatch 0
+row types Counter({'item': 645, 'section_header': 57, 'subsection_header': 1}) non-null nonempty Counter({'name': 703, 'source_position_number': 583, 'unit': 523, 'quantity': 521, 'total_price_curr': 491, 'unit_price_curr': 21})
+items only Counter({'name': 645, 'source_position_number': 583, 'unit': 523, 'quantity': 521, 'total_price_curr': 491, 'unit_price_curr': 21})
+ok rows 2 sum matches True TP FP FN (2, 0, 0)
+swap rows 2 sum matches True TP FP FN (0, 2, 2)
+duplicate rows 3 sum matches False TP FP FN (2, 1, 0)
+no-result rows 0 sum matches False TP FP FN (0, 0, 2)

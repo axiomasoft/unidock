@@ -1,0 +1,153 @@
+{
+  "schema": "manual-landmarks/1",
+  "fixtures": {
+    "EST-GSFX-LSR-001": {
+      "data/position:1": {"children":4,"attributes":10,"descendants":23},
+      "data/position:56": {"children":3,"attributes":12,"descendants":3}
+    },
+    "EST-XLS-KS2-001": {
+      "sheet:1!R52C6": "mulrk", "sheet:1!R90C8":"formula", "sheet:1!R100C2":"labelsst"
+    },
+    "EST-XLS-KS3-001": {
+      "sheet:1!R32C9":"number", "sheet:1!R35C9":"formula", "sheet:1!R31C1":"rk"
+    },
+    "EST-XLSX-KS2-001": {
+      "sheet:1!D184:E184":"merge", "sheet:1!N244":"numeric", "sheet:1!C256":"shared"
+    },
+    "EST-XLSX-KS2-002": {
+      "sheet:1!BM13":"shared", "sheet:1/row:43":"hidden", "sheet:1!D48:N48":"merge"
+    },
+    "EST-XLSX-KS2-003": {
+      "sheet:1!H12":"cached", "sheet:1!A25:N25":"merge", "sheet:1!N61":"numeric"
+    },
+    "EST-XLSX-LSR-001": {
+      "sheet:1!IL138":"shared", "sheet:1!HY194":"blank", "sheet:1/row:496":"hidden",
+      "sheet:1!A505:P505":"merge"
+    },
+    "EST-XLSX-LSR-002": {
+      "sheet:1/row:602":"hidden", "sheet:2!GT322":"shared", "sheet:3!L915":"cached",
+      "sheet:3!C4246:O4246":"merge", "sheet:4!K1341":"numeric",
+      "sheet:5!C849:N849":"merge", "sheet:6/row:1856":"hidden"
+    },
+    "EST-XLSX-LSR-003": {
+      "sheet:1!G1940":"uncached", "sheet:2!D260":"cached", "sheet:3!Z576":"cached",
+      "sheet:4!Q241":"numeric", "sheet:5!F999":"uncached", "sheet:6!DA12":"shared",
+      "sheet:7!DJ793":"cached", "sheet:8!AR793":"numeric", "sheet:9!U7":"shared",
+      "sheet:10!F12":"uncached", "sheet:10!G12":"cached"
+    },
+    "EST-XLSX-VOR-001": {
+      "sheet:1!A65:G65":"merge", "sheet:1!G77":"numeric", "sheet:1!CQ77":"shared"
+    },
+    "NEG-DOCX-CONTRACT-001": {
+      "table:2/row:2/cell:1":{"paragraphs":23}, "table:2/row:2/cell:2":{"paragraphs":1},
+      "table:3/row:2/cell:2":{"paragraphs":4}
+    },
+    "NEG-DOCX-SPEC-001": {
+      "table:1/row:14":{"cells":3}, "table:2/row:14":{"cells":4}, "table:3/row:35":{"cells":3}
+    },
+    "NEG-JPG-PHOTO-001": {
+      "image:1/frame:1":"progressive", "image:1/component:1":{"horizontal":2,"vertical":2,"quantization":0},
+      "image:1/component:3":{"horizontal":1,"vertical":1,"quantization":1}
+    },
+    "NEG-PDF-AOSR-001": {
+      "page:1/layout":{"nonempty_lines":56}, "page:1/rasters":{"count":0}
+    },
+    "NEG-PDF-DRAWING-001": {
+      "page:1/layout":{"nonempty_lines":32}, "page:1/rasters":{"count":0}
+    },
+    "NEG-PDF-DRAWING-002": {
+      "page:1/image:1":{"width":2544,"height":3520}, "page:2/image:1":{"width":2544,"height":3536}
+    },
+    "NEG-PDF-JOURNAL-001": {
+      "page:1/layout":{"nonempty_lines":122}, "page:2/layout":{"nonempty_lines":145},
+      "page:3/layout":{"nonempty_lines":110}, "page:4/layout":{"nonempty_lines":28}
+    },
+    "NEG-PDF-VOLUME-001": {
+      "page:1/rasters":{"count":0}, "page:1/layout":{"nonempty_lines":38}
+    },
+    "NEG-XLS-AOSR-001": {
+      "sheet:1!R6C2":"labelsst", "sheet:1!R14C2":"labelsst"
+    },
+    "NEG-XLSX-NMCK-001": {
+      "sheet:1!B8:B9":"merge", "sheet:1!L11":"cached", "sheet:1!Q14":"cached"
+    },
+    "NEG-XLSX-NMCK-002": {
+      "sheet:1/row:6":"hidden", "sheet:1!F7:F8":"merge", "sheet:1!S50":"cached",
+      "sheet:3":"no_cells"
+    },
+    "NEG-XLSX-VOLUME-001": {
+      "sheet:1!D4":"uncached", "sheet:1!E4":"cached", "sheet:2!D8":"uncached",
+      "sheet:6!A1:C1":"merge", "sheet:8!B3":"cached"
+    },
+    "NEG-XLSX-VOLUME-002": {
+      "sheet:1!B23":"numeric", "sheet:1!C25":"cached", "sheet:2":"no_cells", "sheet:3":"no_cells"
+    },
+    "EST-XLSX-COM-001": {
+      "sheet:1!I152":"error", "sheet:1!C309":"uncached", "sheet:1/row:735":"hidden",
+      "sheet:1!H8064":"cached", "sheet:1!G8065":"numeric"
+    },
+    "EST-PDF-SSR-001": {
+      "page:1/image:1":{"width":2480,"height":3508}, "page:2/image:1":{"width":2480,"height":3508},
+      "page:2/layout":{"nonempty_lines":0}
+    },
+    "EST-PDF-SSR-002": {
+      "page:1/image:1":{"width":2514,"height":3477}, "page:1/layout":{"nonempty_lines":0}
+    },
+    "EST-PDF-COM-001": {
+      "page:1/image:1":{"width":1653,"height":2338}, "page:1/layout":{"nonempty_lines":0}
+    },
+    "EST-XLS-SSR-001": {
+      "sheet:1!R42C1":"rk", "sheet:1!R57C4":"mulrk", "sheet:1!R79C8":"number"
+    },
+    "EST-PDF-SSR-003": {
+      "page:1/rasters":{"count":2}, "page:1/image:2":{"width":3125,"height":2500},
+      "page:2/rasters":{"count":2}, "page:2/image:1":{"width":3125,"height":2500}
+    },
+    "EST-XLSX-LSR-004": {
+      "sheet:1!F24":"uncached", "sheet:1!C146:H146":"merge", "sheet:1/row:188":"hidden",
+      "sheet:2!EC22":"cached", "sheet:3!DJ23":"cached", "sheet:4!AF20":"shared"
+    },
+    "EST-XLS-LSR-001": {
+      "sheet:1!R42C16":"number", "sheet:1!R65C16":"formula", "sheet:1!R69C11":"rk"
+    },
+    "EST-PDF-SCAN-003": {
+      "page:1/image:1":{"width":2480,"height":3507}, "page:7/image:1":{"width":2480,"height":3507},
+      "page:13/image:1":{"width":2480,"height":3507}, "page:13/layout":{"nonempty_lines":0}
+    },
+    "EST-XLS-SSR-002": {
+      "sheet:1!R17C6":"formula", "sheet:1!R20C1":"rk", "sheet:2":"no_cells", "sheet:3":"no_cells"
+    },
+    "EST-XLSX-SSR-001": {
+      "sheet:1!H21:H22":"merge", "sheet:1!D36":"cached", "sheet:1!H36":"numeric"
+    },
+    "EST-XLSX-VOR-002": {
+      "sheet:1!D53":"cached", "sheet:2!F10":"shared", "sheet:2!F11":"numeric"
+    },
+    "EST-XLS-VOR-001": {
+      "sheet:1!R7C1":"mulrk", "sheet:1!R33C5":"number", "sheet:1!R36C1":"formula"
+    },
+    "EST-XLSX-SSR-002": {
+      "sheet:1!H22:H23":"merge", "sheet:1!C60:H60":"merge", "sheet:1!U61":"shared"
+    },
+    "EST-XLSX-VOR-003": {
+      "sheet:1!A14":"cached", "sheet:1!A15:F15":"merge", "sheet:1!D26":"numeric"
+    },
+    "EST-RTF-SSR-001": {
+      "row:5":{"cells":1}, "row:13":{"cells":4}, "row:14":{"cells":8},
+      "row:24":{"cells":8}, "row:25":{"cells":7}, "row:32":{"cells":7}
+    },
+    "EST-DOC-LSR-001": {
+      "sheet:1!R136C4":"mulrk", "sheet:1!R301C11":"rk", "sheet:1!R304C7":"number",
+      "sheet:1!R305C7":"formula"
+    },
+    "EST-GSFX-LSR-002": {
+      "data/position:1":{"children":4,"attributes":14,"descendants":49},
+      "data/position:201":{"children":2,"attributes":13,"descendants":5},
+      "data/position:400":{"children":3,"attributes":18,"descendants":6}
+    },
+    "EST-XLSX-COM-002": {
+      "sheet:1!U71":"inline", "sheet:1!H191":"numeric", "sheet:1!B197:G197":"merge",
+      "sheet:1!H197":"cached"
+    }
+  }
+}
