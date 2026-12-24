@@ -32,6 +32,8 @@ def trial(selection, folder):
         cmd.extend(["--directory", source])
     else:
         cmd.append("--corpus")
+    if selection == "defer16":
+        cmd.append("--defer-pdf")
     fresh(PROJECT)
     try:
         output("up", "-d", "--wait")
@@ -47,6 +49,8 @@ def trial(selection, folder):
             if selection in ("pdf", "scan"):
                 check(len(rows) == len(paths) and all(row["format"] == "pdf"
                       and row["state"] == "partial" for row in rows), "PDF profile")
+            if selection == "defer16":
+                check(len(rows) == 71 and sum(bool(r["receipt"]) for r in rows) >= 53, "deferred inventory")
             if selection == "pool32":
                 subprocess.run([sys.executable, "-Bum", "tests.verify_reader_points",
                                 export, "--project", PROJECT], check=True)
@@ -56,6 +60,6 @@ def trial(selection, folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("selection", choices=["scan", "pdf", "pool16", "pool32"])
+    parser.add_argument("selection", choices=["scan", "pdf", "pool16", "pool32", "defer16"])
     with Scratch() as tmp:
         trial(parser.parse_args().selection, Path(tmp))

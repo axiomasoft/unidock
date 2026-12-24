@@ -46,6 +46,15 @@ def summary(rows):
                f'{note}{r["stage"]} {r["reason"] or ""} {reasons} {r.get("details", "")}').rstrip()
 
 
+def schedule(entries):
+    """Offer the stable formats first. Keep their order, use remaining space for small PDFs."""
+    def priority(i):
+        item = entries[i]
+        trial = item["signature"] == "pdf"
+        return trial, item["bytes"] if trial else 0
+    return sorted(range(len(entries)), key=priority)
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -54,6 +63,8 @@ def main():
     source.add_argument("--corpus", action="store_true")
     parser.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME", "fasynthes-local"))
     parser.add_argument("--out", type=Path, default=ROOT / "target/batch")
+    parser.add_argument("--defer-pdf", action="store_true",
+                        help="offer experimental PDFs last, smallest first")
     args = parser.parse_args()
     root = args.directory
     corpus = None
@@ -75,15 +86,25 @@ def main():
         print(out, flush=True)
         manifest = dict(protocol="batch/1", root=str(root), project=args.project, client=command[-1], entries=entries)
         (out/"inventory.json").write_text(json.dumps(manifest, indent=2))
+        order = schedule(entries) if args.defer_pdf else range(len(entries))
+        if args.defer_pdf:
+            plan = dict(policy="defer-pdf/1", order=order, upper_bytes={
+                kind: sum(e["bytes"] or 0 for e in entries if (e["signature"] == "pdf") == trial)
+                for kind, trial in (("primary", False), ("pdf", True))})
+            (out/"schedule.json").write_text(json.dumps(plan))
         rows = []
+        completed = {}
         with (out/"results.jsonl").open("x") as results:
-            for entry in entries:
+            for index in order:
+                entry = entries[index]
                 start = time.monotonic()
                 row = process(fd, entry, command, out)
                 row["seconds"] = round(time.monotonic()-start, 3)
-                print(json.dumps(row), file=results, flush=True)
-                rows.append(row)
-                print(len(rows), row["state"], row["reason"] or "-", flush=True)
+                completed[index] = row
+                while len(rows) in completed:
+                    rows.append(completed.pop(len(rows)))
+                    print(json.dumps(rows[-1]), file=results, flush=True)
+                print(len(rows)+len(completed), row["state"], row["reason"] or "-", flush=True)
         report = "\n".join(summary(rows)) + "\n"
         (out/"summary.txt").write_bytes(report.encode(errors="backslashreplace"))
         print(report.splitlines()[0])

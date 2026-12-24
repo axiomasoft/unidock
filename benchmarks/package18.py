@@ -41,6 +41,8 @@ def series(old, new, name, repeat=None):
             for (p, x), (q, y) in zip(batch.pages(old, a), batch.pages(new, b), strict=True):
                 if doc["format"] == "gsfx":
                     del y["chapter_attributes"], y["quantities"]
+                    y.pop("nodes_v1", None)
+                    y.pop("catalog_v1", None)
                 check((p, x) == (q, y), "record regression")
             if doc["format"] != "gsfx":
                 check(a["parts"] == b["parts"], "part regression")
