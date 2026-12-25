@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:ext:procurement-reconcile:2",
+  "title": "Procurement Reconciliation Result Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "match_id",
+    "left_doc_type",
+    "right_doc_type",
+    "left_item_id",
+    "right_item_id",
+    "stage1_score",
+    "comem_score",
+    "observed_decimal",
+    "recomputed_decimal",
+    "discrepancy_class",
+    "source_revs",
+    "lineage_edges",
+    "left_address",
+    "right_address"
+  ],
+  "properties": {
+    "match_id": { "type": "string", "minLength": 1 },
+    "left_doc_type": { "type": "string", "enum": ["VOR", "LSR", "TZ", "KS2", "KS3", "KP"] },
+    "right_doc_type": { "type": "string", "enum": ["VOR", "LSR", "TZ", "KS2", "KS3", "KP"] },
+    "left_item_id": { "type": "string", "minLength": 1 },
+    "right_item_id": { "type": "string", "minLength": 1 },
+    "left_name": { "type": "string" },
+    "right_name": { "type": "string" },
+    "stage1_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "comem_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "observed_decimal": { "type": ["string", "null"] },
+    "recomputed_decimal": { "type": ["string", "null"] },
+    "discrepancy_class": {
+      "type": "string",
+      "enum": ["none", "source_author_error", "extraction_uncertainty"]
+    },
+    "unit_matched": { "type": "boolean" },
+    "source_revs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1
+    },
+    "lineage_edges": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "left_address": { "type": "object" },
+    "right_address": { "type": "object" }
+  }
+}

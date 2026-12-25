@@ -73,6 +73,9 @@ class CoverageAccountant:
         self._record(address)
         self._ignored.append((address, reason))
 
+    def has_seen(self, address: str) -> bool:
+        return address in self._seen
+
     def gap(self, address: str) -> None:
         self._record(address)
         self._gaps.append(address)

@@ -1,0 +1,32 @@
+{
+  "module_family": "procurement_reconcile",
+  "version": "2.0.0",
+  "weights_dir": null,
+  "weights": {
+    "encoder_model": "deepvk/USER2-small",
+    "embedding_dim": 128,
+    "top_k_stage1": 4,
+    "min_stage1_score": 0.15,
+    "min_comem_score": 0.25,
+    "decimal_tolerance": "0.01",
+    "stage1_weights": {
+      "lexical_jaccard": 0.4,
+      "embedding_cosine": 0.4,
+      "numeric_overlap": 0.2
+    },
+    "comem_weights": {
+      "stage1": 0.35,
+      "unit_match": 0.2,
+      "qty_agreement": 0.25,
+      "amount_agreement": 0.2
+    },
+    "doc_pair_priority": [
+      ["VOR", "LSR"],
+      ["LSR", "TZ"],
+      ["LSR", "KS2"],
+      ["KS2", "KS3"],
+      ["LSR", "KP"],
+      ["TZ", "KP"]
+    ]
+  }
+}
