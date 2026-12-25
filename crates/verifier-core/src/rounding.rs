@@ -58,7 +58,7 @@ pub fn round_exact(value: &ExactRat, decimals: u32, mode: RoundingMode) -> Exact
                 },
                 None => {
                     (rem > mag_d / 2)
-                        || (mag_d % 2 == 0
+                        || (mag_d.is_multiple_of(2)
                             && rem == mag_d / 2
                             && matches!(mode, RoundingMode::HalfUp))
                 }
@@ -146,6 +146,7 @@ pub fn policy_a_tolerance(decimals: u32, scale_unit: u64) -> ExactRat {
 /// Policy B sum tolerance:
 /// - non-negative `HalfUp`: `floor(N / 2) * 10^-d`
 /// - negative terms or `HalfEven`: `ceil(N / 2) * 10^-d`
+///
 /// Plus any `scale_unit` half-ulp contribution when `scale_unit > 1`.
 pub fn policy_b_tolerance(
     term_count: usize,

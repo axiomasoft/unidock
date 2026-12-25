@@ -62,9 +62,9 @@ fn factor_delta(
 fn find_duplicate_subtotals(subtotals: &[(String, ExactRat)], target: &ExactRat) -> Vec<String> {
     let n = subtotals.len().min(20);
     // Depth 1..=4 bounded subset-sum (exact rational equality).
-    for i in 0..n {
-        if &subtotals[i].1 == target {
-            return vec![subtotals[i].0.clone()];
+    for (id, val) in subtotals.iter().take(n) {
+        if val == target {
+            return vec![id.clone()];
         }
     }
     for i in 0..n {
