@@ -382,3 +382,136 @@ pub async fn upsert_page_summary(
         early_cutoff: changed_epoch < verified_epoch,
     })
 }
+
+#[derive(Debug, Clone)]
+pub struct AnchorInput<'a> {
+    pub snap: &'a str,
+    pub anchor_ref: &'a str,
+    pub part: &'a str,
+    pub n: i32,
+    pub locator: &'a Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct LinkInput<'a> {
+    pub src: &'a str,
+    pub a: &'a str,
+    pub dst: &'a str,
+    pub b: &'a str,
+    pub relation: &'a str,
+    pub method: &'a [u8],
+    pub certainty: f64,
+}
+
+/// Atomically register `fs.lib_anchor` prerequisites and commit `fs.lib_link` edges in batch.
+pub async fn commit_anchors_and_links_batch(
+    db: &mut PgConnection,
+    anchors: &[AnchorInput<'_>],
+    links: &[LinkInput<'_>],
+) -> Result<usize> {
+    for anc in anchors {
+        query(
+            "INSERT INTO fs.lib_anchor(snap, ref, part, n, locator)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (snap, ref) DO NOTHING",
+        )
+        .bind(anc.snap)
+        .bind(anc.anchor_ref)
+        .bind(anc.part)
+        .bind(anc.n)
+        .bind(anc.locator)
+        .execute(&mut *db)
+        .await?;
+    }
+    let mut inserted = 0usize;
+    for lk in links {
+        ensure!(lk.method.len() == 32, Error::BadSchema);
+        ensure!(
+            lk.certainty.is_finite() && (0.0..=1.0).contains(&lk.certainty),
+            Error::BadSchema
+        );
+        let res = query(
+            "INSERT INTO fs.lib_link(src, a, dst, b, relation, method, certainty)
+             VALUES ($1, $2, $3, $4, $5, $6, $7::double precision::numeric)
+             ON CONFLICT (src, a, dst, b, relation, method) DO NOTHING",
+        )
+        .bind(lk.src)
+        .bind(lk.a)
+        .bind(lk.dst)
+        .bind(lk.b)
+        .bind(lk.relation)
+        .bind(lk.method)
+        .bind(lk.certainty)
+        .execute(&mut *db)
+        .await?;
+        inserted += res.rows_affected() as usize;
+    }
+    Ok(inserted)
+}
+
+/// Traverse `fs.lib_link` relation chains using PG 19 `WITH RECURSIVE ... CYCLE` (`depth <= 2048`).
+pub async fn traverse_link_chain(
+    db: &mut PgConnection,
+    snap: &str,
+    start_ref: &str,
+    relation: &str,
+    max_depth: i32,
+) -> Result<Vec<(String, i32, bool)>> {
+    ensure!((1..=2048).contains(&max_depth), Error::Limit);
+    let rows: Vec<(String, i32, bool)> = sqlx::query_as(
+        "WITH RECURSIVE chain(ref, depth) AS (
+            SELECT $2::fs.ident, 0
+            UNION ALL
+            SELECT l.b, c.depth + 1
+            FROM chain c
+            JOIN fs.lib_link l
+              ON l.src = $1 AND l.dst = $1 AND l.a = c.ref AND l.relation = $3
+            WHERE c.depth < $4
+         ) CYCLE ref SET is_cycle USING path
+         SELECT ref::text, depth, is_cycle
+         FROM chain
+         ORDER BY depth, ref",
+    )
+    .bind(snap)
+    .bind(start_ref)
+    .bind(relation)
+    .bind(max_depth)
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
+
+/// Record a fail-closed `fs.lib_part` gap satisfying `blocks IS NOT NULL AND proof IS NOT NULL`.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_part_gap(
+    db: &mut PgConnection,
+    snap: &str,
+    part: &str,
+    ordinal: i64,
+    locator: &Value,
+    acl: &str,
+    reason: &str,
+    proof: &[u8],
+) -> Result<()> {
+    ensure!(!reason.trim().is_empty(), Error::BadSchema);
+    ensure!(proof.len() == 32, Error::BadSchema);
+    query(
+        "INSERT INTO fs.lib_part(snap, part, ordinal, locator, acl, state, reason, blocks, proof)
+         VALUES ($1, $2, $3, $4, $5, 'gap', $6, 0, $7)
+         ON CONFLICT (snap, part) DO UPDATE SET
+            state = 'gap',
+            reason = EXCLUDED.reason,
+            blocks = 0,
+            proof = EXCLUDED.proof",
+    )
+    .bind(snap)
+    .bind(part)
+    .bind(ordinal)
+    .bind(locator)
+    .bind(acl)
+    .bind(reason)
+    .bind(proof)
+    .execute(db)
+    .await?;
+    Ok(())
+}

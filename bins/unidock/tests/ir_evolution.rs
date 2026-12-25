@@ -13,8 +13,9 @@ use unidock_core::projection::{
 };
 use unidock_model::*;
 use unidock_pg::ir::{
-    IrEdgeInput, IrNodeInput, RasterRefInput, append_overlay, insert_edge, insert_node,
-    latest_non_null_decimal_by_anchor, load_overlays_for_snapshot, put_summary_blob,
+    AnchorInput, IrEdgeInput, IrNodeInput, LinkInput, RasterRefInput, append_overlay,
+    commit_anchors_and_links_batch, insert_edge, insert_node, latest_non_null_decimal_by_anchor,
+    load_overlays_for_snapshot, put_summary_blob, record_part_gap, traverse_link_chain,
     traverse_subgraph, upsert_page_summary, upsert_raster_ref,
 };
 use unidock_pg::search::{Library, Lookup, Mode, stage};
@@ -698,5 +699,107 @@ async fn benchmarks_b1_b2_b3_b5() -> Result<()> {
 
     assert_eq!(png_blocks, 0);
     assert!(b3_recall_pct >= 98.0, "recall={b3_recall_pct}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn multipage_summary_early_cutoff_links_and_gap_barrier() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let input = book()?;
+    let c = make_cmd("mp_links_doc", &input);
+    let r: Accepted = serde_json::from_value(
+        lab.exchange(packet(&c, false), Some(input), Cut::None, false)
+            .await?["data"]
+            .clone(),
+    )?;
+    let (snap, _) = blocks::start(
+        &mut lab.db,
+        &c,
+        &r,
+        &lab.gate.require(&c, "build")?,
+        &lab.worker.ready()?,
+    )
+    .await?;
+    let epoch = lab.gate.require(&c, "plan")?.epoch;
+    let locs = vec![
+        json!({"part": "p1", "kind": "page"}),
+        json!({"part": "p2", "kind": "page"}),
+        json!({"part": "p3", "kind": "page"}),
+    ];
+    blocks::plan(&mut lab.db, &snap, &locs, epoch).await?;
+    for part in ["p1", "p2", "p3"] {
+        let lease = blocks::claim(&mut lab.db, epoch, &format!("{snap}-{part}")).await?;
+        let row = json!({"part": part, "text": "page"});
+        let proof = blocks::put_with_codec(
+            &mut lab.db,
+            &lease,
+            0,
+            &row,
+            &blocks::bounds(&row),
+            BlockCodec::Json1,
+            Cut::None,
+        )
+        .await?;
+        let idx = part.trim_start_matches('p').parse::<usize>()? - 1;
+        blocks::finish(&mut lab.db, &lease, &[proof], &locs[idx], None).await?;
+    }
+
+    // 1. lib_page_summary early cutoff: same summary_sha with new input_fingerprint.
+    let sraw = serde_json::to_vec(&json!({"page_no": 1, "x_axes": [0, 0.2, 1]}))?;
+    let ssha = put_summary_blob(&mut lab.db, 1, &sraw).await?;
+    let st1 = upsert_page_summary(&mut lab.db, &snap, "p1", 1, &ssha, &sha(b"rev1"), 1).await?;
+    assert!(!st1.early_cutoff);
+    assert_eq!(st1.changed_epoch, 1);
+    let st2 = upsert_page_summary(&mut lab.db, &snap, "p1", 1, &ssha, &sha(b"rev2-cell"), 2).await?;
+    assert!(st2.early_cutoff);
+    assert_eq!(st2.changed_epoch, 1);
+    assert_eq!(st2.verified_epoch, 2);
+
+    // 2. Register missing_page_gap strictly in lib_part(state='gap', reason=..., blocks=0, proof=32B).
+    record_part_gap(
+        &mut lab.db,
+        &snap,
+        "gap-2-3",
+        99,
+        &json!({"kind": "missing_page_gap", "after_page": 2, "before_page": 3}),
+        "acl",
+        "missing_page_gap",
+        &sha(b"missing-2-3"),
+    )
+    .await?;
+    let (gstate, greason, gblocks): (String, String, i32) =
+        sqlx::query_as("SELECT state, reason::text, blocks FROM fs.lib_part WHERE snap=$1 AND part='gap-2-3'")
+            .bind(&snap)
+            .fetch_one(&mut lab.db)
+            .await?;
+    assert_eq!((gstate.as_str(), greason.as_str(), gblocks), ("gap", "missing_page_gap", 0));
+
+    // 3. Batch commit lib_anchor + lib_link (including a cycle edge to test CYCLE guard).
+    let loc_a = json!({"kind": "page"});
+    let anchors = [
+        AnchorInput { snap: &snap, anchor_ref: "p1-head", part: "p1", n: 0, locator: &loc_a },
+        AnchorInput { snap: &snap, anchor_ref: "p2-head", part: "p2", n: 0, locator: &loc_a },
+        AnchorInput { snap: &snap, anchor_ref: "p3-head", part: "p3", n: 0, locator: &loc_a },
+    ];
+    let m_cont = sha(b"vertical-msac-huber-smnw/1");
+    let m_dup = sha(b"page-dedup-2stage/1");
+    let m_gap = sha(b"missing-page-gap-logistic/1");
+    let m_hor = sha(b"horizontal-y-msac-smnw/1");
+    let links = [
+        LinkInput { src: &snap, a: "p1-head", dst: &snap, b: "p2-head", relation: "continuation_of", method: &m_cont, certainty: 0.96 },
+        LinkInput { src: &snap, a: "p2-head", dst: &snap, b: "p1-head", relation: "continuation_of", method: &m_cont, certainty: 0.91 },
+        LinkInput { src: &snap, a: "p3-head", dst: &snap, b: "p1-head", relation: "duplicate_of", method: &m_dup, certainty: 1.0 },
+        LinkInput { src: &snap, a: "p2-head", dst: &snap, b: "p3-head", relation: "missing_gap_before", method: &m_gap, certainty: 0.88 },
+        LinkInput { src: &snap, a: "p1-head", dst: &snap, b: "p3-head", relation: "continues_horizontal", method: &m_hor, certainty: 0.99 },
+    ];
+    let added = commit_anchors_and_links_batch(&mut lab.db, &anchors, &links).await?;
+    assert_eq!(added, 5);
+    let added_again = commit_anchors_and_links_batch(&mut lab.db, &anchors, &links).await?;
+    assert_eq!(added_again, 0);
+
+    // 4. WITH RECURSIVE ... CYCLE stops safely on the p1 -> p2 -> p1 continuation cycle.
+    let chain = traverse_link_chain(&mut lab.db, &snap, "p1-head", "continuation_of", 2048).await?;
+    assert!(chain.iter().any(|(r, _, cyc)| r == "p2-head" && !cyc));
+    assert!(chain.iter().any(|(r, _, cyc)| r == "p1-head" && *cyc));
     Ok(())
 }
