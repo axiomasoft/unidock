@@ -1,0 +1,637 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:ocr:math-audit:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "schema",
+    "graph_id",
+    "solver_backend",
+    "deterministic_config",
+    "overall_status",
+    "confidence_boost_applied",
+    "observed_mutated",
+    "prefilter_anomalies",
+    "components",
+    "node_findings",
+    "diagnoses",
+    "l3_probe_queue",
+    "overlays"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "schema": {
+      "type": "string",
+      "const": "math-audit/1"
+    },
+    "graph_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "solver_backend": {
+      "type": "string",
+      "enum": [
+        "hc4_only",
+        "ortools_cpsat",
+        "scip_exact",
+        "exact_rational_mbd"
+      ]
+    },
+    "deterministic_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "num_workers",
+        "random_seed",
+        "int64_safe_limit"
+      ],
+      "properties": {
+        "num_workers": {
+          "type": "integer",
+          "const": 1
+        },
+        "random_seed": {
+          "type": "integer"
+        },
+        "int64_safe_limit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "overall_status": {
+      "$ref": "#/$defs/formal_status"
+    },
+    "confidence_boost_applied": {
+      "type": "boolean",
+      "const": false
+    },
+    "observed_mutated": {
+      "type": "boolean",
+      "const": false
+    },
+    "prefilter_anomalies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/prefilter_anomaly"
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component_result"
+      }
+    },
+    "node_findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node_finding"
+      }
+    },
+    "diagnoses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnosis"
+      }
+    },
+    "l3_probe_queue": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/probe_candidate"
+      }
+    },
+    "overlays": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/overlay_record"
+      }
+    }
+  },
+  "$defs": {
+    "decimal_str": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+    },
+    "formal_status": {
+      "type": "string",
+      "enum": [
+        "verified_exact",
+        "rounding_policy_gap",
+        "ocr_error_confirmed",
+        "source_arithmetic_defect",
+        "structural_anomaly_suspected",
+        "unresolved_conflict"
+      ]
+    },
+    "address": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "space",
+        "rev",
+        "snap",
+        "part",
+        "ref",
+        "selector"
+      ],
+      "properties": {
+        "v": {
+          "type": "integer",
+          "const": 1
+        },
+        "space": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "rev": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "snap": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "part": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "selector": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cell": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z]{1,2}|[A-W][A-Z]{2}|X[A-E][A-Z]|XF[A-D])(?:[1-9][0-9]{0,5}|10[0-3][0-9]{4}|104[0-7][0-9]{3}|1048[0-4][0-9]{2}|10485[0-6][0-9]|104857[0-6])$",
+                  "not": {
+                    "pattern": "[^A-Z0-9]"
+                  }
+                }
+              },
+              "required": [
+                "cell"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "layer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "polygon": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ]
+                  },
+                  "minItems": 3,
+                  "maxItems": 64
+                },
+                "transform": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "page",
+                "layer",
+                "polygon",
+                "transform"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "entry"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "offset",
+                "length"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "minItems": 1,
+                  "maxItems": 128
+                }
+              },
+              "required": [
+                "kind",
+                "path"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "prefilter_anomaly": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "kind",
+        "factor_ids",
+        "node_ids",
+        "addresses",
+        "delta",
+        "detail"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "factor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "node_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/address"
+          }
+        },
+        "delta": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "component_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component_id",
+        "status",
+        "node_ids",
+        "factor_ids",
+        "mus_factors"
+      ],
+      "properties": {
+        "component_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "consistent",
+            "rounding_policy_gap",
+            "active_inconsistent"
+          ]
+        },
+        "node_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "factor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mus_factors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "assumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_id",
+        "cost",
+        "suggested_value"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "cell",
+            "eq"
+          ]
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "cost": {
+          "$ref": "#/$defs/decimal_str"
+        },
+        "suggested_value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "diagnosis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rank",
+        "assumptions",
+        "total_cost",
+        "posterior_weight"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assumption"
+          }
+        },
+        "total_cost": {
+          "$ref": "#/$defs/decimal_str"
+        },
+        "posterior_weight": {
+          "$ref": "#/$defs/decimal_str"
+        }
+      }
+    },
+    "node_finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "address",
+        "status",
+        "observed_value",
+        "expected_value",
+        "delta",
+        "applied_to_observed",
+        "requires_visual_proof",
+        "detail"
+      ],
+      "properties": {
+        "node_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "address": {
+          "$ref": "#/$defs/address"
+        },
+        "status": {
+          "$ref": "#/$defs/formal_status"
+        },
+        "observed_value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delta": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "applied_to_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "requires_visual_proof": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "probe_candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "address",
+        "voi_score",
+        "entropy_reduction",
+        "probe_cost",
+        "priority"
+      ],
+      "properties": {
+        "node_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "address": {
+          "$ref": "#/$defs/address"
+        },
+        "voi_score": {
+          "$ref": "#/$defs/decimal_str"
+        },
+        "entropy_reduction": {
+          "$ref": "#/$defs/decimal_str"
+        },
+        "probe_cost": {
+          "$ref": "#/$defs/decimal_str"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "overlay_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "overlay_id",
+        "node_id",
+        "address",
+        "layer",
+        "observed_value",
+        "verified_value",
+        "status",
+        "applied_to_observed",
+        "requires_visual_proof"
+      ],
+      "properties": {
+        "overlay_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "node_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "address": {
+          "$ref": "#/$defs/address"
+        },
+        "layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "observed_value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verified_value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/formal_status"
+        },
+        "applied_to_observed": {
+          "type": "boolean",
+          "const": false
+        },
+        "requires_visual_proof": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
