@@ -24,7 +24,7 @@ def evaluate_predictions(
     *,
     threshold: float = 0.85,
 ) -> tuple[list[Any], int, int, list[dict[str, Any]]]:
-    """Routes predictions through `CascadeRouter` and counts correct pairs and address errors."""
+    """Route predictions through `CascadeRouter` and count correct pairs and address errors."""
     router = CascadeRouter()
     policy = CascadePolicy(
         scheme=CascadeScheme.CPU_HYBRID_AGENT,
@@ -43,14 +43,20 @@ def evaluate_predictions(
         if item.get("address") is None:
             wrong_address += 1
 
-        if branch == "comma":
-            gold_bool = "," in gold_label
-            if err is None and raw_ans is not None:
+        if branch == "critic_v2":
+            gold_err = bool(item.get("is_error", "," in gold_label))
+            if err is None and isinstance(raw_ans, dict):
+                p_err = float(raw_ans.get("p_err", 0.5))
+                conf = float(raw_ans.get("score", max(0.0, min(1.0, 1.0 - p_err))))
+                pred_err = p_err >= 0.5
+                pred_text = "err" if pred_err else "ok"
+                is_correct = pred_err == gold_err
+            elif err is None and raw_ans is not None:
                 prob = float(raw_ans)
-                pred_bool = prob >= 0.5
+                pred_err = prob >= 0.5
                 conf = max(prob, 1.0 - prob)
-                pred_text = "comma" if pred_bool else "int"
-                is_correct = pred_bool == gold_bool
+                pred_text = "err" if pred_err else "ok"
+                is_correct = pred_err == gold_err
             else:
                 conf = 0.0
                 pred_text = ""
@@ -58,7 +64,11 @@ def evaluate_predictions(
             readings = {"prepared": {"text": pred_text, "words": [2]}} if pred_text else {}
             critic_scores: dict[int, float] | None = {0: conf}
         else:
-            pred_text = " ".join(str(raw_ans).split()) if (err is None and raw_ans is not None) else ""
+            if err is None and isinstance(raw_ans, dict):
+                words = raw_ans.get("words") or ()
+                pred_text = " ".join(str(w.get("text", "")).strip() for w in words).strip()
+            else:
+                pred_text = " ".join(str(raw_ans).split()) if (err is None and raw_ans is not None) else ""
             norm_gold = " ".join(gold_label.split())
             is_correct = pred_text == norm_gold
             readings = {"prepared": {"text": pred_text, "words": [2]}} if pred_text else {}
@@ -113,7 +123,7 @@ def cmd_evaluate(
     journal: FileJournal | None = None,
     clock: Any = None,
 ) -> dict[str, Any]:
-    """Runs isolated inference for base vs tuned and measures Gradual Offloading via CascadeRouter."""
+    """Run isolated inference for base vs tuned and measure Gradual Offloading via CascadeRouter."""
     require(branch in isolate.PROCESSOR, "branch")
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
@@ -135,8 +145,7 @@ def cmd_evaluate(
     reg.resolve(base_ver)
     reg.resolve(tuned_ver)
 
-    op = "litert" if branch == "comma" else "line"
-    use_tess = branch == "numbers"
+    op = "critic_v2" if branch == "critic_v2" else "pp_ocrv6_rec"
 
     with Scratch() as tmp:
         inputs_dir = Path(tmp) / "inputs"
@@ -151,7 +160,6 @@ def cmd_evaluate(
             base_ver.path(reg.root),
             inputs_dir,
             base_out,
-            tess=use_tess,
             env_dir=env_dir,
             tess_dir=tess_dir,
         )
@@ -160,7 +168,6 @@ def cmd_evaluate(
             tuned_ver.path(reg.root),
             inputs_dir,
             tuned_out,
-            tess=use_tess,
             env_dir=env_dir,
             tess_dir=tess_dir,
         )

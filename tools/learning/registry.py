@@ -1,7 +1,10 @@
-"""Model versions and task contracts. Consumers pass pinned IDs, never mutable 'latest'."""
+"""Model versions, DAG lineage, family-level Exact Unlearning rollback, and GPU-gated routing."""
 
-import json
+from __future__ import annotations
+
+from collections.abc import Iterable
 from dataclasses import dataclass
+import json
 
 from adapters.wire import require, sha
 
@@ -24,6 +27,12 @@ class Version:
 
 
 ADMISSIONS = frozenset({"synthetic-shadow", "reviewed-shadow"})
+_OUTPUT_BY_OPERATION = {
+    "read": "lexeme",
+    "locate": "box",
+    "comma": "probability",
+    "critic_v2": "critic_v2",
+}
 
 
 class Registry:
@@ -46,8 +55,11 @@ class Registry:
         run=None,
     ):
         require(source and license_id and lineage, "origin")
+        is_lora_child = "lora" in str(lineage).lower()
         for p in parents:
-            self.resolve(p)
+            p_meta, _ = self.resolve(p)
+            if is_lora_child and "lora" in str(p_meta.get("lineage", "")).lower():
+                raise ValueError("lora_on_lora_forbidden")
         admission = "synthetic-shadow"
         if run:
             manifest = self.authority.open(self.datasets[run["dataset"]])
@@ -82,45 +94,75 @@ class Registry:
         )
         return meta
 
-    def impacted(self, grant, catalog):
-        """Audit immutable metadata after revocation, without reopening any crops or weights."""
-        affected = set()
+    def _row_family(self, row: dict) -> str | None:
+        fam = row.get("family_id") or row.get("family")
+        return str(fam) if fam else None
+
+    def resolve_families(self, target: str) -> tuple[str, ...]:
+        """Resolve all `family_id` values associated with a `grant`, `grant_id`, or `family_id`."""
+        families: set[str] = set()
         for digest, path in self.datasets.items():
             raw = verified(path / "manifest.json", digest).read_bytes()
-            if any(
-                row["grant"] == grant or row.get("grant_id") == grant
-                for row in json.loads(raw)["rows"]
-            ):
-                affected.add(digest)
+            for row in json.loads(raw)["rows"]:
+                fam = self._row_family(row)
+                if not fam:
+                    continue
+                if row.get("grant") == target or row.get("grant_id") == target or fam == target:
+                    families.add(fam)
+        return tuple(sorted(families))
+
+    def impacted_by_family(self, family_ids: Iterable[str], catalog) -> list[str]:
+        """Find every catalog model whose dataset or DAG ancestors include any `family_id`."""
+        target_fams = {str(f) for f in family_ids if f}
+        if not target_fams:
+            return []
+        affected_datasets: set[str] = set()
+        for digest, path in self.datasets.items():
+            raw = verified(path / "manifest.json", digest).read_bytes()
+            if any(self._row_family(row) in target_fams for row in json.loads(raw)["rows"]):
+                affected_datasets.add(digest)
 
         def depends(version, trail=()):
             require(version not in trail, "cycle")
             meta = self._manifest(version)
-            if meta["run"] and meta["run"]["dataset"] in affected:
+            if meta["run"] and meta["run"]["dataset"] in affected_datasets:
                 return True
-            return any(
-                depends(Version(**p), (*trail, version)) for p in meta["parents"]
-            )
+            return any(depends(Version(**p), (*trail, version)) for p in meta["parents"])
 
         return sorted(k for k, version in catalog.items() if depends(version))
 
-    def disable(self, grant, catalog):
-        """Marks every model depending on `grant` as disabled in this registry instance."""
-        names = self.impacted(grant, catalog)
+    def impacted(self, target, catalog):
+        """Audit DAG metadata by `family_id` (resolving from `grant`, `grant_id`, or `family_id`)."""
+        families = self.resolve_families(target)
+        return self.impacted_by_family(families, catalog)
+
+    def disable(self, target, catalog):
+        """Mark every model depending on `target`'s `family_id`(s) as disabled."""
+        names = self.impacted(target, catalog)
         for name in names:
             self.disabled.add(catalog[name])
         return names
 
     def rollback(self, version, catalog):
-        """Returns the first resolvable parent version, failing closed if none is safe."""
-        meta = self._manifest(version)
-        for parent in meta["parents"]:
-            candidate = Version(**parent)
+        """Walk the DAG recursively to the nearest clean, resolvable ancestor (`v0`)."""
+        del catalog
+        visited: set[Version] = set()
+        queue = list(Version(**p) for p in self._manifest(version)["parents"])
+        while queue:
+            candidate = queue.pop(0)
+            if candidate in visited:
+                continue
+            visited.add(candidate)
             try:
                 self.resolve(candidate)
                 return candidate
             except (ValueError, KeyError, FileNotFoundError):
-                continue
+                try:
+                    meta = self._manifest(candidate)
+                except (ValueError, KeyError, FileNotFoundError):
+                    continue
+                for gp in meta["parents"]:
+                    queue.append(Version(**gp))
         raise ValueError("no safe parent")
 
     def resolve(self, version, trail=()):
@@ -163,24 +205,21 @@ class Registry:
         else:
             raise ValueError("no route")
         version = policy[key]
-        # Check the small authenticated contract before opening large weights or datasets.
         c = self._manifest(version)["contract"]
         require(
             c["operation"] == operation
             and c["input"] == "RGB8"
             and c["schema"] == 1
-            and c["output"]
-            == {"read": "lexeme", "locate": "box", "comma": "probability"}.get(
-                operation
-            ),
+            and c["output"] == _OUTPUT_BY_OPERATION.get(operation),
             "incompatible operation",
         )
+        gpu_ok = (c["gpu"] is False) or (c["gpu"] is True and bool(budget.get("gpu_allowed", False)))
         require(
             all(
                 type(c[k]) is int and 0 <= c[k] <= budget[k]
                 for k in ("memory_mib", "cpu_ms", "usd8")
             )
-            and c["gpu"] is False,
+            and gpu_ok,
             "limit",
         )
         meta, files = self.resolve(version)

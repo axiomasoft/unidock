@@ -36,7 +36,24 @@ class Authority:
     def revoked(self):
         return {r["key"] for r in self.journal.verify() if r["kind"] == "grant.revoked"}
 
-    def check(self, issue, purpose, processor, revoked):
+    def revoked_families(self):
+        """Return every `family_id` tainted by any revocation event (grant, grant_id, or family)."""
+        events = [r for r in self.journal.verify() if r["kind"] == "grant.revoked"]
+        tainted_keys = {r["key"] for r in events}
+        tainted_grant_ids = {r["grant_id"] for r in events if r.get("grant_id")}
+        families = {r["family"] for r in events if r.get("family")}
+        for issue, rec in self.records.items():
+            purpose = rec.get("purpose")
+            for key, grant in self.permissions.items():
+                scope = grant.get("scope") or ()
+                if len(scope) < 3 or scope[0] != issue or scope[1] != purpose:
+                    continue
+                if key in tainted_keys or grant.get("grant_id") in tainted_grant_ids:
+                    if rec.get("family"):
+                        families.add(rec["family"])
+        return families
+
+    def check(self, issue, purpose, processor, revoked, revoked_fams=None):
         record = self.records[issue]
         require(record["purpose"] == purpose, "purpose")
         require(
@@ -57,8 +74,12 @@ class Authority:
             and grant["issuer"],
             "permission",
         )
+        tainted_fams = self.revoked_families() if revoked_fams is None else revoked_fams
         require(
-            key not in revoked and self.clock() < grant["expires"], "expired or revoked"
+            key not in revoked
+            and record["family"] not in tainted_fams
+            and self.clock() < grant["expires"],
+            "expired or revoked",
         )
         for b in record["basis"]:
             origin = self.origins.get(b["original"])
@@ -82,6 +103,7 @@ class Authority:
     def recheck(self, manifest):
         partition(self.origins)
         revoked = self.revoked()
+        revoked_fams = self.revoked_families()
         require(manifest["v"] == 1 and manifest["rows"], "empty")
         seen = set()
         for row in manifest["rows"]:
@@ -97,7 +119,7 @@ class Authority:
             require(
                 row["grant"]
                 == self.check(
-                    issue, manifest["purpose"], manifest["processor"], revoked
+                    issue, manifest["purpose"], manifest["processor"], revoked, revoked_fams
                 )
                 and row["record"] == sha(self.records[issue]),
                 "changed basis",
@@ -108,9 +130,10 @@ class Authority:
         rows = []
         files = {}
         revoked = self.revoked()
+        revoked_fams = self.revoked_families()
         for issue, r in sorted(self.records.items()):
             try:
-                grant = self.check(issue, purpose, processor, revoked)
+                grant = self.check(issue, purpose, processor, revoked, revoked_fams)
                 require(r["split"] in ("train", "validation"), "reserved")
                 for basis in r["basis"]:
                     raw = resolve(basis)

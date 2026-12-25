@@ -1,4 +1,4 @@
-"""Unified CLI pipeline for isolated Gradual Offloading training, evaluation, and rollback."""
+"""Unified CLI pipeline for 2-contour training, evaluation, and Exact Unlearning rollback."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from .amendments import (
 )
 from .evaluate import cmd_evaluate, evaluate_predictions
 from .registry import Registry, Version
+from .unlearning import ExactUnlearningExecutor
 
 __all__ = [
     "cmd_cycle",
@@ -33,25 +34,25 @@ __all__ = [
 
 
 def _contract_for_branch(branch: str) -> dict[str, Any]:
-    if branch == "comma":
+    if branch == "critic_v2":
         return {
-            "operation": "comma",
+            "operation": "critic_v2",
             "input": "RGB8",
             "schema": 1,
-            "output": "probability",
-            "memory_mib": 64,
-            "cpu_ms": 200,
+            "output": "critic_v2",
+            "memory_mib": 128,
+            "cpu_ms": 5,
             "usd8": 0,
             "gpu": False,
         }
-    if branch == "numbers":
+    if branch == "l1_lora":
         return {
             "operation": "read",
             "input": "RGB8",
             "schema": 1,
             "output": "lexeme",
-            "memory_mib": 128,
-            "cpu_ms": 500,
+            "memory_mib": 512,
+            "cpu_ms": 2500,
             "usd8": 0,
             "gpu": False,
         }
@@ -78,7 +79,7 @@ def cmd_export(
     journal: FileJournal | None = None,
     clock: Any = None,
 ) -> dict[str, Any]:
-    """Exports eligible reviewed amendments into a SHA-256 dataset manifest."""
+    """Export eligible reviewed amendments into a SHA-256 dataset manifest."""
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
         kwargs["clock"] = clock
@@ -100,33 +101,28 @@ def cmd_export(
     }
 
 
-def _register_comma_base(reg: Registry, base_file: Path | None) -> Version:
-    if base_file is not None:
-        files = {"reader.tflite": base_file.read_bytes()}
-        source = str(base_file.name)
-    else:
-        raise ValueError("base_file or base_version required for comma branch")
-    return reg.register(
-        "litert",
-        "comma",
-        files,
-        _contract_for_branch("comma"),
-        "base-comma-v1",
-        "Apache-2.0",
-        source,
-    )
-
-
-def _register_numbers_base(reg: Registry, base_file: Path) -> Version:
-    return reg.register(
-        "tesseract",
-        "read",
-        {"reader.traineddata": base_file.read_bytes()},
-        _contract_for_branch("numbers"),
-        "base-rus-traineddata",
-        "Apache-2.0",
-        base_file.name,
-    )
+def _register_base_model(reg: Registry, branch: str, base_file: Path) -> Version:
+    if branch == "critic_v2":
+        return reg.register(
+            "multitask-critic",
+            "critic_v2",
+            {"critic_v2.weights.bin": base_file.read_bytes()},
+            _contract_for_branch("critic_v2"),
+            "base-critic-v2-v0",
+            "Apache-2.0",
+            base_file.name,
+        )
+    if branch == "l1_lora":
+        return reg.register(
+            "pp-ocrv6",
+            "read",
+            {"pp_ocrv6_rec_cyrillic.onnx": base_file.read_bytes()},
+            _contract_for_branch("l1_lora"),
+            "base-pp-ocrv6-v0",
+            "Apache-2.0",
+            base_file.name,
+        )
+    raise ValueError(f"unsupported branch: {branch}")
 
 
 def cmd_train(
@@ -140,11 +136,10 @@ def cmd_train(
     purpose: str = "general",
     env_dir: Path | None = None,
     tess_dir: Path | None = None,
-    tesstrain_dir: Path | None = None,
     journal: FileJournal | None = None,
     clock: Any = None,
 ) -> dict[str, Any]:
-    """Runs isolated bwrap training on an admitted dataset and registers the tuned version."""
+    """Run isolated Contour A/B training on an admitted dataset and register tuned version."""
     require(branch in isolate.PROCESSOR, "branch")
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
@@ -159,18 +154,11 @@ def cmd_train(
     if base_version_key is not None:
         require(base_version_key in catalog, "unknown base version")
         base_ver = catalog[base_version_key]
-        _bmeta, base_files = reg.resolve(base_ver)
-        resolved_base_file = base_files.get("reader.traineddata") if branch == "numbers" else None
-    elif branch == "numbers":
-        require(base_file is not None and base_file.is_file(), "missing base traineddata")
-        base_ver = _register_numbers_base(reg, base_file)
-        catalog[f"{branch}-base"] = base_ver
-        resolved_base_file = base_file
+        reg.resolve(base_ver)
     else:
-        require(base_file is not None and base_file.is_file(), "missing base litert model")
-        base_ver = _register_comma_base(reg, base_file)
+        require(base_file is not None and base_file.is_file(), "missing base model file")
+        base_ver = _register_base_model(reg, branch, base_file)
         catalog[f"{branch}-base"] = base_ver
-        resolved_base_file = base_file
 
     with Scratch() as tmp:
         out_dir = Path(tmp) / "train_out"
@@ -178,32 +166,34 @@ def cmd_train(
             branch,
             ds_dir,
             out_dir,
-            base=resolved_base_file,
             authority=auth,
             env_dir=env_dir,
             tess_dir=tess_dir,
-            tesstrain_dir=tesstrain_dir,
         )
-        if branch == "comma":
+        if branch == "critic_v2":
             model_files = {
-                "reader.tflite": (out_dir / "comma.tflite").read_bytes(),
-                "reader.keras": (out_dir / "inference.keras").read_bytes(),
+                "critic_v2.weights.bin": (out_dir / "critic_v2.weights.bin").read_bytes(),
+                "critic_v2.manifest.json": (out_dir / "critic_v2.manifest.json").read_bytes(),
                 "fingerprints.json": (out_dir / "fingerprints.json").read_bytes(),
+                "artifact.sha256": (out_dir / "artifact.sha256").read_bytes(),
             }
-            engine, task = "litert", "comma"
+            engine, task = "multitask-critic", "critic_v2"
+            lineage = f"critic-v2-contour-a-{dataset_sha[:12]}"
         else:
             model_files = {
-                "reader.traineddata": (out_dir / "numbers.traineddata").read_bytes(),
-                "integer.traineddata": (out_dir / "integer.traineddata").read_bytes(),
+                "lora_adapter.bin": (out_dir / "lora_adapter.bin").read_bytes(),
+                "provenance.json": (out_dir / "provenance.json").read_bytes(),
+                "fingerprints.json": (out_dir / "fingerprints.json").read_bytes(),
             }
-            engine, task = "tesseract", "read"
+            engine, task = "pp-ocrv6", "read"
+            lineage = f"lora-pp-ocrv6-{dataset_sha[:12]}"
 
     tuned_ver = reg.register(
         engine,
         task,
         model_files,
         _contract_for_branch(branch),
-        f"tuned-{branch}-{dataset_sha[:12]}",
+        lineage,
         "Apache-2.0",
         "reviewed-amendments",
         parents=(base_ver,),
@@ -234,19 +224,30 @@ def cmd_revoke_and_rollback(
     journal: FileJournal | None = None,
     clock: Any = None,
 ) -> dict[str, Any]:
-    """Appends revocation to journal, disables impacted versions, and verifies safe parent rollback."""
+    """Execute Exact Unlearning by `family_id`, increment `catalog_epoch`, and roll back to `v0`."""
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
         kwargs["clock"] = clock
-    auth, jrn, _resolve, _meta = load_amendment_bundle(bundle_dir, **kwargs)
+    auth, jrn, _resolve, meta = load_amendment_bundle(bundle_dir, **kwargs)
     state = load_workspace_state(workspace)
     reg, catalog = _build_registry(workspace, auth, state)
     require(version_key in catalog, "unknown version")
     target = catalog[version_key]
 
-    jrn.revoke(grant, actor=actor, grant_id=grant)
-    impacted = reg.impacted(grant, catalog)
-    disabled = reg.disable(grant, catalog)
+    executor = ExactUnlearningExecutor(
+        registry=reg,
+        journal=jrn,
+        originals_dir=Path(meta["originals_dir"]),
+    )
+    report = executor.execute_revocation(
+        grant_or_family=grant,
+        catalog=catalog,
+        catalog_epoch=int(state.get("catalog_epoch", 1)),
+        actor=actor,
+    )
+    state["catalog_epoch"] = report.catalog_epoch
+    save_workspace_state(workspace, state)
+
     resolve_blocked = False
     try:
         reg.resolve(target)
@@ -257,10 +258,13 @@ def cmd_revoke_and_rollback(
         "action": "revoke",
         "grant": grant,
         "target_version": vars(target),
-        "impacted": impacted,
-        "disabled": disabled,
+        "impacted": list(report.disabled_versions),
+        "disabled": list(report.disabled_versions),
+        "revoked_families": list(report.revoked_families),
+        "catalog_epoch": report.catalog_epoch,
         "resolve_blocked": resolve_blocked,
         "rollback_version": vars(rollback_ver),
+        "unlearning": report.to_dict(),
     }
 
 
@@ -275,19 +279,12 @@ def cmd_cycle(
     verify_rollback: bool = False,
     env_dir: Path | None = None,
     tess_dir: Path | None = None,
-    tesstrain_dir: Path | None = None,
     clock: Any = None,
 ) -> dict[str, Any]:
-    """Runs check-env -> export -> train -> evaluate -> optional revocation rollback drill."""
-    env_rep = repro.verify_reproducibility(
-        env_dir=env_dir,
-        tess_root=Path(tess_dir).parents[1] if tess_dir is not None else None,
-        box_script=(Path(tesstrain_dir) / "generate_line_box.py") if tesstrain_dir is not None else None,
-        require_tesstrain=(branch == "numbers"),
-    )
+    """Run check-env -> export -> train -> evaluate -> optional Exact Unlearning rollback drill."""
+    env_rep = repro.verify_reproducibility(env_dir=env_dir, require_python_pins=(env_dir is not None))
     require(env_rep["ok"], "environment reproducibility check failed")
 
-    # Use a dedicated workspace journal copy when verifying rollback so caller bundle stays intact.
     bundle_journal = Path(bundle_dir) / "journal.jsonl"
     work_journal = FileJournal(workspace / "journal.jsonl")
     if bundle_journal.is_file() and not work_journal.path.exists():
@@ -310,7 +307,6 @@ def cmd_cycle(
         purpose=purpose,
         env_dir=env_dir,
         tess_dir=tess_dir,
-        tesstrain_dir=tesstrain_dir,
         journal=work_journal,
         clock=clock,
     )

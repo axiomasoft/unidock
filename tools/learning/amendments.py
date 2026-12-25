@@ -78,10 +78,19 @@ class FileJournal:
         _ = events
         return payload
 
-    def revoke(self, key: str, *, actor: str = "operator", grant_id: str | None = None) -> dict[str, Any]:
+    def revoke(
+        self,
+        key: str,
+        *,
+        actor: str = "operator",
+        grant_id: str | None = None,
+        family: str | None = None,
+    ) -> dict[str, Any]:
         event: dict[str, Any] = {"kind": "grant.revoked", "key": key, "actor": actor}
         if grant_id is not None:
             event["grant_id"] = grant_id
+        if family is not None:
+            event["family"] = family
         return self.append(event)
 
 
@@ -162,11 +171,12 @@ def load_amendment_bundle(
 def load_workspace_state(workspace: Path | str) -> dict[str, Any]:
     state_path = Path(workspace) / "state.json"
     if not state_path.exists():
-        return {"v": 1, "datasets": {}, "catalog": {}}
+        return {"v": 1, "catalog_epoch": 1, "datasets": {}, "catalog": {}}
     data = json.loads(state_path.read_text(encoding="utf-8"))
     require(data.get("v") == 1, "unsupported state version")
     return {
         "v": 1,
+        "catalog_epoch": int(data.get("catalog_epoch", 1)),
         "datasets": dict(data.get("datasets") or {}),
         "catalog": dict(data.get("catalog") or {}),
     }

@@ -18,11 +18,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tools.learning", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_env = sub.add_parser("check-env", help="Verify learning venv, Tesseract lock, tesstrain SHA, and bwrap")
+    p_env = sub.add_parser("check-env", help="Verify learning manifests, python pins, and bwrap")
     p_env.add_argument("--env-dir", type=Path, default=None)
-    p_env.add_argument("--tess-root", type=Path, default=None)
-    p_env.add_argument("--box-script", type=Path, default=None)
-    p_env.add_argument("--no-tesstrain", action="store_true")
+    p_env.add_argument("--no-python-pins", action="store_true")
 
     p_exp = sub.add_parser("export", help="Export eligible reviewed amendments to a SHA-256 dataset")
     p_exp.add_argument("--bundle", type=Path, required=True)
@@ -30,29 +28,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--purpose", default="general")
     p_exp.add_argument("--processor", required=True)
 
-    p_tr = sub.add_parser("train", help="Run isolated bwrap training and register tuned model version")
+    p_tr = sub.add_parser("train", help="Run isolated Contour A/B training and register tuned version")
     p_tr.add_argument("--bundle", type=Path, required=True)
     p_tr.add_argument("--workspace", type=Path, required=True)
-    p_tr.add_argument("--branch", choices=("comma", "numbers"), required=True)
+    p_tr.add_argument("--branch", choices=("critic_v2", "l1_lora"), required=True)
     p_tr.add_argument("--dataset", required=True)
     p_tr.add_argument("--purpose", default="general")
     p_tr.add_argument("--base-file", type=Path, default=None)
     p_tr.add_argument("--base-version", default=None)
     p_tr.add_argument("--env-dir", type=Path, default=None)
     p_tr.add_argument("--tess-dir", type=Path, default=None)
-    p_tr.add_argument("--tesstrain-dir", type=Path, default=None)
 
     p_ev = sub.add_parser("evaluate", help="Evaluate base vs tuned inside bwrap and measure offloading")
     p_ev.add_argument("--bundle", type=Path, required=True)
     p_ev.add_argument("--workspace", type=Path, required=True)
-    p_ev.add_argument("--branch", choices=("comma", "numbers"), required=True)
+    p_ev.add_argument("--branch", choices=("critic_v2", "l1_lora"), required=True)
     p_ev.add_argument("--base-version", default=None)
     p_ev.add_argument("--tuned-version", default=None)
     p_ev.add_argument("--threshold", type=float, default=0.85)
     p_ev.add_argument("--env-dir", type=Path, default=None)
     p_ev.add_argument("--tess-dir", type=Path, default=None)
 
-    p_rv = sub.add_parser("revoke", help="Revoke grant, disable impacted versions, and verify rollback")
+    p_rv = sub.add_parser("revoke", help="Exact Unlearning by family_id, catalog_epoch++, and rollback")
     p_rv.add_argument("--bundle", type=Path, required=True)
     p_rv.add_argument("--workspace", type=Path, required=True)
     p_rv.add_argument("--grant", required=True)
@@ -62,14 +59,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cy = sub.add_parser("cycle", help="Run check-env -> export -> train -> evaluate -> optional rollback")
     p_cy.add_argument("--bundle", type=Path, required=True)
     p_cy.add_argument("--workspace", type=Path, required=True)
-    p_cy.add_argument("--branch", choices=("comma", "numbers"), required=True)
+    p_cy.add_argument("--branch", choices=("critic_v2", "l1_lora"), required=True)
     p_cy.add_argument("--purpose", default="general")
     p_cy.add_argument("--base-file", type=Path, default=None)
     p_cy.add_argument("--threshold", type=float, default=0.85)
     p_cy.add_argument("--verify-rollback", action="store_true")
     p_cy.add_argument("--env-dir", type=Path, default=None)
     p_cy.add_argument("--tess-dir", type=Path, default=None)
-    p_cy.add_argument("--tesstrain-dir", type=Path, default=None)
     return parser
 
 
@@ -78,9 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-env":
         rep = repro.verify_reproducibility(
             env_dir=args.env_dir,
-            tess_root=args.tess_root,
-            box_script=args.box_script,
-            require_tesstrain=not args.no_tesstrain,
+            require_python_pins=not args.no_python_pins,
         )
         _print_json(rep)
         return 0 if rep["ok"] else 1
@@ -101,7 +95,6 @@ def main(argv: list[str] | None = None) -> int:
                 purpose=args.purpose,
                 env_dir=args.env_dir,
                 tess_dir=args.tess_dir,
-                tesstrain_dir=args.tesstrain_dir,
             )
         )
         return 0
@@ -141,7 +134,6 @@ def main(argv: list[str] | None = None) -> int:
             verify_rollback=args.verify_rollback,
             env_dir=args.env_dir,
             tess_dir=args.tess_dir,
-            tesstrain_dir=args.tesstrain_dir,
         )
         _print_json(rep)
         return 0 if rep["evaluate"]["offloading"]["admitted"] else 1
