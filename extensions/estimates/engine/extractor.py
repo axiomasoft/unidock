@@ -277,7 +277,7 @@ class EstimateExtension(DomainModule):
 
         conflicts: list[dict[str, Any]] = []
         for idx, est in enumerate(estimates):
-            stitch_estimate(est)
+            stitch_estimate(est, weights=weights)
             for g in est["gaps"]:
                 if g.get("reason") == "orphan_numbers_unmatched":
                     gaps.append(g)
