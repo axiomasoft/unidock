@@ -27,6 +27,7 @@ def _sql(socket: Path, statement: str, *, db: str = "fs", expect_error: str | No
     return res.stdout.strip()
 
 
+@unittest.skipUnless(os.environ.get("FS_SOCKET"), "requires isolated PG19 cluster (run via tests/cluster.sh)")
 class PgCalibrationCertTests(unittest.TestCase):
     def test_pol_stratum_certificate_constraints_drift_and_invalidation(self) -> None:
         socket = Path(os.environ["FS_SOCKET"])

@@ -6,6 +6,7 @@ from decimal import Decimal
 import json
 from pathlib import Path
 import random
+import shutil
 import unittest
 
 import jsonschema
@@ -419,6 +420,8 @@ class CalibrationMetricsAndBwrapTests(unittest.TestCase):
             fit_and_certify_calibrator(rows, krippendorff_alpha=0.75)
 
         # Bit-exact dual-run inside Contour A `bwrap` sandbox (RSS <= 256 MiB, schema-valid cert).
+        if shutil.which("bwrap") is None:
+            self.skipTest("bubblewrap not installed in this environment")
         with Scratch() as tmp:
             root = Path(tmp)
             ds = root / "ds"

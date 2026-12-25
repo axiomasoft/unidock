@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import shutil
 import time
 import unittest
 from unittest.mock import patch
@@ -395,6 +396,8 @@ class HybridTsrSuiteTests(unittest.TestCase):
                      0.02 if pos else 0.65, 0.1 if pos else 0.9, 0.8 if pos else 0.1,
                      0.9 if pos else 0.2, 0.7, 1.0 if pos else 0.0]
             samples.append({"features": feats, "label": 1 if pos else 0, "cohort": "synthetic"})
+        if shutil.which("bwrap") is None:
+            self.skipTest("bubblewrap not installed in this environment")
         with Scratch() as tmp:
             ds_dir = Path(tmp) / "ds"
             out_dir = Path(tmp) / "out"

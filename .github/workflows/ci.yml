@@ -207,9 +207,9 @@ jobs:
         run: tests/check-readers.sh
       - name: Verify libarchive.so.13 linkage
         run: ldd target/debug/reader-worker | grep -E 'libarchive\.so\.13 => /'
-      - run: cargo test --offline --locked -p unidock-core -p unidock-process -p unidock-pg -p unidock-reader-api -p unidock-reader-worker
+      - run: cargo test --offline --locked -p unidock-model -p unidock-core -p unidock-process -p unidock-pg -p unidock-reader-api -p unidock-reader-worker -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
       - run: cargo test --offline --locked -p unidock-core --features failpoints
-      - run: cargo test --offline --locked -p unidock-readers --features office,pdf --test fuzz_surfaces
+      - run: cargo test --offline --locked -p unidock-readers --features office,pdf --test fuzz_surfaces --test spreadsheet_streaming --test pdf_traps_acceptance
       - run: cargo test --offline --locked -p unidock-cli --features failpoints --test formal_conformance --test dst_failpoints
       - run: cargo test --offline --locked -p unidock-cli --bin unidock
       - name: unidock-io portal (network blocked by stub proxy)
@@ -335,7 +335,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - run: npm install --no-audit --no-fund
+          package-manager-cache: false
+      - run: npm install --no-audit --no-fund --no-package-lock
       - name: vitepress build (broken internal links fail)
         env:
           VITEPRESS_BASE: /unidock/
@@ -361,7 +362,7 @@ jobs:
       - uses: ./.github/actions/setup-unidock
         with:
           cache-key: lint
-      - name: reader-worker isolation (default / all-features / no-default-features)
+      - name: reader-worker and pdf-render-worker isolation
         run: |
           for args in "" "--all-features" "--no-default-features"; do
             # shellcheck disable=SC2086
@@ -369,10 +370,20 @@ jobs:
             if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
               echo "::error::unexpected dependency of reader-worker (${args:-default})"; exit 1
             fi
-            echo "== ${args:-default}"; grep -E '^(unidock-|zip |quick-xml |seccompiler )' <<<"$tree" | sort -u
+            echo "== reader-worker ${args:-default}"; grep -E '^(unidock-|zip |quick-xml |seccompiler )' <<<"$tree" | sort -u
           done
-      - name: reader-worker static call-graph and symbol audit
-        run: python3 -B -m tools.security.sandbox_cga
+          for args in "" "--no-default-features"; do
+            # shellcheck disable=SC2086
+            tree=$(cargo tree --locked --offline -p unidock-pdf-render-worker -e normal --prefix none $args)
+            if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
+              echo "::error::unexpected dependency of pdf-render-worker (${args:-default})"; exit 1
+            fi
+            echo "== pdf-render-worker ${args:-default}"; grep -E '^(unidock-|hayro|seccompiler )' <<<"$tree" | sort -u
+          done
+      - name: Build sandbox worker binaries and run call-graph/symbol audit
+        run: |
+          cargo build --locked --offline -p unidock-reader-worker -p unidock-pdf-render-worker
+          python3 -B -m tools.security.sandbox_cga --require-binary
       - name: RustSec advisory-db clone
         shell: bash
         run: |
@@ -439,7 +450,7 @@ jobs:
           export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
           FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1); export FS_READER_SHA
           tests/cluster.sh cargo test --offline --locked -p unidock-cli --features lab \
-            --test domain_extensions --test search_ru_num --test zstd_blocks -- --nocapture --test-threads=1
+            --test domain_extensions --test search_ru_num --test zstd_blocks --test ir_evolution -- --nocapture --test-threads=1
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:

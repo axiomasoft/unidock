@@ -143,6 +143,12 @@ class PdfGatekeeperAndTrapsTests(unittest.TestCase):
         self.assertEqual(len(coeffs), 6)
 
     def test_render_worker_live_on_synthetic_traps(self) -> None:
+        try:
+            worker.find_render_worker()
+        except RuntimeError as exc:
+            if str(exc) == "pdf_render_worker_not_found":
+                self.skipTest("pdf-render-worker binary not built in Python-only environment")
+            raise
         p6 = TRAPS_DIR / "06_vector_table_grid.pdf"
         inv = worker.inventory(p6)
         self.assertEqual(inv["pages"], 1)

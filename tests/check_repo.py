@@ -154,6 +154,11 @@ def check_hygiene():
     n_base = verify_sha256sums(BASELINE)
     n_mig = verify_sha256sums(MIGRATIONS)
     n_sch = verify_sha256sums(SCHEMA_DIR, prefix_filter="schemas/", required_entries=CORE_SCHEMAS)
+    engine_sums = 0
+    for eng_name in ("geometry", "tsr", "stitching", "paddle-ocr", "learning", "math-solver", "vlm-gpu"):
+        eng_dir = ROOT / "engines" / eng_name
+        if (eng_dir / "SHA256SUMS").is_file():
+            engine_sums += verify_sha256sums(eng_dir)
     listed_schemas = {
         ln.split("  ", 1)[1]
         for ln in (SCHEMA_DIR / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
@@ -164,13 +169,14 @@ def check_hygiene():
         all_schemas == listed_schemas,
         f"schemas/SHA256SUMS mismatch: {sorted(all_schemas ^ listed_schemas)}",
     )
-    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)})")
+    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), engine_sums: {engine_sums}")
 
 
 def check_links():
     doc_pages = sorted(p for p in DOCS.rglob("*.md") if ".vitepress" not in p.parts)
     backlog_pages = sorted(BACKLOG.rglob("*.md"))
     ext_readmes = sorted((ROOT / "extensions").glob("*/README.md"))
+    eng_readmes = sorted((ROOT / "engines").glob("*/README.md"))
     skill_pages = sorted((ROOT / ".agents/skills").rglob("*.md")) if (ROOT / ".agents/skills").is_dir() else []
     pages = [
         ROOT / "README.md",
@@ -180,6 +186,7 @@ def check_links():
         *backlog_pages,
         BASELINE / "README.md",
         ROOT / "engines/README.md",
+        *eng_readmes,
         *ext_readmes,
     ]
     count = 0

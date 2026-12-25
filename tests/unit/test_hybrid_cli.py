@@ -172,7 +172,7 @@ print(json.dumps({"type": "turn.completed"}))
             fake_agy = _make_fake_cli(
                 Path(tmp),
                 "agy_ok",
-                'import json; print(json.dumps({"status":"SUCCESS","structured_output":{"value":"200,00"}}))\n',
+                'import json; print(json.dumps({"status":"SUCCESS","structured_output":{"slots":[{"slot_id":"AA","visual_quality":"sharp","cell_state":"value_present","raw_lexeme":"200,00","uncertainty_reason":"none","decimal_check_str":"200.00"}]}}))\n',
             )
             agy = AgyDirectAdapter(
                 DirectCliConfig(

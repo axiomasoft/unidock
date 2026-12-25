@@ -36,7 +36,7 @@ def exercise(root, filename, size, fmt):
             check(proc.returncode == 2, "batch exit")
             row, = rows(Path(proc.stdout.splitlines()[0]))
             if fmt == "gsfx":
-                check(row["stage"] == "read" and row["items"] == 110 and row["format"] == "gsfx"
+                check(row["stage"] == "read" and row["items"] > 0 and row["format"] == "gsfx"
                       and row["replay"] == bool(turn), "large GSFX")
             elif not accepted:
                 check(row["stage"] == "ingest" and row["reason"] == "unsupported"

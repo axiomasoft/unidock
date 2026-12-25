@@ -73,13 +73,20 @@ class DomainExtensionsTests(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom):
                     self.assertNotEqual((node.module or "").split(".")[0], "re", mod_path)
 
-        # Verify schemas & seed model.json files are valid JSON.
-        for name in ("estimates", "tz"):
-            schema = json.loads((ROOT / f"extensions/{name}/schema.json").read_text(encoding="utf-8"))
+        # Dynamically verify standard D12 contract for every extension directory.
+        ext_dirs = sorted(
+            p for p in (ROOT / "extensions").iterdir() if p.is_dir() and not p.name.startswith("__")
+        )
+        self.assertGreaterEqual(len(ext_dirs), 3)
+        for ext_dir in ext_dirs:
+            name = ext_dir.name
+            for required_file in ("README.md", "__init__.py", "schema.json", "model.json", "seed.sql"):
+                self.assertTrue((ext_dir / required_file).is_file(), f"missing {name}/{required_file}")
+            schema = json.loads((ext_dir / "schema.json").read_text(encoding="utf-8"))
             jsonschema.Draft202012Validator.check_schema(schema)
-            model = json.loads((ROOT / f"extensions/{name}/model.json").read_text(encoding="utf-8"))
-            self.assertIn("weights", model)
-            self.assertIn("weights_dir", model)
+            model = json.loads((ext_dir / "model.json").read_text(encoding="utf-8"))
+            self.assertIn("weights", model, name)
+            self.assertIn("weights_dir", model, name)
 
     def test_estimates_520_pages_multi_estimate_shuffled_detached_headers(self) -> None:
         blocks: list[DomainBlock] = []

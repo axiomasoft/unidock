@@ -35,6 +35,7 @@ class PackageBoundary(unittest.TestCase):
             "schemas/host/v1/host-response.json": "b03a570332d5aa0623ed07354f909d2fc8e702ccd247e42082a26dafe580c297",
             "schemas/host/v1/host-read.json": "d60df9a9c4e4dcc281d040f61894cc5a7068ae1aa8367189ef351062b74a8dea",
             "schemas/v1/address.json": "7f36131573bc5b2e27920835f9d3b07cfe4b38a8134b2bf886b3dd68749e285b",
+            "schemas/v1/cell.json": "d5b43db96cd186d4fea429d7a4617df3385b6e4b684e5142d5a5e677554bbe48",
         }.items():
             self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(), digest, path)
 
@@ -71,14 +72,20 @@ class PackageBoundary(unittest.TestCase):
                     content = path.read_text(encoding="utf-8")
                     self.assertNotIn("estimates_domain", content, f"domain leak in core file {path}")
                     self.assertNotIn("tz_domain", content, f"domain leak in core file {path}")
+                    self.assertNotIn("procurement_reconcile", content, f"domain leak in core file {path}")
+        for sql_path in (ROOT / "crates/pg/sql").glob("*.sql"):
+            sql_text = sql_path.read_text(encoding="utf-8").casefold()
+            for banned_tok in ("'darkline'", "'poppler'", "'gge'"):
+                self.assertNotIn(banned_tok, sql_text, f"banned/domain token {banned_tok} in {sql_path}")
 
     def test_no_sys_path_insert_or_inverted_imports(self):
         forbidden = {
-            "adapters": {"experiments", "benchmarks", "tests", "examples", "extensions"},
-            "ops": {"benchmarks", "tests", "experiments", "examples", "extensions"},
+            "adapters": {"experiments", "benchmarks", "tests", "examples", "extensions", "tools"},
+            "ops": {"benchmarks", "tests", "experiments", "examples", "extensions", "tools"},
             "benchmarks": {"tests", "examples", "experiments", "extensions"},
+            "tools": {"extensions", "tests", "benchmarks", "experiments", "examples"},
             "tests": {"experiments"},
-            "extensions": {"benchmarks", "experiments", "tests", "examples"},
+            "extensions": {"benchmarks", "experiments", "tests", "examples", "tools"},
         }
         for name in ("adapters", "ops", "benchmarks", "tests", "tools", "extensions"):
             for path in (ROOT / name).rglob("*.py"):
@@ -104,6 +111,23 @@ class PackageBoundary(unittest.TestCase):
                         for alias in node.names:
                             top = alias.name.split(".")[0]
                             self.assertNotIn(top, forbidden[name], f"{path}: import {alias.name}")
+
+    def test_extensions_no_cross_extension_imports(self):
+        ext_root = ROOT / "extensions"
+        ext_names = {p.name for p in ext_root.iterdir() if p.is_dir() and not p.name.startswith("__")}
+        for ext_name in sorted(ext_names):
+            for path in (ext_root / ext_name).rglob("*.py"):
+                tree = ast.parse(path.read_bytes(), filename=str(path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                        parts = node.module.split(".")
+                        if len(parts) >= 2 and parts[0] == "extensions" and parts[1] in ext_names and parts[1] != ext_name:
+                            self.fail(f"cross-extension import in {path.relative_to(ROOT)}: from {node.module}")
+                    elif isinstance(node, ast.Import):
+                        for alias in node.names:
+                            parts = alias.name.split(".")
+                            if len(parts) >= 2 and parts[0] == "extensions" and parts[1] in ext_names and parts[1] != ext_name:
+                                self.fail(f"cross-extension import in {path.relative_to(ROOT)}: import {alias.name}")
 
     def test_method_lock_clean_and_valid(self):
         lock = ROOT / "engines/ocr/method.lock"

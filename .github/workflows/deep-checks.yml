@@ -100,7 +100,7 @@ jobs:
       - uses: ./.github/actions/setup-unidock
         with:
           cache-key: release
-          apt: libarchive-dev bubblewrap poppler-utils
+          apt: libarchive-dev bubblewrap
           python-deps: "true"
           sandbox: "true"
       - uses: ./.github/actions/run-suite

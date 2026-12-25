@@ -10,26 +10,29 @@ export FS_INPUTS="$inputs"
 export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
 python3 -B -m tests.check_repo
 python3 -B -m tests.reject_version
+python3 -B -m tools.security.check_spec_sync
 sha256sum --quiet -c schemas/SHA256SUMS
 rustc -V
 cargo -V
 cargo fmt --all --check
 cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
 tests/check-readers.sh
-cargo test --offline --locked -p unidock-core
+cargo test --offline --locked -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
 cargo test --offline --locked -p unidock-cli --bin unidock
+cargo build --locked --offline --workspace
+python3 -B -m tools.security.sandbox_cga --require-binary
 ./tests/verify-database.sh
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY='' cargo test --offline --locked -p unidock-io --features portal
-cargo test --locked --offline -p unidock-readers --features office,pdf --lib
+cargo test --locked --offline -p unidock-readers --features office,pdf --lib --test fuzz_surfaces --test spreadsheet_streaming --test pdf_traps_acceptance
 cargo test --locked --offline --release -p unidock-readers --features office --test physical -- --include-ignored
-cargo build --locked --offline --workspace
-tree=$(cargo tree --locked --offline -p unidock-reader-worker -e normal --prefix none)
-if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
-    echo 'unexpected dependency of reader-worker' >&2
-    exit 1
-fi
-grep -E '^(unidock-|zip |quick-xml |seccompiler )' <<<"$tree" | sort -u
+for pkg in unidock-reader-worker unidock-pdf-render-worker; do
+    tree=$(cargo tree --locked --offline -p "$pkg" -e normal --prefix none)
+    if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
+        echo "unexpected dependency of $pkg" >&2
+        exit 1
+    fi
+done
 FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
 for pass in 1 2; do
