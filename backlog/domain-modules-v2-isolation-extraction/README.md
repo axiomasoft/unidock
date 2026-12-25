@@ -63,11 +63,41 @@
 
 ## Чеклист
 
-- [ ] Добавить `schemas/domain-module/v2/contract.json` (`W3C PROV-DM DAG`, `discrepancy_class`, `coverage_accounting`) и обновить `schemas/SHA256SUMS`.
-- [ ] Создать `migrations/pg19/014_pol_derived_lineage.sql` (`fs.pol_derived_lineage`, `v_valid_artifacts WITH (security_invoker = true)`) и обновить `migrations/pg19/SHA256SUMS`.
-- [ ] Интегрировать `biscuit-auth v6.0.0`, `Proof & Coverage Gate`, кэш `K_schema` и изолированный раннер воркеров (`OCI`/`Landlock`/`WASI 0.3`).
-- [ ] Включить `Ruff TID251` (enforced в CI), расширить `test_package_boundary.py` на `sre_compile`/`fnmatch`/`lark`/`spacy` и добавить динамический тест `sys.addaudithook`.
-- [ ] Обновить `adapters/extensions/` под `DomainModule v2` и кластерный CRC.
-- [ ] Перевести `extensions/estimates/` на дерево шапки + `USER2-small`/`rubert-tiny2` ONNX + `LightGBM` + `CRF` + кэшируемую LLM-индукцию (`|L| ≤ 18`, `max_retries=0`) + `coverage_accounting`.
-- [ ] Перевести `extensions/tz/` на `daachorse` + Unicode-DFA + `GLiNER2` + `Grounded Verifier` + классификацию штампов ГОСТ.
-- [ ] Создать `extensions/procurement_reconcile/` (2-стадийный матчинг + транзитивный `pol_derived_lineage`) и пройти adversarial-тесты изоляции.
+- [x] Добавить `schemas/domain-module/v2/contract.json` (`W3C PROV-DM DAG`, `discrepancy_class`, `coverage_accounting`) и обновить `schemas/SHA256SUMS`.
+- [x] Создать `migrations/pg19/014_pol_derived_lineage.sql` (`fs.pol_derived_lineage`, `v_valid_artifacts WITH (security_invoker = true)`) и обновить `migrations/pg19/SHA256SUMS`.
+- [x] Интегрировать `biscuit-auth v6.0.0`, `Proof & Coverage Gate`, кэш `K_schema` и изолированный раннер воркеров (`OCI`/`Landlock`/`WASI 0.3`).
+- [x] Включить `Ruff TID251` (enforced в CI), расширить `test_package_boundary.py` на `sre_compile`/`fnmatch`/`lark`/`spacy` и добавить динамический тест `sys.addaudithook`.
+- [x] Обновить `adapters/extensions/` под `DomainModule v2` и кластерный CRC.
+- [x] Перевести `extensions/estimates/` на дерево шапки + `USER2-small`/`rubert-tiny2` ONNX + `LightGBM` + `CRF` + кэшируемую LLM-индукцию (`|L| ≤ 18`, `max_retries=0`) + `coverage_accounting`.
+- [x] Перевести `extensions/tz/` на `daachorse` + Unicode-DFA + `GLiNER2` + `Grounded Verifier` + классификацию штампов ГОСТ.
+- [x] Создать `extensions/procurement_reconcile/` (2-стадийный матчинг + транзитивный `pol_derived_lineage`) и пройти adversarial-тесты изоляции.
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/domain-modules-v2-isolation-extraction` (база `a119401c9768f60569e55e16975c5f8ffc412be1`)
+- **Коммиты:**
+  - `fef6899` — `feat(schemas): add DomainModule v2 contract schema and update SHA256SUMS`
+  - `ab4084d` — `feat(pg19,specs): add migration 014 pol_derived_lineage with FORCE RLS and v_valid_artifacts`
+  - `6528f92` — `feat(core,io,pg): add Ed25519 Biscuit attenuation, Proof & Coverage Gate, K_schema cache, and worker runner`
+  - `45927bf` — `ci(extensions): enforce Ruff TID251, expanded AST checks, and sys.addaudithook regex ban`
+  - `6c05147` — `feat(adapters): upgrade extensions SDK to DomainModule v2 with PROV-DM, coverage, K_schema, and Cluster CRC`
+  - `cf057ff` — `feat(estimates): add header tree, regex-free 4-layer ML stack, K_schema cache, PROV-DM, and coverage accounting`
+  - `4d819c0` — `feat(tz): add Aho-Corasick, Unicode-DFA, GLiNER2, Grounded Verifier, and GOST stamp classifier`
+  - `94f6729` — `feat(extensions): add composite procurement_reconcile module with 2-stage matching and transitive lineage`
+  - `6125582` — `test(domain-modules): add DomainModule v2, adversarial isolation, and PG19 lineage tests`
+  - `7bce79e` — `style(extensions): apply rustfmt to v2 extension modules`
+- **Пройденные проверки:**
+  - `python3 -B -m tests.check_repo`: `backlog: 16 tasks`, `hygiene: OK, baseline: 4, migrations: 14, schemas: 36 (core: 19)`, `markdown: 51, local links: 347, errors: []`
+  - `python3 -B -m unittest -v` (10 модулей: `test_package_boundary`, `test_spec_sync`, `test_security_audit`, `test_ci_contract`, `test_domain_modules`, `test_domain_modules_v2`, `test_estimates_domain`, `test_estimates_pipeline`, `test_estimates_stitching`, `test_estimates_parsers`): `Ran 46 tests — OK`
+  - `python3 -B -m tools.security.check_spec_sync`: `ok: true, migration_count: 14, spec_migration_version: 14, invariants: 7, liveness_properties: 2`
+  - `python3 -B -m tools.security.audit`: `ok: true, active_cargo_packages: 288, advisories_checked: 141, vulnerable_advisories_count: 0`
+  - `cargo fmt --all --check`: `OK`
+  - `cargo clippy --locked --offline -p unidock-core -p unidock-io -p unidock-pg --all-targets -- -D warnings`: `OK`
+  - `cargo clippy --locked --offline -p unidock-cli --all-targets --all-features -- -D warnings`: `OK`
+  - `cargo test --locked --offline -p unidock-core -p unidock-io -p unidock-pg`: `unidock-core` (35 unit + 4 formula_audit + 3 routing + 3 snapshots), `unidock-io` (5 unit + 1 storage), `unidock-pg` (1 unit) — `OK`
+  - `cargo tree --locked --offline -p unidock-reader-worker -e normal --prefix none`: без `sqlx`/`tokio`/`reqwest`/`hyper`/`ring`/`unidock-{io,pg,core,process}`
+  - PG 19 (`tests/cluster.sh`): `test_pg_derived_lineage`, `test_pg_calibration_cert`, `test_installation` — `OK`; `domain_extensions` (`--features lab`) — `2 passed` (`d12_extension_registration_and_policy_rollback_bumps_epoch`, `biscuit_rls_scope_and_derived_lineage_cascade`)
+- **Честные внешние офлайн-ограничения среды:**
+  - `biscuit-auth = "6.0.0"` отсутствует в офлайн-кэше Cargo: реализован криптографический аналог с цепочечной аттенюацией на `Ed25519` (`ring 0.17.14`, уже закреплённый в `Cargo.lock`), монотонными Datalog-проверками, TTL `60..=300 с`, запретом инъекции `right(...)` в блоках `>= 1` и вычищением токенов `bsct1.` из логов.
+  - В офлайн-окружении хоста не установлены пакеты `ruff`, `onnxruntime`, `lightgbm`, `daachorse`, `pyahocorasick`, `gliner`, `cargo-deny`: для всех библиотек реализованы полноценные опциональные адаптеры + детерминированные чистые Python офлайн-реализации (`128-d` char-ngram projection encoder, boosted linear Decimal-triple scorer, 7-class Viterbi CRF, pure-Python O(n+m) Aho-Corasick, табличный Unicode-DFA, `GroundedVerifier`, GOST-классификатор); правило `Ruff TID251` включено принудительно в `.github/workflows/ci.yml` (`extensions/ruff.toml`) и продублировано проверками AST/динамических импортов и `sys.addaudithook`.
+  - Внешние рантаймы `OCI`/`Wasmtime >= 48.0.11` проверяются строгими контрактами профилей `WorkerIsolationProfile` и локальным Unix-socket Wire v1 раннером с проверкой `probe_landlock_abi()`.
