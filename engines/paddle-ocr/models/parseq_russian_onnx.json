@@ -1,0 +1,17 @@
+{
+  "schema": "paddle-ocr-model-manifest/1",
+  "model_id": "parseq_ru",
+  "role": "conditional_second_voice",
+  "family": "PARSeq-Russian ONNX",
+  "license": "Apache-2.0",
+  "params_m": 23.8,
+  "precision": "fp32",
+  "static_int8_allowed": false,
+  "input_format": "RGB8",
+  "weights": {
+    "in_git": false,
+    "filename": "parseq_russian.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

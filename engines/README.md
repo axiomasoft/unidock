@@ -11,7 +11,8 @@
 | `geometry/` | `manifest.json`, `models/*.json`, `SHA256SUMS`, [README.md](geometry/README.md) — закреплённые ONNX-манифесты конвейера геометрии сканов (`transform/2`) и детерминированный контракт `onnxruntime 1.32.0` (без весов в Git) |
 | `tsr/` | `manifest.json`, `models/*.json`, `SHA256SUMS`, [README.md](tsr/README.md) — закреплённые ONNX-манифесты гибридного распознавания структуры таблиц (`tsr-grid/1`) и контракт `HiGHS MILP` / `dcel_fallback` (без весов в Git) |
 | `stitching/` | `manifest.json`, `packages.json`, `models/*.json`, `SHA256SUMS`, [README.md](stitching/README.md) — закреплённые офлайн-манифесты межстраничной сборки, горизонтальной склейки и PSS (SHA-256 колёс, запрет `.pth`, лицензионный фильтр против AGPL) |
-| `learning/` | `requirements.txt` — закреплённые CPU-зависимости изолированного обучения Tesseract LSTM / Keras / LiteRT для `tools/learning/` |
+| `paddle-ocr/` | `manifest.json`, `cyrillic_dict.txt`, `models/*.json`, `SHA256SUMS`, [README.md](paddle-ocr/README.md) — закреплённые офлайн-манифесты `PP-OCRv6` (`OpenVINO FP32`/`ORT`), `eslav_PP-OCRv5_mobile_rec`, `PARSeq-Russian ONNX`, `MultiTaskCellCriticV2` и кириллического словаря без латинских гомоглифов (без весов в Git) |
+| `learning/` | `requirements-cpu.txt`, `requirements.txt`, `packages.json`, `Dockerfile.train-gpu`, `SHA256SUMS`, [README.md](learning/README.md) — закреплённые зависимости Контура A (`bwrap` CPU: `torch`/`openvino`/`augraphy`/`lightgbm`) и шаблон Контура B (`--network=none` GPU LoRA от `v0`) |
 | `deepseek-ocr/` | `manifest.json`, `check_gpu.sh`, `README.md` — манифест опционального GPU-профиля (`DeepSeek-OCR-2`), требования CUDA/VRAM и офлайн-диагностика `gpu_unavailable` (без весов в Git) |
 
 ## Опциональные будущие движки

@@ -1,0 +1,39 @@
+{
+  "schema": "learning-packages-manifest/1",
+  "network_mode": "none",
+  "supply_chain_policy": {
+    "require_wheel_sha256": true,
+    "reject_pth_files": true,
+    "forbidden_licenses": [
+      "AGPL-3.0",
+      "AGPL-3.0-only",
+      "AGPL-3.0-or-later",
+      "GPL-3.0",
+      "GPL-3.0-only",
+      "GPL-3.0-or-later",
+      "SSPL",
+      "BSL"
+    ]
+  },
+  "packages": {
+    "torch": {"version": "2.6.0", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "openvino": {"version": "2025.0.0", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "onnxruntime": {"version": "1.23.2", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "rapidocr-onnxruntime": {"version": "1.4.4", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "augraphy": {"version": "8.2.6", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "albumentations": {"version": "2.0.5", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "lightgbm": {"version": "4.6.0", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "numpy": {"version": "2.2.6", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "scipy": {"version": "1.15.2", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "scikit-learn": {"version": "1.6.1", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "pillow": {"version": "11.3.0", "license": "MIT-CMU", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "peft": {"version": "0.14.0", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "safetensors": {"version": "0.5.3", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "timm": {"version": "1.0.15", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "einops": {"version": "0.8.1", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "opencv-python-headless": {"version": "4.11.0.86", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "pyyaml": {"version": "6.0.3", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "pyclipper": {"version": "1.3.0.post6", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "shapely": {"version": "2.0.7", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}}
+  }
+}

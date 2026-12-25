@@ -1,0 +1,42 @@
+{
+  "schema": "paddle-ocr-model-manifest/1",
+  "model_id": "multitask_cell_critic_v2",
+  "role": "local_critic",
+  "backbone": "PP-LCNet/MobileNetV3-Small+FiLM",
+  "license": "Apache-2.0",
+  "precision": "fp32",
+  "static_int8_allowed": false,
+  "size_mb_range": [3, 5],
+  "max_latency_ms_cpu_1t": 5.0,
+  "input_shape": [48, 192, 3],
+  "meta_features": 16,
+  "film_enabled": true,
+  "heads": {
+    "head_a": "temperature_calibrated_p_err",
+    "head_b": [
+      "comma_vs_dot",
+      "missing_minus",
+      "stamp_occlusion",
+      "grid_intersection",
+      "merged_glyphs",
+      "unit_confusion",
+      "decimal_risk",
+      "blur"
+    ],
+    "head_c": [
+      "p_ok_1",
+      "p_ok_2",
+      "p_y1_gt_y2"
+    ]
+  },
+  "loss": {
+    "weighting": "kendall_gal_cipolla",
+    "focal_gamma": 2.0
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "multitask_cell_critic_v2.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

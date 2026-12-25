@@ -1,0 +1,31 @@
+# Contour B isolated GPU training image (air-gapped: run with --network=none and CDI).
+# Example:
+#   docker run --rm --network=none --read-only --cap-drop=ALL \
+#     --device=nvidia.com/gpu=all \
+#     -v /path/to/base_v0:/base:ro -v /path/to/dataset:/data:ro -v /path/to/out:/out \
+#     unidock-train-gpu:local --branch l1_lora --rank 8 --rslora
+FROM nvidia/cuda:12.4.1-runtime-ubuntu24.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONHASHSEED=20261224 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    CUBLAS_WORKSPACE_CONFIG=:4096:8 \
+    CUDNN_DETERMINISTIC=1 \
+    CTC_BACKWARD_DEVICE=cpu \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10002 --create-home trainer
+
+WORKDIR /opt/unidock-learning
+COPY requirements-cpu.txt packages.json SHA256SUMS ./
+
+# Air-gapped supply-chain gate: install only pre-audited offline wheels mounted at /wheels.
+# Run `tools.learning.repro.audit_learning_wheels('/wheels')` before invoking pip in build pipelines.
+USER 10002:10002
+ENTRYPOINT ["python3", "-B", "-m", "tools.learning.train", "l1_lora"]

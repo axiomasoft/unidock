@@ -1,0 +1,19 @@
+{
+  "schema": "paddle-ocr-model-manifest/1",
+  "model_id": "pp_ocrv6_rec_cyrillic",
+  "role": "primary_recognition",
+  "source_repo": "metrika-labs/PP-OCRv6_rec_cyrillic",
+  "license": "Apache-2.0",
+  "precision": "fp32",
+  "static_int8_allowed": false,
+  "input_height": 48,
+  "input_format": "RGB8",
+  "preserve_ctc_logits": true,
+  "dictionary": "cyrillic_dict.txt",
+  "weights": {
+    "in_git": false,
+    "filename": "pp_ocrv6_rec_cyrillic.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

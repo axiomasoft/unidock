@@ -1,0 +1,21 @@
+{
+  "schema": "paddle-ocr-model-manifest/1",
+  "model_id": "eslav_pp_ocrv5_mobile_rec",
+  "role": "fallback_recognition",
+  "family": "eslav_PP-OCRv5_mobile_rec",
+  "license": "Apache-2.0",
+  "size_mb": 14,
+  "precision": "fp32",
+  "static_int8_allowed": false,
+  "input_height": 48,
+  "preserve_ctc_logits": true,
+  "fallback_trigger_cer_delta_pp": 0.5,
+  "trigger_font_pt": 6,
+  "dictionary": "cyrillic_dict.txt",
+  "weights": {
+    "in_git": false,
+    "filename": "eslav_pp_ocrv5_mobile_rec.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "schema": "paddle-ocr-engine-manifest/1",
+  "engine_id": "pp_ocrv6_local",
+  "network_mode": "none",
+  "max_retries": 0,
+  "paid_fallback_allowed": false,
+  "static_int8_forbidden": true,
+  "weights_policy": {
+    "in_git": false,
+    "integrity": "sha256_pinned_external",
+    "fallback_status": "WEIGHTS_UNAVAILABLE",
+    "fallback_gap": "paddle_weights_unavailable"
+  },
+  "runtime_backends": {
+    "x86_64": {
+      "primary": "openvino_fp32",
+      "fallback": "onnxruntime_cpu",
+      "precision": "fp32"
+    },
+    "aarch64": {
+      "primary": "onnxruntime_cpu",
+      "fallback": "onnxruntime_cpu",
+      "precision": "fp32"
+    }
+  },
+  "determinism": {
+    "intra_op_num_threads": 1,
+    "inter_op_num_threads": 1,
+    "use_deterministic_compute": true,
+    "execution_mode": "ORT_SEQUENTIAL"
+  },
+  "second_voice_policy": {
+    "trigger_ctc_min_margin": 0.25,
+    "trigger_on_mixed_script": true,
+    "engines": [
+      "parseq_ru",
+      "tesseract_555"
+    ],
+    "tesseract_args": [
+      "--oem",
+      "1",
+      "--psm",
+      "7",
+      "-c",
+      "lstm_choice_mode=2"
+    ]
+  },
+  "fallback_policy": {
+    "primary_recognizer": "pp_ocrv6_rec_cyrillic",
+    "fallback_recognizer": "eslav_pp_ocrv5_mobile_rec",
+    "cer_degradation_trigger_pp": 0.5,
+    "trigger_font_pt": 6
+  },
+  "dictionary": "cyrillic_dict.txt",
+  "models": [
+    "models/pp_ocrv6_det.json",
+    "models/pp_ocrv6_rec_cyrillic.json",
+    "models/eslav_pp_ocrv5_mobile_rec.json",
+    "models/parseq_russian_onnx.json",
+    "models/multitask_cell_critic_v2.json"
+  ]
+}
