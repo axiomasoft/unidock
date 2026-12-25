@@ -86,10 +86,7 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
             decoded.text.as_bytes()
         };
         let parts = docx::xml(xml_bytes, "/", false)?;
-        if let Some(profile) = ods::detect_gge_profile(&parts)
-            && let Some(obj) = inventory[0].as_object_mut()
-        {
-            obj.insert("profile".into(), json!(profile));
+        if let Some(obj) = inventory[0].as_object_mut() {
             obj.insert("encoding".into(), json!(decoded.encoding));
         }
         return text("xml", inventory, parts, emit);

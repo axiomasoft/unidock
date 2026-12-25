@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-_DEFAULT_UNIT_RE = re.compile(r"(?:%|шт\.?|кг|г|т|м[²³23]?|км|л|ч)", re.I)
 _INT_RE = re.compile(r"[+−-]?[0-9]{1,3}(?:[\s\u00a0][0-9]{3})*|[+−-]?[0-9]+")
 _DEC_RE = re.compile(r"[+−-]?[0-9]+(?:[\s\u00a0][0-9]{3})*[.,][0-9]+")
 _INDEX_RE = re.compile(r"[1-9][0-9]*\.?")
@@ -20,7 +19,7 @@ class ModifierRules:
     vat: tuple[tuple[re.Pattern[str], str], ...] = ()
     currency: tuple[tuple[re.Pattern[str], str], ...] = ()
     footnote: re.Pattern[str] = _GENERIC_FOOTNOTE_RE
-    unit: re.Pattern[str] = _DEFAULT_UNIT_RE
+    unit: re.Pattern[str] | None = None
 
 
 def classify_cell_type(text: str | None, *, unit: re.Pattern[str] | None = None) -> str:
@@ -36,8 +35,7 @@ def classify_cell_type(text: str | None, *, unit: re.Pattern[str] | None = None)
         if _INDEX_RE.fullmatch(s) and len(s.rstrip(".")) <= 4:
             return "index"
         return "integer"
-    unit_re = unit if unit is not None else _DEFAULT_UNIT_RE
-    if unit_re.fullmatch(s):
+    if unit is not None and unit.fullmatch(s):
         return "unit"
     return "text"
 

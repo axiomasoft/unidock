@@ -1,27 +1,5 @@
 use super::*;
 
-pub(super) fn detect_gge_profile(parts: &[TextPart]) -> Option<&'static str> {
-    // `xml()` emits records on End tags, so the root element is the final record.
-    let root = parts.last()?.records.last()?["tag"].as_str()?;
-    let is_gge_root = matches!(
-        root,
-        "Construction"
-            | "ObjectEstimate"
-            | "LocalEstimate"
-            | "SummaryEstimate"
-            | "LocalEstimateBaseIndexMethod"
-            | "LocalEstimateResourceIndexMethod"
-    );
-    if !is_gge_root {
-        return None;
-    }
-    let has_meta_or_version = parts.iter().flat_map(|p| &p.records).any(|r| {
-        matches!(r["tag"].as_str(), Some("Meta" | "SchemaVersion"))
-            || r["attributes"]["version"].is_string()
-    });
-    has_meta_or_version.then_some("gge_minstroy_3_01")
-}
-
 pub(super) fn ods_parts(pkg: &Package, prefix: &str) -> Result<Vec<TextPart>> {
     let mut parts = vec![];
     for name in ["content.xml", "meta.xml", "styles.xml"] {

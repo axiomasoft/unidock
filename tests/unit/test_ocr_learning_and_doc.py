@@ -149,7 +149,12 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
         self.assertEqual(checks[0]["status"], "mismatch")
 
     def test_hamming_drift_and_two_pass_modifiers(self):
-        self.assertEqual(row_signature(["1", "Монтаж", "шт", "2,50"]), ("index", "text", "unit", "decimal"))
+        import re as _re
+        self.assertEqual(row_signature(["1", "Монтаж", "шт", "2,50"]), ("index", "text", "text", "decimal"))
+        self.assertEqual(
+            row_signature(["1", "Монтаж", "шт", "2,50"], unit=_re.compile(r"(?:%|шт\.?|кг|м[²³23]?)", _re.I)),
+            ("index", "text", "unit", "decimal"),
+        )
         self.assertAlmostEqual(hamming_distance(("index", "text"), ("index", "decimal")), 0.5)
         rows = [
             ["1", "Работа А", "шт", "10,00"],
@@ -166,7 +171,6 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
             {"page": 1, "text": "Позиция 1\n100,00"},
             {"page": 2, "text": "Примечание: все цены указаны в тыс. руб., без НДС.\n* действует коэффициент 1,15"},
         ]
-        import re as _re
         from adapters.ocr.pipeline.document import ModifierRules
 
         rules = ModifierRules(

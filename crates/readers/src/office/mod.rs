@@ -182,13 +182,13 @@ mod tests {
     }
 
     #[test]
-    fn ods_and_gge_xml_profiles() -> Result<()> {
+    fn ods_and_generic_xml_neutrality() -> Result<()> {
         use std::io::{Cursor, Write};
-        let gge = "<LocalEstimate><Meta><SchemaVersion>3.01</SchemaVersion></Meta></LocalEstimate>";
-        let (gge_bytes, _, _) = encoding_rs::WINDOWS_1251.encode(gge);
-        let out = plain(&gge_bytes, None)?;
+        let xml_doc = "<Document><Meta><SchemaVersion>1.0</SchemaVersion></Meta></Document>";
+        let (xml_bytes, _, _) = encoding_rs::WINDOWS_1251.encode(xml_doc);
+        let out = plain(&xml_bytes, None)?;
         assert_eq!(out["format"], "xml");
-        assert_eq!(out["inventory"][0]["profile"], "gge_minstroy_3_01");
+        assert!(out["inventory"][0].get("profile").is_none());
         assert_eq!(out["inventory"][0]["encoding"], "UTF-8");
 
         let mut w = zip::ZipWriter::new(Cursor::new(vec![]));

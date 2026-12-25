@@ -280,7 +280,6 @@ fn embedded_parts(
                         Some("pdf_structure_only") => Some("pdf_structure_only"),
                         Some("doc_formatting") => Some("doc_formatting"),
                         Some("embedded_layer") => Some("embedded_layer"),
-                        Some("gsfx_partial_structure") => Some("gsfx_partial_structure"),
                         _ => Some("embedded_layer"),
                     };
                 }
