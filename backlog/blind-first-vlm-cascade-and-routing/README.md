@@ -73,10 +73,29 @@
 
 ## Чеклист
 
-- [ ] Удалить сериализацию `ocr_candidates`/`neighbors`/`conflict_card` из `adapters/ocr/cascade/evidence.py` и OCR-подсказки из `adapters/providers/transports/cli_live.py`; добавить runtime-guard `FORBIDDEN_KEYS`.
-- [ ] Реализовать упаковщики `Contact-Sheet 3×3` (нецифровой SoM) и `Two-Scale Same-Turn CPI` (маскирование `#E5E7EB`, асимметричный padding, `border_ink_contact`).
-- [ ] Добавить `schemas/ocr/v1/vlm-slot.json` (`Observation-First`, без JSON `number`) и обновить `schemas/SHA256SUMS`, `adapters/providers/protocol.py` и `billing.py` (`cache_read_per_1m_usd8`).
-- [ ] Реализовать `2-Pass VoI-MCKP` (+ `ADP-HT` fallback) и `USD8Wallet` (80%/20%, `max_retries=0`) в `adapters/ocr/cascade/{cascade,hybrid_runner}.py`.
-- [ ] Реализовать `RouteIdentityMonitor` (биекция `SoM`, `input_tokens ±8%`, 4-канальный `CUSUM`, `Visual-KBF e-process` + карантин маршрута).
-- [ ] Создать `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`), обновить `registry.py`, `tools_config.py` и `deploy/profiles/gpu-hybrid.*` с сохранением дефолта `enabled=false`.
-- [ ] Пройти автотесты матрицы 8 угроз (вкл. `0` утечек ключей, `SDF ≤ 1.0%`, `0%` подгона `25→24`, детекцию подмены за `≤ 1` батч).
+- [x] Удалить сериализацию `ocr_candidates`/`neighbors`/`conflict_card` из `adapters/ocr/cascade/evidence.py` и OCR-подсказки из `adapters/providers/transports/cli_live.py`; добавить runtime-guard `FORBIDDEN_KEYS`.
+- [x] Реализовать упаковщики `Contact-Sheet 3×3` (нецифровой SoM) и `Two-Scale Same-Turn CPI` (маскирование `#E5E7EB`, асимметричный padding, `border_ink_contact`).
+- [x] Добавить `schemas/ocr/v1/vlm-slot.json` (`Observation-First`, без JSON `number`) и обновить `schemas/SHA256SUMS`, `adapters/providers/protocol.py` и `billing.py` (`cache_read_per_1m_usd8`).
+- [x] Реализовать `2-Pass VoI-MCKP` (+ `ADP-HT` fallback) и `USD8Wallet` (80%/20%, `max_retries=0`) в `adapters/ocr/cascade/{cascade,hybrid_runner}.py`.
+- [x] Реализовать `RouteIdentityMonitor` (биекция `SoM`, `input_tokens ±8%`, 4-канальный `CUSUM`, `Visual-KBF e-process` + карантин маршрута).
+- [x] Создать `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`), обновить `registry.py`, `tools_config.py` и `deploy/profiles/gpu-hybrid.*` с сохранением дефолта `enabled=false`.
+- [x] Пройти автотесты матрицы 8 угроз (вкл. `0` утечек ключей, `SDF ≤ 1.0%`, `0%` подгона `25→24`, детекцию подмены за `≤ 1` батч).
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/blind-first-vlm-cascade-and-routing` (база `0ef5cca65b881d946b73390c2951b6cb35e9b9d6`).
+- **Коммиты:**
+  - `bb0d50c` — `feat(schemas,providers): add Observation-First vlm-slot schema, multi-image protocol codecs, and USD8Wallet billing`
+  - `4c2d293` — `feat(ocr,providers): enforce Blind-First EvidenceBundle, FORBIDDEN_KEYS guard, Contact-Sheet 3x3, and Two-Scale CPI`
+  - `869d24c` — `feat(providers): implement 3-level RouteIdentityMonitor (wire/SoM/tokens, 4-channel CUSUM, Visual-KBF e-process)`
+  - `0d9fa5a` — `feat(cascade): implement 2-Pass VoI-MCKP, ADP-HT fallback, USD8Wallet routing, and source_arithmetic_mismatch`
+  - `93e453d` — `feat(engines,deploy): migrate GPU VLM stack to offline vLLM PaddleOCR-VL + Qwen3-VL-Instruct (default disabled)`
+  - `5fee0b0` — `test(ocr,providers): add 8-threat Blind-First VLM cascade, VoI-MCKP, RouteIdentityMonitor, and vlm-gpu tests`
+- **Проверки (все зелёные):**
+  - `python3 -B -m tests.check_repo`: `backlog: 16 tasks`, `hygiene: OK, baseline: 4, migrations: 12, schemas: 32 (core: 19)`, `markdown: 50, local links: 346, errors: []`.
+  - `python3 -B -m unittest tests.unit.test_package_boundary`: `12/12 OK` (включая `method.lock`, D18 v1 SHA-256, нейтральность ядра, лимит `<= 500` строк).
+  - `cargo fmt --all --check`: `OK` (Rust-крейты не изменялись; `clippy`/`cargo test` не требовались).
+  - `python3 -B -m unittest tests.unit.test_blind_first_vlm_cascade tests.unit.test_ocr_cascade tests.unit.test_hybrid_cli tests.unit.test_provider_transports tests.unit.test_tools_config tests.unit.test_ocr_learning_and_doc tests.unit.test_tsr_hybrid_suite tests.unit.test_paddle_and_critic_v2 tests.unit.test_ci_contract tests.unit.test_security_audit`: `70/70 OK`.
+  - `python3 -B ops/scratch.py status`: exit `0` (`active fs-o0gdfyck` — рабочий каталог обёртки супервизора, `0` stale/unmanaged).
+- **Внешние ограничения офлайн-хоста:** дискретный NVIDIA GPU (`L4 24 GiB`), образ vLLM и внешние веса `PaddleOCR-VL-1.6/1.8` / `Qwen3-VL-4B/8B-Instruct` отсутствуют в офлайн-среде; реализованы и покрыты автотестами полный офлайн-манифест (`engines/vlm-gpu/`, `SHA256SUMS`, `network_mode: none`, `enabled_by_default: false`), loopback-only `serve.py` probe и жёсткие отказы (`-Thinking`, `vlm_repetition_loop`, `GPU_UNAVAILABLE`). Натурная квалификация на NVIDIA GPU остаётся в задаче `gpu-hybrid-qualification`.
+- **Ключевые контракты:** `engines/ocr/method.lock`, `migrations/pg19/*`, `schemas/v1/address.json`, `schemas/host/v1/*` не изменялись.
