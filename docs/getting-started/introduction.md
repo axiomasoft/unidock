@@ -34,11 +34,12 @@
 | **DOCX** | `crates/readers/src/office/mod.rs` | Вложенные таблицы, правки `ins`/`del`, `mc:AlternateContent` (`Choice` vs `Fallback`), пометка `w:vanish`, рекурсивный разбор структурированных `word/embeddings/*` |
 | **DOC (OLE2)** | `crates/readers/src/office/binary.rs` | Безопасный разбор `PlcPcd` без LibreOffice в базовом образе; явные `gap` для форматирования и `/ObjectPool/` |
 | **RTF** | `crates/readers/src/office/rtf.rs` | Кодировки `ansicpg1251`/Unicode, явные `gap` на встроенные объекты |
-| **GSFX** | `crates/readers/src/office/gsfx.rs` | Архивная опись + `Data.xml` (`windows-1251`), узлы `nodes_v1`/`catalog_v1` без оценки формул |
-| **ODS** | `crates/readers/src/office/mod.rs` | Потоковый XML-разбор `content.xml`/`meta.xml`/`styles.xml` (`profile: "ods"`, `ods_structure_only`) |
-| **XML / GGE XML** | `crates/readers/src/office/mod.rs` | Запрет `DOCTYPE`/XXE; профиль Минстроя 3.01 (`profile: "gge_minstroy_3_01"`) |
+| **XLSB** | `crates/readers/src/office/xlsb.rs`, `xlsb_biff12.rs` | Нативный потоковый разбор BIFF12 поверх `SstArena` + 2-уровневый аудитор формул `Decimal` |
+| **GSFX (нейтральный контейнер)** | `crates/readers/src/office/gsfx.rs` | Архивная опись + нейтральный потоковый разбор `Data.xml`/`Properties.txt` (доменный парсинг смет вынесен в `extensions/estimates/parsers/`) |
+| **ODS** | `crates/readers/src/office/ods.rs` | Нативный потоковый разбор ODF 1.2–1.4 (`quick-xml`, без `f64`, ячейки/формулы/объединения/стили) |
+| **XML** | `crates/readers/src/markup/xml.rs` | Строгий запрет `DOCTYPE`/XXE (профили ГГЭ XML/КС-2/УПД вынесены в `extensions/estimates/parsers/`) |
 | **TXT** | `crates/readers/src/office/encoding.rs` | Детерминированное определение `UTF-8` (с/без BOM), `UTF-16LE`/`BE` (с/без BOM), `windows-1251`, `IBM866`, `KOI8-R` поверх `encoding_rs` |
-| **PDF (структура + OCR)** | `pdf_objects.rs` + `adapters/ocr/` | `lopdf 0.48`, смещённая преамбула `%PDF-` (PDF 2.0), `OCG`/`OCMD`, `/Annots`, `Form XObject`, `Tr=3`, векторные чертежи, 5-уровневый каскад OCR *(штатное включение закрыто до D15)* |
+| **PDF (структура + OCR)** | `crates/readers/src/office/pdf.rs` + `pdf_obj/` + `pdf-render-worker` + `adapters/ocr/` | Pure-Rust Gatekeeper (`hayro-syntax 0.7.2`, 12 гейтов `G0–G11`, OCMD `/VE`, `/Annots`, `Form XObject`, `Tr=3`, `/Sig` diff, JBIG2 prescan) + 5-уровневый каскад OCR *(штатное включение закрыто до D15)* |
 | **ZIP / архивы** | `archive/zip.rs` + `batch/archives.py` | Детектор многотомных архивов (`Error::Multivolume`, RAR4/RAR5/7z/ZIP), UTF-8 имена (bit 11 `0x0800`), регистронезависимый запрет дублей |
 
 ## Ключевые архитектурные решения

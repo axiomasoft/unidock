@@ -21,10 +21,12 @@
 
 ### События, адреса, OCR и оценка
 
-- **`schemas/v1/`**: `ack.json`, `address.json`, `answer.json`, `block.json`, `candidate.json`, `cell.json`, `envelope.json`, [event.json](../../schemas/v1/event.json), `gap.json`, `inventory.json`, `local-answer.json`, `receipt.json`, `response.json`, `task.json`, `transform.json`.
-- **`schemas/reader/v1/`**: `probe.json`, `selection.json`, `stream.json` — контракт взаимодействия с изолированным `reader-worker`.
-- **`schemas/ocr/v1/`**: [observation.json](../../schemas/ocr/v1/observation.json) — формат наблюдений OCR-слоя.
-- **`schemas/eval/v1/`**: [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15) и [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json) (формат полных эталонных слепков страниц для `silver → gold` и двухуровневого компаратора).
+- **`schemas/v1/`** (17 схем): `ack.json`, `active-projection.json`, `address.json`, `answer.json`, `block.json`, `candidate.json`, `cell.json`, `envelope.json`, [event.json](../../schemas/v1/event.json), `gap.json`, `inventory.json`, `local-answer.json`, `receipt.json`, `response.json`, `task.json`, `transform.json`, `transform-dag.json`.
+- **`schemas/reader/v1/`** (3 схемы): `probe.json`, `selection.json`, `stream.json` — контракт взаимодействия с изолированным `reader-worker`.
+- **`schemas/ocr/v1/`** (6 схем): [observation.json](../../schemas/ocr/v1/observation.json), `tsr-grid.json`, `vlm-slot.json`, `math-graph.json`, `math-audit.json`, `calibration-certificate.json`.
+- **`schemas/ocr/v2/`** (1 схема): `observation.json` (`urn:unidock:ocr:observation:2`).
+- **`schemas/eval/v1/`** (3 схемы): [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15), [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json) и `release-quality-passport.json`.
+- **`schemas/domain-module/v2/`** (1 схема): `contract.json` (`urn:unidock:domain-module:contract:2`).
 
 ## Миграции PostgreSQL 19
 
@@ -42,6 +44,10 @@
 | 008 | `008_analysis_tx.sql` | Транзакции анализа, биллинга, наблюдений и шагов обхода описи |
 | 009 | `009_operations.sql` | Служебные операции, квоты, сборка просроченных аренд и явные права RBAC |
 | 010 | `010_pending_read.sql` | Представление `fs.pending_read` для очереди чтения |
+| 011 | `011_gate_advisory_pitr_rls.sql` | 3-уровневые advisory-locks (`ns=1→2→3→99`) вместо синглтона `lib_gate FOR SHARE/UPDATE`, `pol_tenant_gate`, PITR-защита (`incarnation_id`, `last_timeline_id`, `acl_epoch`), `FORCE RLS`, `security_invoker` views |
+| 012 | `012_ir_overlays_graph_search.sql` | Гибридный IR (Вариант C): `lib_ir_node`, `lib_ir_edge`, `lib_ir_overlay`, `lib_ir_raster_ref` (16-way hash), `lib_page_summary`, запрет новых `png1` и `json1 > 2000 B` в `lib_block`, поиск `PG_UNICODE_FAST`/`dict_int`/`fs.ru_tech`/`confusable_key`/СИ |
+| 013 | `013_pol_calibration_cert.sql` | `fs.pol_stratum_certificate` (сертификаты `Mondrian Cluster-LTT`, строгий `CHECK` достаточности семейств, переходы дрейфа `e-CUSUM`) |
+| 014 | `014_pol_derived_lineage.sql` | `fs.pol_derived_artifact`, `fs.pol_derived_lineage` (W3C PROV-DM DAG), `FORCE RLS`, `fs.v_valid_artifacts`, кэш `K_schema` |
 
 Вспомогательные скрипты первичной установки и проверки лежат в `migrations/install/`: `database.sql`, `history.sql`, `permissions.sql`, `validate.sql`.
 
@@ -50,7 +56,7 @@
 Идемпотентные сиды отделены от DDL-миграций и от предметной логики ядра:
 
 - `migrations/seeds/001_policy_baseline.sql` — предметно-нейтральная базовая запись `pol_version`.
-- `extensions/estimates/seed.sql` и `extensions/tz/seed.sql` — регистрация D12-расширений внутри соответствующих независимых модулей `extensions/`.
+- `extensions/estimates/seed.sql`, `extensions/tz/seed.sql` и `extensions/procurement_reconcile/seed.sql` — регистрация D12-расширений внутри соответствующих независимых модулей `extensions/`.
 - Применение выполняется раннером `python3 -B -m ops.seed --socket /path/to/pg [--with-extension extensions/estimates --with-extension extensions/tz]`.
 
 ### SQL получателя
@@ -60,7 +66,7 @@
 
 ## Правила версионирования и совместимости
 
-1. Существующие файлы миграций `001..010` неизменяемы; любое изменение схемы БД добавляется новым файлом `NNN_name.sql` без внешней транзакции и команд `psql`, с добавлением строки SHA-256 в конец `migrations/pg19/SHA256SUMS`.
+1. Существующие файлы миграций `001..014` неизменяемы; любое изменение схемы БД добавляется новым файлом `NNN_name.sql` без внешней транзакции и команд `psql`, с добавлением строки SHA-256 в конец `migrations/pg19/SHA256SUMS`.
 2. Несовместимое изменение контракта хоста требует новой версии схемы и параллельного окна перехода с тестом отката.
 3. Изменение любого JSON из `schemas/SHA256SUMS` требует обновления описи и проверки совместимости старого клиента.
 4. Переход на новый формат блоков (например, `zstd1` по D03) обязан сохранять чтение всех прежних адресов.

@@ -54,7 +54,7 @@ policy_hybrid = CascadePolicy(
     evidence_dpi=300,
 )
 
-# Вариант 3: CPU + опциональный GPU (DeepSeek-OCR-2) + fallback в AGY при gpu_unavailable
+# Вариант 3: CPU + опциональный GPU (`vlm_gpu`: PaddleOCR-VL-1.6/1.8 + Qwen3-VL-4B/8B-Instruct) + fallback в AGY при gpu_unavailable
 policy_gpu = CascadePolicy(
     scheme=CascadeScheme.GPU_HYBRID,
     gpu_available=False,

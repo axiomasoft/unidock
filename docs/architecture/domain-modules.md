@@ -13,7 +13,7 @@
 ```mermaid
 flowchart TB
     subgraph Core["Ядро unidock (0 предметного хардкода)"]
-        R["Читатели Office / PDF / TXT / GSFX / Архивы"]
+        R["Читатели Office / XLSB / ODS / PDF / TXT / Архивы"]
         C["5-уровневый каскад OCR"]
         DB[("PostgreSQL 19\nПолные неизменяемые слепки")]
         R --> DB
@@ -43,16 +43,24 @@ flowchart TB
 
 ### Реализованный контракт и автономные модули (`adapters/extensions/`, `extensions/`)
 
-Внутри ядра (`adapters/extensions/`) хранится **только предметно-независимый контракт плагинов**:
+Внутри ядра (`adapters/extensions/`) хранится **только предметно-независимый контракт плагинов `DomainModule v2`** (`schemas/domain-module/v2/contract.json`):
 
-- `base.py` — `NumericObservation` (1-в-1 с `fs.srch_observation_number`), `DomainBlock`, `DomainDocument`, `DomainModelArtifact` (загрузка/сохранение внешнего `model.json` + указатель `weights_dir` на отдельные веса ИИ/Tesseract модуля), `DomainEscalationRequest`, `DomainModuleDescriptor`, `DomainModule`, `DomainAnalysisResult`, `guard_domain_training_cohort`;
+- `base.py` — `NumericObservation` (1-в-1 с `fs.srch_observation_number`), `DomainBlock`, `DomainDocument`, `DomainModelArtifact`, `DomainEscalationRequest`, `DomainModuleDescriptor`, `DomainModule`, `DomainAnalysisResult`, `guard_domain_training_cohort`;
 - `structural.py` — чистые структурные и математические примитивы без словарей и регулярных выражений (`parse_decimal_exact`, `column_type_signature`, `signature_similarity`, `discover_arithmetic_triples`, `order_pages_structurally`);
+- `provenance.py` — W3C PROV-DM DAG, точные пары `DecimalPair` (`prec=256`), `compute_dag_merkle_sha256`;
+- `coverage.py` — учёт покрытия `A ⊔ I ⊔ G = S` и сжатие интервалов `explicitly_ignored`;
+- `schema_cache.py` — делексикализация и кэш индукции схем `K_schema` (`max_retries=0`, запись только после `Decimal`-проверки);
+- `calibration.py` — `Cluster CRC` калибровка по `family_id`;
+- `embeddings.py` — нейтральный `OnnxTextEncoder` (`128-d`) и `cosine_similarity` (без межмодульных импортов);
 - `registry.py` — `DomainOrchestrator`.
 
-Сами предметные модули вынесены **за пределы ядра** в отдельный корневой каталог `extensions/` (импорт `extensions` из `crates/`, `bins/`, `adapters/`, `ops/` и `benchmarks/` запрещён в `tests/unit/test_package_boundary.py`), не содержат зашитых предметных регулярных выражений и хранят все словари/пороги/схемы во внешних файлах:
+Четыре барьера `narrowing_only` реализованы в `crates/core/src/extensions/` (Ed25519 Biscuit attenuation, Proof & Coverage Gate, `K_schema` cache, изолированный runner) и миграции `014_pol_derived_lineage.sql` (`FORCE RLS`, `pol_derived_artifact`, `pol_derived_lineage`, `v_valid_artifacts`). Запрет скрытых регулярных выражений в `extensions/` и `adapters/extensions/` обеспечивается тройным барьером: Ruff `TID251` (`extensions/ruff.toml`), AST-тест и `sys.addaudithook` в `tests/unit/test_package_boundary.py`.
 
-- **Модуль смет (`extensions/estimates/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json` `2.1.0`, `seed.sql` с идентификаторами `estimates_d12_v2`/`estimate_result_v1`, совместимыми с `unidock_model::id`); реализация разнесена по связным подпакетам `engine/` (`EstimateExtension`, детерминированная склейка разорванных и дублирующихся строк `stitcher.py`, OCR-проекция `ocr_projection.py` поверх `Table` с мостом `tables_to_domain_document`, разбор колонок, классификация и явные `cell_states` `present`/`zero`/`empty`/`absent`/`gap`), `normalization/` (нормализация единиц измерения), `verification/` (4-уровневый `Decimal`-верификатор, сверка БИМ/РИМ, налоговые режимы и запись `quality.validator` на проблемные строки) и `training/` (линейные классификаторы, экспорт датасета и раздельное SHA-256-хранилище весов `weights.py` под охраной `D15`). Временный сметный стенд `benchmarks/ocr/estimates.py` удалён; `benchmarks/ocr/{ocr_fields,ocr_summary}.py` очищены от предметной лексики, жёстких координат `CONTROLS`/`CANVAS_SIZES` и кодов документов `EST-*` и принимают внешние данные через `--controls <path.json>` и `--policy module:attr`.
-- **Модуль технических заданий (`extensions/tz/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json`, `seed.sql` с `tz_d12_v1`/`tz_equipment_table_v1`); реализация вынесена в подпакет `engine/` (`extractor.py`, `parameters.py`), который работает поверх готовых числовых наблюдений `fs.srch_observation_number` и синтезирует таблицы оборудования и параметров с точными ссылками на источники.
+Сами предметные модули вынесены **за пределы ядра** в отдельный корневой каталог `extensions/` (импорт `extensions` из ядра и межмодульные импорты между разными `extensions/<name>/` запрещены):
+
+- **Модуль смет (`extensions/estimates/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json` `2.1.0`, `seed.sql`); реализация в 5 подпакетах: `engine/` (`extractor.py`, `stitcher.py`, `stitch_crf.py`, `tablevision_gate.py`, `ocr_projection.py`, `header_tree.py`, `ml_stack.py`, `v2_envelope.py`, `columns.py`, `classify.py`, `records.py`), `normalization/`, `parsers/` + `xsd/` (ГГЭ XML `3.01`/`4.01`/`4.02`/`.mge`, ФНС КС-2/КС-3 `1.00`, УПД `5.03`, `GSFX`, `АРПС 1.10`, `IFC 4.3`), `verification/` (4-уровневый `Decimal`-верификатор) и `training/`.
+- **Модуль технических заданий (`extensions/tz/`):** `README.md`, `__init__.py`, `schema.json`, `model.json`, `seed.sql` + декларативные `lexicon.json`/`lexer_fsm.json`; реализация в `engine/` (`extractor.py`, `parameters.py`, `aho_dfa.py` Aho-Corasick + Unicode-DFA, `gliner_grounded.py` GLiNER2 + fail-closed `GroundedVerifier` + ГОСТ-штампы).
+- **Композитный модуль сверки закупок (`extensions/procurement_reconcile/`):** 2-стадийное сопоставление (`VOR`/`LSR`/`TZ`/`KS2`/`KS3`/`KP`) на нейтральном `adapters.extensions.embeddings` с точным `Decimal(prec=256)` и транзитивным происхождением `PROV-DM`.
 
 Оценка точности модулей поверх БД вынесена в `tools/eval/domain_eval.py`.
 
@@ -68,7 +76,8 @@ flowchart TB
 3. **Независимая проверка до `gold_verified`:**
    - `Decimal`-критик (`audit_table_decimals`) ловит арифметические ошибки внутри самого черновика;
    - пиксельно-геометрическая сверка (`audit_geometry` на базе `set_iou`/`io_new` из `adapters/ocr/layout/alignment.py`) выявляет забытые участки с чернилами (боковики, штампы, мелкие сноски);
-   - спорный остаток проходит арбитраж второй моделью или человеком; статус `gold_verified` присваивается только при нуле нерешённых расхождений.
+   - спорный остаток проходит арбитраж второй моделью или человеком; статус `gold_verified` присваивается только при нуле нерешённых расхождений;
+   - усиленный протокол `silver → gold` включает **`Pure Double-Blind Gold Core (25–30%, ≥ 60 семейств)`**, запрет кросс-семейной утечки `silver` и **`5–10%` приманок** (`min_decoy_catch_rate ≥ 0.95`).
 
 ## Двухуровневый компаратор (`tools/eval/comparator.py`)
 
@@ -76,8 +85,10 @@ flowchart TB
 
 | Уровень | Механизм | Стоимость | Что проверяет |
 |---|---|---|---|
-| **Уровень 1 (код)** | Геометрическое сопоставление (`box_iou`, `IoNew`, `set_IoU` из `adapters/ocr/layout/alignment.py`) и структурный diff таблиц | 0 токенов, детерминированно | Покрытие всех областей, значения `critical`-полей (цифры, знаки, единицы, даты, оговорки НДС), слияния `rowspan`/`colspan` |
-| **Уровень 2 (агент-арбитр)** | Точечный вызов только на остаточную серую зону | Минимум токенов | Разделяет `layout_equivalent` (иначе разбитый абзац / перестановка) и `semantic_loss` (реальная потеря смысла) |
+| **Уровень 1 (код)** | 5-компонентный вектор вето, DAG порядка чтения (`comparator_checks.py`), геометрическое сопоставление (`box_iou`, `IoNew`, `set_IoU`) и структурный diff таблиц | 0 токенов, детерминированно | Покрытие всех областей, значения `critical`-полей (цифры, знаки, единицы, даты, оговорки), слияния `rowspan`/`colspan` |
+| **Уровень 2 (агент-арбитр)** | Точечный вызов с **`swap-A/B`** анти-позиционным арбитражем только на остаточную серую зону | Минимум токенов | Разделяет `layout_equivalent` и `semantic_loss` |
+
+Качество самого компаратора проверяется на 50-парном эталоне `comparator_meta_eval_v1` (`tools/eval/comparator_meta.py`: `max_fnr_crit = 0.0`, `min_pc = 0.95`, `min_calm_rr = 0.95`, `min_alpha_gray = 0.85`).
 
 ## Раздельная оценка и хранение
 

@@ -1,8 +1,8 @@
 # Аттестация `gpu-hybrid` и живая приёмка `cpu-hybrid-agent` (`E08`/`E13`)
 
 - **Позиция:** Задача 14 (Волна 6 — финальная аттестация и приёмка)
-- **Зависит от:** [core-concurrency-sandbox-verification](../core-concurrency-sandbox-verification/README.md), [local-ml-ocr-and-exact-unlearning](../local-ml-ocr-and-exact-unlearning/README.md), [blind-first-vlm-cascade-and-routing](../blind-first-vlm-cascade-and-routing/README.md), [calibrated-uncertainty-clustered-ltt-drift](../calibrated-uncertainty-clustered-ltt-drift/README.md)
-- **Разблокирует:** [d15-independent-acceptance](../d15-independent-acceptance/README.md)
+- **Зависит от:** `core-concurrency-sandbox-verification` (завершена, архив в Git), `local-ml-ocr-and-exact-unlearning` (завершена, архив в Git), `blind-first-vlm-cascade-and-routing` (завершена, архив в Git), `calibrated-uncertainty-clustered-ltt-drift` (завершена, архив в Git)
+- **Разблокирует:** `d15-independent-acceptance` (завершена, архив в Git)
 - **Источники:** `artifacts/research/25.12.2026/outputs/03.md`, `07.md`, `08.md`, `10.md`, `11.md`, `13.md`
 
 ## Цель
@@ -13,7 +13,7 @@
 
 Конфигурации профилей `deploy/profiles/{cpu-hybrid-agent,gpu-hybrid}.{env,yaml}`, адаптеры `adapters/providers/transports/{cli_live,transport}.py`, `VisionCanary` (`T-05`) и `BillingReconciler` (`USD-8`) реализованы и по умолчанию выключены (`opt-in`).
 
-> **Важное обновление по итогам исследований `03.md`, `07.md`, `08.md`:** `DeepSeek-OCR-2` **не рекомендуется** как основной L3 VLM (зафиксированы петли повторений до `14.6%` страниц и провал точности `90%→20%` при потере языкового контекста). Целевой стек профиля `gpu-hybrid` переносится в манифест `engines/vlm-gpu/` ([blind-first-vlm-cascade-and-routing](../blind-first-vlm-cascade-and-routing/README.md)):
+> **Важное обновление по итогам исследований `03.md`, `07.md`, `08.md`:** `DeepSeek-OCR-2` **не рекомендуется** как основной L3 VLM (зафиксированы петли повторений до `14.6%` страниц и провал точности `90%→20%` при потере языкового контекста). Целевой стек профиля `gpu-hybrid` переносится в манифест `engines/vlm-gpu/` (`blind-first-vlm-cascade-and-routing` (завершена, архив в Git)):
 > - **L3a (структурный/табличный/штамповый VLM):** `PaddleOCR-VL-1.6/1.8` (`0.9B`, Apache-2.0, `4–8 ГБ` VRAM с KV и `PP-DocLayoutV3`).
 > - **L3b (контекстный арбитр `EvidenceBundle`):** `Qwen3-VL-4B-Instruct` (`16 ГБ` VRAM) или `Qwen3-VL-8B-Instruct FP8/BF16` (`24 ГБ` L4, Apache-2.0; строго **`-Instruct`**, режим `-Thinking` запрещён, `temperature=0`, `seed=42`, `guided_json`, детектор повторений n-грамм).
 
@@ -24,7 +24,7 @@
 - На целевом GPU (`NVIDIA L4 24 ГБ` или `16 ГБ` с `4B`) замерены задержки, память, деградация при `gpu_unavailable`, `GRC` ($K=3..5$), **`0` петель повторов** (порог `< 0.5%` стр.) и **`< 0.5%` тихих числовых галлюцинаций** вне `holdout` D15.
 - Пройдены проверки `Blind-First` (`Contact-Sheet 3×3`, `Two-Scale Same-Turn CPI`, `Observation-First`), матрицы 8 угроз и 3-уровневого `RouteIdentityMonitor` (`usage.input_tokens ±8%`, 4-канальный `CUSUM`, `Visual-KBF e-process`).
 - Зафиксирован фактический `p_d` / `p_pg` и обновлён расчёт TCO-окупаемости (ориентир `~80k стр./мес` в Сценарии B для `L4 24 ГБ`).
-- Подтверждена **кросс-семейная независимость** весов L3 от генератора `silver` и судьи Уровня 2 компаратора для [d15-independent-acceptance](../d15-independent-acceptance/README.md).
+- Подтверждена **кросс-семейная независимость** весов L3 от генератора `silver` и судьи Уровня 2 компаратора для `d15-independent-acceptance` (завершена, архив в Git).
 
 ## Чеклист
 
@@ -45,7 +45,7 @@
   - **Идентичность модели:** ни `agy 1.6.4 --output-format json`, ни `codex-cli 0.180.0 exec --json` не возвращают self-reported поле `model` в wire-ответе. В `cli_live.py` это фиксируется честно (`model_identity_source="cli_arg_only"`, `model_verified=false`); при наличии `reported_model` расхождение блокируется как `MODEL_MISMATCH`, а при `require_reported_model=True` отсутствие поля блокируется как `MODEL_UNVERIFIED`.
 - **Локальная GPU, готовый пакет и конфиг (`engines/deepseek-ocr/`, `adapters/ocr/engines/tools_config.py`):**
   - Единый fail-closed конфиг `ToolsConfig` (`deploy/tools.example.json` / `FS_TOOLS_CONFIG` / `FS_TOOL_*_ENABLED` в `deploy/profiles/*.{env,yaml}`): каждый инструмент включается/выключается отдельно, по умолчанию всё внешнее/GPU выключено.
-  - Подготовлены `engines/deepseek-ocr/{manifest.json,check_gpu.sh,serve.py,Dockerfile.gpu,README.md}` (требования NVIDIA `CUDA ≥ 12.1`, `compute_cap ≥ 8.0`, `VRAM ≥ 16 ГиБ`, loopback-only, проверка `SHA256SUMS` весов, `max_retries=0`) и раннер `tests/verify/verify_gpu_hybrid.py` (CPU-fallback/probe и `--live-gpu`). Переключение на `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) выполняется в задаче [blind-first-vlm-cascade-and-routing](../blind-first-vlm-cascade-and-routing/README.md).
+  - Подготовлены `engines/deepseek-ocr/{manifest.json,check_gpu.sh,serve.py,Dockerfile.gpu,README.md}` (требования NVIDIA `CUDA ≥ 12.1`, `compute_cap ≥ 8.0`, `VRAM ≥ 16 ГиБ`, loopback-only, проверка `SHA256SUMS` весов, `max_retries=0`) и раннер `tests/verify/verify_gpu_hybrid.py` (CPU-fallback/probe и `--live-gpu`). Переключение на `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) выполняется в задаче `blind-first-vlm-cascade-and-routing` (завершена, архив в Git).
   - Диагностика хоста (`Intel Corporation Raptor Lake-S GT1 [UHD Graphics 770]`, `i915`, `0x8086:0xa780`) детерминированно возвращает `status="gpu_unavailable"`; fallback при `agent_grant=false` дал `escalations_sent=0`, `hidden_paid_switch=false` и сохранённый `EvidenceBundle`.
 - **Офлайн-контракты и раннер `E08`:** `tests/verify/verify_https_providers.py` (local TLS по умолчанию; `--live --provider ...` только при явном opt-in и ключе), `tests.unit.test_provider_transports` и `tests.integration.providers` пройдены (`store=false`, `max_retries=0`, `DispatchedUnknown` → только сверка, SSRF/DNS-пиннинг, `VisionCanary`, `USD-8` `BillingReconciler`). Живой платный HTTPS не вызывался.
 - **Оставшиеся внешние гейты:** живой платный HTTPS-провайдер для `E08` (`--live`) и дискретный NVIDIA GPU-узел для замера `engines/vlm-gpu/` (`--live-gpu`).

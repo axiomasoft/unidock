@@ -8,7 +8,7 @@
 
 В поставку входят два постоянных сервиса Docker Compose без внешней сети:
 
-1. **`app` (`unidock` + `reader-worker` + `libarchive`)** — Rust-координатор и изолированный процесс чтения (`libarchive` входит в образ для потоковой распаковки). Бинарник `reader-worker` работает без прав на PostgreSQL, сеть и пути хоста (Bubblewrap/seccomp, `close_range`, лимиты памяти и времени по D17).
+1. **`app` (`unidock` + `reader-worker` + `pdf-render-worker` + `libarchive`)** — Rust-координатор и изолированные процессы чтения и рендера PDF (`libarchive` входит в образ для потоковой распаковки). Бинарники `reader-worker` и `pdf-render-worker` работают без прав на PostgreSQL, сеть и пути хоста (`SECCOMP_RET_KILL_PROCESS`, Landlock, `memfd_create` + `F_ADD_SEALS`, `close_range`, лимиты памяти и времени по D17).
 2. **`db` (PostgreSQL 19 UTF8)** — закрытый Unix-сокет без опубликованных TCP-портов. Хранит опись, слепки, блоки наблюдений, поисковый индекс, задания, журнал доставок и историю миграций.
 
 Данные разнесены по отдельным постоянным томам: база PostgreSQL, неизменяемые оригиналы, независимые журналы и состояние политики доступа.
@@ -34,15 +34,16 @@ flowchart LR
 
 | Каталог | Роль | Входит в Docker-образ |
 |---|---|---|
-| `crates/` | Библиотеки Rust: `model`, `reader-api`, `core` (чистая логика без I/O/SQL/HTTP: `blocks`, `build`, `extensions`, `local`, `net_policy`, `numbers`, `ocr_plan`, `projection`, `routing`), `pg` (`storage/`, `catalog/`, `policy/`, `search/`, `local/`, `lab/`), `process`, `io`, `readers` | Да (через бинарники) |
-| `bins/` | Исполняемые цели: `unidock` (сервис и CLI), `reader-worker` (изолированный читатель) | Да |
-| `migrations/` | Чистые DDL-миграции PostgreSQL 19 (`pg19/001..010`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Да (`pg19/`, `install/`) |
-| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) и опись `SHA256SUMS` | Да (из `schemas/SHA256SUMS`) |
-| `adapters/` | Чистые Python-пакеты: клиент и SDK хоста (`host/`, проекции в `host/projections/`), предметно-независимый контракт плагинов D12 (`extensions/`), OCR (`ocr/{engines,layout,cascade,pipeline}/`), пакетное чтение (`batch/`), провайдеры (`providers/{protocol,attempt,billing}.py`, `providers/transports/`) и `adapters/wire.py` | Нет |
-| `extensions/` | Автономные подключаемые предметные модули D12 (`estimates/`, `tz/`) со своими `schema.json`, `model.json`, `seed.sql` и отдельными весами (`weights_dir`) вне ядра | Нет |
-| `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](../../engines/README.md) (`tesseract/`, `ocr/method.lock`, `learning/requirements.txt`) | Нет |
-| `deploy/`, `ops/` | Dockerfile, Compose, профили `deploy/profiles/`, `deploy/demo-paths.json`, скрипты сборки, запуска, демонстрации, пакетного чтения и резервирования | Конфигурация сборки |
-| `tools/` | Чистые Python-инструменты оценки, обучения и безопасности (`eval/`, `learning/`, `security/`, `progress.py`) | Нет |
+| `crates/` | Библиотеки Rust (9 крейтов): `model`, `reader-api`, `core` (чистая логика без I/O/SQL/HTTP: `blocks`, `build`, `cap_alloc`, `extensions`, `failpoints`, `formula_audit`, `hardening`, `local`, `net_policy`, `numbers`, `ocr_plan`, `projection`, `routing`, `search_tech`, `shredding`, `sim`), `pg` (`storage/`, `catalog/`, `policy/`, `search/`, `local/`, `lab/`), `process`, `io`, `readers`, `doc-geom`, `verifier-core` | Да (через бинарники) |
+| `bins/` | Исполняемые цели: `unidock` (сервис и CLI), `reader-worker` (изолированный читатель), `pdf-render-worker` (изолированный одноразовый рендер PDF) | Да |
+| `migrations/` | Чистые DDL-миграции PostgreSQL 19 (`pg19/001..014`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Да (`pg19/`, `install/`) |
+| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`) и опись `SHA256SUMS` (37 схем, 19 базовых) | Да (из `schemas/SHA256SUMS`) |
+| `adapters/` | Чистые Python-пакеты: клиент и SDK хоста (`host/`, проекции в `host/projections/`), предметно-независимый контракт плагинов D12 v2 (`extensions/`), OCR (`ocr/{engines,geometry,layout,cascade,pipeline,verifier}/`), пакетное чтение (`batch/`), провайдеры (`providers/{protocol,attempt,billing,identity_monitor}.py`, `providers/transports/`) и `adapters/wire.py` | Нет |
+| `extensions/` | Автономные подключаемые предметные модули D12 (`estimates/`, `tz/`, `procurement_reconcile/`) со своими `schema.json`, `model.json`, `seed.sql`, `ruff.toml` и отдельными весами (`weights_dir`) вне ядра | Нет |
+| `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](../../engines/README.md) (`tesseract/`, `ocr/`, `geometry/`, `tsr/`, `stitching/`, `paddle-ocr/`, `learning/`, `math-solver/`, `vlm-gpu/`, legacy `deepseek-ocr/`) | Нет |
+| `specs/` | Формальные спецификации Quint (`core_safety.qnt`, `core_safety.cfg`, `fault_profiles.json`, `itf/`) | Нет |
+| `deploy/`, `ops/` | Dockerfile, Compose, профили `deploy/profiles/`, `deploy/demo-paths.json`, скрипты сборки, запуска, демонстрации, пакетного чтения, резервирования и `supervisor/` | Конфигурация сборки |
+| `tools/` | Чистые Python-инструменты оценки, хаос-генерации, обучения и безопасности (`chaos_gen/`, `eval/`, `learning/`, `security/`, `audit_stitching_deps.py`, `progress.py`) | Нет |
 | `docs/` | Актуальная документация пакета (VitePress, 5 тематических разделов) | Нет |
 | `tests/` | Корневые входные скрипты (`verify*.sh`, `cluster.sh`, `check_repo.py`), юнит-тесты (`unit/`), живые верификаторы (`verify/`), а также `integration/` (вкл. `sql/benchmark.sql`), `migration/`, `shadow/`, `fixtures/` | Нет |
 | `benchmarks/` | Структурированные стенды (`corpus/`, `office/`, `ocr/`, `storage/`), `sql/` и [контрольный baseline](../../benchmarks/baseline/README.md) | Нет |
@@ -51,11 +52,11 @@ flowchart LR
 
 ## Ключевые ограничения текущего состояния
 
-- Продуктовый клиент работает с форматами Office (XLSX/XLS/DOCX/DOC/RTF) и GSFX в пределах учебного профиля D17 (вход до 12 МиБ, раскрытие до 16 МиБ, 256 элементов, 30 с).
+- Продуктовый клиент работает с форматами Office (XLSX/XLSB/ODS/XLS/DOCX/DOC/RTF/XML/TXT) и нейтральным ZIP+XML/TXT (`gsfx`) в пределах учебного профиля D17 (вход до 12 МиБ, раскрытие до 16 МиБ, 256 элементов, 30 с).
 - Штатное включение PDF/OCR, внешних вызовов моделей и рабочего переключения хост-приложений закрыто до выполнения условий D00, D07, D09, D10, D11, D14, D15 и G13 (см. [сводку готовности](../reference/readiness.md) и [бэклог](../../backlog/README.md)).
 - Продакшен-бинарник `unidock` (крейт `unidock-cli`) собирается без `lab`/`FS_LAB`, `ocr-trial` и команд инъекции сбоев (`lose`/`lose-read` закрыты feature-флагом `fault-injection`; тестовый раннер вынесен в `unidock-lab-harness` под `--features lab`). Межмодульные коды ошибок типизированы через `unidock_model::Error`.
 - Границы Python-пакетов закреплены в `tests/unit/test_package_boundary.py` (без `sys.path.insert`, инвертированных импортов, смешанных `.json`/`.sql`/`.lock` и ссылок на `experiments/`/`darkline` в `engines/ocr/method.lock`).
-- Целевой конвейер чтения — **5-уровневый гибридный каскад с подключаемыми движками**: `cpu-only`, `cpu-hybrid-agent` и `gpu-hybrid` (с опциональным GPU-профилем `DeepSeek-OCR-2` / локальными VLM и точечной эскалацией `EvidenceBundle` в AGY/Codex).
+- Целевой конвейер чтения — **5-уровневый гибридный каскад с подключаемыми движками**: `cpu-only`, `cpu-hybrid-agent` и `gpu-hybrid` (офлайн vLLM-пара `PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct` в `engines/vlm-gpu/`, устаревший `DeepSeek-OCR-2` выключен, точечная эскалация `Blind-First` `EvidenceBundle` в AGY/Codex).
 
 ## Универсальное ядро синтеза и подключаемые предметные модули (`D12`)
 
@@ -75,7 +76,7 @@ flowchart LR
 | D00, D18 | [Подключение хоста](../integration/host-integration.md), [API хоста](../integration/host-api.md) | Единственный межпроектный вход — `D18` через Unix-сокет; локальный режим без сети по умолчанию; `Proxyma` и `BrowseHub` исключены |
 | D01, D02, D03, D05 | [Хранение в PostgreSQL 19](../internals/database-storage.md) | Rust 1.99.1 (`unidock`, `reader-worker`, `libarchive`), PG 19 UTF8 без TCP-портов, неизменяемая копия оригинала, блоки `json1`/`zstd1`/`png1`, поиск и полный обход описи |
 | D04, D07, D08, D14 | [Переходы G0–G17](../internals/state-machine.md) | Fail-closed проверка прав и эпохи, один владелец попытки (`max_retries=0`), транзакционная доставка `event v1`, учёт в единицах `USD-8` и `launch` для подписочных CLI |
-| D06, D11, D16 | [Путь документа и изоляция](pipeline.md), [5-уровневый каскад](cascade-schemes.md) | Раздельное хранение наблюдений/гипотез/заключений, opt-in адаптеры провайдеров (без автопереключения на платные), `lopdf 0.48` + контроль Poppler/Tesseract |
+| D06, D11, D16 | [Путь документа и изоляция](pipeline.md), [5-уровневый каскад](cascade-schemes.md) | Раздельное хранение наблюдений/гипотез/заключений, opt-in адаптеры провайдеров (без автопереключения на платные), pure-Rust `hayro-syntax 0.7.2` Gatekeeper + `pdf-render-worker` (`lopdf 0.48` только в тестах) |
 | D09, D13 | [Сводка готовности](../reference/readiness.md) | Теневой перенос и откат, удержание `keep` по умолчанию и отключение физического удаления до подписания `E14` |
 | D10, D15 | [Оценка и приёмка](../internals/evaluation-protocol.md) | Барьеры качества выпуска, 71 вход локальной регрессии, закрытая 60-семейная выборка с разделением по `family_id` |
 | D12 | [Предметные модули](domain-modules.md) | Автономные модули в `extensions/<name>/` поверх БД без хардкода в ядре, только сужение допуска (`narrowing_only`) |

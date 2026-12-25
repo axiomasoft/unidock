@@ -83,16 +83,15 @@ flowchart LR
 После выпуска новой версии модели качество сравнивается на `validation` без затрагивания `holdout D15`:
 
 - **`evaluate_offloading` / `measure_cascade_offloading` (`tools/learning/offload.py`):** считает `accuracy_delta`, `offload_reduction_pp` (снижение доли эскалаций в `CascadeReport` / `HybridExecutionReport`). Допуск (`admitted = True`) требует одновременно `accuracy_delta >= min_accuracy_delta` и `tuned_wrong_address <= max_wrong_address` (по умолчанию `0`).
-- **`ConformalCalibrator` (`adapters/ocr/cascade/confidence.py`):** подбирает порог `λ` под целевой риск `α` (по умолчанию `0.02`); при недостаточной калибровочной выборке возвращает `λ = 1.0` (fail-closed, все спорные ячейки идут на проверку).
+- **`Mondrian Cluster-LTT` (`adapters/ocr/cascade/calibration.py`):** подбирает порог `λ` по стратам `(modality, criticality)` под целевой риск `α` (строгое `c > λ`); сертификаты и переходы дрейфа `e-CUSUM` хранятся в `fs.pol_stratum_certificate` (миграция `013`). При недостаточном числе семейств возвращает fail-closed.
 
 ## 7. Обучение предметных модулей `D12` (`extensions/`)
 
 Предметные модули не разделяют веса с общим OCR ядра и хранят собственные `model.json` + опциональный `weights_dir`:
 
 - **Обязательный барьер `D15`:** методы `tune()` и функции экспорта датасета вызывают `guard_domain_training_cohort(examples)` из `adapters/extensions/base.py` (допускаются только `train`/`development`/`synthetic`, конфликты по `family_id` отклоняются).
-- **`extensions/estimates/training/`:**
-  - `classifiers.py` — посимвольная токенизация (`ё→е`, униграммы и биграммы, без `re`) и три сериализуемые линейные головы `LinearMultiClassHead` (averaged perceptron): `column_role_classifier`, `row_type_classifier`, `total_kind_classifier`, веса сохраняются в `model.json` либо отдельно в `weights_dir` через `weights.py` (с проверкой SHA-256).
-  - `dataset.py` — `export_training_dataset()` выгружает разделы `columns.jsonl`, `rows.jsonl`, `totals.jsonl` и `dataset_manifest.json` с SHA-256 и списком `families`.
-- **`extensions/tz/engine/extractor.py`:** `tune()` пополняет словари `equipment_tokens` и `unit_to_parameter` в версионируемом артефакте `DomainModelArtifact`.
+- **`extensions/estimates/engine/ml_stack.py` + `training/`:** безрегулярный 4-слойный стек (`OnnxTextEncoder` из `adapters.extensions.embeddings`, `LightGbmColumnClassifier`, `RowTypeViterbiCrf`, `CachedSchemaInducer`) и линейные головы в `training/` под охраной `D15`.
+- **`extensions/tz/engine/`:** `tune()` пополняет словари `equipment_tokens` и `unit_to_parameter` и пересобирает `AhoCorasickMatcher` (`aho_dfa.py`); `gliner_grounded.py` реализует fail-closed `GroundedVerifier`.
+- **`extensions/procurement_reconcile/`:** композитная 2-стадийная сверка поверх нейтрального `adapters.extensions.embeddings`.
 
-Текущий статус: контур `tools/learning/` проверен сквозным циклом `python3 -B -m tools.learning cycle --verify-rollback` на когорте `development` (`admission=reviewed-shadow`) для обеих веток — `comma` (Keras 3.16 → LiteRT 2.0.3: `accuracy_delta=+0.50`, `offload_reduction_pp=+100.0`, `tuned_wrong_address=0`, `wall_s=2.22s`) и `numbers` (Tesseract 5.3.4 LSTM на float `tessdata_best`: `accuracy_delta=0.0`, `pair_accuracy=1.0`, `tuned_wrong_address=0`, `wall_s=6.43s`), с подтверждённым откатом к базовой версии после отзыва гранта. Промышленное включение штатного PDF/OCR остаётся закрытым до независимой выборки `D15` ([backlog/d15-independent-acceptance](../../backlog/d15-independent-acceptance/README.md)).
+Текущий статус: контур `tools/learning/` проверен на когорте `development` (`admission=reviewed-shadow`) для актуальных веток **`critic_v2`** (`MultiTaskCellCriticV2` FP32 в Контуре A CPU `bwrap` с побитовым SHA-256) и **`l1_lora`** (`PP-OCRv6` LoRA от `v0`), с подтверждённым `Exact Unlearning` откатом по `family_id`. Устаревшие ветки `Keras/LiteRT` и `Tesseract lstmtraining` удалены. Промышленное включение штатного PDF/OCR остаётся закрытым до независимой выборки `D15` ([backlog/d15-independent-acceptance](../../backlog/d15-independent-acceptance/README.md)).

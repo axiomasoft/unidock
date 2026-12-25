@@ -8,7 +8,7 @@
 |---|---|---|
 | `corpus-inventory.csv` | Группы и заявленные форматы 71 входа локального корпуса | `tools/progress.py` |
 | `corpus-files.csv` | Контрольные показатели приёма и чтения 71 входа | `tools/progress.py` |
-| `regression.json` | Эталонная сводка `native-regression/4` (отпечатки входов, наблюдений, BIFF, runtime) | `benchmarks/check_regression.py`, `tools/progress.py` |
+| `regression.json` | Эталонная сводка `native-regression/4` (отпечатки входов, наблюдений, BIFF, runtime) | `benchmarks/corpus/regression.py`, `tools/progress.py` |
 | `pdf-placement.json` | Контрольный замер ориентации страниц PDF на 72 DPI | `tools/progress.py` |
 | `SHA256SUMS` | Контрольные суммы четырёх файлов выше | `tests/check_repo.py` |
 

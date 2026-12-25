@@ -6,8 +6,8 @@
    - `0` хост- и доменного хардкода (смет, ТЗ, Agelto, НДС, предметных регулярных выражений и заголовков) в `crates/`, `bins/`, `adapters/`, `ops/`, `tools/`, `migrations/`, `benchmarks/`. Запрещено перекладывать предметные константы из `adapters/` в `benchmarks/` или `tools/` — предметные данные и правила живут только в `extensions/<name>/`.
    - В расчётах только точный `Decimal` (без `float`); строгое различение `0`, `""`, `absent` и `gap`; каждый вывод ссылается на `address/1`.
 2. **Архитектура, изоляция и PostgreSQL 19:**
-   - Rust 1.99.1 (`unidock` + песочница `reader-worker` под `seccomp` без `sqlx`/`tokio`/`reqwest`/`unidock-core`, сети и ФС).
-   - PostgreSQL 19 UTF8 через закрытый Unix-сокет (без TCP-портов); префиксы таблиц `lib_`/`wrk_`/`pol_`/`hst_`/`srch_`/`rev_`; неизменяемые миграции `migrations/pg19/001..010` + `SHA256SUMS`.
+   - Rust 1.99.1 (`unidock` + песочницы `reader-worker` и `pdf-render-worker` под `seccomp` `SECCOMP_RET_KILL_PROCESS` + Landlock без `sqlx`/`tokio`/`reqwest`/`unidock-core`, сети и ФС).
+   - PostgreSQL 19 UTF8 через закрытый Unix-сокет (без TCP-портов); префиксы таблиц `lib_`/`wrk_`/`pol_`/`hst_`/`srch_`/`rev_`; неизменяемые миграции `migrations/pg19/001..014` + `SHA256SUMS`.
    - Единственный межпроектный контракт — `D18` через Unix-сокет с закреплёнными SHA-256 схем `v1`.
    - Предметные модули `D12` — только в `extensions/<name>/` (`narrowing_only`, импорт `extensions` из ядра запрещён).
 3. **Безопасность, fail-closed и дефолты:**

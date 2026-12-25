@@ -21,15 +21,18 @@
 | Команда | Что проверяет |
 |---|---|
 | `./tests/verify.sh` | Полный офлайн-прогон ядра: структура, решения, схемы, Rust fmt/clippy/tests, БД и сценарии PostgreSQL 19 |
-| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем (всего 27) и `SHA256SUMS`, ссылки |
+| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем (всего 37) и `SHA256SUMS` (вкл. `engines/*/`), ссылки |
 | `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
 | `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
 | `python3 -Bu -m tests.verify.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |
 | `python3 -Bu -m tests.verify.verify_host_sdk` | Проверка клиентского SDK хоста против Docker Compose |
 | `python3 -Bu -m tests.verify.verify_retention_dr` | Натурная репетиция `E14` (`keep`, `E06`, несколько владельцев, `save/restore`, `ops/dr_check.py`) |
-| `python3 -Bu -m tests.verify.verify_gpu_hybrid [--live-gpu]` | Диагностика GPU, `ToolsConfig`, fallback `gpu_unavailable` и loopback/live аттестация `DeepSeek-OCR-2` |
+| `python3 -Bu -m tests.verify.verify_gpu_hybrid [--live-gpu]` | Диагностика GPU, `ToolsConfig`, fallback `gpu_unavailable` и loopback/live аттестация `vlm-gpu` (устаревший `DeepSeek-OCR-2` выключен) |
 | `python3 -Bu -m tests.verify.verify_https_providers [--live --provider ...]` | Офлайн-проверка HTTPS-провайдеров (`E08`: local TLS, `store=false`, `max_retries=0`, `USD-8`) или opt-in live запуск |
-| `python3 -B -m tools.eval.acceptance {validate-manifest,check-annotations,promote-archive,evaluate-gates}` | Готовый CLI приёмки `D15` (без генерации синтетической выборки или разметки людей) |
+| `python3 -B -m tools.eval.acceptance {validate-manifest,check-annotations,promote-archive,evaluate-gates,check-mutations,meta-eval}` | Готовый CLI приёмки `D15` (без генерации синтетической выборки или разметки людей) |
+| `python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only` | Доменно-нейтральный 12-осевой хаос-генератор с проверкой обратного warp `< 0.00051 pt` |
+| `python3 -B -m tools.eval.emit_passport` | Формирование `release-quality-passport/1` |
+| `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` | Двухконтурное обучение (`MultiTaskCellCriticV2` + `PP-OCRv6` LoRA) и `Exact Unlearning` |
 | `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.corpus.regression`) |
 | `python3 -B -m benchmarks.corpus.regression "$REPORT"` | Сверка прогона с [контрольным baseline](../../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
 

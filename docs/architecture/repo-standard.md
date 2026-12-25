@@ -8,14 +8,15 @@
 
 | Каталог | Назначение | Что запрещено |
 |---|---|---|
-| `crates/`, `bins/` | Rust workspace (`unidock`, `reader-worker` и библиотеки ядра) | Ссылки на `extensions/`, `integrations/`, `plan/`, `experiments/` |
-| `migrations/` | DDL-миграции PostgreSQL 19 (`pg19/`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Предметные сиды и хардкод доменов |
-| `schemas/` | **Единственный источник истины** для JSON Schema и протокольных JSON (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) + `SHA256SUMS` | Исполняемый код |
-| `adapters/` | Чистые Python-пакеты адаптеров (`host/`, `batch/`, `extensions/`, `ocr/`, `providers/`, `wire.py`) | Файлы `.json`, `.sql`, `.lock`, импорты из `benchmarks/`, `tests/`, `extensions/` |
-| `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`) со своими `schema.json`, `model.json`, `seed.sql` и связными подпакетами для сложной логики | Импорт из ядра и зашитые предметные регулярные выражения |
-| `engines/` | Закреплённые манифесты, lock-файлы, зависимости и скрипты подготовки движков (`tesseract/`, `ocr/`, `learning/`) | Исходники внешних движков, веса моделей, архивные примечания |
-| `deploy/`, `ops/` | Docker Compose, Dockerfile, профили `deploy/profiles/`, демо-конфиги (`demo-paths.json`) и скрипты эксплуатации (`build.sh`, `batch.py`, `volumes.py`, `seed.py`, `scratch.py`, `dr_check.py`) | Зависимость от `benchmarks/`, `tests/`, `extensions/` |
-| `tools/` | Чистые Python-инструменты оценки и обучения (`eval/`, `learning/`, `security/`, `progress.py`) | Файлы `.json`, `.sql`, `.lock` (схемы и протоколы лежат в `schemas/`), доменный/хост-хардкод и перенос констант из `extensions/` |
+| `crates/`, `bins/` | Rust workspace (`unidock`, `reader-worker`, `pdf-render-worker` и 9 библиотек ядра, вкл. `doc-geom`, `verifier-core`) | Ссылки на `extensions/`, `integrations/`, `plan/`, `experiments/` |
+| `migrations/` | DDL-миграции PostgreSQL 19 (`pg19/001..014`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Предметные сиды и хардкод доменов |
+| `schemas/` | **Единственный источник истины** для JSON Schema и протокольных JSON (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`) + `SHA256SUMS` | Исполняемый код |
+| `adapters/` | Чистые Python-пакеты адаптеров (`host/`, `batch/`, `extensions/`, `ocr/`, `providers/`, `wire.py`) | Файлы `.json`, `.sql`, `.lock`, импорты из `benchmarks/`, `tests/`, `extensions/`, `tools/` |
+| `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`, `procurement_reconcile/`) со своими `schema.json`, `model.json`, `seed.sql` и `ruff.toml` (`TID251` + `sys.addaudithook`) | Импорт из ядра, межмодульные импорты и зашитые предметные регулярные выражения |
+| `engines/` | Закреплённые манифесты, lock-файлы, зависимости и скрипты подготовки движков (`tesseract/`, `ocr/`, `geometry/`, `tsr/`, `stitching/`, `paddle-ocr/`, `learning/`, `math-solver/`, `vlm-gpu/`, legacy `deepseek-ocr/`) | Исходники внешних движков, веса моделей, архивные примечания |
+| `specs/` | Формальные спецификации Quint (`core_safety.qnt`, `core_safety.cfg`, `fault_profiles.json`, `itf/`) | Код продукта |
+| `deploy/`, `ops/` | Docker Compose, Dockerfile, профили `deploy/profiles/`, демо-конфиги (`demo-paths.json`) и скрипты эксплуатации (`build.sh`, `batch.py`, `volumes.py`, `seed.py`, `scratch.py`, `dr_check.py`, `supervisor/`) | Зависимость от `benchmarks/`, `tests/`, `extensions/`, `tools/` |
+| `tools/` | Чистые Python-инструменты оценки, хаос-генерации и обучения (`chaos_gen/`, `eval/`, `learning/`, `security/`, `audit_stitching_deps.py`, `progress.py`) | Файлы `.json`, `.sql`, `.lock` (схемы и протоколы лежат в `schemas/`), доменный/хост-хардкод и перенос констант из `extensions/` |
 | `benchmarks/` | Стенды локального корпуса, регрессия (`corpus/`, `office/`, `ocr/`, `storage/`), SQL замеров (`sql/`) и контрольный срез (`baseline/` + `SHA256SUMS`) | Импорт из `tests/` или `extensions/`, новый доменный/хост-хардкод (сметные заголовки, поля, регулярные выражения; правила передаются снаружи) |
 | `tests/` | Автопроверки (`check_repo.py`, `verify*.sh`, `cluster.sh`), юнит-тесты (`unit/`), живые верификаторы (`verify/`), `integration/` (вкл. `sql/`), `migration/`, `shadow/`, `fixtures/` | Номера этапов в именах тестов (`test_stage*.py`) |
 | `docs/` | Актуальная документация VitePress (`index.md`, `README.md` и 5 тематических разделов), включая все архитектурные решения `D00–D18` | Централизованный `DECISIONS.md`, заметки сессий, промпты, номера этапов в именах файлов, лишние `.md` в корне `docs/` |
@@ -38,5 +39,5 @@
 
 Инварианты этого стандарта проверяются в офлайн-режиме при каждом запуске `./tests/verify.sh`:
 
-- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов/файлов (включая централизованный `DECISIONS.md`) и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, чистота корня `docs/`, отсутствие `test_stage*`, наличие и целостность 19 базовых схем (всего 27 схем в `schemas/SHA256SUMS`), валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`) и всех локальных Markdown-ссылок и якорей.
+- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов/файлов (включая централизованный `DECISIONS.md`) и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, чистота корня `docs/`, отсутствие `test_stage*`, наличие и целостность 19 базовых схем (всего 37 схем в `schemas/SHA256SUMS`), валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`, `engines/*/`) и всех локальных Markdown-ссылок и якорей.
 - `python3 -B -m unittest tests.unit.test_package_boundary` — неизменность контрольных сумм D18 v1, отсутствие `sys.path.insert`, инвертированных импортов, доменных утечек и валидность `engines/ocr/method.lock`.

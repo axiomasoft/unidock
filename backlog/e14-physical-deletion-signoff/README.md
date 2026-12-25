@@ -1,7 +1,7 @@
 # Операционное подписание физического удаления (`D13` / `E14`)
 
 - **Позиция:** Задача 16 (Волна 6 — финальная аттестация и приёмка)
-- **Зависит от:** [core-concurrency-sandbox-verification](../core-concurrency-sandbox-verification/README.md), [document-ir-pg19-evolution](../document-ir-pg19-evolution/README.md)
+- **Зависит от:** `core-concurrency-sandbox-verification` (завершена, архив в Git), `document-ir-pg19-evolution` (завершена, архив в Git)
 - **Разблокирует:** отключение режима `keep` по умолчанию (при положительном решении владельца)
 - **Источники:** `artifacts/research/25.12.2026/outputs/11.md`, `01.md`
 
@@ -26,8 +26,8 @@
 - [x] Провести полную репетицию `E14` на отдельном стенде с имитацией нескольких владельцев удержаний и конкурентного освобождения.
 - [x] Проверить цикл `crypto-shredding` (затирание/fsync/unlink DEK) и последующее восстановление из резервной копии.
 - [x] Пройти DR-чеклист (`ops/dr_check.py`, `pg_amcheck`, `verify-store`, `ready`, `metrics`) на копии целевого размера.
-- [ ] Проверить PITR-якорь `anchor.json`, `pg_control_checkpoint().timeline_id`, `incarnation_id` в `inbox.sql` и прогон `LazyFS`/`dm-flakey` из [core-concurrency-sandbox-verification](../core-concurrency-sandbox-verification/README.md).
-- [ ] Проверить согласованность DEK `crypto-shredding`, GC и холодного бэкапа между `lib_ir_raster_ref` и томом `originals`/`lib_blob` из [document-ir-pg19-evolution](../document-ir-pg19-evolution/README.md).
+- [ ] Проверить PITR-якорь `anchor.json`, `pg_control_checkpoint().timeline_id`, `incarnation_id` в `inbox.sql` и прогон `LazyFS`/`dm-flakey` из `core-concurrency-sandbox-verification` (завершена, архив в Git).
+- [ ] Проверить согласованность DEK `crypto-shredding`, GC и холодного бэкапа между `lib_ir_raster_ref` и томом `originals`/`lib_blob` из `document-ir-pg19-evolution` (завершена, архив в Git).
 - [ ] Подтвердить формальный инвариант `HoldAlwaysBlocksDelete` в `specs/core_safety.qnt` (`Quint` + `TLC`).
 - [ ] Оформить операционное подписание и обновить ограничения в `docs/reference/readiness.md` и `docs/integration/host-integration.md` (`D13`).
 

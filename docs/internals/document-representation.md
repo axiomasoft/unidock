@@ -2,7 +2,7 @@
 
 [Хранение в PostgreSQL 19](database-storage.md) · [Процессы и механики](runtime-mechanics.md) · [Контуры обучения](learning-pipeline.md) · [Схемы и миграции](../reference/schemas.md)
 
-На этой странице описано, как `unidock` переносит произвольные и вложенные форматы (таблицы с формулами и объединениями, многостраничные PDF со скрытыми слоями и OCR, DOCX с вложениями, GSFX, ODS, GGE XML, TXT и архивы) в неизменяемые и адресуемые структуры PostgreSQL 19 **без потери контекста и без подмены `0` / `""` / `absent` / `gap`**.
+На этой странице описано, как `unidock` переносит произвольные и вложенные форматы (таблицы с формулами и объединениями, многостраничные PDF со скрытыми слоями и OCR, DOCX с вложениями, XLSB, ODS, нейтральные ZIP+XML/TXT `gsfx`, TXT и архивы) в неизменяемые и адресуемые структуры PostgreSQL 19 **без потери контекста и без подмены `0` / `""` / `absent` / `gap`**.
 
 ## 1. Общая иерархия хранения
 
@@ -67,11 +67,11 @@ flowchart TD
 | **DOCX** | `office/mod.rs` | Документ + отдельные части на вложения | Вложенные таблицы, правки `w:ins`/`w:del`, дедупликация `mc:AlternateContent` (`Choice` vs `Fallback`), пометка скрытого текста `w:vanish` (`hidden: true`). Встроенные файлы `word/embeddings/*` разбираются рекурсивно (глубина ≤ 2, ≤ 4 МиБ); непрозрачные `.bin` получают явный `gap = "unsupported_layer"` |
 | **DOC (OLE2)** | `office/binary.rs` | Текстовый поток | Безопасный разбор `PlcPcd` без LibreOffice; явные `gap` на потерю форматирования и `/ObjectPool/` |
 | **RTF** | `office/rtf.rs` | Поток документа | Кодировки `ansicpg1251`/Unicode, явные `gap` на встроенные объекты |
-| **PDF (структура)** | `office/pdf.rs`, `office/pdf_obj/` | Одна страница (`/pages/N`) | `geometry` (`MediaBox`/`CropBox`/`Rotate`/`UserUnit`), `image_resources` (только факт ресурса, не факт отрисовки), `operators` (разделение видимых и скрытых слоёв `OCG`/`OCMD` — `hidden_oc_ops`, `Tr=3`, обход `Form XObject` глубиной ≤ 16 с общим бюджетом распаковки), `annotations` (`/Contents`, `/AP`, `FileAttachment`). Базовый читатель помечает `gap = "pdf_structure_only"` |
-| **PDF + OCR-слой** | `crates/pg/src/storage/pages.rs`, `adapters/ocr/` | Та же часть `/pages/N` (до `seal`) | Стадия `ocr` дописывает блоки `png1` (плитки/вырезки) и `json1`/`zstd1` (`schemas/ocr/v1/observation.json`) с матрицами `transform/1` (`pdf_mpt`, точность `< 0.00051 pt`). Терминальные состояния `EMPTY_RENDER`, `RENDER_FAILED`, `OCR_EMPTY` сохраняются явными причинами |
-| **GSFX** | `office/gsfx.rs` | `Data.xml` + каталог | Потоковый разбор `windows-1251` без оценки формул: у каждой `Position` сохраняются `attributes`, `chapter_attributes`, `quantities`, `nodes_v1` и исходный XPath `path` (с защитой от раздувания XML) |
-| **ODS** | `office/mod.rs` | Потоки `content`/`meta`/`styles` | Безопасный XML-обход (`profile = "ods"`, `gap = "ods_structure_only"`) |
-| **GGE XML (3.01)** | `office/mod.rs` | XML-поток | Распознавание корневых элементов Минстроя 3.01 (`profile = "gge_minstroy_3_01"`), строгий запрет `DOCTYPE`/XXE |
+| **PDF (структура)** | `office/pdf.rs`, `office/pdf_obj/` | Одна страница (`/pages/N`) | Pure-Rust Gatekeeper на `hayro-syntax 0.7.2` (12 гейтов `G0–G11`, OCMD `/VE`, GState/векторы, `/Sig` diff, JBIG2 prescan) + одноразовый `pdf-render-worker`. Базовый читатель помечает `gap = "pdf_structure_only"` |
+| **PDF + OCR-слой** | `crates/pg/src/storage/pages.rs`, `adapters/ocr/` | Та же часть `/pages/N` (до `seal`) | Стадия `ocr` (с миграции `012`) пишет растры в `lib_blob` + `lib_ir_raster_ref` (новые `png1` в `lib_block` запрещены), разреженные уточнения — в `lib_ir_overlay`, наблюдения — по `schemas/ocr/v2/observation.json` с `transform-dag.json` (`transform/2`, `< 0.00051 pt`) и `tsr-grid/1` |
+| **GSFX (нейтральный контейнер)** | `office/gsfx.rs` | `Data.xml` / `Properties.txt` + опись | Потоковый нейтральный разбор ZIP+XML/TXT (`windows-1251`/UTF-8, без доменного парсинга смет в ядре). Сметная семантика GSFX вынесена в `extensions/estimates/parsers/` |
+| **ODS** | `office/ods.rs` | Один лист книги | Полноценный нативный потоковый читатель ODF 1.2–1.4 (`quick-xml`, без `f64`, ячейки/формулы/объединения/стили/`display_factor`) |
+| **XLSB** | `office/xlsb.rs`, `office/xlsb_biff12.rs` | Один лист книги | Нативный потоковый читатель BIFF12 поверх `SstArena` + 2-уровневый аудитор формул `Decimal` (`crates/core/src/formula_audit/`) |
 | **TXT** | `office/encoding.rs` | `/` (построчно) | Детерминированное определение `UTF-8`, `UTF-16LE`/`BE`, `windows-1251`, `IBM866`, `KOI8-R`; у каждой строки сохраняются `range` (байтовые смещения), `encoding` и `text` |
 | **Архивы** | `archive/zip.rs`, `adapters/batch/archives.py` | Внешние: дерево `lib_revision`; внутренние: `lib_part` | Внешние архивы на входе `host.ingest` отклоняются с `requires_expansion` (раскрывает хост); многотомные архивы — `Error::Multivolume`; регистронезависимые дубли имён в ZIP — `Error::Ambiguous` |
 
@@ -91,7 +91,7 @@ flowchart TD
   ```
 - **Связи между якорями (`lib_link`):** фиксируют выравнивание при смене версий OCR (`alignment_link` 1:1, `alignment_split` 1:N, `alignment_merge` N:1) с точной метрикой `set_IoU` / `IoNew` и `certainty ∈ [0, 1]`.
 - **Поисковый индекс (`srch_*`):**
-  - `srch_entry` хранит текстовые фрагменты, `fs.ru_unaccent` и `fs.trgm_key` (триграммы кириллицы при `LC_CTYPE=C`), ссылаясь обратно на `(snap, ref)`.
+  - `srch_entry` хранит текстовые фрагменты, `fs.ru_unaccent`, `fs.trgm_key` и (после миграции `012`) `PG_UNICODE_FAST`, `dict_int`, `fs.ru_tech`, `confusable_key`, `code_tokens` (`GIN fastupdate=off`), ссылаясь обратно на `(snap, ref)`.
   - `srch_part_chunk` строит перекрывающиеся окна на стыках соседних блоков внутри части (сбрасываются при встрече с запрещённым якорем).
   - `srch_observation_number` хранит нормализованные числа (`NUMERIC`), единицу измерения, исходную лексему и `dimension_group` (например, `600×400 мм`) для поиска и предметных модулей `D12` (`extensions/tz/`).
 

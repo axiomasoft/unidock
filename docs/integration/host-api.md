@@ -70,7 +70,7 @@ print(json.dumps(dict(v=1, id="p1", op="host.read",
 
 1. **`request_sha`:** `SHA256(UTF8(compact_json(["host-ingest/1", source, payload])))` с отсортированными ключами без пробелов. `source` и актор выводятся из авторизованной сессии; внешние ключи непрозрачны.
 2. **Поток и `probe` (G0):** байты пишутся во временный объект с проверкой длины, SHA-256 и обратного чтения, затем запускается изолированный `probe` без доступа к PG. Архивы верхнего уровня отклоняются (`requires_expansion`).
-3. **Привязка (G1):** `receive_bound` под `gate FOR UPDATE` сохраняет `external_document`, `external_version`, `revision` и `acquisition`. Квитанция `{state: "accepted", doc, rev, request_sha, replica_alive}` подтверждает **только** приём версии.
+3. **Привязка (G1):** `receive_bound` под 3-уровневой advisory-lock иерархией (`011_gate_advisory_pitr_rls.sql`) сохраняет `external_document`, `external_version`, `revision` и `acquisition`. Квитанция `{state: "accepted", doc, rev, request_sha, replica_alive}` подтверждает **только** приём версии.
 4. **Потеря ответа:** вызвать `host.status` с тем же `delivery_key`, `request_sha` и полной командой. Только ответ `{state: "absent"}` допускает повторную отправку байтов.
 
 ### Прямой обмен `host.read` через сокет

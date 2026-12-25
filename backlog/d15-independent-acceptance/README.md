@@ -1,7 +1,7 @@
 # Независимая приёмка D15 (60+ семейств) и открытие штатного PDF/OCR (E05)
 
 - **Позиция:** Задача 15 (Волна 6 — финальная аттестация и приёмка)
-- **Зависит от:** [multipage-stitching-and-pss](../multipage-stitching-and-pss/README.md), [global-math-verification-solver](../global-math-verification-solver/README.md), [domain-modules-v2-isolation-extraction](../domain-modules-v2-isolation-extraction/README.md), [synthetic-chaos-benchmark-and-eval-hardening](../synthetic-chaos-benchmark-and-eval-hardening/README.md), [gpu-hybrid-qualification](../gpu-hybrid-qualification/README.md)
+- **Зависит от:** `multipage-stitching-and-pss` (завершена, архив в Git), `global-math-verification-solver` (завершена, архив в Git), `domain-modules-v2-isolation-extraction` (завершена, архив в Git), `synthetic-chaos-benchmark-and-eval-hardening` (завершена, архив в Git), `gpu-hybrid-qualification` (завершена, архив в Git)
 - **Разблокирует:** снятие флага закрытия штатного PDF/OCR по умолчанию
 - **Источники:** `artifacts/research/25.12.2026/outputs/13.md`, `10.md`
 
@@ -11,9 +11,9 @@
 
 ## Контекст
 
-Базовые статгейты (`tools/eval/stats.py`), эталонные слепки (`schemas/eval/v1/reference-snapshot.json`), компаратор (`tools/eval/comparator.py`) и стенд (`tests/integration/sql/benchmark.sql`) проверены на синтетике. Перед живой приёмкой должны быть завершены доработки измерительного контура в [synthetic-chaos-benchmark-and-eval-hardening](../synthetic-chaos-benchmark-and-eval-hardening/README.md).
+Базовые статгейты (`tools/eval/stats.py`), эталонные слепки (`schemas/eval/v1/reference-snapshot.json`), компаратор (`tools/eval/comparator.py`) и стенд (`tests/integration/sql/benchmark.sql`) проверены на синтетике. Перед живой приёмкой должны быть завершены доработки измерительного контура в `synthetic-chaos-benchmark-and-eval-hardening` (завершена, архив в Git).
 
-> **Критическое правило изоляции когорт (`10.md` + `13.md`):** закрытый сплит `evaluation` (60+ семейств) **никогда** не используется для подбора порогов калибровки `Cluster-LTT` (для них нужен отдельный сплит `development` размером `F ≥ 149–252` семейств на страту — см. [calibrated-uncertainty-clustered-ltt-drift](../calibrated-uncertainty-clustered-ltt-drift/README.md)).
+> **Критическое правило изоляции когорт (`10.md` + `13.md`):** закрытый сплит `evaluation` (60+ семейств) **никогда** не используется для подбора порогов калибровки `Cluster-LTT` (для них нужен отдельный сплит `development` размером `F ≥ 149–252` семейств на страту — см. `calibrated-uncertainty-clustered-ltt-drift` (завершена, архив в Git)).
 
 ## Критерии приёмки
 
@@ -38,7 +38,7 @@
 
 ## Готовый CLI приёмки
 
-После сбора реальной закрытой выборки (60+ семейств), слепой разметки людей и доработок [synthetic-chaos-benchmark-and-eval-hardening](../synthetic-chaos-benchmark-and-eval-hardening/README.md) используйте `tools/eval/acceptance.py` и `tools/eval/emit_passport.py`:
+После сбора реальной закрытой выборки (60+ семейств), слепой разметки людей и доработок `synthetic-chaos-benchmark-and-eval-hardening` (завершена, архив в Git) используйте `tools/eval/acceptance.py` и `tools/eval/emit_passport.py`:
 
 ```bash
 python3 -B -m tools.eval.acceptance validate-manifest /abs/path/manifest.json

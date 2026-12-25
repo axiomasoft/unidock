@@ -24,13 +24,13 @@
 
 | Документ | О чём |
 |---|---|
-| [Хранение в PostgreSQL 19](internals/database-storage.md) | ER-диаграмма, таблицы `001..010`, инварианты глубины/хэшей, `address/1`, доказательства и права |
-| [Хранение сложных структур](internals/document-representation.md) | Как XLSX, XLS, DOCX, PDF/OCR, GSFX, ODS, GGE XML, TXT и архивы ложатся в `lib_part`/`lib_block`, сегментация строк |
-| [Процессы и механики](internals/runtime-mechanics.md) | Приём D18, очередь и `reader-worker`, `reap`/`LoadShedder`, индекс/обход, `host.read`, доставка `event v1`, DR и G14–G17 |
-| [Контуры обучения](internals/learning-pipeline.md) | `eligible_amendment`, охрана когорт D15, `bwrap` (Tesseract LSTM + Keras/LiteRT), `Registry`, Gradual Offloading и обучение D12 |
-| [Математика и инварианты](internals/mathematics.md) | Аффинные матрицы `pdf_mpt`, модель `confidence`, Conformal Risk Control, `set_IoU`, Hamming drift, DAG, D15 |
-| [Переходы G0–G17](internals/state-machine.md) | Транзакционные границы, порядок блокировок, идемпотентность, доставка и пост-коррекция G14–G17 |
-| [Оценка и приёмка (D10/D15)](internals/evaluation-protocol.md) | Разделение семейств, двойная разметка, 60-семейный протокол D15 и условия остановки |
+| [Хранение в PostgreSQL 19](internals/database-storage.md) | ER-диаграмма, таблицы `001..014` (`lib_ir_*`, `pol_tenant_gate`, `pol_stratum_certificate`, `pol_derived_lineage`), инварианты, `address/1` и права |
+| [Хранение сложных структур](internals/document-representation.md) | Как XLSX, XLSB, ODS, XLS, DOCX, PDF/OCR (`hayro-syntax`, `transform/2`, `tsr-grid/1`), нейтральный GSFX, TXT и архивы ложатся в БД |
+| [Процессы и механики](internals/runtime-mechanics.md) | Приём D18, очередь и песочницы `reader-worker`/`pdf-render-worker`, `reap`/`LoadShedder`, индекс/обход, `host.read`, доставка `event v1`, DR и G14–G17 |
+| [Контуры обучения](internals/learning-pipeline.md) | `eligible_amendment`, охрана когорт D15, Контур A `bwrap` (`MultiTaskCellCriticV2` FP32) + Контур B GPU (`PP-OCRv6` LoRA от `v0`), `Exact Unlearning` и D12 |
+| [Математика и инварианты](internals/mathematics.md) | `transform/2` (`crates/doc-geom`), 4-уровневый верификатор `Q`/HC4/`CP-SAT`/`SCIP`, `Mondrian Cluster-LTT`, `GRC`, `e-CUSUM`, DAG, D15 |
+| [Переходы G0–G17](internals/state-machine.md) | Транзакционные границы, 3-уровневые advisory-locks (`011`), идемпотентность, доставка и пост-коррекция G14–G17 |
+| [Оценка и приёмка (D10/D15)](internals/evaluation-protocol.md) | Разделение семейств, слепое ядро (`25–30%`), 4-канальный `IAA`, `CR-StratPPI++`, `Betting E-Process`, 10 мутантов и `release-quality-passport/1` |
 
 ## Интеграция и API (`integration/`)
 
@@ -45,7 +45,7 @@
 
 | Документ | О чём |
 |---|---|
-| [Схемы и миграции](reference/schemas.md) | JSON Schema (`v1/`, `v2/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/`), миграции PostgreSQL 19 и SQL получателя |
+| [Схемы и миграции](reference/schemas.md) | JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`), миграции `001..014` и SQL получателя |
 | [Сводка готовности](reference/readiness.md) | Пред-альфа матрица профилей, проверенные пределы, закрытые функции и блокеры |
 | [Команды и временные файлы](reference/commands.md) | Основные команды эксплуатации, проверки и правила работы с `tmp/` через `ops/scratch.py` |
 

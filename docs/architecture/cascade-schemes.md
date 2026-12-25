@@ -6,27 +6,27 @@
 
 ```mermaid
 flowchart TD
-    L0["Уровень 0 · Физическая опись (lopdf / Office / GSFX / TXT)"] --> L1["Уровень 1 · Чтение + Нейросеть №1 (Tesseract LSTM / PaddleOCR)"]
-    L1 --> L2["Уровень 2 · Автоматический критик (LiteRT + Decimal-критик + Hamming drift)"]
-    L2 -->|"confidence ≥ λ и нет конфликтов"| OK["Принять локально (0 внешних вызовов)"]
-    L2 -->|"спорный хвост / невязка"| L3["Уровень 3 · EvidenceBundle (300–400 DPI PNG) → GPU VLM / AGY / Codex"]
+    L0["Уровень 0 · Физическая опись (hayro-syntax + pdf-render-worker / Office / XLSB / ODS / TXT)"] --> L1["Уровень 1 · Геометрия + TSR + Чтение (PP-OCRv6 / 2-й голос)"]
+    L1 --> L2["Уровень 2 · Критик (MultiTaskCellCriticV2 FP32 + 4-уровневый Q/HC4/CP-SAT)"]
+    L2 -->|"confidence > λ (Mondrian Cluster-LTT)"| OK["Принять локально (0 внешних вызовов)"]
+    L2 -->|"спорный хвост / невязка"| L3["Уровень 3 · Blind-First EvidenceBundle (300–400 DPI PNG) → vlm-gpu / AGY / Codex"]
     L3 --> L4["Уровень 4 · Проверенные исправления (Gradual Offloading)"]
     L4 -.->|"переобучение (вне holdout D15)"| L1
     L4 -.->|"переобучение классификатора"| L2
 ```
 
 - **Уровень 0:** полная физическая опись без подмены `absent`/`empty` на `0`. Терминальные состояния `EMPTY_RENDER`, `RENDER_FAILED`, `OCR_EMPTY` закрываются явным gap без бессмысленных вызовов моделей.
-- **Уровень 1:** детерминированный разбор, ориентация 0/90/180/270, сетка таблиц, локальный Tesseract LSTM и независимый PaddleOCR.
-- **Уровень 2:** оценка уверенности ячейки (`cell_confidence`), Нейросеть №2 (`MultiTaskCriticV2Engine`, RGB `48×192×3` + FiLM + 3 головы, FP32), обобщённый математический критик `Decimal` (`adapters/ocr/cascade/critic.py` — невязка обнуляет `confidence` до `0.0`), детектор сдвига схемы таблицы (Hamming drift) и 2-проходный сбор глобальных сносок/модификаторов (`adapters/ocr/pipeline/document.py`).
-- **Уровень 3:** передача **только** спорного хвоста в виде `EvidenceBundle` (PNG 300–400 DPI + заголовок + сноски + кандидаты OCR + устойчивый адрес). Критик/агент всегда проверяет пиксели, а не только текст OCR.
+- **Уровень 1:** детерминированный разбор, обратимая геометрия `crates/doc-geom` (`transform/2`, `deskew ±45°` `LSD+FFT`, `PP-LCNet`, `DLT`+`UVDoc`), 3-канальный TSR (`tsr-grid/1` + `HiGHS MILP`), `PP-OCRv6` (`OpenVINO FP32`/`ORT`) и условный 2-й голос (`PARSeq-RU`/`Tesseract 5.5.5`).
+- **Уровень 2:** оценка уверенности ячейки (`cell_confidence`), Нейросеть №2 (`MultiTaskCriticV2Engine`, RGB `48×192×3` + FiLM + 3 головы, FP32), 4-уровневый детерминированный верификатор (`crates/verifier-core` HC4-revise, префильтр M1–M7 в $\mathbb{Q}$, `CP-SAT`/`SCIP 10.0 Exact`, `No Silent Imputation`), `Mondrian Cluster-LTT` (строгое `c > λ`) + `e-CUSUM` и 2-проходный сбор глобальных сносок/модификаторов (`adapters/ocr/pipeline/document.py`).
+- **Уровень 3:** передача **только** спорного хвоста в режиме **`Blind-First`** в виде `EvidenceBundle` (PNG 300–400 DPI с маскированием посторонних чисел `#E5E7EB`, нецифровым SoM, **без** `ocr_candidates`, `neighbors` и `conflict_card`). Критик/агент всегда проверяет пиксели, не получая подсказок OCR.
 - **Уровень 4 (*Gradual Offloading*):** проверенные исправления (с отдельным разрешением `training_permission`, вне когорт `regression`/`evaluation`/`unknown`) дообучают обе локальные нейросети, постепенно снижая долю эскалаций.
 
 ## Три схемы маршрутизации
 
 | Схема (`CascadeScheme`) | Ветка исполнения | Поведение при отсутствии GPU |
 |---|---|---|
-| `cpu-only` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → явный `gap` (`cpu_only_unresolved`) | Работает без GPU, 0 внешних вызовов |
-| `cpu-hybrid-agent` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → спорный хвост в AGY/Codex (при `agent_grant=True`) | Работает без GPU |
+| `cpu-only` | Уровень 0 → CPU OCR → `MultiTaskCellCriticV2` + `Decimal`/HC4 → явный `gap` (`cpu_only_unresolved`) | Работает без GPU, 0 внешних вызовов |
+| `cpu-hybrid-agent` | Уровень 0 → CPU OCR → `MultiTaskCellCriticV2` + `Decimal`/HC4 → спорный хвост в AGY/Codex (при `agent_grant=True`) | Работает без GPU |
 | `gpu-hybrid` | Уровень 0 → CPU OCR → Critic v2 + `Decimal` → `vlm_gpu` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) → остаток в AGY/Codex | Возвращает `gpu_unavailable` и штатно продолжает по ветке агента (или явного `gap`) |
 
 ## Реестр движков (`EngineRegistry`)
@@ -45,11 +45,10 @@ flowchart TD
 
 Каждая спорная ячейка получает детерминированный `ConflictCard` (`card_id`, `address`, `kind`, `candidates`, `confidence`, `signals`, `recommended_action`). Для визуальной эскалации формируется `EvidenceBundle` (`adapters/ocr/cascade/evidence.py`):
 
-- `png_bytes` + `png_sha` — вырезка 300–400 DPI с отступом (≤ 2 МиБ);
+- `png_bytes` + `png_sha` — вырезка 300–400 DPI с отступом (≤ 2 МиБ) и маскированием соседних чисел `#E5E7EB`;
 - `address` и `pdf_mpt` — точная геометрия на странице;
-- `header`, `footnotes`, `neighbors` — контекст таблицы и глобальные модификаторы;
-- `candidates` — конфликтующие чтения OCR;
-- `to_provider_packet(target_id)` — готовый `Packet` для `adapters/providers/`.
+- `slot_map` / нецифровой SoM — адресация ячеек без передачи `ocr_candidates`, `neighbors` и `conflict_card` (`FORBIDDEN_KEYS` вызывают `AnchorLeakError`);
+- `to_provider_packet(target_id)` — готовый `Blind-First` `Packet` для `adapters/providers/`.
 
 ## Фактические результаты сводного прогона (`18.8`)
 

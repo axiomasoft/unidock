@@ -12,14 +12,15 @@
 
 | Каталог | Назначение |
 |---|---|
-| `crates/`, `bins/` | Rust workspace: библиотеки ядра и два бинарника (`unidock`, изолированный `reader-worker`) |
-| `migrations/` | Миграции PostgreSQL 19 (`pg19/001..010`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
-| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) и опись `SHA256SUMS` |
-| `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), контракт плагинов D12 (`extensions/`), OCR (`ocr/`), пакетное чтение (`batch/`), провайдеры (`providers/`) |
-| `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`) со своими схемами, моделями и сидами вне ядра |
-| `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](engines/README.md) (`tesseract/`, `ocr/`, `learning/`) |
-| `deploy/`, `ops/` | Docker Compose, Dockerfile, профили, `demo-paths.json`, сборка, демонстрация, пакетное чтение, резервирование и `scratch.py` |
-| `tools/` | Чистые Python-инструменты оценки, изолированного обучения и безопасности (`eval/`, `learning/`, `security/`) |
+| `crates/`, `bins/` | Rust workspace: 9 крейтов ядра (вкл. `doc-geom`, `verifier-core`) и 3 бинарника (`unidock`, изолированные `reader-worker` и `pdf-render-worker`) |
+| `migrations/` | Неизменяемые миграции PostgreSQL 19 (`pg19/001..014`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
+| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`) и опись `SHA256SUMS` (37 схем, 19 базовых) |
+| `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), контракт плагинов D12 v2 (`extensions/`), OCR (`ocr/{engines,geometry,layout,cascade,pipeline,verifier}/`), пакетное чтение (`batch/`), провайдеры (`providers/`) |
+| `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`, `procurement_reconcile/`) со своими схемами, моделями, сидами и `ruff.toml` (`TID251`) вне ядра |
+| `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](engines/README.md) (`tesseract/`, `ocr/`, `geometry/`, `tsr/`, `stitching/`, `paddle-ocr/`, `learning/`, `math-solver/`, `vlm-gpu/`, legacy `deepseek-ocr/`) |
+| `specs/` | Формальные спецификации Quint (`core_safety.qnt`, `core_safety.cfg`, `fault_profiles.json`, `itf/`) |
+| `deploy/`, `ops/` | Docker Compose, Dockerfile, профили, `demo-paths.json`, сборка, демонстрация, пакетное чтение, резервирование, `supervisor/` и `scratch.py` |
+| `tools/` | Чистые Python-инструменты оценки, генерации хаоса, изолированного обучения и безопасности (`chaos_gen/`, `eval/`, `learning/`, `security/`, `audit_stitching_deps.py`, `progress.py`) |
 | `docs/` | Актуальная документация пакета (VitePress, 5 тематических разделов) |
 | `backlog/` | Открытые задачи развития и приёмки ([backlog/README.md](backlog/README.md)) |
 | `benchmarks/` | Обвязка локального корпуса, регрессия, SQL замеров (`sql/`) и [контрольный baseline](benchmarks/baseline/README.md) |

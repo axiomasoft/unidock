@@ -16,7 +16,7 @@ sequenceDiagram
 
     H->>C: host.ingest (Wire v1: 1, 2*, 3)
     C->>W: probe (без доступа к PG)
-    C->>DB: receive_bound (gate FOR UPDATE)
+    C->>DB: receive_bound (advisory locks 011: ns=1->2->3->99)
     DB-->>C: receipt (accepted, doc, rev)
     C-->>H: host.response (квитанция приёма)
 
@@ -35,7 +35,7 @@ sequenceDiagram
 - Обмен идёт по Unix-сокету `/ipc/library.sock` кадрами Wire v1 (`1` JSON, `2` чанк ≤ 65 536 Б, `3` EOF с длиной и SHA-256, `4` ответ, `5` отмена).
 - Входящие байты сначала пишутся во временный файл на томе оригиналов со сверкой длины, SHA-256 и обратного чтения (`G0`).
 - Изолированный `probe` классифицирует формат; архивы верхнего уровня отклоняются с `requires_expansion` (внешние архивы раскрывает хост).
-- `receive_bound` (`004_hst.sql`, `SECURITY DEFINER`) под `gate FOR UPDATE` сохраняет `lib_blob` (или `lib_tenant_blob`), `lib_replica`, `lib_document`, `lib_revision`, `lib_acquisition` и событие `revision.added`.
+- `receive_bound` (`004_hst.sql`, `SECURITY DEFINER`) под 3-уровневой иерархией `pg_advisory_xact_lock*` (`011_gate_advisory_pitr_rls.sql`, без синглтона `lib_gate FOR UPDATE`) и `ns=99` outbox lock сохраняет `lib_blob` (или `lib_tenant_blob`), `lib_replica`, `lib_document`, `lib_revision`, `lib_acquisition` и событие `revision.added`.
 - Повтор по `(source, delivery_key)` сверяет `request_sha`; при потере ответа хост сначала вызывает `host.status` и повторяет отправку байтов только при `{state: "absent"}`.
 
 ## 3. Очередь, изоляция воркеров и запечатывание слепка
@@ -44,8 +44,8 @@ sequenceDiagram
 - `start` (`crates/pg/src/storage/blocks.rs`) создаёт `lib_snapshot` (`state = 'building'`, уникальный `build_key`).
 - `plan` регистрирует `lib_part` (по описи `Inventory`) и задания `wrk_job` (`stage = 'read'`; при необходимости PDF/OCR `add_ocr` добавляет `stage = 'ocr'` с зависимостью от `read`).
 - `claim` берёт задание через `FOR UPDATE ... SKIP LOCKED`, увеличивает `fence`, выставляет `expires` и проверяет `path_ok(s.rev)`.
-- `reader-worker` запускается под фильтром `seccomp` (без `sqlx`, `tokio`, `reqwest`, сети и ФС) и под `CgroupGuard` (`crates/process/src/cgroup.rs`, `cgroup v2` с `cgroup.kill` и fallback на `killpg`).
-- Каждый блок записывается через `put_with_codec` (`json1` или `zstd1`): атомарно вставляются `lib_block`, `lib_anchor` и событие `block.stored`, затем выполняется контрольное обратное чтение и декодирование.
+- `reader-worker` и `pdf-render-worker` запускаются под фильтром `seccomp` (`SECCOMP_RET_KILL_PROCESS`), Landlock и запечатанным `memfd_create` (без `sqlx`, `tokio`, `reqwest`, сети и ФС) и под `CgroupGuard` (`crates/process/src/cgroup.rs`, `cgroup v2` с `cgroup.kill` и строгим режимом `FS_CGROUP_STRICT`).
+- Каждый блок записывается через `put_with_codec` (`json1` до `2000 B` или `zstd1`, а новые растры — в `lib_blob` + `lib_ir_raster_ref` согласно миграции `012`): атомарно вставляются `lib_block`, `lib_anchor` и событие `block.stored`, затем выполняется контрольное обратное чтение и декодирование.
 - `finish_part` фиксирует `stage_result`, `stage_proof` и `state` (`stored` / `empty` / `gap`).
 - `seal` проверяет совпадение дерева хэшей всех частей с `End.proof` и переводит слепок в `sealed`. При `inventory = 'complete'` и отсутствии текущего указателя `promote` обновляет `lib_head` и пишет `head.promoted`.
 
