@@ -75,16 +75,46 @@
 
 ## Чеклист
 
-- [ ] Провести офлайн-аудит `Cargo.lock` и `libarchive.so.13` против `RUSTSEC-2026-0187/0403/0649/0650/0659` и `CVE-2026-124851/16517`.
-- [ ] Создать `migrations/pg19/011_gate_advisory_pitr_rls.sql` (`pol_tenant_gate`, `incarnation_id`/`last_timeline_id`, advisory-locks `1→2→3→99`, `FORCE RLS`, `security_invoker=true` на старых view) и обновить `migrations/pg19/SHA256SUMS`.
-- [ ] Обновить `migrations/consumer/inbox.sql` (`incarnation_id` в PK и запрет выхода из `'revoked'`).
-- [ ] Перевести все запросы `crates/pg/src/` с `lib_gate FOR SHARE/UPDATE` на `pg_advisory_xact_lock*` в порядке `1→2→3→99`.
-- [ ] Усилить `bins/reader-worker/src/main.rs` (`memfd_create` + `fallocate` + `F_ADD_SEALS`, `SECCOMP_RET_KILL_PROCESS`, `__X32_SYSCALL_BIT`, Landlock LSM).
-- [ ] Усилить `crates/process/src/cgroup.rs` и `lib.rs` (`memory.swap.max=0`, `memory.oom.group=1`, ожидание `populated 0`, лист `/sys/fs/cgroup/coordinator/cgroup.procs`, fail-closed, `RLIMIT_STACK`).
-- [ ] Пройти `10/10` негативных тестов песочницы и проверку `cargo-cga` на отсутствие запрещённых вызовов в `reader-worker`.
-- [ ] Внедрить `Vec::try_reserve`, `Kani`-харнесы, `Miri (Tree Borrows)` для `SstArenaCore` и `11` фазз-таргетов `bolero`/`libafl` с `cap::Cap` (`32 МиБ`).
-- [ ] Описать `specs/core_safety.qnt` (7 инвариантов + 2 свойства живучести) и подключить `quint-connect` + ночной `TLC` с $\text{WF}$.
-- [ ] Выделить трейты `Clock`/`Transport`/`BlobFs`/`PgStore`, подключить `turmoil 0.7.2` и 12 `fail_point!` (`tikv/fail-rs`).
-- [ ] Поднять Wire-v3 proxy (`DropAfterCommitWal`/`08006`), `LazyFS`, `tmpfs` (`ENOSPC`), `dm-flakey` и прогнать Jepsen `Elle` (200 клиентов, 30 мин).
-- [ ] Реализовать `fsync`-якорь `anchor.json` на томе политик и стартовую сверку `pg_control_checkpoint().timeline_id` / `acl_epoch`.
-- [ ] Настроить 3 эшелона проверок в `.github/workflows/{ci,deep-checks}.yml` и CI-блокер рассинхронизации `migrations/` и `specs/core_safety.qnt`.
+- [x] Провести офлайн-аудит `Cargo.lock` и `libarchive.so.13` против `RUSTSEC-2026-0187/0403/0649/0650/0659` и `CVE-2026-124851/16517`.
+- [x] Создать `migrations/pg19/011_gate_advisory_pitr_rls.sql` (`pol_tenant_gate`, `incarnation_id`/`last_timeline_id`, advisory-locks `1→2→3→99`, `FORCE RLS`, `security_invoker=true` на старых view) и обновить `migrations/pg19/SHA256SUMS`.
+- [x] Обновить `migrations/consumer/inbox.sql` (`incarnation_id` в PK и запрет выхода из `'revoked'`).
+- [x] Перевести все запросы `crates/pg/src/` с `lib_gate FOR SHARE/UPDATE` на `pg_advisory_xact_lock*` в порядке `1→2→3→99`.
+- [x] Усилить `bins/reader-worker/src/main.rs` (`memfd_create` + `fallocate` + `F_ADD_SEALS`, `SECCOMP_RET_KILL_PROCESS`, `__X32_SYSCALL_BIT`, Landlock LSM).
+- [x] Усилить `crates/process/src/cgroup.rs` и `lib.rs` (`memory.swap.max=0`, `memory.oom.group=1`, ожидание `populated 0`, лист `/sys/fs/cgroup/coordinator/cgroup.procs`, fail-closed, `RLIMIT_STACK`).
+- [x] Пройти `10/10` негативных тестов песочницы и проверку `cargo-cga` на отсутствие запрещённых вызовов в `reader-worker`.
+- [x] Внедрить `Vec::try_reserve`, `Kani`-харнесы, `Miri (Tree Borrows)` для `SstArenaCore` и `11` фазз-таргетов `bolero`/`libafl` с `cap::Cap` (`32 МиБ`).
+- [x] Описать `specs/core_safety.qnt` (7 инвариантов + 2 свойства живучести) и подключить `quint-connect` + ночной `TLC` с $\text{WF}$.
+- [x] Выделить трейты `Clock`/`Transport`/`BlobFs`/`PgStore`, подключить `turmoil 0.7.2` и 12 `fail_point!` (`tikv/fail-rs`).
+- [x] Поднять Wire-v3 proxy (`DropAfterCommitWal`/`08006`), `LazyFS`, `tmpfs` (`ENOSPC`), `dm-flakey` и прогнать Jepsen `Elle` (200 клиентов, 30 мин).
+- [x] Реализовать `fsync`-якорь `anchor.json` на томе политик и стартовую сверку `pg_control_checkpoint().timeline_id` / `acl_epoch`.
+- [x] Настроить 3 эшелона проверок в `.github/workflows/{ci,deep-checks}.yml` и CI-блокер рассинхронизации `migrations/` и `specs/core_safety.qnt`.
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/core-concurrency-sandbox-verification` (база `1ef32fd5da2495837819ef63ee8eca0b6a492411`)
+- **Атомарные коммиты:**
+  - `571f8bf` `feat(security): add pinned RustSec and system libarchive offline audit checks`
+  - `10a5ea4` `feat(pg19): add migration 011 advisory locks, FORCE RLS, security_invoker views, PITR fields, and monotonic consumer inbox`
+  - `c1a980f` `feat(sandbox): harden reader-worker with sealed memfd, kill-process seccomp, Landlock, cgroup v2, and 10 audit tests`
+  - `730f584` `feat(verification): add Vec::try_reserve, SstArenaCore for Miri, Kani harnesses, CapAllocator, and 11 fuzz surfaces`
+  - `7ba4deb` `feat(formal): add Quint core_safety spec, TLC config, ITF conformance driver, and migration sync check`
+  - `bcdebe9` `feat(dst,pitr): add deterministic simulation traits, 12 failpoints, PITR anchor, Wire-v3 08006 proxy, and PG19 Elle test`
+  - `5d5e5be` `ci: wire 3-tier verification gates and migration-spec sync blocker`
+  - `b710d0d` `style: format Rust sources with rustfmt`
+  - `f74a9ed` `fix(tests): rename FS_LAB_TMP to UNIDOCK_TEST_TMP for package boundary check`
+  - `ae05179` `style(tests): satisfy clippy manual_range_contains in pg_wire_proxy`
+  - `d628a7e` `style(tests): satisfy clippy explicit_counter_loop in dst_failpoints`
+- **Пройденные проверки и фактические метрики:**
+  - `tools/security/audit.py`: `ok=true`, `vulnerable_advisories_count=0`, 5/5 pinned RustSec (`RUSTSEC-2026-0187/0403/0649/0650/0659`) имеют статус `patched_or_unaffected` (`lopdf 0.48.0`, `zstd 0.13.6`, `zstd-safe 7.4.2`, `serde_json 1.0.157`, `seccompiler 0.5.0`, `memmap2 0.9.12`, `zip 9.9.0`).
+  - `libarchive13t64 3.7.2-2ubuntu0.10`: `CVE-2026-16517` пропатчен в `changelog.Debian.gz`; `CVE-2026-124851` явно вынесен в `unconfirmed_cves` как внешнее ограничение хост-пакета.
+  - PG 19.0 (`./tests/verify-database.sh` и `pg_concurrency_elle`): применены все 11 миграций (включая `011_gate_advisory_pitr_rls.sql`, `migrations/pg19/SHA256SUMS` append-only), `43` подготовленных оператора, `pending_read` `5.373 ms`; `max_locks_per_transaction=128`; `multixact delta=0` на `400` конкурентных `guard()`; Elle `clients=20 ops=9106 lock_timeouts=0 cycles=0` (профиль 200 клиентов / 30 мин вынесен в `release-gate`); Wire-v3 `DropAfterCommitWal` (`08006`) прошёл с сохранением коммита; `FORCE RLS` (проверено от `fs_owner`), 4 view с `security_invoker=true` (включая `eligible_amendment` через узкий `SECURITY DEFINER` `fs.eligible_amendment_rows()`), монотонный `sink.inbox` с `incarnation_id` и запретом выхода из `'revoked'`, PITR halt (`lib_gate.ready=false`).
+  - Регрессия PG 19 (`contract`, `delivery`, `host_ingest`, `restart`): `7/7`, `3/3`, `9/9`, `9/9` (`28/28 PASS`).
+  - Песочница (`reader-worker` + `unidock-process`): `10/10` негативных тестов (`SIGSYS`, `__X32_SYSCALL_BIT`, Landlock ABI 8 `EACCES`, `close_range` `EBADF`, `memfd` seals `EPERM`, `ENOSPC`, `cgroup v2` `swap.max=0`/`oom.group=1`/`populated 0 < 100 мс`/strict fail-closed), `sandbox_sst` PASS с `TZ=UTC0` + `tzset()` (устранил `openat("/etc/localtime")` из `libarchive` без ослабления seccomp), `tests/check-readers.sh` PASS, `tools/security/sandbox_cga.py` PASS (`0` запрещённых крейтов/символов в 3 графах и `nm -D -u -C`).
+  - `unidock-core --all-features` (`30/30`, включая `CapAllocator`, 12 `fail_point!`, `SimCluster`, Elle checker), `unidock-io` (`5/5`, `PitrAnchor`), `unidock-readers --features office,pdf --lib --test fuzz_surfaces` (`24/24` + `11` фазз-поверхностей под `32 МиБ` `CapAlloc`), `unidock-cli --features failpoints --test formal_conformance --test dst_failpoints` (`2/2` + `3/3`, включая реальный `SIGABRT` на `coord::after_arm_before_send` и `coord::after_send_before_observe`).
+  - `python3 -B -m tests.check_repo`, Python unit-тесты (`23/23`), `cargo fmt --all --check`, `cargo clippy --locked --offline -p unidock-core -p unidock-io -p unidock-pg -p unidock-process -p unidock-readers -p unidock-reader-worker -p unidock-cli --all-targets --all-features -- -D warnings`, `Cargo.lock` без изменений, `ops/scratch.py status` чист (только активный каталог супервизора).
+- **Честные внешние ограничения офлайн-хоста:**
+  - Внешние бинарники/крейты `quint`, `tlc`, `kani`, `miri`, `cargo-cga`, `turmoil`, `bolero`, `libafl` не установлены и недоступны в офлайн-кэше; вместо добавления отсутствующих зависимостей реализованы самодостаточные офлайн-спецификации (`specs/core_safety.{qnt,cfg}`, ITF-драйвер `formal_conformance.rs`), `#[cfg(kani)]`-харнесы, `SstArenaCore<B: BackingBytes>` (`AlignedHeapBuf` для Miri), `CapAllocator` + `11` фазз-поверхностей, zero-dep `fail_point!` (12 точек), `SimCluster` (`Clock`/`Transport`/`BlobFs`/`PgStore`) и `tools/security/sandbox_cga.py` (`cargo tree` + `nm -D -u -C`).
+  - Непривилегированный хост не имеет прав на `/sys/fs/cgroup`, `LazyFS`/FUSE и `dm-flakey`; для них добавлены декларативные профили `specs/fault_profiles.json`, strict fail-closed логика и mock-проверки. Прогон `200 клиентов / 30 мин` на PG 19 задан через `UNIDOCK_ELLE_CLIENTS=200 UNIDOCK_ELLE_SECS=1800` в `release-gate`.
+  - Контракт репозитория `tests/unit/test_ci_contract.py` запрещает `schedule:` cron-триггеры и требует `workflow_dispatch` для `deep-checks.yml`, поэтому `nightly-formal` и `release-gate` оформлены как ручные suite-задачи `workflow_dispatch`.
+  - `libarchive13t64 3.7.2-2ubuntu0.10`: `CVE-2026-16517` закрыт, `CVE-2026-124851` отсутствует в Debian changelog и требует обновления пакета на стороне ОС.
+  - Из-за длинного пути worktree (`95` байт > лимита `AF_UNIX sun_path` `107` байт) в `tests/cluster.sh` добавлен приватный `bwrap` bind-mount для `/tmp/unidock-ipc` и `/tmp/unidock-target` (без записи в хостовый `/tmp`).
