@@ -133,7 +133,7 @@ fn proxy_conn(
     while upstream.read_exact(&mut hdr).is_ok() {
         let tag = hdr[0];
         let len = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-        if len < 4 || len > 16 << 20 {
+        if !(4..=(16 << 20)).contains(&len) {
             break;
         }
         let mut body = vec![0u8; len - 4];
