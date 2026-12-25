@@ -5,8 +5,8 @@ from pathlib import Path
 import time
 import unittest
 
-from adapters.providers.direct import Settings
-from adapters.providers.hybrid import classify
+from adapters.providers.transports.direct import Settings
+from adapters.providers.transports.hybrid import classify
 from adapters.wire import sha
 from ops.scratch import Scratch
 from tests.integration.providers import marker

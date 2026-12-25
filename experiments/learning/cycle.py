@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from adapters.wire import encode, require, sha
-from adapters.ocr.tess_profile import select, verify
+from adapters.ocr.engines.tess_profile import select, verify
 from ops.scratch import Scratch
 from tests.migration.recovery import Witness
 from tools.learning.registry import Registry

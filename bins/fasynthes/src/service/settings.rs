@@ -12,6 +12,7 @@ pub(super) struct Settings {
     pub reader_attempts: u8,
     pub queue_poll_ms: u64,
     pub error_backoff_ms: u64,
+    pub block_codec: pg::blocks::BlockCodec,
 }
 
 impl Default for Settings {
@@ -23,6 +24,7 @@ impl Default for Settings {
             reader_attempts: 3,
             queue_poll_ms: 1000,
             error_backoff_ms: 250,
+            block_codec: pg::blocks::BlockCodec::Json1,
         }
     }
 }

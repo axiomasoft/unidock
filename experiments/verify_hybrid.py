@@ -8,11 +8,11 @@ import time
 
 from ops.scratch import Scratch
 from benchmarks.corpus import RUNS, check, private
-from benchmarks.corpus_run import PROJECT, app, output
+from benchmarks.corpus.run import PROJECT, app, output
 from tests.authority import barrier
 from ops.volumes import compose, fresh, images, restore, save
 
-from adapters.providers.hybrid import decisions
+from adapters.providers.transports.hybrid import decisions
 from adapters.wire import encode, sha
 from experiments.hybrid.books import CASES, book
 from experiments.hybrid.trial import Approval, Denied, trial

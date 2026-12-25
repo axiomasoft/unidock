@@ -6,12 +6,12 @@ from pathlib import Path
 import resource
 import time
 
-from adapters.providers.direct import Settings
+from adapters.providers.transports.direct import Settings
 from adapters.wire import require, sha
 from experiments.learning.benchmark import execute_batch
 from experiments.learning.cycle import render
 from experiments.learning.synthetic import png
-from adapters.ocr.tess_profile import ROOT, WORK, select, verify
+from adapters.ocr.engines.tess_profile import ROOT, WORK, select, verify
 from experiments.verify_direct import cpu_us, guard
 from ops.scratch import Scratch
 

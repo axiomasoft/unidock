@@ -1,0 +1,359 @@
+"""5-level hybrid verification cascade router (cpu-only / cpu-hybrid-agent / gpu-hybrid)."""
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+
+from adapters.ocr.cascade.confidence import ConformalCalibrator, region_confidence
+from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
+from adapters.ocr.engines.registry import EngineRegistry, EngineRequest, EngineTier
+
+
+class CascadeScheme(str, Enum):
+    CPU_ONLY = "cpu-only"
+    CPU_HYBRID_AGENT = "cpu-hybrid-agent"
+    GPU_HYBRID = "gpu-hybrid"
+
+
+@dataclass(frozen=True)
+class CascadePolicy:
+    scheme: CascadeScheme = CascadeScheme.CPU_ONLY
+    threshold: float = 0.85
+    calibrator: ConformalCalibrator | None = None
+    max_escalations_per_page: int = 16
+    gpu_available: bool = False
+    agent_grant: bool = False
+    preferred_gpu_engine: str = "deepseek_ocr_2"
+    preferred_agent: str = "agy"
+    evidence_dpi: int = 300
+
+    def effective_threshold(self) -> float:
+        return self.calibrator.threshold if self.calibrator is not None else self.threshold
+
+
+@dataclass(frozen=True)
+class CascadeDecision:
+    target_id: str
+    action: str  # "accept_local" | "escalate_gpu" | "escalate_agent" | "gap"
+    reason: str
+    confidence: float
+    engine_used: str | None = None
+    bundle: EvidenceBundle | None = None
+    gaps: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(
+            target_id=self.target_id,
+            action=self.action,
+            reason=self.reason,
+            confidence=round(self.confidence, 4),
+            engine_used=self.engine_used,
+            bundle=self.bundle.to_metadata_dict() if self.bundle is not None else None,
+            gaps=list(self.gaps),
+        )
+
+
+@dataclass(frozen=True)
+class CascadeReport:
+    scheme: str
+    page_status: str
+    threshold: float
+    summary: dict[str, Any]
+    decisions: tuple[CascadeDecision, ...]
+    gaps: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(
+            scheme=self.scheme,
+            page_status=self.page_status,
+            threshold=round(self.threshold, 4),
+            summary=self.summary,
+            decisions=[d.to_dict() for d in self.decisions],
+            gaps=list(self.gaps),
+        )
+
+
+def _cell_records(records):
+    idx = 0
+    for row_no, rec in enumerate(records, 1):
+        if rec.get("kind") == "cell":
+            yield idx, row_no, rec
+            idx += 1
+
+
+def _build_bundle(
+    *,
+    cell: dict,
+    card: dict,
+    page_image,
+    policy: CascadePolicy,
+    header: str,
+    footnotes: tuple[str, ...],
+    address_base: dict | None,
+) -> EvidenceBundle | None:
+    if page_image is None or not cell.get("box"):
+        return None
+    try:
+        png, size, _ = crop_evidence_png(page_image, tuple(cell["box"]), dpi=policy.evidence_dpi)
+    except Exception:
+        return None
+    addr = dict(address_base or {})
+    addr.update(rows=cell.get("rows"), columns=cell.get("columns"))
+    candidates = tuple(card.get("candidates") or ())
+    return EvidenceBundle.create(
+        address=addr,
+        png_bytes=png,
+        image_size=size,
+        dpi=policy.evidence_dpi,
+        pdf_mpt=cell.get("pdf_mpt"),
+        header=header,
+        footnotes=footnotes,
+        candidates=candidates,
+        conflict_card=card,
+    )
+
+
+class CascadeRouter:
+    """Routes OCR regions and disputed cells across local CPU, GPU VLM and agent tiers."""
+
+    def _collect_critic_scores(
+        self,
+        records,
+        *,
+        page_image,
+        policy: CascadePolicy,
+        registry: EngineRegistry | None,
+        address_base: dict | None,
+    ) -> dict[int, float]:
+        if registry is None or page_image is None:
+            return {}
+        critics = registry.available(EngineTier.LOCAL_CRITIC, gpu_available=policy.gpu_available)
+        if not critics:
+            return {}
+        critic = registry.get(critics[0].engine_id)
+        if critic is None:
+            return {}
+        scores: dict[int, float] = {}
+        for idx, _, cell in _cell_records(records):
+            box = tuple(cell["box"]) if cell.get("box") else None
+            req = EngineRequest(
+                source_sha=str((address_base or {}).get("source_sha", "")),
+                page=int((address_base or {}).get("page", 1)),
+                crop_box=box,
+                dpi=policy.evidence_dpi,
+                matrix=None,
+                image=page_image.crop(box) if box else page_image,
+                address=dict(address_base or {}, rows=cell.get("rows"), columns=cell.get("columns")),
+                metadata={"readings": cell.get("readings") or {}},
+            )
+            res = critic.run(req)
+            if res.status == "OK":
+                scores[idx] = res.confidence
+        return scores
+
+    def route_page(
+        self,
+        records,
+        *,
+        page_image=None,
+        policy: CascadePolicy,
+        registry: EngineRegistry | None = None,
+        document_footnotes: tuple[str, ...] = (),
+        table_headers: dict[int, str] | None = None,
+        address_base: dict | None = None,
+        critic_scores: dict[int, float] | None = None,
+    ) -> CascadeReport:
+        threshold = policy.effective_threshold()
+        resolved_critic = critic_scores
+        if resolved_critic is None:
+            resolved_critic = self._collect_critic_scores(
+                records,
+                page_image=page_image,
+                policy=policy,
+                registry=registry,
+                address_base=address_base,
+            ) or None
+        summary = region_confidence(records, critic_scores=resolved_critic, threshold=threshold)
+        page_status = summary["status"]
+        page_gaps: list[str] = []
+
+        # Level 0: handle terminal non-OCR page states explicitly without silent skipping.
+        if page_status in ("EMPTY_RENDER", "RENDER_FAILED", "OCR_EMPTY"):
+            reason = page_status.lower()
+            decision = CascadeDecision("page", "gap", reason, 0.0, gaps=(reason,))
+            return CascadeReport(policy.scheme.value, page_status, threshold, summary, (decision,), (reason,))
+        if page_status == "NATIVE_ONLY":
+            decision = CascadeDecision("page", "accept_local", "native_text_only", 1.0)
+            return CascadeReport(policy.scheme.value, page_status, threshold, summary, (decision,))
+
+        cells_by_row = {row_no: (idx, cell) for idx, row_no, cell in _cell_records(records)}
+        cards_by_row = {
+            card["address"]["row"]: card
+            for card in summary["conflict_cards"]
+            if card.get("address") and "row" in card["address"]
+        }
+
+        decisions: list[CascadeDecision] = []
+        escalated = 0
+        for row_no, (idx, cell) in sorted(cells_by_row.items()):
+            target_id = f"cell-{idx}"
+            card = cards_by_row.get(row_no)
+            if card is None:
+                conf = float(cell.get("confidence", summary.get("mean_cell_confidence") or threshold))
+                decisions.append(CascadeDecision(target_id, "accept_local", "high_confidence", conf))
+                continue
+
+            if escalated >= policy.max_escalations_per_page:
+                decisions.append(
+                    CascadeDecision(
+                        target_id,
+                        "gap",
+                        "escalation_budget",
+                        float(card["confidence"]),
+                        gaps=("escalation_budget",),
+                    )
+                )
+                continue
+
+            header = (table_headers or {}).get(idx, "")
+            bundle = _build_bundle(
+                cell=cell,
+                card=card,
+                page_image=page_image,
+                policy=policy,
+                header=header,
+                footnotes=document_footnotes,
+                address_base=address_base,
+            )
+
+            if policy.scheme == CascadeScheme.CPU_ONLY:
+                decisions.append(
+                    CascadeDecision(
+                        target_id,
+                        "gap",
+                        "cpu_only_unresolved",
+                        float(card["confidence"]),
+                        bundle=bundle,
+                        gaps=("cpu_only_unresolved",),
+                    )
+                )
+                escalated += 1
+                continue
+
+            if policy.scheme == CascadeScheme.GPU_HYBRID:
+                gpu_engine = registry.get(policy.preferred_gpu_engine) if registry is not None else None
+                gpu_gap: str | None = None
+                if gpu_engine is None:
+                    gpu_gap = "gpu_unavailable"
+                elif not policy.gpu_available:
+                    gpu_gap = "gpu_unavailable"
+                else:
+                    req = EngineRequest(
+                        source_sha=str((address_base or {}).get("source_sha", "")),
+                        page=int((address_base or {}).get("page", 1)),
+                        crop_box=tuple(cell["box"]) if cell.get("box") else None,
+                        dpi=policy.evidence_dpi,
+                        matrix=None,
+                        image=page_image,
+                        address=bundle.address if bundle else address_base,
+                    )
+                    res = gpu_engine.run(req)
+                    if res.status == "OK":
+                        decisions.append(
+                            CascadeDecision(
+                                target_id,
+                                "escalate_gpu",
+                                "gpu_vlm_checked",
+                                float(card["confidence"]),
+                                engine_used=gpu_engine.spec.engine_id,
+                                bundle=bundle,
+                            )
+                        )
+                        escalated += 1
+                        continue
+                    gpu_gap = "gpu_unavailable" if res.status == "GPU_UNAVAILABLE" else res.status.lower()
+
+                if gpu_gap and gpu_gap not in page_gaps:
+                    page_gaps.append(gpu_gap)
+                if policy.agent_grant:
+                    decisions.append(
+                        CascadeDecision(
+                            target_id,
+                            "escalate_agent",
+                            f"{gpu_gap}_fallback_agent",
+                            float(card["confidence"]),
+                            engine_used=policy.preferred_agent,
+                            bundle=bundle,
+                            gaps=(gpu_gap,) if gpu_gap else (),
+                        )
+                    )
+                else:
+                    decisions.append(
+                        CascadeDecision(
+                            target_id,
+                            "gap",
+                            gpu_gap or "gpu_unavailable",
+                            float(card["confidence"]),
+                            bundle=bundle,
+                            gaps=(gpu_gap,) if gpu_gap else (),
+                        )
+                    )
+                escalated += 1
+                continue
+
+            # CPU_HYBRID_AGENT
+            if policy.agent_grant:
+                decisions.append(
+                    CascadeDecision(
+                        target_id,
+                        "escalate_agent",
+                        "disputed_tail_to_agent",
+                        float(card["confidence"]),
+                        engine_used=policy.preferred_agent,
+                        bundle=bundle,
+                    )
+                )
+            else:
+                decisions.append(
+                    CascadeDecision(
+                        target_id,
+                        "gap",
+                        "agent_denied",
+                        float(card["confidence"]),
+                        bundle=bundle,
+                        gaps=("agent_denied",),
+                    )
+                )
+            escalated += 1
+
+        if not cells_by_row:
+            if summary["page_confidence"] >= threshold and not summary["layer_conflicts"]:
+                decisions.append(CascadeDecision("page", "accept_local", "page_confident", summary["page_confidence"]))
+            elif policy.scheme != CascadeScheme.CPU_ONLY and policy.agent_grant:
+                decisions.append(
+                    CascadeDecision(
+                        "page",
+                        "escalate_agent",
+                        "page_low_confidence",
+                        summary["page_confidence"],
+                        engine_used=policy.preferred_agent,
+                    )
+                )
+            else:
+                decisions.append(
+                    CascadeDecision(
+                        "page",
+                        "gap",
+                        "page_low_confidence",
+                        summary["page_confidence"],
+                        gaps=("page_low_confidence",),
+                    )
+                )
+
+        return CascadeReport(
+            scheme=policy.scheme.value,
+            page_status=page_status,
+            threshold=threshold,
+            summary=summary,
+            decisions=tuple(decisions),
+            gaps=tuple(page_gaps),
+        )

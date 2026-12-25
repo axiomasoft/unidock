@@ -1,0 +1,33 @@
+# Overlay для deploy/compose.yaml: профиль gpu-hybrid с опциональным GPU-движком (DeepSeek-OCR-2).
+# При отсутствии GPU возвращается gpu_unavailable и каскад штатно откатывается к разрешённой ветке.
+# Запуск:
+#   docker compose --env-file deploy/profiles/gpu-hybrid.env \
+#     -f deploy/compose.yaml -f deploy/profiles/gpu-hybrid.yaml up -d --wait
+services:
+  app:
+    network_mode: none
+    environment:
+      FS_CASCADE_SCHEME: ${FS_CASCADE_SCHEME:-gpu-hybrid}
+      FS_GPU_ENABLED: ${FS_GPU_ENABLED:-false}
+      FS_GPU_ENGINE: ${FS_GPU_ENGINE:-deepseek_ocr_2}
+      FS_AGENT_ROUTE: ${FS_AGENT_ROUTE:-agy}
+      FS_AGENT_GRANT: ${FS_AGENT_GRANT:-false}
+      FS_AGENT_TIMEOUT_S: ${FS_AGENT_TIMEOUT_S:-120}
+      FS_AGENT_MAX_CALLS_PER_RUN: ${FS_AGENT_MAX_CALLS_PER_RUN:-16}
+  gpu-ocr:
+    profiles: [gpu]
+    image: fasynthes/gpu-ocr:${FS_GPU_IMAGE_TAG:-current}
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      FS_GPU_ENGINE: ${FS_GPU_ENGINE:-deepseek_ocr_2}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

@@ -2,11 +2,15 @@ use super::*;
 use fasynthes_model::Error;
 use projection::{MAX_QUERY, Task};
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Literal,
     FullText,
+    Russian,
+    Trigram,
+    Numeric,
+    Hybrid,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -16,6 +20,16 @@ pub struct Lookup {
     pub mode: Mode,
     pub tag: Option<[String; 2]>,
     pub limit: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigram_threshold: Option<f64>,
+    #[serde(default)]
+    pub ranked: bool,
+    #[serde(default)]
+    pub include_chunks: bool,
 }
 
 // No caller-supplied generation number or checksum is accepted for publication.
@@ -115,16 +129,22 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                 }
                 budget -= (out.blocks - before).max(1);
                 out.end_part();
-                out.incomplete |= state == "gap";
+                out.set_incomplete(state == "gap");
                 index += 1;
             }
             if finished {
-                let incomplete = out.incomplete || partial;
-                let proof = digest(&json!([snap, manifest, out.count, incomplete, generation]));
+                let incomplete = out.incomplete() || partial;
+                let proof = digest(&json!([
+                    snap,
+                    manifest,
+                    out.count(),
+                    incomplete,
+                    generation
+                ]));
                 query("INSERT INTO index_member VALUES($1,$2,$3,$4,$5,$1)")
                     .bind(generation)
                     .bind(snap)
-                    .bind(out.count)
+                    .bind(out.count())
                     .bind(incomplete)
                     .bind(&proof)
                     .execute(&mut *tx)
@@ -201,31 +221,107 @@ impl Library<'_> {
                 .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context(Error::Stale)?;
         }
         let snaps: Vec<_> = scope.current.keys().collect();
-        let sql = match q.mode {
-            Mode::Literal => {
-                "position(convert_to($2,'UTF8') in substring(convert_to(body,'UTF8') FROM greatest(1,(mapping->>'prefix')::int-octet_length($2::text)+2)))>0"
-            }
-            Mode::FullText => {
-                "to_tsvector('simple',mapping->>'normalized') @@ phraseto_tsquery('simple',$2) AND
-             (NOT (to_tsvector('simple',mapping->>'before') @@ phraseto_tsquery('simple',$2))
-             OR to_tsvector('simple',mapping->>'after') @@ phraseto_tsquery('simple',$2))"
-            }
+        let (rows, use_rank) = if matches!(q.mode, Mode::Literal | Mode::FullText) && !q.ranked {
+            let sql = match q.mode {
+                Mode::Literal => {
+                    "position(convert_to($2,'UTF8') in substring(convert_to(body,'UTF8') FROM greatest(1,(mapping->>'prefix')::int-octet_length($2::text)+2)))>0"
+                }
+                Mode::FullText => {
+                    "to_tsvector('simple',mapping->>'normalized') @@ phraseto_tsquery('simple',$2) AND
+                 (NOT (to_tsvector('simple',mapping->>'before') @@ phraseto_tsquery('simple',$2))
+                 OR to_tsvector('simple',mapping->>'after') @@ phraseto_tsquery('simple',$2))"
+                }
+                _ => unreachable!(),
+            };
+            let statement = include_str!("../../sql/lookup.sql").replace("/*match*/", sql);
+            let rows = query(&statement)
+                .bind(scope.generation)
+                .bind(match q.mode {
+                    Mode::Literal => q.term.clone(),
+                    Mode::FullText => q.term.to_lowercase(),
+                    _ => unreachable!(),
+                })
+                .bind(&snaps)
+                .bind(&last.0)
+                .bind(&last.1)
+                .bind(last.2)
+                .bind(q.limit + 1)
+                .bind(&self.permit.denied_anchors)
+                .fetch_all(&mut *tx)
+                .await?;
+            (rows, false)
+        } else {
+            let trgm_thr = q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0);
+            let numeric_term = fasynthes_core::numbers::extract_numbers(&q.term)
+                .into_iter()
+                .next()
+                .map(|n| n.value);
+            let min_v = q.min_value.clone().or_else(|| {
+                if q.mode == Mode::Numeric {
+                    numeric_term.clone()
+                } else {
+                    None
+                }
+            });
+            let max_v = q.max_value.clone().or_else(|| {
+                if q.mode == Mode::Numeric {
+                    numeric_term.clone()
+                } else {
+                    None
+                }
+            });
+            let match_sql = match q.mode {
+                Mode::Literal => "position($2 in t.body) > 0",
+                Mode::FullText => {
+                    "to_tsvector('simple',t.mapping->>'normalized') @@ plainto_tsquery('simple',lower($2))"
+                }
+                Mode::Russian => {
+                    "to_tsvector('fs.ru_unaccent'::regconfig, t.body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)"
+                }
+                Mode::Trigram => "fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9",
+                Mode::Numeric => {
+                    "EXISTS(SELECT FROM observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND ($10::text IS NULL OR n.value >= $10::numeric) AND ($11::text IS NULL OR n.value <= $11::numeric))"
+                }
+                Mode::Hybrid => {
+                    "(to_tsvector('fs.ru_unaccent'::regconfig, t.body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9 OR ($12::text IS NOT NULL AND EXISTS(SELECT FROM observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value = $12::numeric)))"
+                }
+            };
+            let sql = format!(
+                "SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,
+                 (coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, t.body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8
+                  + coalesce(fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)),0)::float8 * 0.5
+                  + CASE WHEN $12::text IS NOT NULL AND EXISTS(
+                        SELECT FROM observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value=$12::numeric
+                    ) THEN 1.0 ELSE 0.0 END) AS rank
+                 FROM search_entry t JOIN anchor a USING(snap,ref)
+                 JOIN index_member m ON m.entry_gen=t.gen AND m.snap=t.snap
+                 WHERE m.gen=$1 AND t.snap=ANY($3::text[])
+                  AND (t.snap,t.ref,t.fragment)>($4::text COLLATE \"C\",$5::text COLLATE \"C\",$6)
+                  AND ({match_sql})
+                  AND readable(t.snap,t.ref)
+                  AND (cardinality($8::text[])=0 OR NOT EXISTS(
+                   SELECT FROM jsonb_array_elements(t.mapping->'ranges') v
+                   WHERE v->'address'->>'ref'=ANY($8::text[]) OR EXISTS(
+                    SELECT FROM unnest($8::text[]) denied WHERE starts_with(denied,(v->'address'->>'ref')||'-s'))))
+                 ORDER BY rank DESC, t.snap, t.ref, t.fragment LIMIT $7"
+            );
+            let rows = query(&sql)
+                .bind(scope.generation)
+                .bind(&q.term)
+                .bind(&snaps)
+                .bind(&last.0)
+                .bind(&last.1)
+                .bind(last.2)
+                .bind(q.limit + 1)
+                .bind(&self.permit.denied_anchors)
+                .bind(trgm_thr)
+                .bind(min_v)
+                .bind(max_v)
+                .bind(numeric_term)
+                .fetch_all(&mut *tx)
+                .await?;
+            (rows, true)
         };
-        let statement = include_str!("../../sql/lookup.sql").replace("/*match*/", sql);
-        let rows = query(&statement)
-            .bind(scope.generation)
-            .bind(match q.mode {
-                Mode::Literal => q.term.clone(),
-                Mode::FullText => q.term.to_lowercase(),
-            })
-            .bind(&snaps)
-            .bind(&last.0)
-            .bind(&last.1)
-            .bind(last.2)
-            .bind(q.limit + 1)
-            .bind(&self.permit.denied_anchors)
-            .fetch_all(&mut *tx)
-            .await?;
         let more = rows.len() > q.limit as usize;
         let mut hits = Vec::new();
         for r in rows.iter().take(q.limit as usize) {
@@ -233,8 +329,47 @@ impl Library<'_> {
             let mut item = scope.current[&last.0].clone();
             item["mapping"] = r.try_get(3)?;
             item["fragment"] = json!(r.try_get::<String, _>(4)?);
+            item["source"] = json!(&self.permit.source);
+            if use_rank {
+                item["rank"] = json!(r.try_get::<f64, _>(5)?);
+            }
             hits.push(item);
         }
+        let chunk_hits = if q.include_chunks {
+            let crows = query(
+                "SELECT snap::text,part::text,chunk_no,anchor_from::text,anchor_to::text,body,source::text,
+                 coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8 AS rank
+                 FROM part_search_chunk
+                 WHERE gen=$1 AND snap=ANY($3::text[])
+                   AND (to_tsvector('fs.ru_unaccent'::regconfig, body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)
+                        OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(body)) >= $4)
+                 ORDER BY rank DESC, snap, part, chunk_no LIMIT $5",
+            )
+            .bind(scope.generation)
+            .bind(&q.term)
+            .bind(&snaps)
+            .bind(q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0))
+            .bind(q.limit)
+            .fetch_all(&mut *tx)
+            .await?;
+            crows
+                .into_iter()
+                .map(|r| {
+                    Ok(json!({
+                        "snap": r.try_get::<String, _>(0)?,
+                        "part": r.try_get::<String, _>(1)?,
+                        "chunk_no": r.try_get::<i32, _>(2)?,
+                        "anchor_from": r.try_get::<String, _>(3)?,
+                        "anchor_to": r.try_get::<String, _>(4)?,
+                        "body": r.try_get::<String, _>(5)?,
+                        "source": r.try_get::<String, _>(6)?,
+                        "rank": r.try_get::<f64, _>(7)?,
+                    }))
+                })
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            Vec::new()
+        };
         let token: Option<String> = if more {
             query("DELETE FROM search_cursor WHERE expires<=clock_timestamp()")
                 .execute(&mut *tx)
@@ -255,8 +390,11 @@ impl Library<'_> {
         } else {
             None
         };
-        let answer = json!({"found":hits.len(),"hits":hits,"cursor":token,"generation":scope.generation,
+        let mut answer = json!({"found":hits.len(),"hits":hits,"cursor":token,"generation":scope.generation,
             "unknown_remainder":scope.unknown,"redacted":false,"more":more});
+        if q.include_chunks {
+            answer["chunks"] = Value::Array(chunk_hits);
+        }
         self.permit.check()?;
         tx.commit().await?;
         self.permit.check()?;

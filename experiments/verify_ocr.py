@@ -10,14 +10,14 @@ import time
 from tests.authority import barrier
 from ops.scratch import Scratch
 from benchmarks.corpus import RUNS, check, private
-from benchmarks.corpus_run import PROJECT, app, output
+from benchmarks.corpus.run import PROJECT, app, output
 from ops.volumes import compose, fresh, images, restore, save
 
 from adapters.wire import encode, sha
 from experiments.ocr.synthetic import REGIONS, fixture
 from experiments.ocr.trial import Trial
 from adapters.host import client as bridge
-from adapters.ocr.worker import STATS
+from adapters.ocr.engines.worker import STATS
 
 CLONE = PROJECT + "copy"
 USERS = {"local": bridge.LOCAL, "host": bridge.HOST}

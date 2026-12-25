@@ -5,8 +5,8 @@ SELECT n.inventory='complete' AND n.state='sealed' AND n.rev=o.rev
    SELECT FROM part b WHERE b.snap=n.snap AND (b.state='gap' OR
      b.blocks<>(SELECT count(*) FROM block l WHERE l.snap=b.snap AND l.part=b.part)))
  AND NOT EXISTS (
-   SELECT FROM block b WHERE b.snap=n.snap AND (b.raw_sha<>sha256(b.body)
-      OR b.raw_size<>octet_length(b.body) OR b.packed_sha<>b.raw_sha
+   SELECT FROM block b WHERE b.snap=n.snap AND (b.packed_sha<>sha256(b.body)
+      OR (b.codec<>'zstd1' AND (b.raw_size<>octet_length(b.body) OR b.packed_sha<>b.raw_sha))
       OR NOT EXISTS(SELECT FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))))
  AND NOT EXISTS (
    SELECT FROM input i JOIN amendment a USING(job)

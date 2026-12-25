@@ -21,6 +21,22 @@ required-features = ["lab"]
 name = "restart"
 required-features = ["lab"]
 
+[[test]]
+name = "zstd_blocks"
+required-features = ["lab"]
+
+[[test]]
+name = "search_ru_num"
+required-features = ["lab"]
+
+[[test]]
+name = "d12_extensions"
+required-features = ["lab"]
+
+[[test]]
+name = "db_throughput"
+required-features = ["lab"]
+
 [dependencies]
 libc.workspace = true
 fasynthes-model.workspace = true

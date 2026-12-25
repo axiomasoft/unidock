@@ -7,12 +7,12 @@ import time
 
 from PIL import Image, ImageFilter, ImageOps
 
-from adapters.ocr.geometry import bounds, corners, turn
-from benchmarks.pdf_scan import RUS, DECIMAL, agreement
+from adapters.ocr.layout.geometry import bounds, corners, turn
+from benchmarks.ocr.pdf_scan import RUS, DECIMAL, agreement
 from experiments.scan import Scratch, cpu, prepare, pt, chain, inverse, track_workers, worker
 
 
-from adapters.ocr.grid import cells, continuation, grid, skew, rules, projection, boundary  # noqa: F401
+from adapters.ocr.layout.grid import cells, continuation, grid, skew, rules, projection, boundary  # noqa: F401
 
 
 def analyze(image, page):

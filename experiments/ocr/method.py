@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from adapters.ocr.tess_profile import ROOT, TSV, TSV_SHA, WORK, select
+from adapters.ocr.engines.tess_profile import ROOT, TSV, TSV_SHA, WORK, select
 from adapters.wire import require, sha
 
 OCR = ROOT / "adapters/ocr"
@@ -80,7 +80,7 @@ def stage(spec):
 
 
 def target(page, cell, rect):
-    from adapters.ocr.geometry import corners, polygon
+    from adapters.ocr.layout.geometry import corners, polygon
 
     x, y, r, b = rect
     require(all(type(i) is int for i in rect) and 0 <= x < r <= page.width
@@ -95,8 +95,8 @@ def target(page, cell, rect):
 
 
 def recognize(page, region, spec, folder):
-    from adapters.ocr.geometry import bounds, corners, polygon
-    from adapters.ocr.worker import STATS, tesseract
+    from adapters.ocr.layout.geometry import bounds, corners, polygon
+    from adapters.ocr.engines.worker import STATS, tesseract
 
     rect = region["transform"]["crop"]
     x, y = rect[:2]

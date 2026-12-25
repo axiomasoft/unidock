@@ -21,7 +21,7 @@ pub async fn setup(
     } else {
         "office"
     };
-    let space = super::bootstrap::seed(
+    let space = crate::policy::bootstrap::seed(
         &mut tx,
         keep,
         &[

@@ -1,0 +1,104 @@
+"""Out-of-Git reference-snapshot/1 archive storage, SHA256SUMS, and D15 family split guards."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+import hashlib
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+
+_ROOT = Path(__file__).resolve().parents[2]
+_SCHEMA_PATH = _ROOT / "schemas/eval/reference-snapshot-v1.json"
+_VALIDATOR = jsonschema.Draft202012Validator(json.loads(_SCHEMA_PATH.read_bytes()))
+
+
+def snapshot_archive_root() -> Path | None:
+    raw = os.environ.get("FS_REFERENCE_SNAPSHOTS")
+    if raw is None:
+        return None
+    if not raw or not os.path.isabs(raw):
+        raise ValueError("FS_REFERENCE_SNAPSHOTS must be an absolute path")
+    path = Path(raw)
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError(f"invalid FS_REFERENCE_SNAPSHOTS directory: {path}")
+    return path
+
+
+def validate_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    obj = json.loads(json.dumps(dict(snapshot), ensure_ascii=False))
+    errors = list(_VALIDATOR.iter_errors(obj))
+    if errors:
+        raise ValueError(f"reference-snapshot/1 schema error: {errors[0].message}")
+    return obj
+
+
+def validate_family_splits(snapshots: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """Fail closed if any family_id appears in more than one D15 cohort."""
+    seen: dict[str, str] = {}
+    counts: dict[str, int] = {"train": 0, "validation": 0, "holdout": 0}
+    for snap in snapshots:
+        family = str(snap["family_id"])
+        cohort = str(snap["cohort"])
+        if cohort not in counts:
+            raise ValueError(f"invalid_cohort:{cohort}")
+        prev = seen.get(family)
+        if prev is not None and prev != cohort:
+            raise ValueError(f"family_split_leak:{family}:{prev}!={cohort}")
+        seen[family] = cohort
+        counts[cohort] += 1
+    return counts
+
+
+def write_sha256sums(directory: Path) -> Path:
+    entries = []
+    for path in sorted(directory.glob("*.json")):
+        if path.is_symlink():
+            raise ValueError(f"symlink not allowed in snapshot archive: {path}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        entries.append(f"{digest}  {path.name}")
+    manifest = directory / "SHA256SUMS"
+    manifest.write_text("\n".join(entries) + ("\n" if entries else ""), encoding="utf-8")
+    return manifest
+
+
+def verify_sha256sums(directory: Path) -> int:
+    manifest = directory / "SHA256SUMS"
+    if not manifest.is_file() or manifest.is_symlink():
+        raise ValueError(f"missing SHA256SUMS in {directory}")
+    count = 0
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        expected, name = line.split("  ", 1)
+        target = directory / name
+        if not target.is_file() or target.is_symlink():
+            raise ValueError(f"missing snapshot file: {name}")
+        actual = hashlib.sha256(target.read_bytes()).hexdigest()
+        if actual != expected:
+            raise ValueError(f"snapshot SHA mismatch: {name}")
+        count += 1
+    return count
+
+
+def save_snapshot(directory: Path, snapshot: Mapping[str, Any], *, update_manifest: bool = True) -> Path:
+    obj = validate_snapshot(snapshot)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{obj['snapshot_id']}.json"
+    target.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if update_manifest:
+        write_sha256sums(directory)
+    return target
+
+
+def load_archive(directory: Path) -> list[dict[str, Any]]:
+    verify_sha256sums(directory)
+    snapshots = [
+        validate_snapshot(json.loads(p.read_text(encoding="utf-8")))
+        for p in sorted(directory.glob("*.json"))
+    ]
+    validate_family_splits(snapshots)
+    return snapshots

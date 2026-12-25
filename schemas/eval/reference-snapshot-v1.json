@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:reference-snapshot:1",
+  "title": "fasynthes reference-snapshot/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "snapshot_id",
+    "source_sha",
+    "family_id",
+    "cohort",
+    "status",
+    "pages",
+    "provenance"
+  ],
+  "properties": {
+    "schema": {"const": "reference-snapshot/1"},
+    "snapshot_id": {"type": "string", "minLength": 1, "maxLength": 160},
+    "source_sha": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "family_id": {"type": "string", "minLength": 1, "maxLength": 160},
+    "cohort": {"enum": ["train", "validation", "holdout"]},
+    "status": {"enum": ["silver", "gold_verified", "disputed"]},
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["generator"],
+      "properties": {
+        "generator": {"type": "string", "minLength": 1},
+        "model": {"type": ["string", "null"]},
+        "reviewer": {"type": ["string", "null"]},
+        "discrepancies": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/page"}
+    }
+  },
+  "$defs": {
+    "role": {
+      "enum": [
+        "header",
+        "title",
+        "paragraph",
+        "table",
+        "cell",
+        "footnote",
+        "stamp",
+        "signature",
+        "sidebar",
+        "drawing_callout",
+        "unreadable"
+      ]
+    },
+    "bbox": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"},
+        {"type": "number"}
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "table_cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row", "col", "text"],
+      "properties": {
+        "row": {"type": "integer", "minimum": 0},
+        "col": {"type": "integer", "minimum": 0},
+        "rowspan": {"type": "integer", "minimum": 1, "default": 1},
+        "colspan": {"type": "integer", "minimum": 1, "default": 1},
+        "text": {"type": "string"},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "critical": {"type": "boolean", "default": false},
+        "db_anchor": {"type": ["string", "null"]}
+      }
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows", "cols", "cells"],
+      "properties": {
+        "rows": {"type": "integer", "minimum": 0},
+        "cols": {"type": "integer", "minimum": 0},
+        "cells": {"type": "array", "items": {"$ref": "#/$defs/table_cell"}},
+        "header_rows": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "role", "bbox", "text", "visibility", "criticality"],
+      "properties": {
+        "block_id": {"type": "string", "minLength": 1, "maxLength": 160},
+        "role": {"$ref": "#/$defs/role"},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "pdf_mpt": {"$ref": "#/$defs/bbox"},
+        "text": {"type": "string"},
+        "visibility": {"enum": ["visible", "hidden", "ocg_off", "annotation"]},
+        "criticality": {"enum": ["critical", "normal", "context"]},
+        "db_anchor": {"type": ["string", "null"]},
+        "table": {"$ref": "#/$defs/table"},
+        "numeric_checks": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "width_mpt", "height_mpt", "blocks"],
+      "properties": {
+        "page": {"type": "integer", "minimum": 1},
+        "width_mpt": {"type": "number", "exclusiveMinimum": 0},
+        "height_mpt": {"type": "number", "exclusiveMinimum": 0},
+        "rotation": {"enum": [0, 90, 180, 270], "default": 0},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/block"}}
+      }
+    }
+  }
+}

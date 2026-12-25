@@ -8,7 +8,7 @@ import unittest
 from ops.scratch import Scratch
 from unittest.mock import patch
 
-from adapters.providers.hybrid import classify, VISIBLE
+from adapters.providers.transports.hybrid import classify, VISIBLE
 from adapters.wire import sha
 from .trial import Approval, Denied, trial
 

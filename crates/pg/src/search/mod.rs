@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 mod index;
 mod projection;
 mod scan;
+pub use fasynthes_core::numbers::{ExtractedNumber, extract_numbers};
 pub use index::{Lookup, Mode, stage};
 pub use scan::Question;
 

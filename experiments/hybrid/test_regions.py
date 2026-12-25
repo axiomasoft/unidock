@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import unittest
 
-from adapters.providers.direct import Settings
+from adapters.providers.transports.direct import Settings
 from adapters.wire import sha
 from experiments.learning.cycle import render
 from experiments.verify_direct import guard

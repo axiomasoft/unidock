@@ -13,7 +13,7 @@ from adapters.wire import sha
 from experiments.ocr import method
 from experiments.ocr.synthetic import REGIONS, fixture
 from experiments.ocr.trial import Trial
-from adapters.ocr.worker import STATS
+from adapters.ocr.engines.worker import STATS
 
 
 class Controls(unittest.TestCase):

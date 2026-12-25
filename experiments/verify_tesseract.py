@@ -10,8 +10,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from adapters.ocr.tess_profile import ACTIVE, TESS, WORK, select
-from adapters.ocr.worker import tesseract
+from adapters.ocr.engines.tess_profile import ACTIVE, TESS, WORK, select
+from adapters.ocr.engines.worker import tesseract
 
 
 class Profiles(unittest.TestCase):

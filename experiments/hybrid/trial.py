@@ -10,8 +10,8 @@ import sqlite3
 import subprocess
 import time
 
-from adapters.providers.direct import Direct
-from adapters.providers.hybrid import classify
+from adapters.providers.transports.direct import Direct
+from adapters.providers.transports.hybrid import classify
 from adapters.providers.attempt import Ledger, Profile, execute
 from adapters.wire import encode, require, sha, strict
 

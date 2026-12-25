@@ -13,7 +13,7 @@ x' = a · x + c · y + e
 y' = b · x + d · y + f
 ```
 
-Цепочка прямого преобразования от страницы PDF к пикселям вырезки и обратного возврата (`adapters/ocr/geometry.py`, `adapters/ocr/page.py`, `adapters/ocr/local.py`):
+Цепочка прямого преобразования от страницы PDF к пикселям вырезки и обратного возврата (`adapters/ocr/layout/geometry.py`, `adapters/ocr/layout/page.py`, `adapters/ocr/engines/local.py`):
 
 ```text
 M_page   = clockwise(size, θ_cw) ∘ device(CropBox, Rotate, UserUnit, dpi)
@@ -26,7 +26,7 @@ M_back   = M_deskew⁻¹
 - `α` — угол коррекции наклона (`grid.skew`, `BICUBIC`);
 - при локальном перечитывании ячейки (`cell_block`/`cell_line`) хранится дополнительная матрица `crop_to_deskew` с коэффициентом масштабирования `ratio ∈ {1, 2}` и отступом `pad ∈ {12, 20}`.
 
-**Инвариант точности (`benchmarks/ocr_fields.py`):** при независимой проверке каждого слова по сохранённым матрицам ошибка обратного отображения не превышает:
+**Инвариант точности (`benchmarks/ocr/ocr_fields.py`):** при независимой проверке каждого слова по сохранённым матрицам ошибка обратного отображения не превышает:
 
 ```text
 |a·u + c·y + e − px / 1000| < 0.00051 pt
@@ -35,7 +35,7 @@ M_back   = M_deskew⁻¹
 
 ## 2. Модель уверенности (`confidence`) и математический критик
 
-Для каждой ячейки (`adapters/ocr/confidence.py`) вычисляется ограниченная оценка `c ∈ [0, 1]`:
+Для каждой ячейки (`adapters/ocr/cascade/confidence.py`) вычисляется ограниченная оценка `c ∈ [0, 1]`:
 
 1. **Базовая оценка по словам** (если доступны уверенности слов `w_i ∈ [0, 1]`):
    ```text
@@ -49,7 +49,7 @@ M_back   = M_deskew⁻¹
    - неоднозначная точка с 3 цифрами (`1.021`, `separator_ambiguous`): `c ≤ 0.55`;
    - смешанная кириллица и латиница в одном токене (`mixed_script`): `c ≤ 0.60`.
 4. **Нейросеть №2 (`critic_score` от LiteRT/Keras):** `c ← min(c, critic_score)`.
-5. **Математический критик `Decimal` (`adapters/ocr/critic.py`):** вычисления выполняются в `Decimal` (`prec = 256`, округление `ROUND_HALF_UP`):
+5. **Математический критик `Decimal` (`adapters/ocr/cascade/critic.py`):** вычисления выполняются в `Decimal` (`prec = 256`, округление `ROUND_HALF_UP`):
    - произведение: `qty × price == total`;
    - горизонтальная и вертикальная сумма: `Σ part_i == total`;
    - процент: `base × rate / 100 == amount`.
@@ -61,7 +61,7 @@ M_back   = M_deskew⁻¹
 
 ## 3. Калибровка порогов (Conformal Risk Control)
 
-Сырая уверенность OCR не является истинной вероятностью правильности. `ConformalCalibrator` (`adapters/ocr/confidence.py`) подбирает минимальный порог `λ ∈ [0, 1]` на калибровочной выборке `{(c_i, l_i)}_{i=1}^n`, где потеря `l_i ∈ [0, B]` (`B = 1.0`):
+Сырая уверенность OCR не является истинной вероятностью правильности. `ConformalCalibrator` (`adapters/ocr/cascade/confidence.py`) подбирает минимальный порог `λ ∈ [0, 1]` на калибровочной выборке `{(c_i, l_i)}_{i=1}^n`, где потеря `l_i ∈ [0, B]` (`B = 1.0`):
 
 ```text
 R_n(λ) = ( Σ_{i=1}^n l_i · 1[c_i ≥ λ]  +  B ) / (n + 1)  ≤  α
@@ -73,7 +73,7 @@ R_n(λ) = ( Σ_{i=1}^n l_i · 1[c_i ≥ λ]  +  B ) / (n + 1)  ≤  α
 
 ## 4. Выравнивание адресов между версиями (`IoNew` и `set_IoU`)
 
-При смене весов OCR старые и новые боксы слов/ячеек могут совпадать (1:1), расщепляться (1:N) или сливаться (N:1). В `adapters/ocr/alignment.py` определены:
+При смене весов OCR старые и новые боксы слов/ячеек могут совпадать (1:1), расщепляться (1:N) или сливаться (N:1). В `adapters/ocr/layout/alignment.py` определены:
 
 ```text
 Area(R)        = max(0, x1 − x0) · max(0, y1 − y0)
@@ -86,7 +86,7 @@ set_IoU(S, T)  = Area((⋃_{a ∈ S} a) ∩ (⋃_{b ∈ T} b)) / Area((⋃_{a �
 
 ## 5. Детектор сдвига схемы таблицы (Hamming drift)
 
-Каждая строка таблицы отображается в вектор грубых типов колонок `σ(r) = (t_1, …, t_k)`, где `t_j ∈ {empty, index, integer, decimal, unit, formula, text}` (`adapters/ocr/document.py`).
+Каждая строка таблицы отображается в вектор грубых типов колонок `σ(r) = (t_1, …, t_k)`, где `t_j ∈ {empty, index, integer, decimal, unit, formula, text}` (`adapters/ocr/pipeline/document.py`).
 
 Для эталонной сигнатуры `b` (мода по первым `baseline_rows` строкам) и текущей строки `s` вычисляется нормированное расстояние Хэмминга с учётом изменения ширины:
 
@@ -99,7 +99,7 @@ d_H(b, s) = (1 / m) · Σ_{i=1}^m 1[b_i ≠ s_i]
 
 ## 6. Инкрементальный DAG-пересчёт с *early cutoff*
 
-В `adapters/ocr/incremental.py` для каждого узла `v` хранится пара `(input_sha(v), output_digest(v))`:
+В `adapters/ocr/pipeline/incremental.py` для каждого узла `v` хранится пара `(input_sha(v), output_digest(v))`:
 
 - если `input_sha(v)` совпадает с Rev 1, зависимости `deps(v)` не менялись и ни один предок не изменил `output_digest` → узел переиспользуется (`reused`, 0 вычислений);
 - если вход изменился, узел пересчитывается (`recomputed`); если при этом новый `output_digest(v)` **совпал** с Rev 1 → срабатывает **early cutoff** (`cutoff`), и все нижележащие агрегаты не пересчитываются.

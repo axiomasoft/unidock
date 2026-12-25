@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from adapters.ocr.geometry import IDENTITY
-from adapters.ocr.ruled import (
+from adapters.ocr.layout.geometry import IDENTITY
+from adapters.ocr.layout.ruled import (
     assign, compare, detect, number, products, recover, rectangles, separator, structure,
 )
 from experiments.scan_angles import choose, evidence
@@ -105,10 +105,10 @@ class ScanCells(unittest.TestCase):
         source = Image.new("L", (200, 200), 255)
         c = dict(box=[10, 10, 150, 90], readings={"paddle": dict(text="0,75")})
         words = []
-        with patch("adapters.ocr.worker.tesseract", side_effect=RuntimeError("test")):
+        with patch("adapters.ocr.engines.worker.tesseract", side_effect=RuntimeError("test")):
             result = local(source, c, IDENTITY, IDENTITY, "cell_block", words)
             self.assertEqual(result["status"], "RuntimeError")
-        with patch("adapters.ocr.worker.tesseract", return_value=[
+        with patch("adapters.ocr.engines.worker.tesseract", return_value=[
             dict(text="125", quad=[[0, 0], [12, 0], [12, 10], [0, 10]])]):
             result = local(source, c, IDENTITY, IDENTITY, "cell_line", words)
             self.assertEqual(result["status"], "outside")
@@ -120,7 +120,7 @@ class ScanCells(unittest.TestCase):
         c = dict(box=[10, 10, 150, 70], readings={})
         words = []
         raw = dict(text="0,75", quad=[[20, 20], [60, 20], [60, 40], [20, 40]])
-        with patch("adapters.ocr.worker.tesseract", return_value=[raw]):
+        with patch("adapters.ocr.engines.worker.tesseract", return_value=[raw]):
             result = local(source, c, (2, 0, 0, -2, 0, 200), IDENTITY, "cell_line", words)
         self.assertEqual(result["status"], "read")
         self.assertEqual(result["psm"], 7)

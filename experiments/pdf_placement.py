@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-from adapters.ocr import worker
+from adapters.ocr.engines import worker
 from benchmarks.corpus import ROOT, check, prepare
 from ops.scratch import Scratch
 

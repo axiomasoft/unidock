@@ -11,12 +11,12 @@ import time
 
 from PIL import Image, ImageFilter, ImageOps
 
-from adapters.ocr.geometry import bounds, chain, corners, device, inverse, pt, transform, turn
-from adapters.ocr.grid import continuation, skew
-from adapters.ocr.retry import local
-from adapters.ocr.ruled import assign, compare, detect, number, products, structure
-from adapters.ocr.worker import encode, require, sha
-from benchmarks.pdf_scan import RUS, DECIMAL, agreement
+from adapters.ocr.layout.geometry import bounds, chain, corners, device, inverse, pt, transform, turn
+from adapters.ocr.layout.grid import continuation, skew
+from adapters.ocr.cascade.retry import local
+from adapters.ocr.layout.ruled import assign, compare, detect, number, products, structure
+from adapters.ocr.engines.worker import encode, require, sha
+from benchmarks.ocr.pdf_scan import RUS, DECIMAL, agreement
 from experiments.scan import Scratch, anchors, clockwise, cpu, prepare, track_workers, worker
 from experiments.scan_angles import choose
 

@@ -62,7 +62,7 @@ fn live(dir: &str, path: &str) -> Result<()> {
     );
     Ok(())
 }
-async fn build(db: &mut PgConnection, rev: &str) -> Result<()> {
+async fn build(db: &mut PgConnection, rev: &str, codec: pg::blocks::BlockCodec) -> Result<()> {
     let (source, c, r) = pg::binding(db, rev).await?;
     let gate = Policy::remote(&source);
     Runtime {
@@ -71,7 +71,7 @@ async fn build(db: &mut PgConnection, rev: &str) -> Result<()> {
         worker: &worker()?,
         policy: &gate,
     }
-    .build(&c, &r, false)
+    .build_with_codec(&c, &r, false, codec)
     .await?;
     Ok(())
 }
@@ -139,7 +139,7 @@ async fn process_one(settings: Settings) -> Result<bool> {
     if let Some(rev) = pg::queue::next(&mut db).await? {
         for attempt in 1..=settings.reader_attempts {
             pg::queue::recover(&mut db).await?;
-            match build(&mut db, &rev).await {
+            match build(&mut db, &rev, settings.block_codec).await {
                 Ok(()) => break,
                 Err(e)
                     if e.downcast_ref::<sqlx::Error>().is_some()

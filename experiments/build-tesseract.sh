@@ -24,9 +24,9 @@ if [[ ${1:-} == --fetch ]]; then
         echo "$sha  $file" | sha256sum -c -
         dpkg-deb -x "$file" tess
     done < "$engine/tesseract.lock"
-    (cd "$root" && python3 -B -m adapters.ocr.tess_profile --fetch)
+    (cd "$root" && python3 -B -m adapters.ocr.engines.tess_profile --fetch)
 else
     [[ $# == 0 ]]
-    (cd "$root" && python3 -B -m adapters.ocr.tess_profile)
+    (cd "$root" && python3 -B -m adapters.ocr.engines.tess_profile)
 fi
 sha256sum --quiet -c "$engine/control.lock"

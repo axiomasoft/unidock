@@ -8,7 +8,7 @@ from pathlib import Path
 
 from adapters.wire import encode, require, sha
 
-from benchmarks.corpus_report import load
+from benchmarks.corpus.report import load
 
 from benchmarks import corpus
 

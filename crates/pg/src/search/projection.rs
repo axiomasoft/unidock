@@ -1,139 +1,44 @@
+//! PostgreSQL adapter around pure `fasynthes_core::projection::TextProjector`
+//! and `fasynthes_core::blocks::SegmentAssembler`.
 use super::*;
+use fasynthes_core::{blocks::SegmentAssembler, projection::TextProjector};
 use fasynthes_model::Error;
 
-// Byte offsets refer to original UTF-8. A cell is a stream of its own.
-// Text records retain their line endings. We only concatenate inside
-// one part, never over a denial, an opaque record or a change of layer.
-const WIDTH: usize = 4096;
-pub const MAX_QUERY: usize = 256;
+pub use fasynthes_core::projection::MAX_QUERY;
 
 #[derive(Default)]
 pub(super) struct Projection {
-    tail: String,
-    ranges: Vec<Value>,
-    entries: Vec<Value>,
-    pub count: i64,
-    pub incomplete: bool,
-    pub first: Option<Value>,
-    pub matches: u64,
+    core: TextProjector,
     pub bytes: usize,
     pub blocks: i32,
 }
+
 impl Projection {
     pub(super) fn end_part(&mut self) {
         self.blocks = 0;
-        self.reset();
-    }
-    fn reset(&mut self) {
-        self.tail.clear();
-        self.ranges.clear();
-    }
-    fn emit(&mut self, text: &str, address: &Value, term: Option<&str>, join: bool) -> Result<()> {
-        if !join {
-            self.reset();
-        }
-        let mut start = 0;
-        while start < text.len() {
-            let end = text.floor_char_boundary((start + WIDTH).min(text.len()));
-            let prefix = self.tail.len();
-            self.tail.push_str(&text[start..end]);
-            let len = self.tail.len();
-            self.ranges
-                .push(json!({"address":address,"offset":start,"from":prefix,"to":len}));
-            if let Some(q) = term {
-                // Count overlapping occurrences once, owned by their final byte.
-                let mut at = (prefix + 1).saturating_sub(q.len());
-                at = self.tail.ceil_char_boundary(at);
-                while let Some(pos) = self.tail[at..].find(q) {
-                    let i = at + pos;
-                    self.matches += 1;
-                    self.first
-                        .get_or_insert_with(|| json!({"ranges":self.ranges,"match":[i,i+q.len()]}));
-                    at = self.tail.ceil_char_boundary(i + 1);
-                }
-            } else {
-                // PostgreSQL cannot represent NUL. Keep the stream available
-                // for strict scan and declare the gap instead of rewriting it.
-                if self.tail.contains('\0') {
-                    self.incomplete = true;
-                } else {
-                    let long = self.tail.split_whitespace().any(|w| w.len() > 2046);
-                    self.incomplete |= long;
-                    self.entries.push(json!({"anchor":address["ref"],"fragment":self.count,
-                        "body":self.tail,"mapping":{"prefix":prefix,"ranges":self.ranges,"long":long,
-                        "normalized":self.tail.to_lowercase(),"before":self.tail[..prefix].to_lowercase(),
-                        "after":self.tail[prefix..].to_lowercase(),"layer":if join{"text"}else{"cell"}}}));
-                    self.count += 1;
-                }
-            }
-            let drop = self
-                .tail
-                .floor_char_boundary(len.saturating_sub(term.map_or(MAX_QUERY, str::len) - 1));
-            self.tail.drain(..drop);
-            self.ranges.retain_mut(|r| {
-                let from = r["from"].as_u64().unwrap() as usize;
-                let to = r["to"].as_u64().unwrap() as usize;
-                if to <= drop {
-                    return false;
-                }
-                r["offset"] =
-                    json!(r["offset"].as_u64().unwrap() as usize + drop.saturating_sub(from));
-                r["from"] = json!(from.saturating_sub(drop));
-                r["to"] = json!(to - drop);
-                true
-            });
-            start = end;
-        }
-        if !join {
-            self.reset();
-        }
-        Ok(())
+        self.core.end_part();
     }
 
-    fn record(&mut self, row: &Value, mut a: Value, term: Option<&str>) -> Result<()> {
-        if let Some(text) = row["text"].as_str() {
-            a["selector"] = json!({"kind":"record","path":[row["row"].to_string()]});
-            return self.emit(text, &a, term, true);
-        }
-        self.reset();
-        let Some(cells) = row["cells"].as_object() else {
-            self.incomplete = true;
-            return Ok(());
-        };
-        for (key, cell) in cells {
-            if !cell["merge_origin"].is_null() && cell["merge_origin"] != *key {
-                continue;
-            }
-            // A shared formula requires another anchor. Never publish its
-            // dependent cache as an independently readable cell.
-            if !cell["master_cell"].is_null() {
-                self.incomplete = true;
-                continue;
-            }
-            let value = if cell["type"] == "s" {
-                &row["strings"][key]
-            } else {
-                &cell["cache"]["lexeme"]
-            };
-            if let Some(text) = value.as_str() {
-                ensure!(
-                    coordinate(key)?.1 as u64 == row["row"].as_u64().context("row")?,
-                    Error::Corrupt
-                );
-                a["selector"] = json!({"cell":key});
-                self.emit(text, &a, term, false)?;
-            }
-        }
-        Ok(())
+    pub(super) fn count(&self) -> i64 {
+        self.core.count
     }
-}
 
-pub(super) enum Task<'a> {
-    Index(i64),
-    Scan(&'a str),
-}
+    pub(super) fn incomplete(&self) -> bool {
+        self.core.incomplete
+    }
 
-impl Projection {
+    pub(super) fn set_incomplete(&mut self, flag: bool) {
+        self.core.incomplete |= flag;
+    }
+
+    pub(super) fn first(&self) -> Option<&Value> {
+        self.core.first.as_ref()
+    }
+
+    pub(super) fn matches(&self) -> u64 {
+        self.core.matches
+    }
+
     pub(super) async fn advance(
         &mut self,
         db: &mut PgConnection,
@@ -147,46 +52,66 @@ impl Projection {
             Task::Scan(q) => Some(q),
             _ => None,
         };
-        let (rev,blocks):(String,i32)=sqlx::query_as("SELECT rev::text,blocks FROM snapshot JOIN part USING(snap)
-        WHERE snap=$1 AND part=$2 AND acl='acl' AND snapshot.state='sealed' AND path_ok(rev) AND readable(snap)")
-        .bind(snap).bind(part).fetch_one(&mut *db).await?;
-        let out = self;
-        let start = out.blocks;
-        let mut segmented = String::new();
-        let mut segment = 0;
-        let mut hidden = false;
-        let mut record_sha = Value::Null;
-        let mut root = String::new();
-        while out.blocks < blocks {
-            if matches!(task, Task::Index(_)) && out.blocks - start >= 128 && segment == 0 {
+        let (rev, blocks_count): (String, i32) = sqlx::query_as(
+            "SELECT rev::text,blocks FROM snapshot JOIN part USING(snap)
+             WHERE snap=$1 AND part=$2 AND acl='acl' AND snapshot.state='sealed' AND path_ok(rev) AND readable(snap)",
+        )
+        .bind(snap)
+        .bind(part)
+        .fetch_one(&mut *db)
+        .await?;
+        let start = self.blocks;
+        let mut assembler = SegmentAssembler::default();
+        while self.blocks < blocks_count {
+            if matches!(task, Task::Index(_))
+                && self.blocks - start >= 128
+                && !assembler.in_progress()
+            {
                 return Ok(false);
             }
             p.check()?;
-            let rows=query("SELECT n,codec,body,bounds,
-            raw_size=octet_length(body) AND raw_sha=packed_sha AND raw_sha=sha256(body)
-            AND EXISTS(SELECT FROM event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n)
-              AND e.kind='block.stored' AND e.proof=b.raw_sha),
-            (SELECT jsonb_object_agg(ref,locator) FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
-            FROM block b WHERE snap=$1 AND part=$2 AND n>=$3 ORDER BY n LIMIT 8")
-            .bind(snap).bind(part).bind(out.blocks).fetch_all(&mut *db).await?;
+            let rows = query(
+                "SELECT n,codec,body,bounds,
+                 packed_sha=sha256(body)
+                 AND (codec='zstd1' OR (raw_size=octet_length(body) AND raw_sha=packed_sha))
+                 AND EXISTS(SELECT FROM event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n)
+                   AND e.kind='block.stored' AND e.proof=b.raw_sha),
+                 (SELECT jsonb_object_agg(ref,locator) FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n)),
+                 raw_size,raw_sha::bytea,packed_sha::bytea
+                 FROM block b WHERE snap=$1 AND part=$2 AND n>=$3 ORDER BY n LIMIT 8",
+            )
+            .bind(snap)
+            .bind(part)
+            .bind(self.blocks)
+            .fetch_all(&mut *db)
+            .await?;
             ensure!(!rows.is_empty(), Error::Corrupt);
             for block in rows {
                 ensure!(
-                    block.try_get::<i32, _>(0)? == out.blocks && block.try_get::<bool, _>(4)?,
+                    block.try_get::<i32, _>(0)? == self.blocks && block.try_get::<bool, _>(4)?,
                     Error::Corrupt
                 );
-                out.blocks += 1;
-                let body: Vec<u8> = block.try_get(2)?;
-                out.bytes += body.len();
+                self.blocks += 1;
+                let codec: String = block.try_get(1)?;
+                let packed: Vec<u8> = block.try_get(2)?;
                 let bounds: Value = block.try_get(3)?;
-                if block.try_get::<String, _>(1)? != "json1"
+                if !matches!(codec.as_str(), "json1" | "zstd1")
                     || bounds.get("page").is_some()
                     || bounds.get("entry").is_some()
                 {
-                    out.incomplete = true;
-                    out.reset();
+                    self.bytes += packed.len();
+                    self.core.incomplete = true;
+                    self.core.reset();
                     continue;
                 }
+                let body = blocks::decode_block(
+                    &codec,
+                    &packed,
+                    block.try_get::<i32, _>(6)?,
+                    block.try_get::<&[u8], _>(7)?,
+                    block.try_get::<&[u8], _>(8)?,
+                )?;
+                self.bytes += body.len();
                 let data: Value = serde_json::from_slice(&body)?;
                 ensure!(
                     blocks::bounds(&data) == bounds
@@ -198,63 +123,85 @@ impl Projection {
                     let denied = p.denied_anchors.contains(&key);
                     let full;
                     let row = if !row["segment"].is_null() {
-                        if segment == 0 {
-                            root = key.clone();
-                            record_sha = row["record"].clone();
-                            hidden = false;
-                        }
-                        hidden |= denied;
-                        ensure!(
-                            segment < 64
-                                && row["segment"] == segment
-                                && row["record"] == record_sha
-                                && row["range"][0] == segmented.len(),
-                            Error::Corrupt
-                        );
-                        segmented.push_str(row["fragment"].as_str().context(Error::Corrupt)?);
-                        segment += 1;
-                        ensure!(
-                            row["range"][1] == segmented.len() && segmented.len() <= 24 << 20,
-                            Error::Corrupt
-                        );
-                        if row["last"] != true {
+                        let Some((root, decoded, hidden)) =
+                            assembler.push(part, &key, row, denied)?
+                        else {
                             continue;
-                        }
-                        ensure!(hash(&segmented) == record_sha, Error::Corrupt);
-                        full = serde_json::from_str(&segmented)?;
-                        segmented.clear();
-                        segment = 0;
-                        key = root.clone();
-                        ensure!(ref_key(part, &full)? == key, Error::Corrupt);
+                        };
+                        full = decoded;
+                        key = root;
                         if hidden {
-                            out.reset();
+                            self.core.reset();
                             continue;
                         }
                         &full
                     } else {
-                        ensure!(segment == 0, Error::Corrupt);
+                        ensure!(!assembler.in_progress(), Error::Corrupt);
                         if denied {
-                            out.reset();
+                            self.core.reset();
                             continue;
                         }
                         row
                     };
-                    out.record(
-                    row,
-                    json!({"v":1,"rev":rev,"space":scope.space,"snap":snap,"part":part,"ref":key}),
-                    term,
-                )?;
+                    self.core.record(
+                        row,
+                        json!({"v": 1, "rev": rev, "space": scope.space, "snap": snap, "part": part, "ref": key}),
+                        term,
+                    )?;
                 }
                 if let Task::Index(generation) = task
-                    && !out.entries.is_empty()
+                    && self.core.has_pending()
                 {
-                    query("INSERT INTO search_entry SELECT $1,$2,anchor,fragment,body,mapping
-                    FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,body text,mapping jsonb)")
-                    .bind(generation).bind(snap).bind(Value::Array(std::mem::take(&mut out.entries))).execute(&mut *db).await?;
+                    let entries = self.core.take_entries();
+                    query(
+                        "INSERT INTO search_entry SELECT $1,$2,anchor,fragment,body,mapping
+                         FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,body text,mapping jsonb)",
+                    )
+                    .bind(generation)
+                    .bind(snap)
+                    .bind(Value::Array(entries))
+                    .execute(&mut *db)
+                    .await?;
+                    let nums = self.core.take_numbers();
+                    if !nums.is_empty() {
+                        query(
+                            "INSERT INTO observation_number(gen,snap,ref,fragment,ordinal,raw_lexeme,value,unit,dimension_group)
+                             SELECT $1,$2,x.anchor,x.fragment,x.ordinal,x.raw_lexeme,x.value::numeric,x.unit,x.dimension_group
+                             FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,ordinal int,raw_lexeme text,value text,unit text,dimension_group int)",
+                        )
+                        .bind(generation)
+                        .bind(snap)
+                        .bind(Value::Array(nums))
+                        .execute(&mut *db)
+                        .await?;
+                    }
+                    let chunks = self.core.take_chunks();
+                    if !chunks.is_empty() {
+                        query(
+                            "INSERT INTO part_search_chunk(gen,snap,part,chunk_no,anchor_from,anchor_to,body,source)
+                             SELECT $1,$2,$3,x.chunk_no,x.anchor_from,x.anchor_to,x.body,$4
+                             FROM jsonb_to_recordset($5) AS x(chunk_no int,anchor_from text,anchor_to text,body text)",
+                        )
+                        .bind(generation)
+                        .bind(snap)
+                        .bind(part)
+                        .bind(&p.source)
+                        .bind(Value::Array(chunks))
+                        .execute(&mut *db)
+                        .await?;
+                    }
                 }
             }
         }
-        ensure!(segment == 0 && out.blocks == blocks, Error::Corrupt);
+        ensure!(
+            !assembler.in_progress() && self.blocks == blocks_count,
+            Error::Corrupt
+        );
         Ok(true)
     }
+}
+
+pub(super) enum Task<'a> {
+    Index(i64),
+    Scan(&'a str),
 }

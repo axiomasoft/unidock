@@ -34,15 +34,16 @@ flowchart LR
 
 | Каталог | Роль | Входит в Docker-образ |
 |---|---|---|
-| `crates/` | Библиотеки Rust: `model`, `reader-api`, `core`, `pg`, `process`, `io`, `readers` | Да (через бинарники) |
+| `crates/` | Библиотеки Rust: `model`, `reader-api`, `core` (чистая логика без I/O/SQL/HTTP: `blocks`, `build`, `extensions`, `local`, `net_policy`, `numbers`, `ocr_plan`, `projection`, `routing`), `pg` (`storage/`, `catalog/`, `policy/`, `search/`, `local/`, `lab/`), `process`, `io`, `readers` | Да (через бинарники) |
 | `bins/` | Исполняемые цели: `fasynthes` (сервис и CLI), `reader-worker` (изолированный читатель) | Да |
-| `migrations/` | Миграции PostgreSQL 19 (`pg19/001..010`) и скрипты установки (`install/`) | Да |
-| `schemas/` | Поставляемые JSON Schema и опись `SHA256SUMS` | Да |
-| `adapters/` | Контракты обмена хоста, клиент `host.read`, SQL получателя, автономные адаптеры OCR (`align`, `alignment`, `cascade`, `confidence`, `critic`, `document`, `evidence`, `geometry`, `grid`, `incremental`, `local`, `page`, `registry`, `retry`, `ruled`, `tess_profile`, `worker`), пакетного чтения (`batch/archives`, `batch/client`, `batch/inventory`) и провайдеров; общие утилиты `adapters/wire.py` | Частично (`adapters/host/*.json` из `schemas/SHA256SUMS`) |
-| `deploy/`, `ops/` | Dockerfile, Compose, скрипты сборки, запуска, демонстрации, пакетного чтения и резервирования | Конфигурация сборки |
-| `docs/` | Актуальная документация пакета | Нет |
-| `tests/` | Модульные, интеграционные и проверочные сценарии | Нет |
-| `benchmarks/` | Корпус-обвязка, регрессионный контроллер и [контрольный baseline](../benchmarks/baseline/README.md) | Нет |
+| `migrations/` | Чистые DDL-миграции PostgreSQL 19 (`pg19/001..013`), скрипты установки (`install/`) и отдельные идемпотентные сиды (`seeds/`) | Да (`pg19/`, `install/`) |
+| `schemas/` | Поставляемые JSON Schema и опись `SHA256SUMS`, плюс `schemas/eval/reference-snapshot-v1.json` | Да |
+| `adapters/` | Контракты обмена хоста (`host/`, проекции в `host/projections/`), клиент `host.read` и SDK, SQL получателя (`consumer/`), предметно-независимый контракт плагинов D12 (`extensions/` — только SDK и структурные примитивы, без предметного кода), OCR (`ocr/{engines,layout,cascade,pipeline}/`), пакетное чтение (`batch/`) и провайдеры (`providers/{protocol,attempt,billing}.py`, `providers/transports/`); общие утилиты `adapters/wire.py` | Частично (`adapters/host/*.json` из `schemas/SHA256SUMS`) |
+| `extensions/` | Автономные подключаемые предметные модули D12 (`estimates/`, `tz/`) со своими `schema.json`, `model.json` и отдельными весами (`weights_dir`) вне ядра и без зашитых регексов | Нет |
+| `deploy/`, `ops/` | Dockerfile, Compose, профили `deploy/profiles/`, скрипты сборки, запуска, демонстрации, пакетного чтения и резервирования | Конфигурация сборки |
+| `docs/` | Актуальная документация пакета (VitePress) | Нет |
+| `tests/` | Корневые входные скрипты (`verify*.sh`, `cluster.sh`, `check_repo.py`, `check_decisions.py`), юнит-тесты (`unit/`), живые верификаторы (`verify/`), а также `integration/`, `migration/`, `shadow/`, `fixtures/` | Нет |
+| `benchmarks/` | Структурированные стенды (`corpus/`, `office/`, `ocr/`, `storage/`) и [контрольный baseline](../benchmarks/baseline/README.md) | Нет |
 | `experiments/`, `engines/` | Исследовательские стенды OCR/обучения и [манифесты подключаемых движков](../engines/README.md) (`tesseract/`, опциональные GPU-профили) | Нет |
 | `plan/` | Активный план работ (18–21), [задачи из исследований](../plan/research-backlog.md) и [архив](../plan/archive/README.md) | Нет |
 | `corpus/` | Регрессионный архив (распаковка и прогоны исключены из Git) | Нет |
@@ -52,7 +53,7 @@ flowchart LR
 - Продуктовый клиент работает с форматами Office (XLSX/XLS/DOCX/DOC/RTF) и GSFX в пределах учебного профиля D17 (вход до 12 МиБ, раскрытие до 16 МиБ, 256 элементов, 30 с).
 - Штатное включение PDF/OCR, внешних вызовов моделей и рабочего переключения хост-приложений закрыто до выполнения условий D00, D07, D09, D10, D11, D14, D15 и G13 (см. [действующие решения](../DECISIONS.md) и [план](../plan/README.md)).
 - Продакшен-бинарник `fasynthes` (крейт `fasynthes-cli`) собирается без `lab`/`FS_LAB`, `ocr-trial` и команд инъекции сбоев (`lose`/`lose-read` закрыты feature-флагом `fault-injection`; тестовый раннер вынесен в `fasynthes-lab-harness` под `--features lab`). Межмодульные коды ошибок типизированы через `fasynthes_model::Error`.
-- Границы Python-пакетов закреплены в `tests/test_package_boundary.py` (без `sys.path.insert`, инвертированных импортов и ссылок на `experiments/`/`darkline` в `adapters/ocr/method.lock`).
+- Границы Python-пакетов закреплены в `tests/unit/test_package_boundary.py` (без `sys.path.insert`, инвертированных импортов и ссылок на `experiments/`/`darkline` в `adapters/ocr/method.lock`).
 - Целевой конвейер чтения — **5-уровневый гибридный каскад с подключаемыми движками** (Редакция 8): `cpu-only`, `cpu-hybrid-agent` и `gpu-hybrid` (с опциональным GPU-профилем `DeepSeek-OCR-2` / локальными VLM и точечной эскалацией `EvidenceBundle` в AGY/Codex).
 
 ## Универсальное ядро синтеза и подключаемые предметные модули (`D12`)

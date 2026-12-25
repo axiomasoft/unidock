@@ -122,11 +122,11 @@ impl Library<'_> {
                             .await?,
                         Error::Incomplete
                     );
-                    if out.incomplete && reason.is_none() {
+                    if out.incomplete() && reason.is_none() {
                         reason = Some("unprojected_layer".into())
                     }
-                    result["matches"] = json!(out.matches);
-                    result["first"] = json!(out.first);
+                    result["matches"] = json!(out.matches());
+                    result["first"] = json!(out.first());
                     result["blocks"] = json!(out.blocks);
                     result["bytes"] = json!(out.bytes);
                 }

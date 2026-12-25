@@ -17,15 +17,29 @@
 ## Как подключить контейнер
 
 1. Запустите отдельный проект Docker Compose с собственными томами (`deploy/compose.yaml`, привязка хост-клиента — `deploy/host.yaml`, шаблон переменных — [deploy/host.env.example](../deploy/host.env.example)).
-2. Настройте поведение пакета переменными конфигурации без пересборки образов:
-   - `FS_RUNTIME` — квоты пулов, число попыток читателя, интервалы опроса и таймауты PostgreSQL (подробно в [installation.md](installation.md)).
+2. Выберите готовый профиль каскада в `deploy/profiles/`:
+   - `cpu-only.{env,yaml}` — полностью локальный разбор без внешних агентов и GPU (`block_codec: zstd1`);
+   - `cpu-hybrid-agent.{env,yaml}` — CPU-контур + точечная эскалация спорного хвоста в AGY/Codex (по умолчанию `FS_AGENT_GRANT=false`);
+   - `gpu-hybrid.{env,yaml}` — опциональный GPU-движок `DeepSeek-OCR-2` с безопасным откатом при `gpu_unavailable`.
+3. Настройте поведение пакета переменными конфигурации без пересборки образов:
+   - `FS_RUNTIME` — квоты пулов, `block_codec` (`json1` по умолчанию или `zstd1`), число попыток читателя, интервалы опроса и таймауты PostgreSQL (подробно в [installation.md](installation.md)).
    - `FS_LOCAL` / `FS_HOST` — раздельные UID/GID и имена источников для проверки peer-учётных данных Unix-сокета.
    - `FS_ALLOWED_PATHS` — разрешённые пути вхождений для демонстрационной политики.
-3. Подключайте хост-клиент **только к тому IPC** (Unix-сокет `/ipc/library.sock`). Не давайте хост-приложению доступ к Docker-сокету, SQL PostgreSQL 19, томам оригиналов или ключам политики.
+4. Подключайте хост-клиент **только к тому IPC** (Unix-сокет `/ipc/library.sock`). Не давайте хост-приложению доступ к Docker-сокету, SQL PostgreSQL 19, томам оригиналов или ключам политики.
+
+## Переопределяемый клиентский SDK (`adapters/host/sdk.py`)
+
+Для быстрого встраивания любого внешнего приложения или агента пакет поставляет базовые переопределяемые классы:
+
+- **`HostClient`** — приём (`ingest`), проверка статуса и восстановление квитанции (`status`, `recover_receipt`), постраничное и точечное чтение (`read_page`, `read_address`, `read_all`) и регистрация исправлений (`register_feedback`) с типизированными ошибками (`PolicyDeniedError`, `SchemaError`, `ReceiptConflictError`, `SourceDeniedError`, `AuthorityUnavailableError`, `TransportLostError`).
+- **`IngestManifestBuilder`** — сборка и строгая валидация манифестов D18 (`build_direct`, `build_archive_entry`) с переопределяемыми `make_delivery_key` и `make_acl`.
+- **`PolicyHook`** — сужающий fail-closed хук допуска (`before_ingest`, `before_read`, `before_consume`, `before_feedback`); готовые реализации `AllowlistPolicyHook` и opt-in `AllowAllPolicyHook`.
+- **`ResultConsumer`** — потоковая обработка страниц, явных пропусков и курсоров продолжения (`on_part`, `on_item`, `on_gap`, `on_complete`, `save_cursor`, `load_cursor`); эталонная реализация `CollectingResultConsumer` валидирует каждый `address/1` по `schemas/v1/address.json`.
+- **`DockerClientTransport`** — стандартный транспорт поверх изолированного клиентского контейнера (без SQL и Docker-томов).
 
 ## Стабильная граница D18 v1
 
-Единственный межпроектный контракт — D18 через Unix-сокет: [host-ingest.json](../adapters/host/host-ingest.json), [host-response.json](../adapters/host/host-response.json), [host-read.json](../adapters/host/host-read.json) и [address.json](../schemas/v1/address.json). Их контрольные суммы закреплены в [tests/test_package_boundary.py](../tests/test_package_boundary.py).
+Единственный межпроектный контракт — D18 через Unix-сокет: [host-ingest.json](../adapters/host/host-ingest.json), [host-response.json](../adapters/host/host-response.json), [host-read.json](../adapters/host/host-read.json) и [address.json](../schemas/v1/address.json). Их контрольные суммы закреплены в [tests/unit/test_package_boundary.py](../tests/unit/test_package_boundary.py).
 
 1. **Фиксация отправки**: в одной транзакции с версией хост сохраняет источник, `external.*`, `origin`, `acl`, `bytes`, `sha`, стабильный `delivery_key` и команду поставки. Хеш файла не заменяет права.
 2. **Доставка**: байты передаются через `host.ingest`. При неопределённом исходе вызывается `host.status` с той же командой. Квитанция подтверждает хранение версии; готовность слепка проверяется отдельно.

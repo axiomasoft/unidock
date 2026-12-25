@@ -71,3 +71,42 @@ def evaluate_offloading(
         tuned_wrong_address=tuned.wrong_address,
         admitted=admitted,
     )
+
+
+def _count_escalations(reports: Sequence) -> tuple[int, int]:
+    """Count (total_targets, escalations) from CascadeReport or HybridExecutionReport."""
+    total = 0
+    escalated = 0
+    for rep in reports:
+        decisions = getattr(rep, "decisions", ())
+        for dec in decisions:
+            total += 1
+            if getattr(dec, "action", None) in ("escalate_agent", "escalate_gpu"):
+                escalated += 1
+    return total, escalated
+
+
+def measure_cascade_offloading(
+    baseline_reports: Sequence,
+    tuned_reports: Sequence,
+    *,
+    baseline_correct: int,
+    tuned_correct: int,
+    baseline_wrong_address: int = 0,
+    tuned_wrong_address: int = 0,
+    min_accuracy_delta: float = 0.0,
+    max_wrong_address: int = 0,
+) -> dict:
+    """Measure Gradual Offloading reduction directly from cascade/hybrid execution reports."""
+    base_total, base_esc = _count_escalations(baseline_reports)
+    tuned_total, tuned_esc = _count_escalations(tuned_reports)
+    if base_total == 0 or tuned_total == 0:
+        raise ValueError("reports must contain at least one decision")
+    baseline = OffloadMetrics(base_total, baseline_correct, baseline_wrong_address, base_esc)
+    tuned = OffloadMetrics(tuned_total, tuned_correct, tuned_wrong_address, tuned_esc)
+    return evaluate_offloading(
+        baseline,
+        tuned,
+        min_accuracy_delta=min_accuracy_delta,
+        max_wrong_address=max_wrong_address,
+    )

@@ -16,13 +16,14 @@
 | [adapters/host/feedback.json](../adapters/host/feedback.json) | Регистрация исправления (G14–G17) |
 | [adapters/host/evaluation-v1.json](../adapters/host/evaluation-v1.json) | Независимый обмен для оценки качества |
 
-Четыре базовых контракта (`host-ingest.json`, `host-response.json`, `host-read.json`, `address.json`) дополнительно закреплены контрольными суммами в [tests/test_package_boundary.py](../tests/test_package_boundary.py).
+Четыре базовых контракта (`host-ingest.json`, `host-response.json`, `host-read.json`, `address.json`) дополнительно закреплены контрольными суммами в [tests/unit/test_package_boundary.py](../tests/unit/test_package_boundary.py).
 
 ### События, адреса и наблюдения
 
 - **`schemas/v1/`**: `ack.json`, `address.json`, `answer.json`, `block.json`, `candidate.json`, `cell.json`, `envelope.json`, `gap.json`, `inventory.json`, `local-answer.json`, `receipt.json`, `response.json`, `task.json`, `transform.json`.
 - **`schemas/v2/`**: [event.json](../schemas/v2/event.json) — актуальное событие публикации и доставки (для новых публикаций используется только v2).
 - **`schemas/reader/v1/`**: `probe.json`, `selection.json`, `stream.json` — контракт взаимодействия с изолированным `reader-worker`.
+- **`schemas/eval/`**: [reference-snapshot-v1.json](../schemas/eval/reference-snapshot-v1.json) — формат полных эталонных слепков страниц для `silver → gold` и двухуровневого компаратора (хранится отдельно от `schemas/v1/`, не затрагивая `schemas/SHA256SUMS`).
 
 ## Миграции PostgreSQL 19
 
@@ -40,13 +41,22 @@
 | 008 | `008_search.sql` | Поисковый индекс и полный обход описи |
 | 009 | `009_review.sql` | Исправления, допуски и происхождение обучения |
 | 010 | `010_pending_read.sql` | Состояния ожидания при чтении слепка |
+| 011 | `011_stage20_schema.sql` | Консолидированная схема этапа 20: поиск (`ru_unaccent`, `pg_trgm`/`trgm_key`, `observation_number`, `part_search_chunk`, `tenant_blob`), D12 (`extension_registration`, `policy_history`, `rollback_policy`), массовый staging (`ocr_staging`, `search_entry_stage`, `NOT VALID` → `VALIDATE CONSTRAINT`) |
 
 Вспомогательные скрипты первичной установки и проверки лежат в `migrations/install/`: `database.sql`, `history.sql`, `permissions.sql`, `validate.sql`.
+
+### Сиды (`migrations/seeds/` и `extensions/*/seed.sql`)
+
+Идемпотентные сиды отделены от DDL-миграций и от предметной логики ядра:
+
+- `migrations/seeds/001_policy_baseline.sql` — предметно-нейтральная базовая запись `policy_version`.
+- `extensions/estimates/seed.sql` и `extensions/tz/seed.sql` — регистрация D12-расширений внутри соответствующих независимых модулей `extensions/`.
+- Применение выполняется раннером `python3 -B -m ops.seed --socket /path/to/pg [--with-extension extensions/estimates --with-extension extensions/tz]`.
 
 ### SQL получателя
 
 - [adapters/consumer/inbox.sql](../adapters/consumer/inbox.sql) — эталонная транзакция фиксации входящего события v2 и эффекта на стороне получателя (D08).
-- `adapters/consumer/revise.sql` — проверка и применение пересмотра (встраивается при компиляции в `crates/pg/src/delivery.rs`).
+- `adapters/consumer/revise.sql` — проверка и применение пересмотра (встраивается при компиляции в `crates/pg/src/catalog/delivery.rs`).
 
 ## Правила версионирования и совместимости
 

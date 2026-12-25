@@ -6,12 +6,12 @@ import sys
 import time
 from pathlib import Path
 
-from adapters.ocr.align import align
-from adapters.ocr.page import clockwise, decide, score, read, pt, chain, inverse  # noqa: F401
+from adapters.ocr.layout.align import align
+from adapters.ocr.layout.page import clockwise, decide, score, read, pt, chain, inverse  # noqa: F401
 from experiments.pdf_placement import prepare, worker
 from ops.scratch import Scratch
-from benchmarks import batch
-from benchmarks.measure_pdf import track_workers
+from benchmarks.storage import batch
+from benchmarks.ocr.measure_pdf import track_workers
 
 def cpu():
     usage = resource.getrusage(resource.RUSAGE_SELF)

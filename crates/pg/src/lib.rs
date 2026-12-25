@@ -7,26 +7,23 @@ use sqlx::{
     query, query_scalar,
 };
 use std::path::Path;
-mod host_read;
-mod host_refs;
-pub mod queue;
-pub mod revocation;
-pub use host_refs::*;
+
+mod catalog;
+mod connection;
 #[cfg(feature = "lab")]
 mod lab;
+pub mod local;
+mod policy;
+pub mod search;
+#[path = "storage/mod.rs"]
+mod store;
+
+pub(crate) use catalog::authority;
+pub use catalog::host_refs::*;
+pub use catalog::{delivery, queue, revocation};
+pub use connection::{Timeouts, connect, ready, version};
 #[cfg(feature = "lab")]
 pub use lab::*;
-pub mod blocks;
-pub mod delivery;
-pub mod local;
-pub mod pages;
-pub mod review;
-pub mod search;
-pub mod storage;
-
-mod authority;
-mod bootstrap;
-mod connection;
-pub mod installation;
-pub use bootstrap::initialize;
-pub use connection::{Timeouts, connect, ready, version};
+pub use policy::bootstrap::initialize;
+pub use policy::{extensions, installation, review, seed};
+pub use store::{blocks, host_read, pages, usage as storage};

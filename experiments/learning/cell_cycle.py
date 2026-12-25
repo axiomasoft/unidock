@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import ImageOps
 
 from adapters.wire import encode, require, sha
-from adapters.ocr.tess_profile import select
+from adapters.ocr.engines.tess_profile import select
 from ops.scratch import Scratch
 from tests.migration.recovery import unavailable
 from tools.learning.registry import Registry

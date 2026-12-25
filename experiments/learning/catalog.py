@@ -1,7 +1,7 @@
 """Build the closed trial catalog. Reading variants are distinct from training inputs."""
 
 from adapters.wire import sha
-from adapters.ocr.tess_profile import select, verify
+from adapters.ocr.engines.tess_profile import select, verify
 
 from .isolate import E05, HERE, ROOT
 from .synthetic import PROCESSORS

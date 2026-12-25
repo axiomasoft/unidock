@@ -1,0 +1,16 @@
+# Overlay для deploy/compose.yaml: профиль cpu-hybrid-agent.
+# Агент подключается хостом поверх маршрутизатора уверенности только при FS_AGENT_GRANT=true.
+# Запуск:
+#   docker compose --env-file deploy/profiles/cpu-hybrid-agent.env \
+#     -f deploy/compose.yaml -f deploy/profiles/cpu-hybrid-agent.yaml up -d --wait
+services:
+  app:
+    network_mode: none
+    environment:
+      FS_CASCADE_SCHEME: ${FS_CASCADE_SCHEME:-cpu-hybrid-agent}
+      FS_AGENT_ROUTE: ${FS_AGENT_ROUTE:-agy}
+      FS_AGENT_GRANT: ${FS_AGENT_GRANT:-false}
+      FS_AGENT_TIMEOUT_S: ${FS_AGENT_TIMEOUT_S:-120}
+      FS_AGENT_MAX_CALLS_PER_RUN: ${FS_AGENT_MAX_CALLS_PER_RUN:-16}
+      FS_GPU_ENABLED: "false"
+      FS_GPU_ENGINE: "none"

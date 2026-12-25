@@ -1,0 +1,26 @@
+{
+  "module_family": "estimates_domain",
+  "version": "1.0.0",
+  "weights_dir": null,
+  "weights": {
+    "confidence_threshold": 0.6,
+    "signature_similarity_threshold": 0.75,
+    "arithmetic_tolerance": "0.01",
+    "column_role_tokens": {
+      "pos": ["№", "n п/п", "поз"],
+      "name": ["наименован", "работа", "материал", "ресурс"],
+      "unit": ["ед. изм", "ед.изм", "единиц"],
+      "qty": ["объем", "кол-во", "количество"],
+      "price": ["цена", "расцен"],
+      "total": ["стоимость", "сумма", "всего"]
+    },
+    "title_tokens": [
+      "локальная смета",
+      "объектная смета",
+      "сводный сметный расчет",
+      "коммерческое предложение"
+    ],
+    "summary_row_tokens": ["итого", "всего"],
+    "tax_tokens": ["ндс"]
+  }
+}

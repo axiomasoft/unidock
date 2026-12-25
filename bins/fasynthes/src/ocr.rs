@@ -3,61 +3,17 @@ use super::*;
 use anyhow::bail;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+pub use fasynthes_core::ocr_plan::{
+    DEFAULT_MAX_OCR_PAGES, OcrPageOutcome, OcrProfile, parse_max_ocr_pages, plan_ocr_layers,
+    validate_channel_path,
+};
+
 pub(super) const METHOD: &[u8] = include_bytes!("../../../adapters/ocr/method.lock");
-pub const DEFAULT_MAX_OCR_PAGES: usize = 32;
-pub const HARD_MAX_OCR_PAGES: usize = 1024;
 const FRAME: usize = 1 << 20;
 const BUDGET: usize = 16 << 20;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OcrPageOutcome {
-    Ok,
-    EmptyRender,
-    RenderFailed,
-    OcrEmpty,
-    Unavailable,
-    Budget,
-}
-
-impl OcrPageOutcome {
-    pub const fn reason(self) -> &'static str {
-        match self {
-            Self::Ok => "ocr_unverified",
-            Self::EmptyRender => "empty_render",
-            Self::RenderFailed => "render_failed",
-            Self::OcrEmpty => "ocr_empty",
-            Self::Unavailable => "ocr_unavailable",
-            Self::Budget => "ocr_budget",
-        }
-    }
-
-    fn from_status(status: Option<&str>) -> Result<Self> {
-        match status {
-            None | Some("OK") | Some("NATIVE_ONLY") => Ok(Self::Ok),
-            Some("EMPTY_RENDER") => Ok(Self::EmptyRender),
-            Some("RENDER_FAILED") => Ok(Self::RenderFailed),
-            Some("OCR_EMPTY") => Ok(Self::OcrEmpty),
-            Some(_) => bail!(Error::BadSchema),
-        }
-    }
-}
-
-pub fn parse_max_ocr_pages(raw: Option<&str>) -> Result<usize> {
-    let Some(raw) = raw else {
-        return Ok(DEFAULT_MAX_OCR_PAGES);
-    };
-    let parsed: usize = raw
-        .parse()
-        .map_err(|_| anyhow::anyhow!(Error::Configuration))?;
-    ensure!(
-        (1..=HARD_MAX_OCR_PAGES).contains(&parsed),
-        Error::Configuration
-    );
-    Ok(parsed)
-}
 
 pub fn max_ocr_pages() -> Result<usize> {
     match std::env::var("FS_OCR_MAX_PAGES") {
@@ -65,36 +21,6 @@ pub fn max_ocr_pages() -> Result<usize> {
         Err(std::env::VarError::NotPresent) => Ok(DEFAULT_MAX_OCR_PAGES),
         Err(_) => bail!(Error::Configuration),
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OcrProfile {
-    Ocr,
-    Prepared,
-    CellBlock,
-    CellLine,
-}
-
-impl OcrProfile {
-    fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "ocr" => Some(Self::Ocr),
-            "prepared" => Some(Self::Prepared),
-            "cell_block" => Some(Self::CellBlock),
-            "cell_line" => Some(Self::CellLine),
-            _ => None,
-        }
-    }
-}
-
-fn validate_channel_path(raw: &str) -> Result<PathBuf> {
-    ensure!(!raw.is_empty() && raw.len() <= 256, Error::Configuration);
-    let path = Path::new(raw);
-    ensure!(
-        path.is_absolute() && !path.components().any(|c| matches!(c, Component::ParentDir)),
-        Error::Configuration
-    );
-    Ok(path.to_path_buf())
 }
 
 fn channel_path() -> Result<PathBuf> {
@@ -108,20 +34,7 @@ fn layers(catalog: &Value, pages: &[Value]) -> Vec<Value> {
 }
 
 pub fn layers_with_limit(catalog: &Value, pages: &[Value], max_pages: usize) -> Vec<Value> {
-    if catalog["format"] != "pdf" {
-        return vec![];
-    }
-    let method = hash(METHOD);
-    let cap = max_pages.min(HARD_MAX_OCR_PAGES);
-    (1..=pages.len().min(cap))
-        .map(|n| {
-            json!({
-                "part":format!("ocr{n}"),"name":"ocr/1","format":"pdf",
-                "page":n,"base":pages[n-1]["part"],"method":method,
-                "ordinal":pages.len()+n-1,"path":format!("/pages/{n}/ocr/1")
-            })
-        })
-        .collect()
+    plan_ocr_layers(catalog, pages, max_pages, &hash(METHOD))
 }
 
 fn decode_with_outcome(buf: &[u8], request: &Value) -> Result<(Vec<Value>, OcrPageOutcome)> {

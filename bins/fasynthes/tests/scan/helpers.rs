@@ -22,6 +22,11 @@ pub(crate) fn lookup(s: &str) -> Lookup {
         mode: Mode::Literal,
         tag: None,
         limit: 8,
+        min_value: None,
+        max_value: None,
+        trigram_threshold: None,
+        ranked: false,
+        include_chunks: false,
     }
 }
 pub(crate) fn question() -> Question {

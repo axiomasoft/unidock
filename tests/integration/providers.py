@@ -13,7 +13,7 @@ from pathlib import Path
 
 from adapters.providers.attempt import Ledger, execute
 from adapters.providers.protocol import CHANNELS, Hub, Packet, sha, strict
-from adapters.providers.transport import Loopback
+from adapters.providers.transports.transport import Loopback
 
 from .layers import false_layer, grid_result, inspect_pdf, tail_packet
 from .provider_fixtures import Authority, cli, marker, profile

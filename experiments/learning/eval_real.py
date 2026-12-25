@@ -15,10 +15,10 @@ import uuid
 
 from PIL import Image, ImageOps
 
-from adapters.host.tables import decimal
+from adapters.host.projections.tables import decimal
 from adapters.wire import require, sha
 from benchmarks.corpus import ARCHIVE, documents, scan, unpack
-from adapters.ocr.tess_profile import select
+from adapters.ocr.engines.tess_profile import select
 from ops.scratch import Scratch
 from tools.learning.store import publish
 

@@ -1,0 +1,47 @@
+{
+  "module_family": "tz_domain",
+  "version": "1.0.0",
+  "weights_dir": null,
+  "weights": {
+    "confidence_threshold": 0.5,
+    "equipment_tokens": [
+      "шкаф",
+      "щит",
+      "насос",
+      "вентилятор",
+      "трансформатор",
+      "компрессор",
+      "кондиционер",
+      "датчик",
+      "клапан",
+      "двигатель"
+    ],
+    "header_tokens": [
+      "наименование",
+      "параметр",
+      "характеристик"
+    ],
+    "unit_to_parameter": {
+      "квт": "power_kw",
+      "kw": "power_kw",
+      "в": "voltage_v",
+      "v": "voltage_v",
+      "мпа": "pressure_mpa",
+      "mpa": "pressure_mpa",
+      "бар": "pressure_mpa",
+      "bar": "pressure_mpa",
+      "мм": "dimensions_mm",
+      "mm": "dimensions_mm",
+      "°c": "temperature_c",
+      "°с": "temperature_c",
+      "шт": "quantity",
+      "шт.": "quantity",
+      "компл": "quantity",
+      "компл.": "quantity",
+      "ед": "quantity",
+      "ед.": "quantity"
+    },
+    "rating_prefixes": ["ip"],
+    "standard_tokens": ["гост", "ту"]
+  }
+}

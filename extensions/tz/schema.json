@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:ext:tz:1",
+  "title": "Technical Specification Extension Result Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "page", "parameters", "all_values", "confidence"],
+  "properties": {
+    "name": {"type": "string", "minLength": 1},
+    "page": {"type": "integer", "minimum": 1},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "all_values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {"type": "string"}
+      }
+    },
+    "source_address": {"type": ["object", "null"]}
+  }
+}

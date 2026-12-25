@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from adapters.ocr import local, retry
+from adapters.ocr.engines import local
+from adapters.ocr.cascade import retry
 
 
 class Layer(unittest.TestCase):

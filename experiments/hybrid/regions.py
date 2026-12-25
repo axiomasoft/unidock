@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from io import BytesIO
 import re
 
-from adapters.providers.direct import Direct
+from adapters.providers.transports.direct import Direct
 from adapters.providers.protocol import Packet
 from adapters.wire import require, sha
 
@@ -74,7 +74,7 @@ def region(original, address, readings, method):
 
 
 def checked_binaries():
-    from adapters.ocr.tess_profile import ROOT, TESS, WORK
+    from adapters.ocr.engines.tess_profile import ROOT, TESS, WORK
 
     lock = (ROOT / "engines/tesseract/control.lock").read_text().splitlines()
     checksums = {WORK / path: digest for digest, path in (line.split() for line in lock)}
@@ -91,12 +91,12 @@ class Visual(Direct):
 
     @property
     def revision(self):
-        from adapters.ocr.tess_profile import select
+        from adapters.ocr.engines.tess_profile import select
         return select("best").model("rus").sha
 
     @staticmethod
     def ready(revision):
-        from adapters.ocr.tess_profile import select, verify
+        from adapters.ocr.engines.tess_profile import select, verify
 
         binary, *libraries = checked_binaries()
         rus = select("best").model("rus")

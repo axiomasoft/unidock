@@ -26,4 +26,4 @@
    (cd benchmarks/baseline && LC_ALL=C sha256sum corpus-files.csv corpus-inventory.csv pdf-placement.json regression.json > SHA256SUMS)
    ```
 3. Если обновился один из четырёх контрольных файлов (`corpus-inventory.csv`, `corpus-files.csv`, `regression.json`, `pdf-placement.json`), обновите соответствующие SHA-256 в `CONTROL` внутри [progress.py](../../tools/progress.py).
-4. Проверьте: `python3 -B -m tests.check_repo` и `python3 -B -m unittest tests.test_progress`.
+4. Проверьте: `python3 -B -m tests.check_repo` и `python3 -B -m unittest tests.unit.test_progress`.

@@ -34,11 +34,11 @@ python3 -B -m ops.batch --project <имя_проекта> --directory /path/to/d
 
 ## 4. Выбор схемы OCR-каскада
 
-В Python-адаптерах каскада (`adapters/ocr/cascade.py`) схема выбирается политикой:
+В Python-адаптерах каскада (`adapters/ocr/cascade/cascade.py`) схема выбирается политикой:
 
 ```python
-from adapters.ocr.cascade import CascadePolicy, CascadeRouter, CascadeScheme
-from adapters.ocr.registry import default_registry
+from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
+from adapters.ocr.engines.registry import default_registry
 
 registry = default_registry(gpu_available=False)
 router = CascadeRouter()

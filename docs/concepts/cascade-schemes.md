@@ -1,6 +1,6 @@
 # 5-уровневый каскад и подключаемые движки
 
-Вместо жёстко зашитых обёрток OCR ядро опирается на единый реестр движков (`adapters/ocr/registry.py`), откалиброванную уверенность (`adapters/ocr/confidence.py`) и маршрутизатор 5-уровневого каскада (`adapters/ocr/cascade.py`).
+Вместо жёстко зашитых обёрток OCR ядро опирается на единый реестр движков (`adapters/ocr/engines/registry.py`), откалиброванную уверенность (`adapters/ocr/cascade/confidence.py`) и маршрутизатор 5-уровневого каскада (`adapters/ocr/cascade/cascade.py`).
 
 ## Архитектура уровней L0–L4
 
@@ -17,7 +17,7 @@ flowchart TD
 
 - **Уровень 0:** полная физическая опись без подмены `absent`/`empty` на `0`. Терминальные состояния `EMPTY_RENDER`, `RENDER_FAILED`, `OCR_EMPTY` закрываются явным gap без бессмысленных вызовов моделей.
 - **Уровень 1:** детерминированный разбор, ориентация 0/90/180/270, сетка таблиц, локальный Tesseract LSTM и независимый PaddleOCR.
-- **Уровень 2:** оценка уверенности ячейки (`cell_confidence`), Нейросеть №2 (`LiteRtCriticEngine`), обобщённый математический критик `Decimal` (`adapters/ocr/critic.py` — невязка обнуляет `confidence` до `0.0`), детектор сдвига схемы таблицы (Hamming drift) и 2-проходный сбор глобальных сносок/модификаторов (`adapters/ocr/document.py`).
+- **Уровень 2:** оценка уверенности ячейки (`cell_confidence`), Нейросеть №2 (`LiteRtCriticEngine`), обобщённый математический критик `Decimal` (`adapters/ocr/cascade/critic.py` — невязка обнуляет `confidence` до `0.0`), детектор сдвига схемы таблицы (Hamming drift) и 2-проходный сбор глобальных сносок/модификаторов (`adapters/ocr/pipeline/document.py`).
 - **Уровень 3:** передача **только** спорного хвоста в виде `EvidenceBundle` (PNG 300–400 DPI + заголовок + сноски + кандидаты OCR + устойчивый адрес). Критик/агент всегда проверяет пиксели, а не только текст OCR.
 - **Уровень 4 (*Gradual Offloading*):** проверенные исправления (с отдельным разрешением `training_permission`, вне когорт `regression`/`evaluation`/`unknown`) дообучают обе локальные нейросети, постепенно снижая долю эскалаций.
 
@@ -42,7 +42,7 @@ flowchart TD
 
 ## `EvidenceBundle` и `ConflictCard`
 
-Каждая спорная ячейка получает детерминированный `ConflictCard` (`card_id`, `address`, `kind`, `candidates`, `confidence`, `signals`, `recommended_action`). Для визуальной эскалации формируется `EvidenceBundle` (`adapters/ocr/evidence.py`):
+Каждая спорная ячейка получает детерминированный `ConflictCard` (`card_id`, `address`, `kind`, `candidates`, `confidence`, `signals`, `recommended_action`). Для визуальной эскалации формируется `EvidenceBundle` (`adapters/ocr/cascade/evidence.py`):
 
 - `png_bytes` + `png_sha` — вырезка 300–400 DPI с отступом (≤ 2 МиБ);
 - `address` и `pdf_mpt` — точная геометрия на странице;
@@ -52,7 +52,7 @@ flowchart TD
 
 ## Фактические результаты сводного прогона (`18.8`)
 
-Прогон `benchmarks/ocr_summary.py` по всем 13 PDF регрессионного корпуса (34/34 страниц `OK`, 109 целевых полей, **0 неверных адресов**, **0 ложных предложений на 8 не-сметных PDF**):
+Прогон `benchmarks/ocr/ocr_summary.py` по всем 13 PDF регрессионного корпуса (34/34 страниц `OK`, 109 целевых полей, **0 неверных адресов**, **0 ложных предложений на 8 не-сметных PDF**):
 
 | Режим | Pair | Value | Wrong | Missing | Неверные адреса | Внешние вызовы |
 |---|---:|---:|---:|---:|---:|---:|
@@ -67,3 +67,11 @@ flowchart TD
 - Классы ошибок в `retry` → `agy`: `comma` `0 → 0`, `sign` `0 → 0`, `zero` `0 → 0`, `unit` `2 → 1`, `frame` `4 → 1`.
 - Недоступные режимы зафиксированы явно: `gpu`/`vlm` (`gpu_unavailable`), `paddle` (`paddle_unavailable`), `llm` (`not_configured`), `codex` (`not_measured`), `tuned` (`synthetic_only`).
 - Штатное включение PDF/OCR по умолчанию остаётся закрытым до независимой выборки D15 (этап 21).
+
+## Боевой гибридный контур, транспорты и биллинг (этап 20)
+
+- **Прямые адаптеры CLI (`adapters/providers/transports/cli_live.py`)**: `AgyDirectAdapter` и `CodexDirectAdapter` поверх единого `DirectCliConfig` (по умолчанию выключены, без посредника/AgentHub), изолированный запуск в `Scratch()` с таймаутами, убийством группы процессов, квотой запусков и передачей только ограниченного `EvidenceBundle`.
+- **Исполнитель каскада (`adapters/ocr/cascade/hybrid_runner.py`)**: `HybridCascadeExecutor` вызывает `CascadeRouter.route_page`, направляет только решения `escalate_agent` в подключённый CLI-адаптер, изолирует отказы в явные `gap` и возвращает телеметрию попыток.
+- **Gradual Offloading (`tools/learning/offload.py`)**: функция `measure_cascade_offloading` считает снижение доли эскалаций непосредственно по `CascadeReport`/`HybridExecutionReport` после дообучения локальных нейросетей.
+- **SSRF-безопасный HTTP (`crates/io/src/portal.rs`)**: `DirectPolicy` (по умолчанию `enabled = false`), проверка allowlist доменов, DNS-пиннинг IP через `resolve_to_addrs`, блокировка loopback, RFC 1918, CGNAT, link-local (`169.254.169.254`), ULA, IPv4-mapped IPv6 и NAT64, обязательный `Accept-Encoding: identity`.
+- **HTTPS-транспорты моделей и учёт `USD-8` (`adapters/providers/transports/transport.py`, `billing.py`)**: `OpenAIResponsesTransport` (`store=False`), `AnthropicTransport`, `CompatibleVllmTransport` (`max_retries=0`, DNS-пиннинг, без редиректов), `VisionCanary` (`T-05`) и `BillingReconciler` (точная целочисленная арифметика `USD-8`, заморозка резервов при неопределённости, неизвестная цена остаётся `None`, отделение контрольных проб от рабочих заданий).

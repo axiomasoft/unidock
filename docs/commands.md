@@ -13,6 +13,7 @@
 | `python3 -Bu -m ops.batch --directory /abs/path` | Пакетное чтение разрешённого каталога через D18 |
 | `python3 -Bu -m benchmarks.corpus batch` | Пакетное чтение встроенного корпуса (71 вход) |
 | `python3 -B -m ops.volumes save\|restore PROJECT BACKUP` | Холодное резервное копирование и восстановление четырёх томов |
+| `python3 -B -m ops.seed --socket /path/to/pg [--with-extension PATH]` | Идемпотентное применение базовых сидов (`migrations/seeds/`) и опциональных `extensions/*/seed.sql` |
 | `python3 -B ops/scratch.py run\|status\|clean` | Изолированные временные каталоги в локальном `tmp/` |
 
 ## Проверка и регрессия
@@ -23,10 +24,11 @@
 | `python3 -B -m tests.check_repo` | Последовательность активных этапов плана, гигиена `docs/` и отсутствие `reports/`, ссылки и `benchmarks/baseline/SHA256SUMS` |
 | `python3 -B -m tests.check_decisions` | Реестр `D00–D18`, охват `E01–E15` и ссылок на отчёты `01–11`, 18 схем P04 |
 | `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
-| `python3 -Bu -m tests.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
-| `python3 -Bu -m tests.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |
-| `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.check_regression`) |
-| `python3 -B -m benchmarks.check_regression "$REPORT"` | Сверка прогона с [контрольным baseline](../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
+| `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
+| `python3 -Bu -m tests.verify.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |
+| `python3 -Bu -m tests.verify.verify_host_sdk` | Проверка клиентского SDK хоста против Docker Compose |
+| `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.corpus.regression`) |
+| `python3 -B -m benchmarks.corpus.regression "$REPORT"` | Сверка прогона с [контрольным baseline](../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
 
 ## Временные файлы
 

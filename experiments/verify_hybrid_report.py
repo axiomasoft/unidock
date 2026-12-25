@@ -7,7 +7,7 @@ import re
 
 from benchmarks.corpus import ROOT, check
 
-from adapters.providers.hybrid import classify
+from adapters.providers.transports.hybrid import classify
 from adapters.providers.protocol import CHANNELS, Packet
 from adapters.wire import encode, sha
 from experiments.hybrid.books import book

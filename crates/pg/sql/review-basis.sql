@@ -1,6 +1,6 @@
 SELECT i.ref::text,i.selector,i.snap::text,s.rev::text,a.part::text,
-       b.raw_sha=sha256(b.body) AND b.raw_size=octet_length(b.body)
-       AND b.raw_sha=b.packed_sha AND p.acl='acl' AND path_ok(s.rev)
+       b.packed_sha=sha256(b.body)
+       AND (b.codec='zstd1' OR (b.raw_size=octet_length(b.body) AND b.raw_sha=b.packed_sha)) AND p.acl='acl' AND path_ok(s.rev)
        AND EXISTS(SELECT FROM replica r WHERE r.sha=v.sha AND r.state='held')
        AND EXISTS(SELECT FROM host_refs x WHERE x.rev=s.rev AND x.source=$2)
        AND NOT EXISTS(SELECT FROM invalid_output d WHERE d.snap=i.snap

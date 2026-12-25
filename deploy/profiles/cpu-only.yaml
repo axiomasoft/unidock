@@ -1,0 +1,13 @@
+# Overlay для deploy/compose.yaml: профиль cpu-only (0 внешних агентов, 0 GPU).
+# Запуск:
+#   docker compose --env-file deploy/profiles/cpu-only.env \
+#     -f deploy/compose.yaml -f deploy/profiles/cpu-only.yaml up -d --wait
+services:
+  app:
+    network_mode: none
+    environment:
+      FS_CASCADE_SCHEME: ${FS_CASCADE_SCHEME:-cpu-only}
+      FS_AGENT_ROUTE: "none"
+      FS_AGENT_GRANT: "false"
+      FS_GPU_ENABLED: "false"
+      FS_GPU_ENGINE: "none"

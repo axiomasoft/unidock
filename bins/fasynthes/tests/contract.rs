@@ -37,7 +37,7 @@ async fn roles_and_ready() -> Result<()> {
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('index_member','search_cursor','contribution','amendment','review_action','reviewer','provenance','training_permission','training_revocation')")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('index_member','search_cursor','contribution','amendment','review_action','reviewer','provenance','training_permission','training_revocation','part_search_chunk','observation_number','tenant_blob','extension_registration','policy_history','ocr_staging','search_entry_stage')")
             .await?,
         48
     );
@@ -48,6 +48,13 @@ async fn roles_and_ready() -> Result<()> {
         "amendment",
         "review_action",
         "reviewer",
+        "part_search_chunk",
+        "observation_number",
+        "tenant_blob",
+        "extension_registration",
+        "policy_history",
+        "ocr_staging",
+        "search_entry_stage",
     ] {
         assert!(
             sqlx::query(&format!("SELECT * FROM {table}"))

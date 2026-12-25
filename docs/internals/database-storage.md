@@ -58,15 +58,29 @@ erDiagram
   - `raw_size BETWEEN 1 AND 1048576` (до 1 МиБ), `octet_length(body) BETWEEN 1 AND 1100000`;
   - `ALTER TABLE block ALTER COLUMN body SET STORAGE EXTERNAL;` — отключает двойное сжатие TOAST для уже сжатых `zstd1`/`png1`;
   - `CHECK (sha256(body) = packed_sha)`;
-  - для несжатых кодеков `CHECK (codec = 'zstd1' OR (raw_sha = packed_sha AND raw_size = octet_length(body)))`.
+  - для несжатых кодеков `CHECK (codec = 'zstd1' OR (raw_sha = packed_sha AND raw_size = octet_length(body)))`;
+  - **сжатое хранение `zstd1` (`D03`, `EXP-5`)**: кодирование/декодирование реализовано в `crates/pg/src/storage/blocks.rs` (`BlockCodec::{Json1, Zstd1}`, `decode_block`, `put_with_codec`) с выбором через `FS_RUNTIME.block_codec` и полной обратной совместимостью чтения всех прежних адресов `json1`. Ограничение распаковки защищает от zip/zstd-бомб.
 
-### 3. Якоря, выравнивание и поиск (`anchor`, `link`, `generation`, `search_entry`)
+### 3. Якоря, выравнивание и поиск (`anchor`, `link`, `generation`, `search_entry`, `observation_number`, `part_search_chunk`)
 
 - **`anchor(snap, ref)`:** редкие точки входа в конкретный `block(snap, part, n)` с JSON-локатором. Селектор внутри блока проверяется декодером при чтении.
-- **`link(src, a, dst, b, relation, method, certainty)`:** граф связей между якорями (в том числе выравнивание версий OCR `alignment_link` / `alignment_split` / `alignment_merge` из `adapters/ocr/alignment.py`) с проверкой `CHECK (certainty BETWEEN 0 AND 1)`.
-- **`generation` и `search_entry`:** версионируемый производный поисковый индекс (`building | published | retired`) с GIN-индексом `to_tsvector('simple', body)` и привязкой каждого фрагмента обратно к `anchor(snap, ref)`. Переход на `ru_unaccent` + `pg_trgm` + `observation_number (NUMERIC)` запланирован в этапе `20.7`.
+- **`link(src, a, dst, b, relation, method, certainty)`:** граф связей между якорями (в том числе выравнивание версий OCR `alignment_link` / `alignment_split` / `alignment_merge` из `adapters/ocr/layout/alignment.py`) с проверкой `CHECK (certainty BETWEEN 0 AND 1)`.
+- **`generation` и `search_entry`:** версионируемый производный поисковый индекс (`building | published | retired`) с привязкой каждого фрагмента обратно к `anchor(snap, ref)`. В консолидированной миграции `011_stage20_schema.sql` (раздел 1) добавлены:
+  - русская морфология **`fs.ru_unaccent`** (`unaccent` + `ё→е` + `pg_catalog.russian_stem`);
+  - триграммный поиск **`pg_trgm`** поверх локаленезависимого ключа `fs.trgm_key` (работает для кириллицы даже в БД с `LC_CTYPE=C`);
+  - нормализованный числовой индекс **`fs.observation_number (NUMERIC)`** для русских десятичных запятых, пробелов/NBSP и размерностей (`600,00`, `1 200,50`, `600×400`);
+  - перекрывающиеся окна **`fs.part_search_chunk`** на стыках блоков внутри части (сбрасываются при встрече с запрещённым якорем);
+  - ранжирование **`ts_rank_cd`** + `word_similarity` + буст точного числового совпадения и группировка по `acquisition.source` / `tag(namespace, label)`;
+  - **`fs.tenant_blob(tenant, sha)`** для раздельной изоляции блобов взаимно недоверенных тенантов против Harnik side-channel.
 
-### 4. Права, аудит и пересмотр (`gate`, `audit`, `amendment`, `eligible_amendment`)
+### 4. Расширения `D12`, массовый staging, сиды и forward-compatible JSON (`011`)
+
+- **`011_stage20_schema.sql` (раздел 2, D12)**: реестр расширений `fs.extension_registration` (`narrowing_only = true`), append-only журнал `fs.policy_history` и функция `fs.rollback_policy(...)`, которая при откате политики **строго повышает `gate.epoch`** и отзывает активные `release_vote`.
+- **`011_stage20_schema.sql` (раздел 3, массовый поток)**: `UNLOGGED` таблица `fs.ocr_staging` (очистка через `TRUNCATE`), секционированная по `gen` таблица `fs.search_entry_stage` с `SECURITY DEFINER`-функциями `attach_search_stage`/`drop_search_stage` и zero-downtime проверка `NOT VALID` → `VALIDATE CONSTRAINT` на `observation_number`.
+- **Раздельные сиды**: предметно-нейтральный `migrations/seeds/001_policy_baseline.sql` и опциональные сиды внутри модулей (`extensions/*/seed.sql`) применяются идемпотентно через `ops.seed`.
+- **Forward-compatible JSON**: `crates/model/src/extensible.rs` (`ExtensibleObservation`, `ExtensibleMetadata` с `#[serde(flatten)]`) сохраняет неизвестные будущие поля при сериализации, не ослабляя строгие схемы D18 v1.
+
+### 5. Права, аудит и пересмотр (`gate`, `audit`, `amendment`, `eligible_amendment`)
 
 - **`gate`:** синглтон-строка (`CHECK (singleton)`) с текущим `space` (UUID), монотонно растущей `epoch`, флагом готовности `ready`, `watermark` и `active_index`.
 - **`audit`:** журнал решений (`actor`, `action`, `object_id`, `decision`, `epoch`, `proof`).
@@ -106,5 +120,5 @@ End.proof     = SHA-256([part_proof_0, ..., part_proof_{m-1}])
 
 ## Ссылки
 
-- Исходные миграции: `migrations/pg19/001..010` и [Схемы и миграции](../schemas.md).
+- Исходные миграции: `migrations/pg19/001..011` и [Схемы и миграции](../schemas.md).
 - Формулы координат, уверенности, Conformal Risk Control и `set_IoU`: [Математика и инварианты](mathematics.md).
