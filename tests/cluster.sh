@@ -47,6 +47,6 @@ export FS_FULL="$root/full"
 socket_bind=()
 if (( ${#FS_SOCKET} > 90 )); then
   mkdir -p "$PWD/target"
-  socket_bind=(--tmpfs /tmp --dir /tmp/unidock-ipc --bind "$FS_SOCKET" /tmp/unidock-ipc --setenv FS_SOCKET /tmp/unidock-ipc --setenv FS_SOCKET_HOST "$FS_SOCKET" --dir /tmp/unidock-target --bind "$PWD/target" /tmp/unidock-target --setenv FS_LAB_TMP /tmp/unidock-target)
+  socket_bind=(--tmpfs /tmp --dir /tmp/unidock-ipc --bind "$FS_SOCKET" /tmp/unidock-ipc --setenv FS_SOCKET /tmp/unidock-ipc --setenv FS_SOCKET_HOST "$FS_SOCKET" --dir /tmp/unidock-target --bind "$PWD/target" /tmp/unidock-target --setenv UNIDOCK_TEST_TMP /tmp/unidock-target)
 fi
 bwrap --bind / / --dev /dev --proc /proc "${socket_bind[@]}" --size 4096 --tmpfs "$FS_FULL" -- "$@"
