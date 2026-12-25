@@ -51,8 +51,14 @@
         "shx_comments": {"type": "array", "items": {"type": "object"}},
         "jbig2_lossy_substitution_risk": {"type": "boolean"},
         "render_backend": {"type": "string"},
+        "transform_dag": {"type": "object"},
+        "transform_dag_sha": {"$ref": "#/$defs/digest"},
+        "evidence_rgb_sha256": {"$ref": "#/$defs/digest"},
+        "skew_deg": {"type": "number"},
+        "orientation": {"type": "object"},
+        "chromatic_ratio": {"type": "number", "minimum": 0, "maximum": 1},
         "pdf_mpt": {
-          "type": "array", "minItems": 4, "maxItems": 4,
+          "type": "array", "minItems": 3, "maxItems": 64,
           "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}}
         },
         "profile": {"enum": ["prepared", "ocr", "cell_block", "cell_line"]},
@@ -70,7 +76,8 @@
         {"properties":{"kind":{"const":"word"}}, "required":["profile","text","confidence","px","pdf_mpt"]},
         {"properties":{"kind":{"const":"line"}}, "required":["profile","block","paragraph","line","words"]},
         {"properties":{"kind":{"const":"table"}}, "required":["x","y","inverse","deskew_ccw","row_groups","products"]},
-        {"properties":{"kind":{"const":"cell"}}, "required":["rows","columns","box","pdf_mpt","readings","alternatives","conflict"]}
+        {"properties":{"kind":{"const":"cell"}}, "required":["rows","columns","box","pdf_mpt","readings","alternatives","conflict"]},
+        {"properties":{"kind":{"const":"seal"}}, "required":["pdf_mpt","chromatic_ratio","confidence"]}
       ]
     }
   },
