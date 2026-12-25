@@ -99,11 +99,22 @@ def table(path, n, primary, readings, rows):
         if (q_cw or angle)
         else branch_b.ocr_gray
     )
-    # NICK binarization is strictly for ruled-line structure detection, never for OCR crops.
-    lines_bin = nick_binarize_lines_only(fixed, window=15, k=-0.15)
+    # Preserve RGB color through ruled.detect so Branch A/B stamp suppression runs before line extraction.
     back = chain(inverse(deskew_m), primary["inverse"])
     forward = inverse(back)
-    xs, ys, cells, _ = ruled.detect(lines_bin)
+    raw_hits = [
+        (row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
+        for words in readings.values()
+        for row, w in words
+        if w["text"].strip()
+    ]
+    xs, ys, cells, diag = ruled.detect(
+        fixed if branch_b.stamp_suppressed else nick_binarize_lines_only(fixed, window=15, k=-0.15),
+        tokens=raw_hits,
+        dpi=dpi,
+    )
+    if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
+        rows[0]["gaps"].append("degraded_grid")
     worker.require(len(cells) <= MAX_TABLE_CELLS, "table limit")
     if not cells:
         return []
