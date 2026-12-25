@@ -29,6 +29,30 @@ from tools.eval.calibration_metrics import (
     weighted_nll,
     worst_stratum_coverage_at_alpha,
 )
+from tools.eval.eprocess import betting_e_process
+from tools.eval.gatekeeping import (
+    benjamini_hochberg,
+    e_holm,
+    holm_bonferroni,
+    two_level_gatekeeping,
+)
+from tools.eval.iaa import (
+    cluster_krippendorff_alpha_ci,
+    eval_alpha_decimal,
+    eval_alpha_role,
+    eval_alpha_struct,
+    eval_gamma_2d_iou,
+    evaluate_four_channel_iaa,
+)
+from tools.eval.ppi import (
+    NEYMAN_60_STRATA,
+    NEYMAN_120_STRATA,
+    active_statistical_inference,
+    cluster_robust_strat_ppi_pp,
+    evaluate_pilot_icc_rho,
+    neyman_allocation,
+    predict_then_debias_bootstrap,
+)
 from tools.eval.stats_math import (
     _beta_ppf,
     _betacf,
@@ -38,23 +62,41 @@ from tools.eval.stats_math import (
 )
 
 __all__ = [
+    "NEYMAN_60_STRATA",
+    "NEYMAN_120_STRATA",
     "_beta_ppf",
     "_betacf",
+    "active_statistical_inference",
     "adaptive_calibration_error",
     "augrc",
+    "benjamini_hochberg",
+    "betting_e_process",
     "brier_decomposition",
     "clopper_pearson_ci",
     "cluster_bootstrap_by_family",
+    "cluster_krippendorff_alpha_ci",
+    "cluster_robust_strat_ppi_pp",
+    "e_holm",
+    "eval_alpha_decimal",
+    "eval_alpha_role",
+    "eval_alpha_struct",
+    "eval_gamma_2d_iou",
+    "evaluate_four_channel_iaa",
+    "evaluate_pilot_icc_rho",
     "hoeffding_bentkus_ucb",
+    "holm_bonferroni",
     "krippendorff_alpha",
     "krippendorff_alpha_ci",
     "main",
     "mce_at_tail",
     "needleman_wunsch_aligned_f1",
+    "neyman_allocation",
     "pre_calibration_power_check",
+    "predict_then_debias_bootstrap",
     "regularized_incomplete_beta",
     "run_d15_gate_suite",
     "smooth_ece",
+    "two_level_gatekeeping",
     "weighted_nll",
     "worst_stratum_coverage_at_alpha",
 ]
