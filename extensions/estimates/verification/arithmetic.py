@@ -32,14 +32,14 @@ def check_dual_rounding_equation(
     *,
     factors: Sequence[Decimal] = (),
     unit: str | None = None,
-    line_tolerance_rub: Decimal = Decimal("0.02"),
-    line_tolerance_pct: Decimal = Decimal("0.001"),
+    line_tolerance_rub: Decimal = Decimal("0.00"),
+    line_tolerance_pct: Decimal = Decimal("0"),
     extra_addon: Decimal | None = None,
     indexed_expected: Decimal | None = None,
     allow_direct_without_addon: bool = False,
     canonical_unit_aliases: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
-    """Dual rounding equation check (Variant A vs Variant B) with unit multiplier & BIM support."""
+    """Dual rounding equation check (Variant A vs Variant B) with exact Policy A rounding bounds."""
     actual = round_money(actual_total)
     addon = round_money(extra_addon) if extra_addon is not None else ZERO
     k_res = ONE
@@ -48,6 +48,8 @@ def check_dual_rounding_equation(
     has_factors = bool(factors)
 
     def tol_for(expected: Decimal) -> Decimal:
+        if line_tolerance_pct == ZERO:
+            return line_tolerance_rub
         return max(line_tolerance_rub, abs(expected) * line_tolerance_pct)
 
     exp_a, exp_b = _eval_dual_pair(quantity, price, k_res, addon)

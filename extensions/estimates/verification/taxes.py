@@ -123,14 +123,20 @@ def verify_tax_totals(
     has_vat_exempt_marker: bool,
     diagnostics: list[VerificationDiagnostic],
     conflicts: list[dict[str, Any]],
+    sum_policy: str = "A",
+    scale_thousand_tol: Decimal = Decimal("5.00"),
+    inclusive_vat_tokens: Sequence[str] = ("в т.ч. ндс", "в том числе ндс", "включая ндс"),
 ) -> tuple[str | None, str | None, str | None, str | None, bool]:
-    """Runs Level 3 checks and returns (auth_total, auth_kind, tax_regime, vat_rate, scale_thousand)."""
+    """Runs Level 3 exact rational checks and returns (auth_total, auth_kind, tax_regime, vat_rate, scale_thousand)."""
+    from extensions.estimates.verification.graph_compiler import INCLUSIVE_VAT_DENOMINATORS, is_inclusive_vat_label
+
     fallback_total = estimate.get("total_amount") if estimate.get("total_amount") is not None else estimate.get("grand_total")
     auth_total, auth_kind = resolve_authoritative_grand_total(totals, fallback_total)
     subtotal_no_vat_dec: Decimal | None = None
     subtotal_with_comp_dec: Decimal | None = None
     comp_dec: Decimal | None = None
     vat_dec: Decimal | None = None
+    vat_label = ""
     returnable_sum = ZERO
 
     for node in totals:
@@ -148,8 +154,24 @@ def verify_tax_totals(
             comp_dec = vr
         elif k == "vat":
             vat_dec = vr
+            vat_label = str(node.get("label", ""))
         elif k == "returnable_informational":
             returnable_sum += vr
+
+    def _sum_tol(count: int, target: Decimal) -> Decimal:
+        # Policy A: exact 0.00 (or 5.00 for thousand scale); Policy B: floor(N/2)*0.01.
+        base = Decimal("0.01") * (max(1, count) // 2) if sum_policy == "B" else ZERO
+        if unit_scale_rub == 1000:
+            base += scale_thousand_tol
+        if section_tol_pct > ZERO:
+            return max(base, abs(target) * section_tol_pct)
+        return base
+
+    def _ratio_tol(target: Decimal) -> Decimal:
+        base = scale_thousand_tol if unit_scale_rub == 1000 else ZERO
+        if section_tol_pct > ZERO:
+            return max(base, abs(target) * section_tol_pct)
+        return base
 
     scale_thousand_detected = False
     pre_tax_target: Decimal | None = subtotal_no_vat_dec
@@ -158,13 +180,14 @@ def verify_tax_totals(
 
     if has_priced_item and pre_tax_target is not None:
         item_sum_r = round_money(item_sum)
-        gt_tol = max(Decimal("0.05"), Decimal("0.01") * max(1, item_count), abs(pre_tax_target) * section_tol_pct)
+        gt_tol = _sum_tol(item_count, pre_tax_target)
         if abs(item_sum_r - pre_tax_target) > gt_tol:
             scaled_div = round_money(item_sum_r / THOUSAND)
             scaled_mul = round_money(item_sum_r * THOUSAND)
-            tol_k = max(Decimal("0.05"), abs(pre_tax_target) * section_tol_pct)
-            if unit_scale_rub == 1000 and (
-                abs(scaled_div - pre_tax_target) <= tol_k or abs(scaled_mul - pre_tax_target) <= tol_k
+            # Auto-detect x1000 scale shift via exact +-5.00 rub preimage even without passport flag.
+            if (
+                abs(scaled_div - pre_tax_target) <= scale_thousand_tol
+                or abs(scaled_mul - pre_tax_target) <= scale_thousand_tol
             ):
                 scale_thousand_detected = True
                 diagnostics.append(
@@ -213,12 +236,39 @@ def verify_tax_totals(
             comp_dec = round_money(parsed_comp)
 
     grand_total_dec = Decimal(auth_total) if auth_total is not None else None
+    inclusive_vat = is_inclusive_vat_label(vat_label, inclusive_vat_tokens)
+
+    if (
+        inclusive_vat
+        and vat_dec is not None
+        and grand_total_dec is not None
+        and resolved_vat_rate in INCLUSIVE_VAT_DENOMINATORS
+        and auth_kind == "grand_total"
+    ):
+        den = Decimal(INCLUSIVE_VAT_DENOMINATORS[resolved_vat_rate])
+        exp_vat = round_money(grand_total_dec * Decimal(resolved_vat_rate) / den)
+        tol_v = _ratio_tol(vat_dec)
+        if abs(vat_dec - exp_vat) > tol_v:
+            diagnostics.append(
+                VerificationDiagnostic(
+                    code="vat_mismatch",
+                    level=3,
+                    severity="error",
+                    message=f"В т.ч. НДС {resolved_vat_rate}/{int(den)}: ожидалось {exp_vat}, напечатано {vat_dec}.",
+                    non_reaskable=False,
+                    expected=str(exp_vat),
+                    actual=str(vat_dec),
+                    delta=str(vat_dec - exp_vat),
+                )
+            )
+        return auth_total, auth_kind, tax_regime, resolved_vat_rate, scale_thousand_detected
+
     if tax_regime in ("usn_vat_5", "usn_vat_7") and resolved_vat_rate is not None:
         base_no_vat = subtotal_no_vat_dec if subtotal_no_vat_dec is not None else (round_money(item_sum) if has_priced_item else None)
         if base_no_vat is not None and comp_dec is not None:
             expected_base_with_comp = base_no_vat + comp_dec
             if subtotal_with_comp_dec is not None:
-                tol_c = max(Decimal("0.05"), abs(subtotal_with_comp_dec) * section_tol_pct)
+                tol_c = _sum_tol(2, subtotal_with_comp_dec)
                 if abs(subtotal_with_comp_dec - expected_base_with_comp) > tol_c:
                     diagnostics.append(
                         VerificationDiagnostic(
@@ -237,7 +287,7 @@ def verify_tax_totals(
                 vat_base = expected_base_with_comp
             if vat_dec is not None:
                 exp_vat = round_money(vat_base * Decimal(resolved_vat_rate) / Decimal("100"))
-                tol_v = max(Decimal("0.05"), abs(vat_dec) * section_tol_pct)
+                tol_v = _ratio_tol(vat_dec)
                 if abs(vat_dec - exp_vat) > tol_v:
                     diagnostics.append(
                         VerificationDiagnostic(
@@ -255,7 +305,7 @@ def verify_tax_totals(
         vat_base = subtotal_no_vat_dec if subtotal_no_vat_dec is not None else (round_money(item_sum) if has_priced_item else None)
         if vat_base is not None and vat_dec is not None:
             exp_vat = round_money(vat_base * Decimal(resolved_vat_rate) / Decimal("100"))
-            tol_v = max(Decimal("0.05"), abs(vat_dec) * section_tol_pct)
+            tol_v = _ratio_tol(vat_dec)
             if abs(vat_dec - exp_vat) > tol_v:
                 if returnable_sum > ZERO:
                     vat_no_ret = round_money((vat_base - returnable_sum) * Decimal(resolved_vat_rate) / Decimal("100"))
@@ -300,7 +350,7 @@ def verify_tax_totals(
                     )
             if grand_total_dec is not None and auth_kind == "grand_total":
                 exp_gt = vat_base + vat_dec
-                tol_gt = max(Decimal("0.05"), abs(grand_total_dec) * section_tol_pct)
+                tol_gt = _sum_tol(2, grand_total_dec)
                 if abs(grand_total_dec - exp_gt) > tol_gt:
                     diagnostics.append(
                         VerificationDiagnostic(
@@ -318,7 +368,7 @@ def verify_tax_totals(
         base_no_vat = subtotal_no_vat_dec if subtotal_no_vat_dec is not None else (round_money(item_sum) if has_priced_item else None)
         if base_no_vat is not None and comp_dec is not None and grand_total_dec is not None and auth_kind == "grand_total":
             exp_gt = base_no_vat + comp_dec
-            tol_gt = max(Decimal("0.05"), abs(grand_total_dec) * section_tol_pct)
+            tol_gt = _sum_tol(2, grand_total_dec)
             if abs(grand_total_dec - exp_gt) > tol_gt:
                 diagnostics.append(
                     VerificationDiagnostic(

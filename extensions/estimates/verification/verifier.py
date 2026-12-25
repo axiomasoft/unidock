@@ -7,8 +7,10 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
+from adapters.ocr.verifier import verify_math_graph
 
 from extensions.estimates.verification.arithmetic import check_dual_rounding_equation
+from extensions.estimates.verification.graph_compiler import compile_estimate_to_math_graph
 from extensions.estimates.verification.models import (
     ZERO,
     VerificationDiagnostic,
@@ -151,6 +153,7 @@ def _verify_level2_sections(
     section_sums: Mapping[str, Decimal],
     section_counts: Mapping[str, int],
     section_tol_pct: Decimal,
+    sum_policy: str,
     diagnostics: list[VerificationDiagnostic],
     conflicts: list[dict[str, Any]],
 ) -> dict[str, str]:
@@ -184,7 +187,8 @@ def _verify_level2_sections(
         decl_dec = parse_decimal_exact(str(decl_raw)) if decl_raw is not None else None
         if decl_dec is not None and total_cnt > 0:
             decl_r = round_money(decl_dec)
-            sec_tol = max(Decimal("0.05") * total_cnt, abs(decl_r) * section_tol_pct)
+            base_tol = Decimal("0.01") * (total_cnt // 2) if sum_policy == "B" else ZERO
+            sec_tol = max(base_tol, abs(decl_r) * section_tol_pct) if section_tol_pct > ZERO else base_tol
             if abs(comp - decl_r) > sec_tol:
                 delta = str(decl_r - comp)
                 diagnostics.append(
@@ -289,14 +293,17 @@ def verify_estimate(
     has_usn_marker: bool = False,
     has_vat_exempt_marker: bool = False,
 ) -> dict[str, Any]:
-    """Runs all 4 deterministic verification levels without mutating printed numbers."""
+    """Runs all 4 deterministic exact verification levels plus `math-graph/1` global audit."""
     cfg = policy or {}
-    line_tol_rub = Decimal(str(cfg.get("line_rounding_tolerance_rub", "0.02")))
-    line_tol_pct = Decimal(str(cfg.get("line_rounding_tolerance_pct", "0.001")))
-    section_tol_pct = Decimal(str(cfg.get("section_tolerance_pct", "0.001")))
+    line_tol_rub = Decimal(str(cfg.get("line_rounding_tolerance_rub", "0.00")))
+    line_tol_pct = Decimal(str(cfg.get("line_rounding_tolerance_pct", "0")))
+    section_tol_pct = Decimal(str(cfg.get("section_tolerance_pct", "0")))
+    scale_thousand_tol = Decimal(str(cfg.get("scale_thousand_tolerance_rub", "5.00")))
+    sum_policy = str(cfg.get("sum_policy", "A"))
     whole_min_rows = int(cfg.get("whole_ruble_min_rows", 5))
     whole_ratio = Decimal(str(cfg.get("whole_ruble_ratio", "0.9")))
     allowed_vat_rates = tuple(str(r) for r in cfg.get("allowed_vat_rates", ("22", "20", "10", "7", "5", "0")))
+    incl_vat_tokens = tuple(str(t) for t in cfg.get("inclusive_vat_tokens", ("в т.ч. ндс", "в том числе ндс", "включая ндс")))
     order_209_date = str(cfg.get("order_209_effective_date", "2026-10-20"))
     banned_nr_items = {int(x) for x in cfg.get("order_209_banned_nr_items", (109, 110, 112, 113))}
     banned_nr_coeffs = {Decimal(str(x)) for x in cfg.get("order_209_banned_coeffs", ("1.03", "1.15"))}
@@ -331,6 +338,7 @@ def verify_estimate(
         section_sums=section_sums,
         section_counts=section_counts,
         section_tol_pct=section_tol_pct,
+        sum_policy=sum_policy,
         diagnostics=diagnostics,
         conflicts=conflicts,
     )
@@ -349,6 +357,9 @@ def verify_estimate(
         has_vat_exempt_marker=has_vat_exempt_marker,
         diagnostics=diagnostics,
         conflicts=conflicts,
+        sum_policy=sum_policy,
+        scale_thousand_tol=scale_thousand_tol,
+        inclusive_vat_tokens=incl_vat_tokens,
     )
     _verify_level4_audit(
         items,
@@ -360,6 +371,40 @@ def verify_estimate(
         sp_max=sp_max,
         diagnostics=diagnostics,
     )
+
+    graph = compile_estimate_to_math_graph(
+        estimate,
+        policy=cfg,
+        whole_ruble=whole_ruble,
+        tax_regime=tax_regime,
+        resolved_vat_rate=resolved_vat_rate,
+    )
+    audit = verify_math_graph(graph)
+
+    if any(c.status == "rounding_policy_gap" for c in audit.components):
+        diagnostics.append(
+            VerificationDiagnostic(
+                code="rounding_policy_gap",
+                level=2,
+                severity="info",
+                message="Расхождение суммирования объясняется политикой округления (Политика B).",
+                non_reaskable=True,
+            )
+        )
+    for anom in audit.prefilter_anomalies:
+        if scale_thousand_detected and anom.kind in ("M1", "M4") and "grand_items_sum" in anom.factor_ids:
+            continue
+        if anom.kind in ("M1", "M2", "M6", "M7"):
+            diagnostics.append(
+                VerificationDiagnostic(
+                    code=anom.code,
+                    level=0,
+                    severity="warning",
+                    message=anom.detail,
+                    non_reaskable=True,
+                    delta=anom.delta,
+                )
+            )
 
     has_errors = any(d.severity == "error" for d in diagnostics)
     has_warnings = any(d.severity == "warning" for d in diagnostics)
@@ -381,4 +426,6 @@ def verify_estimate(
         "tax_rate": resolved_vat_rate,
         "scale_thousand_detected": scale_thousand_detected,
         "whole_ruble_mode": whole_ruble,
+        "math_graph": graph.to_dict(),
+        "math_audit": audit.to_dict(),
     }
