@@ -36,12 +36,14 @@ class PgCalibrationCertTests(unittest.TestCase):
         _sql(socket, f"CREATE DATABASE {db_name} TEMPLATE fs_seed;", db="postgres")
         try:
             cert_json = json.dumps({"v": 1, "acceptance_rule": "strict_gt"})
-            # Seed pol_version row
+            # Seed pol_version and lib_gate singleton row
             _sql(socket, """
                 INSERT INTO fs.pol_version(spec, config_sha, manifest, activated_by)
                 VALUES (decode(repeat('aa', 32), 'hex'), decode(repeat('bb', 32), 'hex'), '{}'::jsonb, 'test')
                 ON CONFLICT DO NOTHING;
-                UPDATE fs.lib_gate SET policy_sha = decode(repeat('aa', 32), 'hex') WHERE singleton;
+                INSERT INTO fs.lib_gate(singleton, space, epoch, ready, watermark, policy_sha)
+                VALUES (true, uuidv7(), 1, true, 'w0', decode(repeat('aa', 32), 'hex'))
+                ON CONFLICT (singleton) DO UPDATE SET policy_sha = EXCLUDED.policy_sha;
             """, db=db_name)
 
             # 1. Fail-closed CHECK rejects active certificate when family_count < min_family_count.
@@ -56,6 +58,20 @@ class PgCalibrationCertTests(unittest.TestCase):
                     decode(repeat('11', 32), 'hex'), decode(repeat('22', 32), 'hex'),
                     'beta', 'cluster_ltt_hb', 0.02, 0.05, 0.80, 0.80,
                     0.01, 0.01, 0.50, 60, 149, true, 'active', 'green', '{cert_json}'::jsonb, 'test'
+                );
+            """, db=db_name, expect_error="pol_cert_fail_closed_risk_chk")
+            # Also verify pol_cert_fail_closed_size_chk directly with status='fail_closed' and lambda < 1.0.
+            _sql(socket, f"""
+                INSERT INTO fs.pol_stratum_certificate(
+                    modality, criticality, pol_version, gate_epoch, verifier_sha, model_sha,
+                    calibrator_kind, method, alpha, delta, threshold_lambda, threshold_review,
+                    marginal_risk_ucb, selected_risk_ucb, coverage, family_count, min_family_count,
+                    cohort_isolated, status, drift_stage, certificate, created_by
+                ) VALUES (
+                    'pdf_scan', 'critical_numeric', decode(repeat('aa', 32), 'hex'), 1,
+                    decode(repeat('11', 32), 'hex'), decode(repeat('22', 32), 'hex'),
+                    'beta', 'cluster_ltt_hb', 0.02, 0.05, 0.80, 0.80,
+                    0.01, 0.01, 0.50, 60, 149, true, 'fail_closed', 'green', '{cert_json}'::jsonb, 'test'
                 );
             """, db=db_name, expect_error="pol_cert_fail_closed_size_chk")
 
@@ -88,7 +104,7 @@ class PgCalibrationCertTests(unittest.TestCase):
                     'beta', 'cluster_ltt_hb', 0.02, 0.05, 0.80, 0.70,
                     0.015, 0.018, 0.60, 160, 149, 0.89, true, 'active', 'green', '{cert_json}'::jsonb, 'coord'
                 ) RETURNING cert_id;
-            """, db=db_name)
+            """, db=db_name).splitlines()[0].strip()
             self.assertTrue(cert_id)
 
             # 4. Amber drift rejects loosening (narrowing_lambda < threshold_lambda) and accepts tightening.
@@ -119,7 +135,7 @@ class PgCalibrationCertTests(unittest.TestCase):
                     'ivap', 'cluster_ltt_wsr', 0.05, 0.05, 0.75, 0.65,
                     0.02, 0.03, 0.70, 520, 149, 0.90, true, 'active', 'green', '{cert_json}'::jsonb, 'coord'
                 ) RETURNING cert_id;
-            """, db=db_name)
+            """, db=db_name).splitlines()[0].strip()
             _sql(socket, f"SET ROLE fs_coordinator; SELECT fs.apply_drift_stage('{cert_id2}'::uuid, 'red');", db=db_name)
             ep_after = int(_sql(socket, "SELECT epoch FROM fs.lib_gate WHERE singleton;", db=db_name))
             self.assertEqual(ep_after, ep_before + 1)
