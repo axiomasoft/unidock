@@ -16,24 +16,32 @@ pub struct Worker {
 }
 pub struct Session {
     child: Child,
+    cgroup: fasynthes_process::CgroupGuard,
     input: ChildStdin,
     output: ChildStdout,
     hello: Value,
 }
 impl Drop for Session {
     fn drop(&mut self) {
+        self.cgroup.kill_tree();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 impl Worker {
     pub fn start(&self) -> Result<Session> {
-        let mut c = fasynthes_process::spawn(&self.path, &self.binary, &self.work)?;
+        let (mut c, cgroup) = fasynthes_process::spawn_guarded(
+            &self.path,
+            &self.binary,
+            &self.work,
+            fasynthes_process::CgroupLimits::default(),
+        )?;
         let h = hello(&self.binary, &crate::nonce()?);
         let mut s = Session {
             input: c.stdin.take().context("pipe")?,
             output: c.stdout.take().context("pipe")?,
             child: c,
+            cgroup,
             hello: h,
         };
         // An early scratch refusal may race the hello write on a closed pipe.

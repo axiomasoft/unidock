@@ -132,6 +132,7 @@ async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
 }
 async fn process_one(settings: Settings) -> Result<bool> {
     let mut db = settings.connection("coordinator").await?;
+    let _ = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await?;
     if pg::queue::next(&mut db).await?.is_none() {
         return Ok(false);
     }
@@ -318,6 +319,7 @@ pub async fn run(op: &str) -> Result<Value> {
                     pg::storage::verify(&mut db, &settings.pools()?).await?;
                     metrics(&mut db, &space).await
                 }
+                "metrics" => observability_report(&mut db, &space).await,
                 "storage" => pg::storage::usage(&mut db).await,
                 "snapshot" | "record" | "read" | "search" => {
                     inspect(&mut db, &space, op, &args).await

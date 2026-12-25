@@ -205,6 +205,69 @@ pub async fn metrics(db: &mut PgConnection, space: &str) -> Result<Value> {
     Ok(out)
 }
 
+pub fn count_unlinked_open_fds() -> u64 {
+    let Ok(entries) = fs::read_dir("/proc/self/fd") else {
+        return 0;
+    };
+    let mut count = 0u64;
+    for entry in entries.flatten() {
+        if let Ok(target) = fs::read_link(entry.path())
+            && target.to_string_lossy().ends_with(" (deleted)")
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn dir_size_bytes(path: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        if let Ok(meta) = fs::symlink_metadata(entry.path()) {
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            } else if meta.is_dir() {
+                total = total.saturating_add(dir_size_bytes(&entry.path()));
+            }
+        }
+    }
+    total
+}
+
+fn fs_used_bytes(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
+    if rc != 0 {
+        return None;
+    }
+    let frsize = stat.f_frsize;
+    let total = stat.f_blocks.saturating_mul(frsize);
+    let free = stat.f_bfree.saturating_mul(frsize);
+    Some(total.saturating_sub(free))
+}
+
+pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<Value> {
+    let mut out = pg::queue::observability(db).await?;
+    out["space"] = json!(space);
+    out["unlinked_open_fds"] = json!(count_unlinked_open_fds());
+    let du = dir_size_bytes(Path::new("/originals"));
+    out["originals_du_bytes"] = json!(du);
+    if let Some(df_used) = fs_used_bytes(Path::new("/originals")) {
+        out["originals_df_used_bytes"] = json!(df_used);
+        out["df_minus_du_bytes"] = json!(df_used as i128 - du as i128);
+    } else {
+        out["originals_df_used_bytes"] = Value::Null;
+        out["df_minus_du_bytes"] = Value::Null;
+    }
+    Ok(out)
+}
+
 pub async fn inspect(
     db: &mut PgConnection,
     space: &str,

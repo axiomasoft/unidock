@@ -2,6 +2,7 @@ mod child;
 mod files;
 pub mod host;
 pub mod policy_client;
+pub mod shredding;
 pub use child::*;
 pub use files::*;
 use std::io::Read;

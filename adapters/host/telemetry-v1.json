@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fasynthes:host:telemetry:1",
+  "title": "Host Efficiency Telemetry v1",
+  "description": "Aggregate privacy-safe efficiency metrics exported by fasynthes so an external host can compute its own break-even repeat rate r* and cost per accepted document (CPA).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "window_start",
+    "window_end",
+    "N",
+    "unique_sha_count",
+    "unique_family_count",
+    "c_rev",
+    "r_sha",
+    "r_fam",
+    "originals_bytes",
+    "stored_bytes",
+    "disk_expansion_ratio"
+  ],
+  "properties": {
+    "schema": {
+      "const": "host-telemetry/1"
+    },
+    "window_start": {
+      "type": "string",
+      "minLength": 1
+    },
+    "window_end": {
+      "type": "string",
+      "minLength": 1
+    },
+    "N": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unique_sha_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unique_family_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "c_rev": {
+      "type": "number",
+      "minimum": 0
+    },
+    "r_sha": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "r_fam": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "originals_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stored_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "disk_expansion_ratio": {
+      "type": "number",
+      "minimum": 0
+    },
+    "r_star": {
+      "type": ["number", "null"]
+    },
+    "cpa_usd8": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    }
+  }
+}

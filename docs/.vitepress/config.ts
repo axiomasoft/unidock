@@ -41,6 +41,8 @@ const sidebar = [
     text: 'Справочник',
     items: [
       { text: 'Схемы и миграции', link: '/schemas' },
+      { text: 'Телеметрия хоста', link: '/telemetry' },
+      { text: 'Сводка готовности', link: '/readiness' },
       { text: 'Команды и tmp/', link: '/commands' },
     ],
   },

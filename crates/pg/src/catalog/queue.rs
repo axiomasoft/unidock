@@ -23,10 +23,49 @@ pub async fn interrupted(db: &mut PgConnection, rev: &str, reason: &str) -> Resu
     Ok(())
 }
 
+/// Reclaims expired `leased` jobs that have no attempt past `not_sent`.
+/// Jobs with an armed/sent attempt remain in reconciliation per D07.
+pub async fn reap_expired(db: &mut PgConnection, proof: &[u8]) -> Result<u64> {
+    let mut tx = sqlx::Connection::begin(db).await?;
+    let candidates: Vec<String> = query_scalar(
+        "SELECT j.job FROM fs.job j
+         WHERE j.state = 'leased'
+           AND j.expires <= clock_timestamp()
+           AND NOT EXISTS (
+               SELECT 1 FROM fs.attempt a
+               WHERE a.job = j.job AND a.transport <> 'not_sent'
+           )
+         ORDER BY j.expires ASC
+         LIMIT 64
+         FOR UPDATE OF j SKIP LOCKED",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut reaped = 0u64;
+    for job_id in candidates {
+        query("SELECT fs.reap($1, $2)")
+            .bind(&job_id)
+            .bind(proof)
+            .execute(&mut *tx)
+            .await?;
+        reaped += 1;
+    }
+    tx.commit().await?;
+    Ok(reaped)
+}
+
 /// Pending revisions include unavailable replicas. The worker must additionally
 /// find a held original before it can claim one.
 pub async fn metrics(db: &mut PgConnection) -> Result<Value> {
     Ok(query_scalar(include_str!("../../sql/metrics.sql"))
+        .fetch_one(db)
+        .await?)
+}
+
+/// Extended `observability/1` metrics snapshot (expired leases, dead tuples,
+/// xmin horizon, goodput vs attempts, consumer lag).
+pub async fn observability(db: &mut PgConnection) -> Result<Value> {
+    Ok(query_scalar(include_str!("../../sql/observability.sql"))
         .fetch_one(db)
         .await?)
 }

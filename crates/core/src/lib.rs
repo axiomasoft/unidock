@@ -146,9 +146,14 @@ pub fn check_scope(
 pub mod blocks;
 pub mod build;
 pub mod extensions;
+pub mod hardening;
 pub mod local;
 pub mod net_policy;
 pub mod numbers;
 pub mod ocr_plan;
 pub mod projection;
 pub mod routing;
+pub mod shredding;
+
+#[cfg(test)]
+mod proptest_suite;

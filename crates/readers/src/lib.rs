@@ -29,6 +29,8 @@ mod office;
 #[cfg(feature = "xlsx")]
 mod opc;
 #[cfg(feature = "xlsx")]
+pub use opc::sst_arena::SstArena;
+#[cfg(feature = "xlsx")]
 mod xlsx;
 #[cfg(feature = "xlsx")]
 pub use dispatch::node_test;

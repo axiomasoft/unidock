@@ -1,0 +1,26 @@
+{
+  "production": {
+    "max_cpu_ms": 120000,
+    "max_entries": 4096,
+    "max_expanded_bytes": 268435456,
+    "max_input_bytes": 67108864,
+    "max_original_bytes": 134217728,
+    "max_pdf_pages": 1024,
+    "max_rss_bytes": 1073741824,
+    "max_wall_ms": 120000,
+    "profile": "production",
+    "sst_spill_bytes": 4194304
+  },
+  "training": {
+    "max_cpu_ms": 30000,
+    "max_entries": 256,
+    "max_expanded_bytes": 16777216,
+    "max_input_bytes": 12582912,
+    "max_original_bytes": 16777216,
+    "max_pdf_pages": 64,
+    "max_rss_bytes": 268435456,
+    "max_wall_ms": 30000,
+    "profile": "training",
+    "sst_spill_bytes": 4194304
+  }
+}

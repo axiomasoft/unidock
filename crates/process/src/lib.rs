@@ -8,6 +8,9 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+pub mod cgroup;
+pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode};
+
 pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
     let file = File::open(path)?;
     let mut image = Vec::new();
@@ -23,6 +26,8 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
         .stderr(Stdio::null());
     unsafe {
         command.pre_exec(|| {
+            // Isolate into its own process group so fallback killpg tears down the full tree.
+            let _ = libc::setpgid(0, 0);
             for (resource, n) in [
                 (libc::RLIMIT_AS, RSS),
                 (libc::RLIMIT_CPU, 30),
@@ -55,4 +60,16 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
         });
     }
     Ok(command.spawn()?)
+}
+
+/// Spawns an isolated worker and attaches a `cgroup v2` guard (with process-group fallback).
+pub fn spawn_guarded(
+    path: &Path,
+    expected: &str,
+    work: &Path,
+    limits: CgroupLimits,
+) -> Result<(Child, CgroupGuard)> {
+    let child = spawn(path, expected, work)?;
+    let guard = CgroupGuard::attach(child.id(), limits);
+    Ok((child, guard))
 }

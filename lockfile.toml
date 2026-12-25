@@ -1,0 +1,45 @@
+# Separate code and data licensing / 152-FZ compliance lockfile (Stage 21.5).
+
+[meta]
+schema = "legal-lockfile/1"
+updated = "2026-12-25"
+jurisdiction = "RU"
+
+[code]
+rust_license = "proprietary-internal"
+rust_deps_policy = "deny.toml"
+python_deps = ["jsonschema"]
+python_deps_license = "MIT"
+no_copyleft_gpl_in_core = true
+
+[data.synthetic_fixtures]
+path = "tests/fixtures"
+license = "internal-synthetic"
+pii_classification = "none"
+fz152_localization = "RU"
+training_allowed = true
+retention_policy = "keep"
+
+[data.local_regression_corpus]
+path = "corpus/regression-71"
+license = "host-restricted"
+pii_classification = "possible_pii"
+fz152_localization = "RU"
+training_allowed = false
+retention_policy = "keep"
+
+[data.reference_snapshots]
+path = "corpus/reference-snapshots"
+license = "host-restricted"
+pii_classification = "possible_pii"
+fz152_localization = "RU"
+training_allowed = false
+retention_policy = "keep"
+
+[data.independent_d15_holdout]
+path = "corpus/d15-holdout"
+license = "evaluator-only"
+pii_classification = "possible_pii"
+fz152_localization = "RU"
+training_allowed = false
+retention_policy = "keep"

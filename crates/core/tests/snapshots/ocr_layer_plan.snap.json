@@ -1,0 +1,22 @@
+[
+  {
+    "base": "page1",
+    "format": "pdf",
+    "method": "method_sha_fixed",
+    "name": "ocr/1",
+    "ordinal": 2,
+    "page": 1,
+    "part": "ocr1",
+    "path": "/pages/1/ocr/1"
+  },
+  {
+    "base": "page2",
+    "format": "pdf",
+    "method": "method_sha_fixed",
+    "name": "ocr/1",
+    "ordinal": 3,
+    "page": 2,
+    "part": "ocr2",
+    "path": "/pages/2/ocr/1"
+  }
+]
