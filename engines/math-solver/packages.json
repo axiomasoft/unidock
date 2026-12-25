@@ -1,0 +1,22 @@
+{
+  "schema": "math-solver-packages-manifest/1",
+  "network_mode": "none",
+  "packages": {
+    "ortools": {
+      "version": "9.15.6755",
+      "license": "Apache-2.0",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    },
+    "PySCIPOpt": {
+      "version": "5.6.0",
+      "license": "Apache-2.0",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    }
+  }
+}

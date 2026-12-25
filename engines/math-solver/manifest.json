@@ -1,0 +1,61 @@
+{
+  "schema": "math-solver-engine-manifest/1",
+  "engine_id": "global_math_verification_solver",
+  "network_mode": "none",
+  "max_retries": 0,
+  "paid_fallback_allowed": false,
+  "rss_limit_mib": 256,
+  "fallback_backend": "exact_rational_mbd",
+  "primary_solver": {
+    "name": "OR-Tools CP-SAT",
+    "version": "9.15.6755",
+    "license": "Apache-2.0",
+    "determinism": {
+      "num_workers": 1,
+      "random_seed": 42,
+      "interleave_search": false
+    },
+    "int64_safe_limit": 1000000000000000,
+    "nonlinear_strategy": "binary_candidate_linearization_no_add_multiplication_equality",
+    "mccormick_policy": "simultaneous_oov_gap_only_with_exact_q_post_verification"
+  },
+  "exact_fallback_solver": {
+    "name": "SCIP Exact",
+    "version": "10.0",
+    "components": {
+      "soplex": "8.0",
+      "papilo": "3.0"
+    },
+    "python_binding": "PySCIPOpt",
+    "rust_binding": "russcip 0.11.0",
+    "license": "Apache-2.0",
+    "certificate_format": "VIPR v1.1",
+    "trigger_conditions": [
+      "exceeds_int64_safe_limit",
+      "require_vipr_certificate",
+      "simultaneous_oov_gap_branching"
+    ]
+  },
+  "rejected_solvers": [
+    "HiGHS 1.12",
+    "good_lp 1.16",
+    "microlp",
+    "Z3 QF_NIA",
+    "Loopy BP"
+  ],
+  "supply_chain_policy": {
+    "require_wheel_sha256": true,
+    "reject_pth_files": true,
+    "forbidden_licenses": [
+      "AGPL-3.0",
+      "AGPL-3.0-only",
+      "AGPL-3.0-or-later",
+      "GPL-3.0",
+      "GPL-3.0-only",
+      "GPL-3.0-or-later",
+      "SSPL",
+      "BSL"
+    ]
+  },
+  "packages": "packages.json"
+}
