@@ -55,8 +55,9 @@ def cells(image, xs, ys):
 
 
 def continuation(left, right):
-    if not 4 <= len(left) == len(right) <= 64:
+    """Vertical table-continuation check via MSAC-RANSAC + Huber IRLS + Semi-Markov NW."""
+    if not (4 <= len(left) <= 128 and 4 <= len(right) <= 128):
         return False
-    def shape(edges):
-        return [(x-edges[0])/(edges[-1]-edges[0]) for x in edges]
-    return all(abs(a-b) <= .01 for a, b in zip(shape(left), shape(right)))
+    from adapters.ocr.layout.column_align import align_columns_vertical
+
+    return align_columns_vertical(left, right).is_continuation
