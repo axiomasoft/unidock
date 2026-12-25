@@ -22,6 +22,18 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     END
 $$;
 
+CREATE FUNCTION fs.all_revs_allowed(p_revs text[]) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT CASE
+        WHEN COALESCE(current_setting('app.require_rev_scope', true), '') <> 'on' THEN
+            true
+        WHEN NULLIF(current_setting('app.allowed_revs', true), '') IS NULL THEN
+            false
+        ELSE
+            p_revs <@ string_to_array(current_setting('app.allowed_revs', true), ',')
+    END
+$$;
+
 CREATE TABLE fs.pol_derived_artifact (
     artifact_id uuid NOT NULL DEFAULT uuidv7() PRIMARY KEY,
     tenant ident NOT NULL,
@@ -32,6 +44,7 @@ CREATE TABLE fs.pol_derived_artifact (
     dag_merkle_sha256 digest NOT NULL,
     coverage_balanced boolean NOT NULL CHECK (coverage_balanced = true),
     payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+    transitive_revs text[] NOT NULL DEFAULT '{}'::text[],
     invalidated_at timestamptz,
     invalidated_by_epoch bigint CHECK (invalidated_by_epoch IS NULL OR invalidated_by_epoch >= 1),
     invalidation_reason ident,
@@ -98,51 +111,68 @@ CREATE TABLE fs.pol_schema_cache (
     PRIMARY KEY (tenant, module_id, schema_version, k_schema)
 );
 
--- Inspect full lineage DAG without RLS hiding a disallowed ancestor revision.
+-- Maintain transitive_revs directly on pol_derived_artifact so FORCE RLS checks
+-- never lose visibility of a disallowed ancestor revision through cross-table RLS.
+CREATE FUNCTION fs.trg_sync_artifact_transitive_revs() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, fs, pg_temp AS $$
+DECLARE
+    v_add_revs text[] := '{}'::text[];
+BEGIN
+    IF NEW.source_rev IS NOT NULL THEN
+        v_add_revs := ARRAY[NEW.source_rev::text];
+    END IF;
+    IF NEW.parent_artifact_id IS NOT NULL THEN
+        SELECT COALESCE(v_add_revs || pa.transitive_revs, v_add_revs)
+        INTO v_add_revs
+        FROM fs.pol_derived_artifact pa
+        WHERE pa.artifact_id = NEW.parent_artifact_id;
+    END IF;
+    IF cardinality(v_add_revs) > 0 THEN
+        WITH RECURSIVE downstream(aid) AS (
+            SELECT NEW.artifact_id
+            UNION
+            SELECT l.artifact_id
+            FROM fs.pol_derived_lineage l
+            JOIN downstream d ON d.aid = l.parent_artifact_id
+        )
+        UPDATE fs.pol_derived_artifact a
+        SET transitive_revs = (
+            SELECT COALESCE(array_agg(DISTINCT r ORDER BY r), '{}'::text[])
+            FROM unnest(a.transitive_revs || v_add_revs) AS t(r)
+        )
+        FROM downstream d
+        WHERE a.artifact_id = d.aid;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_pol_derived_lineage_sync_revs
+    AFTER INSERT ON fs.pol_derived_lineage
+    FOR EACH ROW
+    EXECUTE FUNCTION fs.trg_sync_artifact_transitive_revs();
+
+-- Verify transitive lineage health directly from transitive_revs + invalidation stamps.
 CREATE FUNCTION fs.artifact_within_rev_scope(p_artifact_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, fs, pg_temp AS $$
-    WITH RECURSIVE ancestors(aid) AS (
-        SELECT p_artifact_id
-        UNION
-        SELECT l.parent_artifact_id
-        FROM fs.pol_derived_lineage l
-        JOIN ancestors a ON a.aid = l.artifact_id
-        WHERE l.parent_artifact_id IS NOT NULL
-    )
-    SELECT NOT EXISTS (
-        SELECT 1
-        FROM fs.pol_derived_lineage l
-        JOIN ancestors a ON a.aid = l.artifact_id
-        WHERE l.source_rev IS NOT NULL
-          AND NOT fs.allowed_rev_match(l.source_rev)
+    SELECT COALESCE(
+        (SELECT fs.all_revs_allowed(a.transitive_revs) FROM fs.pol_derived_artifact a WHERE a.artifact_id = p_artifact_id),
+        false
     )
 $$;
 
--- Verify transitive lineage health: no invalidated parent artifact and no revoked/closed source_rev.
 CREATE FUNCTION fs.artifact_lineage_valid(p_artifact_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, fs, pg_temp AS $$
-    WITH RECURSIVE ancestors(aid) AS (
-        SELECT p_artifact_id
-        UNION
-        SELECT l.parent_artifact_id
-        FROM fs.pol_derived_lineage l
-        JOIN ancestors a ON a.aid = l.artifact_id
-        WHERE l.parent_artifact_id IS NOT NULL
-    )
-    SELECT NOT EXISTS (
+    SELECT EXISTS (
         SELECT 1
-        FROM ancestors a
-        JOIN fs.pol_derived_artifact pa ON pa.artifact_id = a.aid
-        WHERE pa.invalidated_at IS NOT NULL
-           OR pa.invalidated_by_epoch IS NOT NULL
-           OR NOT pa.coverage_balanced
-    )
-    AND NOT EXISTS (
-        SELECT 1
-        FROM fs.pol_derived_lineage l
-        JOIN ancestors a ON a.aid = l.artifact_id
-        WHERE l.invalidated_by_epoch IS NOT NULL
-           OR (l.source_rev IS NOT NULL AND NOT fs.path_ok(l.source_rev))
+        FROM fs.pol_derived_artifact a
+        WHERE a.artifact_id = p_artifact_id
+          AND a.invalidated_at IS NULL
+          AND a.invalidated_by_epoch IS NULL
+          AND a.coverage_balanced
+          AND NOT EXISTS (
+              SELECT 1 FROM unnest(a.transitive_revs) AS t(rev)
+              WHERE NOT fs.path_ok(t.rev)
+          )
     )
 $$;
 
@@ -237,7 +267,7 @@ CREATE POLICY tenant_rev_isolation ON fs.pol_derived_artifact
             WHEN COALESCE(current_setting('app.require_rev_scope', true), '') = 'on' THEN
                 fs.current_tenant_scope() IS NOT NULL
                 AND tenant = fs.current_tenant_scope()
-                AND fs.artifact_within_rev_scope(artifact_id)
+                AND fs.all_revs_allowed(transitive_revs)
             ELSE
                 COALESCE(fs.current_tenant_scope(), tenant) = tenant
         END
@@ -247,6 +277,7 @@ CREATE POLICY tenant_rev_isolation ON fs.pol_derived_artifact
             WHEN COALESCE(current_setting('app.require_rev_scope', true), '') = 'on' THEN
                 fs.current_tenant_scope() IS NOT NULL
                 AND tenant = fs.current_tenant_scope()
+                AND fs.all_revs_allowed(transitive_revs)
             ELSE
                 COALESCE(fs.current_tenant_scope(), tenant) = tenant
         END
@@ -331,6 +362,7 @@ GRANT USAGE ON SEQUENCE fs.pol_derived_lineage_lineage_id_seq TO fs_coordinator;
 GRANT EXECUTE ON FUNCTION
     fs.current_tenant_scope(),
     fs.allowed_rev_match(text),
+    fs.all_revs_allowed(text[]),
     fs.artifact_within_rev_scope(uuid),
     fs.artifact_lineage_valid(uuid),
     fs.invalidate_derived_for_rev(ident, bigint, ident)

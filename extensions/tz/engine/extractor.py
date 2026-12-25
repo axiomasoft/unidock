@@ -198,7 +198,7 @@ class TechnicalSpecExtension(DomainModule):
                     accountant.ignore(bkey, "non_equipment_text")
                 continue
             name = b.text.split(",")[0].split(".")[0][:80].strip()
-            if has_eq and not params and threshold > 0.5:
+            if has_eq and not params and threshold >= 0.5:
                 esc = DomainEscalationRequest(
                     target_id=f"tz:{b.page}:{b.block_id}",
                     reason="equipment_without_structured_params",
