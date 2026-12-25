@@ -243,6 +243,8 @@ def recognize_table_grid(
     explicit_x_axes: Sequence[float] = (), explicit_y_axes: Sequence[float] = (),
 ) -> tuple[dict[str, Any], list[EvidenceBundle]]:
     """Run the 3-channel hybrid TSR pipeline and return a verified `tsr-grid/1` document."""
+    if nested_depth > MAX_NESTED_DEPTH:
+        raise ValueError(f"nested_depth_exceeded:{nested_depth}")
     gaps: list[str] = []
     bundles: list[EvidenceBundle] = []
     path_seq = list(table_path) if table_path else [table_id]
