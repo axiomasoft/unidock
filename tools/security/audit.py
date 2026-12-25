@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 from pathlib import Path
 import shutil
@@ -11,6 +12,24 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
+
+PINNED_KEY_CRATES = (
+    "lopdf",
+    "zstd",
+    "zstd-safe",
+    "serde_json",
+    "seccompiler",
+    "memmap2",
+    "zip",
+)
+PINNED_SECURITY_ADVISORIES = (
+    ("RUSTSEC-2026-0187", "lopdf"),
+    ("RUSTSEC-2026-0403", "zstd-safe"),
+    ("RUSTSEC-2026-0649", "serde_json"),
+    ("RUSTSEC-2026-0650", "serde_json"),
+    ("RUSTSEC-2026-0659", "serde_json"),
+)
+TARGET_LIBARCHIVE_CVES = ("CVE-2026-16517", "CVE-2026-124851")
 
 
 def _parse_cargo_lock(path: Path) -> dict[str, set[str]]:
@@ -271,6 +290,101 @@ def _active_cargo_packages() -> dict[str, set[str]] | None:
     return pkgs
 
 
+def _check_pinned_security(cargo_pkgs: dict[str, set[str]], db_root: Path) -> dict:
+    """Explicitly check pinned RustSec advisories and key crate versions."""
+    versions = {name: sorted(cargo_pkgs.get(name, ())) for name in PINNED_KEY_CRATES}
+    dbs = sorted(p for p in db_root.iterdir() if (p / "crates").is_dir()) if db_root.is_dir() else []
+    crates_dir = dbs[0] / "crates" if dbs else None
+    advisories: dict[str, dict] = {}
+    for adv_id, crate in PINNED_SECURITY_ADVISORIES:
+        vers = sorted(cargo_pkgs.get(crate, ()))
+        if crates_dir is None:
+            advisories[adv_id] = {"crate": crate, "versions": vers, "status": "advisory_db_missing"}
+            continue
+        md = crates_dir / crate / f"{adv_id}.md"
+        if not md.is_file():
+            advisories[adv_id] = {"crate": crate, "versions": vers, "status": "not_in_db"}
+            continue
+        text = md.read_text(encoding="utf-8", errors="replace")
+        parts = text.split("```", 2) if text.startswith("```toml") else []
+        meta = tomllib.loads(parts[1].removeprefix("toml").strip()) if len(parts) >= 3 else {}
+        vmeta = meta.get("versions", {})
+        affected = [v for v in vers if _is_version_vulnerable(v, vmeta)]
+        status = "vulnerable" if affected else ("patched_or_unaffected" if vers else "not_present")
+        advisories[adv_id] = {
+            "crate": crate,
+            "versions": vers,
+            "affected_versions": affected,
+            "patched": list(vmeta.get("patched", ())),
+            "unaffected": list(vmeta.get("unaffected", ())),
+            "status": status,
+        }
+    return {"key_crates": versions, "advisories": advisories}
+
+
+def _audit_system_libarchive() -> dict:
+    """Inspect host libarchive13 package version and Debian security changelog for target CVEs."""
+    dpkg = shutil.which("dpkg-query")
+    if not dpkg:
+        return {
+            "package": None,
+            "version": None,
+            "patched_cves": [],
+            "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
+            "status": "dpkg_query_unavailable",
+        }
+    try:
+        res = subprocess.run(
+            [dpkg, "-W", "-f=${Package} ${Version}\n", "libarchive13t64", "libarchive13"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {
+            "package": None,
+            "version": None,
+            "patched_cves": [],
+            "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
+            "status": "dpkg_query_failed",
+        }
+    pkg, version = None, None
+    for line in res.stdout.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[1]:
+            pkg, version = parts[0], parts[1]
+            break
+    if not pkg:
+        return {
+            "package": None,
+            "version": None,
+            "patched_cves": [],
+            "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
+            "status": "not_installed",
+        }
+    patched: list[str] = []
+    unconfirmed: list[str] = []
+    changelog = Path(f"/usr/share/doc/{pkg}/changelog.Debian.gz")
+    changelog_text = ""
+    if changelog.is_file():
+        try:
+            changelog_text = gzip.decompress(changelog.read_bytes()).decode("utf-8", errors="replace")
+        except OSError:
+            changelog_text = ""
+    for cve in TARGET_LIBARCHIVE_CVES:
+        if cve in changelog_text:
+            patched.append(cve)
+        else:
+            unconfirmed.append(cve)
+    return {
+        "package": pkg,
+        "version": version,
+        "patched_cves": patched,
+        "unconfirmed_cves": unconfirmed,
+        "status": "ok" if changelog_text else "changelog_missing",
+    }
+
+
 def run_audit(report_path: Path | None = None) -> dict:
     cargo_pkgs = _parse_cargo_lock(ROOT / "Cargo.lock")
     active_pkgs = _active_cargo_packages()
@@ -280,6 +394,8 @@ def run_audit(report_path: Path | None = None) -> dict:
     adv_scanned, all_vuln_advs, informational_advs, adv_checked = _check_offline_advisories(
         cargo_pkgs, db_root
     )
+    pinned_checks = _check_pinned_security(cargo_pkgs, db_root)
+    libarchive_info = _audit_system_libarchive()
     active_vuln_advs: list[dict] = []
     inactive_vuln_advs: list[dict] = []
     for entry in all_vuln_advs:
@@ -319,6 +435,8 @@ def run_audit(report_path: Path | None = None) -> dict:
         "inactive_lockfile_advisories": inactive_vuln_advs,
         "informational_advisories_count": len(informational_advs),
         "informational_advisories": informational_advs,
+        "pinned_security_checks": pinned_checks,
+        "system_libarchive": libarchive_info,
         "external_tools": external_tools,
     }
     if report_path is not None:
