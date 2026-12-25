@@ -1,17 +1,24 @@
 # Операционное подписание физического удаления (`D13` / `E14`)
 
+- **Позиция:** Задача 16 (Волна 6 — финальная аттестация и приёмка)
+- **Зависит от:** [core-concurrency-sandbox-verification](../core-concurrency-sandbox-verification/README.md), [document-ir-pg19-evolution](../document-ir-pg19-evolution/README.md)
+- **Разблокирует:** отключение режима `keep` по умолчанию (при положительном решении владельца)
+- **Источники:** `artifacts/research/25.12.2026/outputs/11.md`, `01.md`
+
 ## Цель
 
 Подтвердить и подписать эксплуатационную процедуру физического удаления оригиналов (`release_vote`, `retirement`, `original_hold`) и опционального `crypto-shredding` (удаление ПДн без переписывания WORM-бэкапов) перед отключением режима `keep` по умолчанию.
 
 ## Контекст
 
-Механизмы конкурентного удержания/освобождения, fail-closed при недоступности PDP (`E06`), `EXP-1`, per-object DEK `crypto-shredding` и DR-чеклист реализованы и проверены автотестами (`bins/unidock/tests/retention_dr.rs`, `ops/dr_check.py`). По `D13` физическое удаление остаётся отключённым до операционного подписания.
+Механизмы конкурентного удержания/освобождения, fail-closed при недоступности PDP (`E06`), `EXP-1`, per-object DEK `crypto-shredding` и DR-чеклист реализованы и проверены автотестами (`bins/unidock/tests/retention_dr.rs`, `ops/dr_check.py`). По `D13` физическое удаление остаётся отключённым до операционного подписания и закрытия дополнительных проверок PITR/инвариантов из задач Волны 1.
 
 ## Критерии приёмки
 
 - Подтверждён порядок взаимодействия с внешним хостом при отзыве, споре и истечении всех удержаний.
-- Проверена репетиция восстановления из холодного бэкапа (`ops/volumes.py restore`) с верификацией, что удалённые по `crypto-shredding` объекты не восстанавливаются, а удерживаемые читаются без потерь.
+- Проверена репетиция восстановления из холодного бэкапа (`ops/volumes.py restore`) с верификацией, что удалённые по `crypto-shredding` объекты не восстанавливаются, а удерживаемые читаются без потерь — в том числе для вынесенных растров `lib_ir_raster_ref` ↔ том `originals`/`lib_blob`.
+- Проверена защита от PITR-форка и отката `acl_epoch` (`anchor.json` + `pg_control_checkpoint().timeline_id` + `incarnation_id` в `inbox.sql`), а также сбои диска `LazyFS`/`dm-flakey`.
+- Формально доказан инвариант `HoldAlwaysBlocksDelete` в `specs/core_safety.qnt` (`Quint` + `TLC`).
 - Утверждена процедура ручного расследования несовпадений журнала и `checksum_failures`.
 
 ## Чеклист
@@ -19,6 +26,9 @@
 - [x] Провести полную репетицию `E14` на отдельном стенде с имитацией нескольких владельцев удержаний и конкурентного освобождения.
 - [x] Проверить цикл `crypto-shredding` (затирание/fsync/unlink DEK) и последующее восстановление из резервной копии.
 - [x] Пройти DR-чеклист (`ops/dr_check.py`, `pg_amcheck`, `verify-store`, `ready`, `metrics`) на копии целевого размера.
+- [ ] Проверить PITR-якорь `anchor.json`, `pg_control_checkpoint().timeline_id`, `incarnation_id` в `inbox.sql` и прогон `LazyFS`/`dm-flakey` из [core-concurrency-sandbox-verification](../core-concurrency-sandbox-verification/README.md).
+- [ ] Проверить согласованность DEK `crypto-shredding`, GC и холодного бэкапа между `lib_ir_raster_ref` и томом `originals`/`lib_blob` из [document-ir-pg19-evolution](../document-ir-pg19-evolution/README.md).
+- [ ] Подтвердить формальный инвариант `HoldAlwaysBlocksDelete` в `specs/core_safety.qnt` (`Quint` + `TLC`).
 - [ ] Оформить операционное подписание и обновить ограничения в `docs/reference/readiness.md` и `docs/integration/host-integration.md` (`D13`).
 
 ## Результаты технической репетиции (готово к операционному sign-off)
