@@ -50,5 +50,5 @@ class PackageBoundary(unittest.TestCase):
             for path in (ROOT/directory).rglob("*"):
                 if path.suffix in (".rs", ".toml"):
                     self.assertNotIn("integrations/", path.read_text(), path)
-        self.assertIn("integrations/", (ROOT/".dockerignore").read_text().splitlines())
+        self.assertFalse((ROOT / "integrations").exists(), "host-specific integrations/ must not exist in package")
         self.assertNotIn("integrations/", (ROOT/"ops/build.sh").read_text())

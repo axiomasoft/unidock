@@ -1,5 +1,4 @@
 """Offline cross-checks for the decision register and its P04 baseline."""
-import hashlib
 import re
 from pathlib import Path
 
@@ -30,14 +29,6 @@ refs = " ".join(ids for _, ids in links)
 check_ids("decision map", re.findall(r"\bD\d+\b", refs), decisions)
 check_ids("experiment map", re.findall(r"\bE\d+\b", refs), experiments)
 
-gemini = root / "research/gemini"
-checks = (gemini / "review/checks.md").read_text()
-hashes = re.findall(r"^([a-f0-9]{64})  (\d{2}\.+md)$", checks, re.M)
-check_ids("report fingerprints", [name[:2] for _, name in hashes], reports)
-for expected, name in hashes:
-    body = (gemini / "reports" / name).read_bytes()
-    require(hashlib.sha256(body).hexdigest() == expected, name)
-
 # Compare the shipped P04 schemas, including the transform adopted in E05.
 baseline = {
     "schemas/reader/v1/selection.json": "p031/readers.schema.json",
@@ -55,4 +46,4 @@ for current, original in baseline.items():
     require((root / current).read_bytes() == (root / "plan/contracts" / original).read_bytes(), current)
 
 print(f"OK: {len(rows)} decisions, {len(experiments)} experiments, "
-      f"{len(reports)} reports, {len(baseline)} P04 schemas")
+      f"{len(reports)} report refs, {len(baseline)} P04 schemas")

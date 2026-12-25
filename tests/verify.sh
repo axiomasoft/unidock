@@ -8,7 +8,7 @@ export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$PWD/target"
 inputs=$(python3 -B -m benchmarks.corpus prepare)
 export FS_INPUTS="$inputs"
 export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
-GIT_CEILING_DIRECTORIES="$TMPDIR" python3 plan/lab/p03/verify.py
+python3 -B -m tests.check_repo
 python3 -m tests.check_decisions
 python3 -m tests.reject_version
 sha256sum --quiet -c schemas/SHA256SUMS

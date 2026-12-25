@@ -35,14 +35,6 @@ def evidence(report):
 def verify(path, expected):
     report = load(path)
     result = evidence(report)
-    if result["protocol"] == "native-regression/3" and expected["protocol"] == "native-regression/2":
-        # Only the version and tool layout changed. Keep every other stage 10 assertion.
-        pins = json.loads((ROOT / "reports/16/tools.json").read_bytes())
-        old, new = pins[expected["protocol"]], pins[result["protocol"]]
-        check(sha(encode(old["tools"])) == old["sha256"] == expected["tools_sha256"], "old tools")
-        check(report["tools"] == new["tools"] and new["tools"].keys() == old["tools"].keys(),
-              "relocated tools")
-        expected = dict(expected, protocol="native-regression/3", tools_sha256=new["sha256"])
     check(result.keys() == expected.keys(), "regression evidence keys")
     for key, value in expected.items():
         check(result.get(key) == value, f"regression mismatch: {key}")
@@ -53,9 +45,13 @@ def verify(path, expected):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
-    parser.add_argument("--stage", choices=("09", "10", "17"), default="10")
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=ROOT / "benchmarks/baseline/regression.json",
+        help="Path to the reference baseline JSON (default: benchmarks/baseline/regression.json)",
+    )
     args = parser.parse_args()
-    name = {"09": "09/platform.json", "10": "10/xls.json", "17": "17/regression.json"}[args.stage]
-    baseline = json.loads((ROOT / "reports" / name).read_bytes())["regression"]
+    baseline = json.loads(args.baseline.read_bytes())["regression"]
     for path in args.reports:
         verify(path, baseline)

@@ -291,7 +291,9 @@ mod tests {
         ]});
         ensure!(decode(&serde_json::to_vec(&bad_coord)?, &req).is_err());
         // 40-page PDF caps at 32 deterministic ocr parts sharing method SHA
-        let pages: Vec<Value> = (1..=40).map(|n| json!({"part":format!("part{n}")})).collect();
+        let pages: Vec<Value> = (1..=40)
+            .map(|n| json!({"part":format!("part{n}")}))
+            .collect();
         let out = layers(&json!({"format":"pdf"}), &pages);
         ensure!(out.len() == 32);
         ensure!(out[0]["part"] == "ocr1" && out[31]["part"] == "ocr32");

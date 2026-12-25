@@ -6,7 +6,5 @@ models/
 .git/
 .checkpoints/
 materials/
-integrations/
 plan/
-research/
 tmp/

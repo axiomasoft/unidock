@@ -76,7 +76,7 @@ def region(original, address, readings, method):
 def checked_binaries():
     from experiments.pdf.tess_profile import WORK, ROOT, TESS
 
-    lock = (ROOT / "engines/darkline/control.lock").read_text().splitlines()
+    lock = (ROOT / "engines/tesseract/control.lock").read_text().splitlines()
     checksums = {WORK / path: digest for digest, path in (line.split() for line in lock)}
     files = [TESS / "bin/tesseract", *(TESS / "lib/x86_64-linux-gnu" / name
              for name in ("libtesseract.so.5", "liblept.so.5"))]

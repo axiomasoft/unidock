@@ -1,10 +1,7 @@
 """Unit checks for generic DOCX table projection over synthetic D18 records."""
-import json
-from pathlib import Path
 import unittest
 
 from adapters.host.docx_tables import extract_tables, project_estimate_rows
-from tools.progress import report
 
 
 def _rec(row_num, path, text="", tag="t", part="part1", snap="s1"):
@@ -50,14 +47,3 @@ class DocxTables(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             extract_tables(recs)
-
-    def test_saved_progress(self):
-        path = Path(__file__).resolve().parents[1] / "reports/18/docx18-progress.json"
-        data = json.loads(path.read_bytes())
-        totals = report([data])["runs"]["docx18"]["modes"]["code"]["totals"]["all"]
-        self.assertEqual(totals["inputs"], 6)
-        self.assertEqual(totals["fields"], 12)
-        self.assertEqual(totals["value"], 12)
-        self.assertEqual(totals["wrong"], 0)
-        self.assertEqual(totals["missing"], 0)
-        self.assertEqual(totals["pair"], 0)

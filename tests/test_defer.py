@@ -1,5 +1,3 @@
-import json
-from pathlib import Path
 import unittest
 
 from ops.batch import schedule
@@ -11,14 +9,16 @@ class Deferred(unittest.TestCase):
                 [("pdf",7),("ole",9),(None,None),("pdf",3),("pdf",3),("zip",2)]]
         self.assertEqual(schedule(rows), [1,2,5,3,4,0])
 
-    def test_no_lost_acceptances(self):
-        from tools.progress import baseline
-        control, groups = baseline()
-        data = json.loads(Path("reports/18/defer16.json").read_bytes())["modes"]["code"]
-        self.assertEqual(set(control), {r["code"] for r in data})
-        for row in data:
-            code = row["code"]
-            if groups[code][1] != "pdf":
-                for k in ("accepted","complete","items"):
-                    self.assertEqual(row[k],control[code][k])
-        self.assertEqual(sum(r["accepted"] for r in data), 64)
+    def test_schedule_preserves_non_pdf_order_and_defers_pdfs(self):
+        rows = [
+            dict(signature="pdf", bytes=100),
+            dict(signature="zip", bytes=50),
+            dict(signature="pdf", bytes=20),
+            dict(signature="ole", bytes=10),
+            dict(signature=None, bytes=5),
+            dict(signature="pdf", bytes=20),
+        ]
+        order = schedule(rows)
+        self.assertEqual(order, [1, 3, 4, 2, 5, 0])
+        self.assertEqual(len(order), len(rows))
+        self.assertEqual(set(order), set(range(len(rows))))

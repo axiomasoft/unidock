@@ -1,34 +1,38 @@
-# Карта команд после этапа 16
+# Карта команд и временные файлы
 
-[Пакетный запуск](batch.md) · [Инструкции по установке](docker.md) · [Приёмка](../plan/README.md)
+[Документация](README.md) · [Установка](installation.md) · [Пакетная обработка](batch.md) · [План](../plan/README.md)
 
-В `ops` на fc08930 был 51 файл в корне и 105 во всём дереве. Сейчас в нём шесть файлов вместе с `__init__.py`. Эксплуатация включает сборку, демонстрацию, пакетное чтение, резервирование и управление временными файлами. Каталоги `tests`, `benchmarks` и `experiments` содержат испытания, измерения и исследования. У всех Python-модулей ниже точка запуска из корня — `python3 -Bm ИМЯ`, с немедленным выводом — `python3 -Bum ИМЯ`. Ключи и пути после имени сохраняются. Архивные поручения содержат команды своего среза.
+Все команды выполняются из корня репозитория. Для Python-модулей используется запуск `python3 -Bm ИМЯ` (с немедленным выводом — `python3 -Bum ИМЯ`).
 
-| Раньше в ops | Сейчас |
+## Эксплуатация (`ops/`)
+
+| Команда | Назначение |
 |---|---|
-| build.sh, demo.py, volumes.py | Пути сохранены. Для сборки под отдельным тегом задайте `FS_IMAGE_TAG` до вызова `./ops/build.sh` |
-| corpus.py, corpus_report.py, check_regression.py, compare_xls.py | `benchmarks.corpus`, `benchmarks.corpus_report`, `benchmarks.check_regression`, `benchmarks.compare_xls` |
-| check-capacity.py, verify-capacity.py, measure-pdf.py | `benchmarks.check_capacity`, `benchmarks.verify_capacity`, `benchmarks.measure_pdf` |
-| verify-host-read.py, verify-xls-zip.py, verify-docker.py, verify-shadow.py | `tests.verify_host_read`, `tests.verify_xls_zip`, `tests.verify_docker`, `tests.verify_shadow` |
-| check-decisions.py, check-search.py, check-08.py, check-shadow.py | `tests.check_decisions`, `tests.check_search`, `tests.check_08`, `tests.check_shadow` |
-| test_corpus.py, test_installation.py, reject-version.py | `tests.test_corpus`, `tests.test_installation` (через `./tests/verify-database.sh`), `tests.reject_version` |
-| verify.sh, check-readers.sh, cluster.sh и verify-*.sh кроме PDF и обучения | Те же имена в `tests/`. Для всей проверки ядра запустите `./tests/verify.sh` |
-| integration, migration, shadow | `tests.integration`, `tests.migration`, `tests.shadow` |
-| pdf, ocr, hybrid, learning | `experiments.pdf`, `experiments.ocr`, `experiments.hybrid`, `experiments.learning` |
-| check-pdf.py, read-pdf.py, verify-tesseract.py | `experiments.check_pdf`, `experiments.read_pdf`, `experiments.verify_tesseract` |
-| check-hybrid.py, verify-hybrid.py, check-ocr.py, verify-ocr.py | `experiments.check_hybrid`, `experiments.verify_hybrid`, `experiments.check_ocr`, `experiments.verify_ocr` |
-| build-pdf.sh, verify-pdf.sh, verify-learning.sh | Те же имена в `experiments/` |
+| `./ops/build.sh` | Сборка образов `fasynthes/application:current` и `fasynthes/database:current` (другой тег задаётся через `FS_IMAGE_TAG`) |
+| `python3 -B ops/demo.py` | Локальная демонстрация: запуск стенда, отправка `MIX-XLSX-001` и проверка F3 |
+| `python3 -Bu ops/batch.py --directory /abs/path` | Пакетное чтение разрешённого каталога через D18 |
+| `python3 -Bu ops/batch.py --corpus` | Пакетное чтение встроенного корпуса (71 вход) |
+| `python3 -B ops/volumes.py save\|restore PROJECT BACKUP` | Холодное резервное копирование и восстановление четырёх томов |
+| `python3 -B ops/scratch.py run\|status\|clean` | Изолированные временные каталоги в локальном `tmp/` |
+
+## Проверка и регрессия
+
+| Команда | Что проверяет |
+|---|---|
+| `./tests/verify.sh` | Полный офлайн-прогон ядра: структура, решения, схемы, Rust fmt/clippy/tests, БД и сценарии PostgreSQL 19 |
+| `python3 -B -m tests.check_repo` | Последовательность активных этапов плана, гигиена `docs/` и отсутствие `reports/`, ссылки и `benchmarks/baseline/SHA256SUMS` |
+| `python3 -B -m tests.check_decisions` | Реестр `D00–D18`, охват `E01–E15` и ссылок на отчёты `01–11`, 18 схем P04 |
+| `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
+| `python3 -Bu -m tests.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
+| `python3 -Bu -m tests.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |
+| `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.check_regression`) |
+| `python3 -B -m benchmarks.check_regression "$REPORT"` | Сверка прогона с [контрольным baseline](../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
 
 ## Временные файлы
 
-Для разовой команды, включая старые проверки P04, используйте `python3 -B ops/scratch.py run КОМАНДА АРГУМЕНТЫ`. Например, `python3 -B ops/scratch.py run python3 -B plan/lab/p03/verify.py`. Скрипты сборки и стендов включают эту обёртку сами. Для новых испытаний на Python доступен `with Scratch() as work` из `ops.scratch`. Приватный каталог `tmp` в корне репозитория создаётся с правами 0700. У каждого запуска свой `tmp/fs-…/work`. Обёртка передаёт TMPDIR, TMP и TEMP и удаляет каталог при завершении, включая ненулевой код. Эти переменные не перенаправляют чужие программы с жёстко заданными путями.
-
-- `python3 -B ops/scratch.py status` показывает активные, оставшиеся после сбоя и посторонние каталоги. Код 1 означает наличие stale или unmanaged. Этой проверкой завершается и `./tests/verify.sh`. Активные параллельные запуски допустимы.
-- `python3 -B ops/scratch.py clean` убирает только осиротевшие каталоги этого механизма. Проверяются владелец, режим, имя, маркер и свободная блокировка. Активные, чужие и ссылки остаются на месте. Не храните результаты внутри work.
-- Результаты и контрольные выгрузки остаются в `target/batch`, `corpus/runs` и `reports`. Сборки и зависимости остаются в `target`. Временная подготовка атомарной публикации рядом с файлом назначения и отдельные исторические испытания используют собственные локальные каталоги с уборкой. Внутренние /tmp изолированных контейнеров и Bubblewrap не являются общим /tmp машины. Управление рабочими томами Docker и общими кэшами сюда не входит.
-
-## Исторический контроль
-
-`python3 -Bum benchmarks.corpus verify` печатает путь отчёта после PASS. Для текущего native-regression/4 передайте этот путь в `python3 -Bm benchmarks.check_regression --stage 17 "$REPORT"`. Для сохранённых отчётов 10–16 используйте команду без `--stage 17`. Код для воспроизведения 16 находится в a5fdc24. Для контрольных образов 13–15 нужен их прежний тег, например `FS_IMAGE_TAG=trial-15`. Старые отчёты native-regression/2 сверяются с исходным [эталоном 10](../reports/10/xls.json). Точное воспроизведение старых команд возможно на fc08930. Для native-regression/3 закреплено [соответствие шести SHA](../reports/16/tools.json). Пять модулей переехали в benchmarks, изменились импорты, путь запуска в Bubblewrap и чтение отпечатков. ops/volumes.py сохранил путь и SHA. Все прочие поля сверяются с 10 без замены эталона.
-
-Для скриптов обучения 08 [проверка](../tests/check_08.py) восстанавливает прежнее написание путей перед сверкой SHA замороженных исходников. Матрица 07 включает SHA самого запускающего файла в study. Для нового пути [зафиксирована одна замена](../reports/16/eval.json) в ожидаемой сводке, все остальные байты двух файлов сравниваются как прежде. При `--publish` проверенные копии идут в target. Исторический отчёт сохранён.
+- Для временных файлов на хосте используйте **только локальный `tmp/`**, не пишите в общий `/tmp`.
+- Разовые команды запускайте через `python3 -B ops/scratch.py run КОМАНДА АРГУМЕНТЫ`. Для группы команд передайте `bash -c` и используйте выделенный `$TMPDIR`. Завершайте дочерние процессы до выхода.
+- В Python используйте `with Scratch() as work:` из `ops.scratch`.
+- Скрипты сборки и стендов подключают обёртку сами.
+- В начале и конце работы выполняйте `python3 -B ops/scratch.py status`. После прерывания уберите осиротевшие каталоги командой `python3 -B ops/scratch.py clean` и повторите проверку. Активные, чужие каталоги и общие кэши не удаляются.
+- Разовые и сессионные отчёты сохраняйте в `target/reports/`, закрытые прогоны корпуса — в `corpus/runs/`, сборки — в `target/`. Все три каталога исключены из Git.

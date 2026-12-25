@@ -15,7 +15,7 @@ from tess_profile import ROOT, WORK, TSV, TSV_SHA, select
 LANG = "rus"
 LIMITS = dict(pixels=40000, regions=8, address_mib=256, file_bytes=1048576,
               wall_s=35, cpu_s=30, threads=1, gpu=False, usd8=0)
-LOCK = ROOT / "engines/darkline/control.lock"
+LOCK = ROOT / "engines/tesseract/control.lock"
 RUNTIME = {Path(path).name: (WORK/path, digest) for digest, path in
            (line.split() for line in LOCK.read_text().splitlines())
            if path.startswith(("tess/usr/bin/", "tess/usr/lib/"))}

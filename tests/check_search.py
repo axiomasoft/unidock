@@ -6,7 +6,7 @@ import re
 import sys
 import uuid
 
-from benchmarks.corpus import ROOT, check
+from benchmarks.corpus import check
 
 
 def reconcile(directory):
@@ -48,4 +48,6 @@ def reconcile(directory):
 
 
 if __name__ == "__main__":
-    reconcile(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "reports/06")
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python3 -B -m tests.check_search <output-dir>")
+    reconcile(Path(sys.argv[1]))

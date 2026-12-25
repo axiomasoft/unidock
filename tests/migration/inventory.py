@@ -85,7 +85,7 @@ def reconcile(left, right, destination):
         rows.append(
             dict(
                 meta,
-                owner="Agelto",
+                owner="host",
                 cut=corpus.VERSION,
                 version=source["origin"],
                 occurrence="direct",
@@ -106,7 +106,7 @@ def reconcile(left, right, destination):
         rows.append(
             dict(
                 sample,
-                owner="Agelto",
+                owner="host",
                 version=source["origin"],
                 result="conversion_only",
                 hold="keep",

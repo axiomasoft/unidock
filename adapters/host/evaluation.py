@@ -1,4 +1,4 @@
-"""Agelto scoring side. Gold is passed here only after sealing all trial responses."""
+"""Host scoring side. Gold is passed here only after sealing all trial responses."""
 
 from collections import Counter
 from decimal import Decimal, InvalidOperation

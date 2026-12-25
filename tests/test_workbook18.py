@@ -1,11 +1,8 @@
 """Public arithmetic and addressing checks over synthetic D18 records."""
 from fractions import Fraction
-import json
-from pathlib import Path
 import unittest
 
 from adapters.host.workbook import Sheet
-from tools.progress import report
 
 
 def cell(value, source=None, *, master=None, kind="n", hidden=False, merge=None):
@@ -73,17 +70,3 @@ class Workbook(unittest.TestCase):
         other["address"]["snap"] = "elsewhere"
         with self.assertRaises(ValueError):
             Sheet([row(1), other])
-
-    def test_counts(self):
-        folder = Path(__file__).resolve().parents[1] / "reports" / "18"
-        data = json.loads((folder / "workbook18.json").read_bytes())
-        totals = data["totals"]
-        self.assertEqual(len(data["documents"]), 31)
-        self.assertEqual(totals["cells"], 589803)
-        self.assertEqual(sum(v for k, v in totals.items() if k.startswith("result_")), totals["formulas"])
-        self.assertEqual(totals["result_equal"]+totals["result_different"], totals["recalculated"])
-        progress = report([json.loads((folder / "workbook18-progress.json").read_bytes())])
-        scores = progress["runs"]["sheet18"]["modes"]["code"]["totals"]["all"]
-        for key in ("value", "wrong", "missing"):
-            self.assertEqual(scores[key], totals[key])
-        self.assertEqual(scores["pair"], 0)

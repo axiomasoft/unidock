@@ -300,7 +300,7 @@ def test(root):
         version_key,occurrence,origin,encode(sha,'hex')) ORDER BY source)
         FROM host_refs JOIN revision USING(rev,doc)"""))
     assert rows == sorted(expected_paths)
-    print("Agelto outbox+recovery seconds", round(time.monotonic()-started, 3),
+    print("Host outbox+recovery seconds", round(time.monotonic()-started, 3),
           "two typed paths matched, outbox bytes", sum((directory / k).stat().st_size for k in ("local","host")))
     assert receipt == send(key="@/input/host", remote=True)["data"] and receipt["rev"] != direct["rev"]
     assert sql("SELECT count(*) FROM acquisition WHERE source='host'") == "1"

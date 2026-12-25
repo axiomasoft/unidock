@@ -9,12 +9,12 @@ import re
 import sys
 
 
-REPORTS = Path(__file__).resolve().parents[1] / "reports"
+BASELINE = Path(__file__).resolve().parents[1] / "benchmarks/baseline"
 CONTROL = {
-    "18/placement.json": "4dfd46889470500f505e38915b538f7364a85fb039fc07941cedb3d4beb63844",
-    "16/files.csv": "34b928a4ebe51980c84b0607c398292fce6d6e6b6e20ecd569b706d13e29dec2",
-    "17/files.csv": "111da5c9e67322820a2d0b0da53ba21abd3e97953f19fdaf53edb1c03cb80352",
-    "17/regression.json": "3b73fb074c9183f701a3e29014357e579067e127884c3d249f2abbb50ed9a261",
+    "pdf-placement.json": "4dfd46889470500f505e38915b538f7364a85fb039fc07941cedb3d4beb63844",
+    "corpus-inventory.csv": "34b928a4ebe51980c84b0607c398292fce6d6e6b6e20ecd569b706d13e29dec2",
+    "corpus-files.csv": "111da5c9e67322820a2d0b0da53ba21abd3e97953f19fdaf53edb1c03cb80352",
+    "regression.json": "3b73fb074c9183f701a3e29014357e579067e127884c3d249f2abbb50ed9a261",
 }
 MODES = "code ocr prepared combined retry tuned paddle llm vlm gpu codex agy".split()
 STATES = ("pair", "value", "wrong", "missing", "unknown")
@@ -34,8 +34,8 @@ def require(condition, reason):
 
 def baseline():
     for path, digest in CONTROL.items():
-        require(hashlib.sha256((REPORTS / path).read_bytes()).hexdigest() == digest, "changed control")
-    with (REPORTS / "16/files.csv").open() as meta, (REPORTS / "17/files.csv").open() as data:
+        require(hashlib.sha256((BASELINE / path).read_bytes()).hexdigest() == digest, "changed control")
+    with (BASELINE / "corpus-inventory.csv").open() as meta, (BASELINE / "corpus-files.csv").open() as data:
         rows, groups = {}, {}
         for old, row in zip(csv.DictReader(meta), csv.DictReader(data), strict=True):
             code = row["code"]
@@ -213,8 +213,8 @@ def series(data, control, groups, history, placement):
 
 def report(inputs):
     control, groups = baseline()
-    inventory = json.loads((REPORTS / "17/regression.json").read_bytes())["regression"]["inventory_sha256"]
-    placement = json.loads((REPORTS / "18/placement.json").read_bytes())
+    inventory = json.loads((BASELINE / "regression.json").read_bytes())["regression"]["inventory_sha256"]
+    placement = json.loads((BASELINE / "pdf-placement.json").read_bytes())
     runs, history = {}, {}
     for data in inputs:
         result = series(data, control, groups, history, placement)

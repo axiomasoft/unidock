@@ -66,9 +66,12 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
     if input.starts_with(b"{\\rtf") {
         return text("rtf", inventory, rtf::parse(input)?, emit);
     }
-    if input.starts_with(b"%PDF-") {
+    if let Some(_pos) = input
+        .get(..input.len().min(1024))
+        .and_then(|head| head.windows(5).position(|w| w == b"%PDF-"))
+    {
         #[cfg(feature = "pdf")]
-        return pdf::read(input, inventory, emit);
+        return pdf::read(&input[_pos..], inventory, emit);
         #[cfg(not(feature = "pdf"))]
         bail!("unsupported");
     }

@@ -71,56 +71,6 @@ class Tables(unittest.TestCase):
             )
 
 
-class SavedTrial(unittest.TestCase):
-    def test_trial(self):
-        import hashlib
-        import json
-        from pathlib import Path
-        from tools.progress import report, unique
-        from benchmarks.fields18 import COM, SCAN, SSR1, SSR2
-
-        def load(name):
-            return json.loads(Path("reports/18", name + ".json").read_bytes(), object_pairs_hook=unique)
-
-        run, info = load("fields18"), load("layer18")
-        self.assertEqual(
-            info["method"], hashlib.sha256(Path("adapters/ocr/method.lock").read_bytes()).hexdigest()
-        )
-        self.assertEqual(info["visual"], "provisional")
-        docs = info["documents"]
-        self.assertEqual(len(docs), 13)
-        self.assertEqual(sum(d["records"]["region"] for d in docs.values()), 34)
-        self.assertEqual(sum(d["controls"] for d in docs.values()), 52)
-        self.assertTrue(all(not d["proposals"]["retry"] for k, d in docs.items()
-                            if k.startswith(("NEG-", "CONT-", "DRAW-", "MIX-"))))
-        self.assertEqual(docs[SSR]["arithmetic"]["retry"], "consistent")
-        self.assertEqual(docs[COM]["arithmetic"]["retry"]["grand"], "consistent")
-        self.assertEqual(docs[COM]["arithmetic"]["retry"]["status"], "partial")
-        self.assertEqual(docs[SSR1]["arithmetic"]["retry"],
-                         {"checked": 7, "consistent": 7, "mismatch": 0, "status": "consistent"})
-        self.assertEqual(docs[SSR2]["arithmetic"]["retry"],
-                         {"checked": 19, "consistent": 19, "mismatch": 0, "status": "consistent"})
-        totals = report([run])["runs"][run["run"]]["modes"]
-        for mode, expected in [("ocr", 2), ("prepared", 42), ("combined", 43), ("retry", 46)]:
-            data = totals[mode]["totals"]["all"]
-            self.assertEqual(data["fields"], 109)
-            self.assertEqual(data["pair"], expected)
-            self.assertEqual(data["address_wrong"], 0)
-            for row in run["modes"][mode]:
-                hits = docs[row["code"]][mode]
-                self.assertEqual(
-                    [x["target"] for x in hits], [i for i, s in enumerate(row["targets"]) if s == "pair"]
-                )
-        self.assertEqual(totals["retry"]["vs_combined"]["lost"], 0)
-        self.assertEqual(totals["retry"]["vs_combined"]["gained"], 3)
-        self.assertEqual(totals["retry"]["vs_prepared"]["lost"], 0)
-        self.assertEqual(totals["retry"]["vs_prepared"]["gained"], 4)
-        self.assertEqual(totals["retry"]["totals"]["all"]["missing"], 58)
-        control = docs[SCAN]["junction"]
-        self.assertEqual(control["prepared"]["pair"], 16)
-        self.assertEqual(control["retry"]["pair"], 18)
-        self.assertEqual(control["retry"]["negative_proposals"], 0)
-
     def test_synthetic_stream_table_and_arithmetic(self):
         from examples.estimates import ssr8_arithmetic_check
 

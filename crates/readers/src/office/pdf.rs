@@ -3,6 +3,9 @@ use super::*;
 use lopdf::{Dictionary, Document, ObjectId};
 use std::collections::BTreeSet;
 
+#[path = "pdf_objects.rs"]
+mod objects;
+
 fn resources(doc: &Document, dict: &Dictionary) -> Result<Vec<Value>> {
     let mut images = vec![];
     if dict.has(b"XObject") {
@@ -79,7 +82,15 @@ impl<'a> Tree<'a> {
                     self.doc.get_object(*stream)?.as_stream()?;
                 }
                 let mut part = TextPart::new(&format!("/pages/{page}"));
-                let row = json!({"page":page,"object":id,"rotate":rotate,"contents":contents,"image_resources":images});
+                let mut row = json!({"page":page,"object":id,"rotate":rotate,"contents":contents,"image_resources":images});
+                if let Some(geo) = objects::geometry(self.doc, id)? {
+                    row["geometry"] = geo;
+                }
+                match objects::operator_summary(self.doc, id) {
+                    Ok(Some(ops)) => row["operators"] = ops,
+                    Ok(None) => {}
+                    Err(_) => row["operator_gap"] = json!("invalid_content_stream"),
+                }
                 self.bytes += serde_json::to_vec(&row)?.len();
                 ensure!(self.bytes <= 4 << 20, "limit");
                 part.add(row)?;
@@ -92,9 +103,15 @@ impl<'a> Tree<'a> {
     }
 }
 
-pub(super) fn read(input: &[u8], inventory: Value, emit: Option<&mut Emit>) -> Result<Value> {
+pub(super) fn read(input: &[u8], mut inventory: Value, emit: Option<&mut Emit>) -> Result<Value> {
     let doc = Document::load_mem(input).map_err(|_| anyhow::anyhow!("unsupported"))?;
     ensure!(!doc.trailer.has(b"Encrypt"), "unsupported");
+    if let Ok(pdf_meta) = objects::inventory(&doc)
+        && let Some(first) = inventory.get_mut(0)
+        && let Some(obj) = first.as_object_mut()
+    {
+        obj.insert("pdf".into(), pdf_meta);
+    }
     let root = doc.catalog()?.get(b"Pages")?.as_reference()?;
     let mut tree = Tree {
         doc: &doc,
@@ -144,6 +161,133 @@ mod tests {
                 assert_eq!(t.parts[0].gap, Some("pdf_structure_only"));
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn geometry_inventory_operators_and_offset_preamble() -> Result<()> {
+        use lopdf::{Object, Stream};
+        let mut doc = Document::with_version("1.7");
+        let ef_stream = doc.add_object(Stream::new(dictionary! {}, b"PK\x03\x04zip".to_vec()));
+        let filespec = doc.add_object(dictionary! {
+            "Type" => "Filespec",
+            "F" => Object::string_literal("a.zip"),
+            "EF" => dictionary! { "F" => ef_stream },
+        });
+        let unresolved_af = doc.add_object(dictionary! {
+            "Type" => "Filespec",
+            "AFRelationship" => "Source",
+        });
+        let form = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            },
+            b"q 3 Tr (hidden) Tj Q 0 0 10 10 re S 0 0 m 10 10 l 20 0 l 20 20 l S".to_vec(),
+        ));
+        let content = doc.add_object(Stream::new(
+            dictionary! {},
+            b"q /F1 Do Q 1 1 m 2 2 l 3 3 l 4 4 l S".to_vec(),
+        ));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "CropBox" => vec![10.into(), 20.into(), 585.into(), 822.into()],
+            "Rotate" => 90,
+            "UserUnit" => 2,
+            "Resources" => dictionary! { "XObject" => dictionary! { "F1" => form } },
+            "Contents" => content,
+        });
+        let pages = doc.add_object(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page.into()],
+            "Count" => 1,
+        });
+        doc.objects
+            .get_mut(&page)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Parent", pages);
+        let catalog = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages,
+            "JS" => "app.alert(1)",
+            "Names" => dictionary! {
+                "EmbeddedFiles" => dictionary! {
+                    "Names" => vec![Object::string_literal("a.zip"), filespec.into()],
+                }
+            },
+            "AF" => vec![unresolved_af.into()],
+        });
+        doc.trailer.set("Root", catalog);
+
+        let geo = objects::geometry(&doc, page)?.unwrap();
+        assert_eq!(geo["rotate"], 90);
+        assert_eq!(geo["unit"], 2.0);
+        assert_eq!(geo["crop"], json!([10.0, 20.0, 585.0, 822.0]));
+
+        let inv = objects::inventory(&doc)?;
+        assert_eq!(inv["files"].as_array().unwrap().len(), 1);
+        assert_eq!(inv["files"][0]["gap"], "requires_expansion");
+        assert!(
+            inv["flags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f == "Catalog/JS")
+        );
+        assert!(
+            inv["gaps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g.as_str().unwrap().starts_with("unresolved:"))
+        );
+
+        let ops = objects::operator_summary(&doc, page)?.unwrap();
+        assert_eq!(ops["form_ops"], 1);
+        assert_eq!(ops["text_ops"], 1);
+        assert_eq!(ops["invisible_text_ops"], 1);
+        assert_eq!(ops["image_ops"], 0);
+        assert_eq!(ops["vector_only"], true);
+
+        // Verify PDF 2.0 offset preamble is accepted through office::plain.
+        let mut raw = b"preamble-before-header\n".to_vec();
+        doc.save_to(&mut raw)?;
+        let out = plain(&raw, None)?;
+        assert_eq!(out["format"], "pdf");
+        assert_eq!(
+            out["inventory"][0]["pdf"]["files"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn inventory_detects_catalog_cycle() -> Result<()> {
+        let mut doc = Document::with_version("1.7");
+        let a = doc.add_object(dictionary! { "Type" => "Catalog" });
+        let b = doc.add_object(dictionary! { "Loop" => a });
+        doc.objects
+            .get_mut(&a)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Next", b);
+        doc.trailer.set("Root", a);
+        let inv = objects::inventory(&doc)?;
+        assert!(
+            inv["gaps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g.as_str().unwrap().starts_with("cycle:"))
+        );
         Ok(())
     }
 }

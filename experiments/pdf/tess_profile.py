@@ -93,7 +93,7 @@ def select(name):
             ),
         )
     if name == "e05":
-        lock = ROOT / "engines/darkline/control.lock"
+        lock = ROOT / "engines/tesseract/control.lock"
         checksums = {
             WORK / path: sha
             for sha, path in (line.split() for line in lock.read_text().splitlines())

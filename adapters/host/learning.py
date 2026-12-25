@@ -1,4 +1,4 @@
-"""Synthetic Agelto adapter. Domain labels and scaling stay on the host."""
+"""Synthetic host adapter. Domain labels and scaling stay on the host."""
 
 from decimal import Decimal
 
