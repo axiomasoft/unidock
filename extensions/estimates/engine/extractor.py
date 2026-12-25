@@ -56,6 +56,7 @@ from extensions.estimates.engine.records import (
     record_summary_row,
 )
 from extensions.estimates.engine.stitcher import stitch_estimate
+from extensions.estimates.engine.v2_envelope import build_estimate_v2_envelope
 from extensions.estimates.training.classifiers import LinearMultiClassHead, train_estimate_classifiers
 from extensions.estimates.training.weights import (
     MANIFEST_FILE,
@@ -120,6 +121,9 @@ class EstimateExtension(DomainModule):
         est_last_root_total: list[str | None] = []
         gaps: list[dict[str, Any]] = []
         escalations: list[DomainEscalationRequest] = []
+        accepted_block_ids: set[str] = set()
+        gap_block_ids: set[str] = set()
+        ignored_reasons: dict[str, str] = {}
 
         current: dict[str, Any] | None = None
         current_idx = -1
@@ -151,11 +155,13 @@ class EstimateExtension(DomainModule):
 
             for b in page_blocks:
                 if b.role in ("title", "header") and is_title(weights, b.text):
+                    accepted_block_ids.add(b.block_id)
                     if b.address is None:
                         gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id})
                     open_estimate(" ".join(b.text.split()), logical_page, b.address, 1.0)
                     continue
                 if b.role == "unreadable":
+                    gap_block_ids.add(b.block_id)
                     gap_rec = {
                         "reason": "unreadable_block",
                         "page": logical_page,
@@ -175,6 +181,11 @@ class EstimateExtension(DomainModule):
                         if tax is not None:
                             current["tax_rate"] = tax
                             current["passport"]["vat_rate"] = tax
+                            accepted_block_ids.add(b.block_id)
+                        else:
+                            ignored_reasons[b.block_id] = "non_table_context"
+                    else:
+                        ignored_reasons[b.block_id] = "preamble_text"
                     continue
 
                 if b.address is None:
@@ -185,9 +196,11 @@ class EstimateExtension(DomainModule):
                     weights, b, logical_page, rows, active_header, col_head, agent_resolver, escalations, gaps
                 )
                 if resolved is None:
+                    gap_block_ids.add(b.block_id)
                     if current is not None and len(gaps) > prev_gap_len:
                         current["gaps"].extend(gaps[prev_gap_len:])
                     continue
+                accepted_block_ids.add(b.block_id)
                 (
                     header_map,
                     header_row,
@@ -325,6 +338,14 @@ class EstimateExtension(DomainModule):
                     sec["computed_subtotal"] = v_res["section_computed"][sec_id]
             conflicts.extend(v_res["conflicts"])
 
+        prov_dag, cov_acc, discrepancies = build_estimate_v2_envelope(
+            document.blocks,
+            estimates,
+            accepted_block_ids=accepted_block_ids,
+            gap_block_ids=gap_block_ids,
+            ignored_reasons=ignored_reasons,
+            source_rev=document.source_sha,
+        )
         return DomainAnalysisResult(
             module=self.descriptor,
             model_sha=self.model.sha256,
@@ -333,6 +354,8 @@ class EstimateExtension(DomainModule):
             conflicts=tuple(conflicts),
             gaps=tuple(gaps),
             escalations=tuple(escalations),
+            provenance_dag=prov_dag,
+            coverage_accounting=cov_acc,
             stats={
                 "pages_seen": len(ordered_pages),
                 "reordered_pages": reordered,
@@ -343,6 +366,7 @@ class EstimateExtension(DomainModule):
                 "escalations": len(escalations),
                 "sections_found": sum(len(e["sections"]) for e in estimates),
                 "totals_found": sum(len(e["totals"]) for e in estimates),
+                "discrepancies_v2": len(discrepancies),
             },
         )
 

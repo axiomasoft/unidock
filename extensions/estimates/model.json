@@ -578,6 +578,18 @@
         "tokens": {},
         "features": {}
       }
+    },
+    "ml_stack": {
+      "encoder_primary": "deepvk/USER2-small",
+      "encoder_fallback": "cointegrated/rubert-tiny2",
+      "embedding_dim": 128,
+      "column_classifier": "lightgbm_decimal_triple",
+      "row_sequence_decoder": "crf_viterbi_7",
+      "grammar_backend": "xgrammar-2",
+      "max_schema_labels": 18,
+      "max_retries": 0,
+      "rss_limit_mib": 256,
+      "latency_budget_ms_per_table": 150
     }
   }
 }

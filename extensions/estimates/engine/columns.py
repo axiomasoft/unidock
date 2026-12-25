@@ -14,6 +14,7 @@ from adapters.extensions.structural import (
 )
 
 from extensions.estimates.engine.classify import norm_text
+from extensions.estimates.engine.header_tree import build_header_tree
 from extensions.estimates.training.classifiers import LinearMultiClassHead
 from extensions.estimates.verification import (
     VerificationDiagnostic,
@@ -214,6 +215,25 @@ def resolve_table(
     header_map, header_row, header_texts, conf = map_header_row(
         rows, weights["column_role_tokens"], col_head, conf_threshold
     )
+    if not header_map and any(
+        int(cell.get("colspan", 1)) > 1 or int(cell.get("rowspan", 1)) > 1
+        for cell in (block.table.get("cells") or ())
+    ):
+        tree = build_header_tree(block.table)
+        tree_labels = tree.labels_by_col()
+        if tree_labels:
+            used_roles: set[str] = set()
+            tree_map: dict[int, str] = {}
+            for col, composite in tree_labels.items():
+                role = match_column_role(composite, weights["column_role_tokens"])
+                if role is not None and role not in used_roles:
+                    tree_map[col] = role
+                    used_roles.add(role)
+            if len(tree_map) >= 3 and "name" in used_roles:
+                header_map = tree_map
+                header_row = max(tree.header_row_indices) if tree.header_row_indices else None
+                header_texts = tree_labels
+                conf = min(1.0, len(tree_map) / 5.0)
     body_sig = column_type_signature(block.table, skip_rows=(header_row,) if header_row is not None else ())
     linked_detached = False
     swap_diags: list[VerificationDiagnostic] = []
