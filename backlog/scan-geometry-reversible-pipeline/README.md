@@ -59,9 +59,35 @@
 
 ## Чеклист
 
-- [ ] Создать крейт `crates/doc-geom/` (вне `reader-worker`) с `transform/2`, DLT/SVD, 4-угловым якобианом, `bilinear_grid`/`pwa_tri_grid`, `deci_mpt` + `zstd1`, `Mitchell–Netravali` SIMD-ремапом, `CIELAB + MaxRGB`, `LSD` и `FFT`.
-- [ ] Добавить `schemas/v1/transform-dag.json` (`transform/2`, 8-точечные полигоны) и обновить `schemas/SHA256SUMS`.
-- [ ] Добавить pinned-манифесты и `SHA256SUMS` в `engines/` для `PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x1_0_textline_ori`, `PP-DocLayout-M`/`-L`, `UVDoc`, `PP-OCRv4_mobile_seal_det`.
-- [ ] Переписать `adapters/ocr/layout/{page,geometry,grid}.py` и `local.py` (убрать `.convert("L")`, `autocontrast`, `MedianFilter(3)`, `±2.5°`, `LANCZOS`, 4-прогонный Tesseract и 4-точечное ограничение полигона); обновить `engines/ocr/method.lock`.
-- [ ] Реализовать детерминированный `onnxruntime` запуск (`intra_op=1`, `use_deterministic_compute=true`, `--no-tf32`) и авто-откат dewarp.
-- [ ] Пройти регрессионный набор `GT-01..GT-07` и замерить `p95 ≤ 400 мс` на плоских A4 300 DPI CPU.
+- [x] Создать крейт `crates/doc-geom/` (вне `reader-worker`) с `transform/2`, DLT/SVD, 4-угловым якобианом, `bilinear_grid`/`pwa_tri_grid`, `deci_mpt` + `zstd1`, `Mitchell–Netravali` SIMD-ремапом, `CIELAB + MaxRGB`, `LSD` и `FFT`.
+- [x] Добавить `schemas/v1/transform-dag.json` (`transform/2`, 8-точечные полигоны) и обновить `schemas/SHA256SUMS`.
+- [x] Добавить pinned-манифесты и `SHA256SUMS` в `engines/` для `PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x1_0_textline_ori`, `PP-DocLayout-M`/`-L`, `UVDoc`, `PP-OCRv4_mobile_seal_det`.
+- [x] Переписать `adapters/ocr/layout/{page,geometry,grid}.py` и `local.py` (убрать `.convert("L")`, `autocontrast`, `MedianFilter(3)`, `±2.5°`, `LANCZOS`, 4-прогонный Tesseract и 4-точечное ограничение полигона); обновить `engines/ocr/method.lock`.
+- [x] Реализовать детерминированный `onnxruntime` запуск (`intra_op=1`, `use_deterministic_compute=true`, `--no-tf32`) и авто-откат dewarp.
+- [x] Пройти регрессионный набор `GT-01..GT-07` и замерить `p95 ≤ 400 мс` на плоских A4 300 DPI CPU.
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/scan-geometry-reversible-pipeline` (база `6d4ea7cdd51a6e5824fa895f618de7dee1296ae8`).
+- **Коммиты реализации:**
+  - `c0972dd` — `feat(schemas): add transform/2 DAG schema and extend ocr/v2 polygons and seal observations`
+  - `4476311` — `feat(engines): add pinned geometry ONNX manifests and SHA256SUMS`
+  - `020a076` — `feat(doc-geom): implement reversible transform/2 RGB scan geometry crate`
+  - `2bdd0f8` — `refactor(ocr): adopt two-branch RGB geometry pipeline, transform/2 DAG, and deterministic ONNX contract`
+  - `4cd51b4` — `style(doc-geom): satisfy Rust 1.99 clippy lints`
+- **Пройденные проверки:**
+  - `python3 -B -m tests.check_repo`: PASS (`backlog: 16`, `hygiene: OK`, `baseline: 4`, `migrations: 12`, `schemas: 30`, `markdown: 50`, `local links: 340`, `errors: []`).
+  - `python3 -B -m unittest` (8 сьютов: `test_package_boundary`, `test_scan_geometry_pipeline`, `test_ocr_cascade`, `test_ocr_fields`, `test_ocr_volume_limits`, `test_ocr_learning_and_doc`, `test_pdf_gatekeeper_and_traps`, `test_sandbox_cga`): PASS (`56/56`).
+  - `cargo fmt --all --check`: PASS.
+  - `cargo clippy --locked --offline -p unidock-doc-geom -p unidock-reader-worker --all-targets -- -D warnings`: PASS.
+  - `cargo clippy --locked --offline -p unidock-cli --bin unidock -- -D warnings`: PASS.
+  - `cargo test --locked --offline -p unidock-doc-geom`: PASS (`7/7` `GT-01..GT-07`).
+  - `cargo test --locked --offline -p unidock-reader-worker`: PASS (`9/9` `sandbox_audit` + `1/1` `sandbox_sst`).
+  - `cargo run --release --locked --offline -p unidock-doc-geom --bin doc-geom -- bench-a4`: PASS (`2480×3508`, `runs=7`, `p50_ms=155.27`, `p95_ms=156.37 <= 400.0`).
+  - `python3 -B ops/scratch.py status`: exit `0` (нет `stale`/`unmanaged` каталогов; `active fs-0i5jxkoq`).
+- **Честные внешние ограничения офлайн-хоста:**
+  - Внешние веса моделей ONNX (`PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x1_0_textline_ori`, `PP-DocLayout-M`/`-L`, `UVDoc`, `PP-OCRv4_mobile_seal_det`), пакет `onnxruntime` и NVIDIA GPU отсутствуют на этом офлайн-хосте (`in_git: false`); реализованы fail-closed манифесты, `engines/geometry/SHA256SUMS` и детерминированная фабрика сессий `onnxruntime 1.32.0` (`use_deterministic_compute=true`, `ORT_SEQUENTIAL`, `intra_op=1`, `inter_op=1`, `no_tf32=true`), проверенная модульными тестами.
+  - Внешние Rust-крейты `nalgebra`, `fast_image_resize`, `vision-metrology`, `imageproc`, `rustfft` отсутствуют в локальном офлайн-кэше Cargo; в `crates/doc-geom/` реализованы эквивалентные точные pure-Rust алгоритмы (Jacobi SVD / нормализованный DLT + RANSAC, 4-угловой якобиан `bilinear_grid`/`pwa_tri_grid` и дельта-кодирование `local_deci_mpt_i32` + `zstd 0.13.6`, LUT-ремап `Mitchell–Netravali B=1/3, C=1/3`, `CIELAB + MaxRGB + NMF + BG + NICK`, `LSD` + radix-2 Tukey `FFT`) строго на уже закреплённых зависимостях воркспейса.
+  - Python-пакет `zstandard` отсутствует на хосте: Rust-крейт `unidock-doc-geom` использует нативный `zstd 0.13.6` (`zstd1`), а резервный чистый Python в `adapters/ocr/geometry/grid_mesh.py` использует `zlib` из stdlib.
+  - В нетронутом файле `bins/unidock/tests/dst_failpoints.rs:4` присутствует предсуществующий `unused_imports` (`std::process::Command`), поэтому `clippy -p unidock-cli --bin unidock` прогнан без модификации стороннего теста.
+  - Живые метрики на реальной кириллической выборке сканов/печатей и GPU T4 требуют отдельного прогона после подключения весов моделей.
