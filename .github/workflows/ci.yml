@@ -280,6 +280,11 @@ jobs:
           tests.unit.test_ocr_cascade
           tests.unit.test_learning_contour
           tests.unit.test_release_gates
+      - name: Chaos generator (200 families), 10/10 mutations, and 50-pair comparator meta-eval
+        run: |
+          python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
+          python3 -B -m tools.eval.mutations
+          python3 -B -m tools.eval.comparator_meta
       - name: Full unit test suite
         run: python3 -B -m unittest discover -s tests/unit -p 'test_*.py'
       - name: scratch status + clean tree

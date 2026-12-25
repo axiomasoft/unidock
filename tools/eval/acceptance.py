@@ -1,10 +1,15 @@
-"""Turnkey evaluation acceptance CLI for D15 (never fabricates data or human ratings).
+"""Turnkey evaluation acceptance CLI (never fabricates data or human ratings).
+
+NW F1 is strictly a non-blocking diagnostic metric; Level-1 veto vector, 10/10 mutations,
+50-pair comparator meta-eval, 4-channel IAA, and family_id isolation drive admission.
 
 Subcommands:
   validate-manifest <manifest.json> [--known-json <known.json>]
   check-annotations <ratings.json> [--level nominal|ordinal|interval] [--n-boot 2000]
+  check-mutations   [--out <report.json>]
+  meta-eval         [--out <report.json>]
   promote-archive   <silver_dir> <gold_dir> [--boxes <boxes.json>] [--min-set-iou 0.5]
-  evaluate-gates    <records.json> <ratings.json> [--out <report.json>]
+  evaluate-gates    <records.json> <ratings.json> [--out <report.json>] [--run-mutations] [--run-meta-eval]
 """
 
 from __future__ import annotations
@@ -16,6 +21,9 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from tools.eval.comparator_meta import run_comparator_meta_eval
+from tools.eval.iaa import evaluate_four_channel_iaa
+from tools.eval.mutations import run_mutation_suite
 from tools.eval.silver_to_gold import SilverToGoldPipeline
 from tools.eval.snapshots import load_archive, save_snapshot, validate_family_splits
 from tools.eval.stats import (
@@ -110,10 +118,38 @@ def cmd_validate_manifest(manifest_path: Path, known_path: Path | None = None) -
 
 def cmd_check_annotations(ratings_path: Path, *, level: str = "nominal", n_boot: int = 2000) -> dict[str, Any]:
     protocol = _load_protocol()
+    seed = int(protocol["seed"])
     payload = _read_json(ratings_path)
+    if isinstance(payload, dict) and "channels" in payload:
+        iaa_cfg = protocol.get("iaa_channels", {})
+        thresholds = {
+            "alpha_role": float(iaa_cfg.get("alpha_role_min_ci_low", 0.8)),
+            "alpha_decimal": float(iaa_cfg.get("alpha_decimal_min_ci_low", 0.9)),
+            "alpha_decimal_raw": float(iaa_cfg.get("alpha_decimal_min_raw", 0.97)),
+            "gamma_2d_iou": float(iaa_cfg.get("gamma_2d_iou_min_ci_low", 0.85)),
+            "alpha_struct": float(iaa_cfg.get("alpha_struct_min_ci_low", 0.9)),
+        }
+        res = evaluate_four_channel_iaa(payload["channels"], n_boot=n_boot, seed=seed, thresholds=thresholds)
+        return {"schema": "d15-annotation-check/2", "ok": bool(res["passes_all"]), **res}
     matrix = payload["matrix"] if isinstance(payload, dict) else payload
-    res = krippendorff_alpha_ci(matrix, level=level, n_boot=n_boot, seed=int(protocol["seed"]))
+    res = krippendorff_alpha_ci(matrix, level=level, n_boot=n_boot, seed=seed)
     return {"schema": "d15-annotation-check/1", "ok": bool(res["passes_gate"]), **res}
+
+
+def cmd_check_mutations(*, out_path: Path | None = None) -> dict[str, Any]:
+    res = run_mutation_suite()
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return res
+
+
+def cmd_meta_eval(*, out_path: Path | None = None) -> dict[str, Any]:
+    res = run_comparator_meta_eval()
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return res
 
 
 def cmd_promote_archive(
@@ -162,18 +198,29 @@ def cmd_evaluate_gates(
     *,
     level: str = "nominal",
     out_path: Path | None = None,
+    run_mutations: bool = False,
+    run_meta_eval: bool = False,
 ) -> dict[str, Any]:
     protocol = _load_protocol()
     seed = int(protocol["seed"])
     expected_strata: dict[str, int] = protocol["strata"]
     records: list[dict[str, Any]] = _read_json(records_path)
     ratings_payload = _read_json(ratings_path)
-    matrix = ratings_payload["matrix"] if isinstance(ratings_payload, dict) else ratings_payload
 
     stops: list[str] = []
-    alpha_res = krippendorff_alpha_ci(matrix, level=level, n_boot=2000, seed=seed)
-    if not alpha_res["passes_gate"]:
-        stops.append("krippendorff_alpha_below_0_800")
+    four_channel_res: dict[str, Any] | None = None
+    alpha_res: dict[str, Any]
+    if isinstance(ratings_payload, dict) and "channels" in ratings_payload:
+        four_channel_res = evaluate_four_channel_iaa(ratings_payload["channels"], n_boot=2000, seed=seed)
+        alpha_res = four_channel_res["channels"]["alpha_role"]
+        if not four_channel_res["passes_all"]:
+            for ch in four_channel_res["failed_channels"]:
+                stops.append(f"iaa_channel_failed:{ch}")
+    else:
+        matrix = ratings_payload["matrix"] if isinstance(ratings_payload, dict) else ratings_payload
+        alpha_res = krippendorff_alpha_ci(matrix, level=level, n_boot=2000, seed=seed)
+        if not alpha_res["passes_gate"]:
+            stops.append("krippendorff_alpha_below_0_800")
 
     strata_counts = Counter(str(r.get("stratum", "")) for r in records)
     if dict(strata_counts) != expected_strata:
@@ -204,6 +251,8 @@ def cmd_evaluate_gates(
         stops.append("bootstrap_ci_includes_zero_or_negative")
 
     cp_crit = clopper_pearson_ci(min(crit_false, len(records)), len(records), alpha=float(protocol["alpha"]))
+
+    # NW F1 is strictly diagnostic (removed from blocking stop-gates per E10/2).
     nw_scores: list[float] = []
     for r in records:
         if "gold_seq" in r and "pred_seq" in r:
@@ -211,22 +260,43 @@ def cmd_evaluate_gates(
             if nw["f1"] is not None:
                 nw_scores.append(float(nw["f1"]))
     mean_nw_f1 = round(sum(nw_scores) / len(nw_scores), 6) if nw_scores else None
-    if mean_nw_f1 is not None and mean_nw_f1 < float(protocol["min_aligned_f1"]):
-        stops.append(f"aligned_f1_below_min:{mean_nw_f1}")
 
-    verdict = {
+    mut_res: dict[str, Any] | None = None
+    if run_mutations:
+        mut_res = run_mutation_suite()
+        if not mut_res["passed"]:
+            stops.append(f"mutation_gate_failed:{mut_res['score_label']}")
+
+    meta_res: dict[str, Any] | None = None
+    if run_meta_eval:
+        meta_res = run_comparator_meta_eval()
+        if not meta_res["passed"]:
+            stops.append("comparator_meta_eval_failed")
+
+    verdict: dict[str, Any] = {
         "schema": "d15-acceptance-verdict/1",
+        "protocol_version": protocol["version"],
         "admitted": len(stops) == 0,
         "stops": stops,
         "krippendorff_alpha": alpha_res,
         "cluster_bootstrap": boot_res,
         "clopper_pearson_critical": cp_crit,
         "mean_needleman_wunsch_f1": mean_nw_f1,
+        "diagnostics": {
+            "nw_f1_blocking": False,
+            "mean_needleman_wunsch_f1": mean_nw_f1,
+        },
         "strata": dict(strata_counts),
         "bad_status_count": bad_status,
         "unverified_identity_count": unverified,
         "critical_false_confirmations": crit_false,
     }
+    if four_channel_res is not None:
+        verdict["four_channel_iaa"] = four_channel_res
+    if mut_res is not None:
+        verdict["mutation_gate"] = mut_res
+    if meta_res is not None:
+        verdict["comparator_meta_eval"] = meta_res
     if out_path is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -246,6 +316,12 @@ def main(argv: list[str] | None = None) -> int:
     p_ann.add_argument("--level", choices=("nominal", "ordinal", "interval"), default="nominal")
     p_ann.add_argument("--n-boot", type=int, default=2000)
 
+    p_mut = sub.add_parser("check-mutations")
+    p_mut.add_argument("--out", type=Path, default=None)
+
+    p_meta = sub.add_parser("meta-eval")
+    p_meta.add_argument("--out", type=Path, default=None)
+
     p_prom = sub.add_parser("promote-archive")
     p_prom.add_argument("silver_dir", type=Path)
     p_prom.add_argument("gold_dir", type=Path)
@@ -257,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("ratings", type=Path)
     p_eval.add_argument("--level", choices=("nominal", "ordinal", "interval"), default="nominal")
     p_eval.add_argument("--out", type=Path, default=None)
+    p_eval.add_argument("--run-mutations", action="store_true")
+    p_eval.add_argument("--run-meta-eval", action="store_true")
 
     args = parser.parse_args(argv)
     if args.cmd == "validate-manifest":
@@ -267,11 +345,26 @@ def main(argv: list[str] | None = None) -> int:
         res = cmd_check_annotations(args.ratings, level=args.level, n_boot=args.n_boot)
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res["ok"] else 2
+    if args.cmd == "check-mutations":
+        res = cmd_check_mutations(out_path=args.out)
+        print(json.dumps({"score_label": res["score_label"], "passed": res["passed"]}, ensure_ascii=False))
+        return 0 if res["passed"] else 2
+    if args.cmd == "meta-eval":
+        res = cmd_meta_eval(out_path=args.out)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res["passed"] else 2
     if args.cmd == "promote-archive":
         res = cmd_promote_archive(args.silver_dir, args.gold_dir, boxes_path=args.boxes, min_set_iou=args.min_set_iou)
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res["ok"] else 2
-    res = cmd_evaluate_gates(args.records, args.ratings, level=args.level, out_path=args.out)
+    res = cmd_evaluate_gates(
+        args.records,
+        args.ratings,
+        level=args.level,
+        out_path=args.out,
+        run_mutations=args.run_mutations,
+        run_meta_eval=args.run_meta_eval,
+    )
     print(json.dumps({"admitted": res["admitted"], "stops": res["stops"]}, ensure_ascii=False))
     return 0 if res["admitted"] else 2
 

@@ -90,6 +90,9 @@ jobs:
             cmd: |
               python3 -B -m tools.eval.table_audit --report target/reports/performance/table-audit.json
               python3 -B -m tools.eval.stats --report target/reports/performance/d15-stats.json
+              python3 -B -m tools.eval.mutations --out target/reports/performance/mutations.json
+              python3 -B -m tools.eval.comparator_meta --out target/reports/performance/comparator-meta.json
+              python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -336,6 +339,9 @@ jobs:
         run: |
           cargo test --release --locked --offline -p unidock-readers --features office,pdf --test fuzz_surfaces
           python3 -B -c 'import json; d = json.load(open("specs/fault_profiles.json")); assert d["schema"] == "fault-profiles/1"'
+          python3 -B -m tools.eval.mutations --out target/reports/mutations.json
+          python3 -B -m tools.eval.comparator_meta --out target/reports/comparator-meta.json
+          python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:
