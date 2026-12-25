@@ -9,7 +9,9 @@ use std::{
 use unidock_model::{RSS, hash};
 
 pub mod cgroup;
-pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode};
+pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode, CgroupPolicy, CgroupTelemetry};
+
+pub const WORKER_STACK_LIMIT: u64 = 8 << 20;
 
 pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
     let file = File::open(path)?;
@@ -20,6 +22,7 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
     let mut command = Command::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
     command
         .env_clear()
+        .env("TZ", "UTC0")
         .current_dir(work)
         .process_group(0)
         .stdin(Stdio::piped())
@@ -29,6 +32,7 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
         command.pre_exec(|| {
             for (resource, n) in [
                 (libc::RLIMIT_AS, RSS),
+                (libc::RLIMIT_STACK, WORKER_STACK_LIMIT),
                 (libc::RLIMIT_CPU, 30),
                 (libc::RLIMIT_CORE, 0),
                 (libc::RLIMIT_FSIZE, unidock_model::EXPANDED),
@@ -61,14 +65,22 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
     Ok(command.spawn()?)
 }
 
-/// Spawns an isolated worker and attaches a `cgroup v2` guard (with process-group fallback).
+/// Spawns an isolated worker and attaches a `cgroup v2` guard.
+/// Fails closed when `FS_CGROUP_STRICT=1` or `FS_CGROUP_ROOT` is configured.
 pub fn spawn_guarded(
     path: &Path,
     expected: &str,
     work: &Path,
     limits: CgroupLimits,
 ) -> Result<(Child, CgroupGuard)> {
-    let child = spawn(path, expected, work)?;
-    let guard = CgroupGuard::attach(child.id(), limits);
-    Ok((child, guard))
+    let mut child = spawn(path, expected, work)?;
+    let policy = CgroupGuard::policy_from_env();
+    match CgroupGuard::attach_checked(child.id(), limits, policy) {
+        Ok(guard) => Ok((child, guard)),
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(err)
+        }
+    }
 }
