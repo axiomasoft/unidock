@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:ocr:observation:2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "page", "row", "cells", "strings", "source_sha", "method", "observation"],
+  "properties": {
+    "v": {"const": 2},
+    "row": {"$ref": "#/$defs/row"},
+    "page": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "source_sha": {"$ref": "#/$defs/digest"},
+    "method": {"$ref": "#/$defs/digest"},
+    "cells": {"const": {}},
+    "strings": {"const": {}},
+    "observation": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "status": {"enum": ["OK", "NATIVE_ONLY", "EMPTY_RENDER", "RENDER_FAILED", "OCR_EMPTY"]},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "uncertainty_summary": {"type": "object"},
+        "trust_gates": {
+          "type": "object",
+          "required": ["trustworthy", "suspicious_text_layer", "score", "failed_gates"],
+          "properties": {
+            "trustworthy": {"type": "boolean"},
+            "suspicious_text_layer": {"type": "boolean"},
+            "score": {"type": "number", "minimum": 0, "maximum": 1},
+            "failed_gates": {"type": "array", "items": {"type": "string"}},
+            "metrics": {"type": "object"}
+          }
+        },
+        "suspicious_text_layer": {"type": "boolean"},
+        "smart_dpi": {"type": "integer", "minimum": 150, "maximum": 600},
+        "tiling": {
+          "type": "object",
+          "properties": {
+            "dpi": {"type": "integer", "minimum": 150, "maximum": 600},
+            "width_px": {"type": "integer", "minimum": 1},
+            "height_px": {"type": "integer", "minimum": 1},
+            "pixels": {"type": "integer", "minimum": 1},
+            "mode": {"enum": ["single_pass", "tiled"]},
+            "tile_count": {"type": "integer", "minimum": 1, "maximum": 64},
+            "tile_size_px": {"type": ["integer", "null"]},
+            "overlap_px": {"type": "integer", "minimum": 0},
+            "truncated": {"type": "boolean"}
+          }
+        },
+        "ink_check": {"type": "object"},
+        "vector_grid": {"type": "object"},
+        "shx_comments": {"type": "array", "items": {"type": "object"}},
+        "jbig2_lossy_substitution_risk": {"type": "boolean"},
+        "render_backend": {"type": "string"},
+        "pdf_mpt": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}}
+        },
+        "profile": {"enum": ["prepared", "ocr", "cell_block", "cell_line"]},
+        "text": {"type": "string"},
+        "words": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/row"}},
+        "gaps": {"type": "array", "items": {"type": "string"}},
+        "rotate": {"enum": [0, 90, 180, 270]},
+        "inverse": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "string"}},
+        "conflict": {"type": "boolean"}
+      },
+      "oneOf": [
+        {"properties":{"kind":{"const":"region"}}, "required":["object","rotate","crop","unit","profiles","gaps","engine","weights"]},
+        {"properties":{"kind":{"const":"native"}}, "required":["layer","number","text"]},
+        {"properties":{"kind":{"const":"placement"}}, "required":["size","image","ordinal"]},
+        {"properties":{"kind":{"const":"word"}}, "required":["profile","text","confidence","px","pdf_mpt"]},
+        {"properties":{"kind":{"const":"line"}}, "required":["profile","block","paragraph","line","words"]},
+        {"properties":{"kind":{"const":"table"}}, "required":["x","y","inverse","deskew_ccw","row_groups","products"]},
+        {"properties":{"kind":{"const":"cell"}}, "required":["rows","columns","box","pdf_mpt","readings","alternatives","conflict"]}
+      ]
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+    "row": {"type": "integer","minimum":1,"maximum":1048576}
+  }
+}

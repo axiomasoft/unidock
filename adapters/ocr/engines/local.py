@@ -65,13 +65,15 @@ def verify():
 
 
 def points(quad):
+    from adapters.ocr.layout.tiling import to_pdf_mpt
+
     worker.require(len(quad) == 4 and all(math.isfinite(x) for p in quad for x in p), "coordinate")
-    return [[round(x*1000) for x in p] for p in quad]
+    return [[to_pdf_mpt(x) for x in p] for p in quad]
 
 
 def table(path, n, primary, readings, rows):
     dpi = primary["dpi"]
-    raw = ImageOps.autocontrast(worker.poppler(path, n, dpi).convert("L"))
+    raw = ImageOps.autocontrast(worker.rasterize(path, n, dpi).convert("L"))
     image = raw.rotate(-(primary["correction_cw"] or 0), expand=True)
     angle = grid.skew(image)
     clean = image.filter(ImageFilter.MedianFilter(3))
@@ -149,7 +151,7 @@ def _minimal_region(request, gaps, status):
 def observe(path, request):
     n = request["page"]
     info = worker.inventory(path)
-    worker.require(1 <= n <= info["pages"] == info["poppler"], "page count")
+    worker.require(1 <= n <= info["pages"] == info.get("renderer", info.get("poppler")), "page count")
     gaps = list(info["gaps"])
     region = dict(kind="region", gaps=gaps, profiles={}, engine=worker.BINARY,
                   weights=worker.ACTIVE.model("rus").sha)
@@ -183,6 +185,8 @@ def observe(path, request):
                           unit=str(g["unit"]), glyphs=len(native["glyphs"]))
             if native["hidden"]:
                 gaps.append("hidden_layer")
+            if page.get("suspicious_text_layer") and "suspicious_text_layer" not in gaps:
+                gaps.append("suspicious_text_layer")
             for layer in ("visible", "hidden"):
                 for i, text in enumerate(native[layer].splitlines()):
                     if text:

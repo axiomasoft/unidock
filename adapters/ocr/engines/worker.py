@@ -1,9 +1,11 @@
-"""Isolated Poppler and Tesseract runner for local OCR without legacy Darkline dependencies."""
+"""Isolated pdf-render-worker and Tesseract runner for local OCR (zero GPL Poppler)."""
 
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import time
@@ -42,8 +44,90 @@ def stream_pdf_to_path(stream, byte_count, dest_path, expected_sha, chunk_size=1
     return byte_count
 
 
+def find_render_worker():
+    """Locate the isolated pdf-render-worker binary."""
+    candidates = []
+    explicit = os.environ.get("UNIDOCK_PDF_RENDER_WORKER")
+    if explicit:
+        candidates.append(Path(explicit))
+    target_dir = os.environ.get("CARGO_TARGET_DIR")
+    if target_dir:
+        base = Path(target_dir)
+        candidates.extend([base / "release/pdf-render-worker", base / "debug/pdf-render-worker"])
+    candidates.extend([
+        ROOT / "target/release/pdf-render-worker",
+        ROOT / "target/debug/pdf-render-worker",
+        Path("/pdf-render-worker"),
+    ])
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    raise RuntimeError("pdf_render_worker_not_found")
+
+
+def _read_exact(stream, size):
+    buf = bytearray()
+    while len(buf) < size:
+        chunk = stream.read(size - len(buf))
+        if not chunk:
+            raise RuntimeError("pdf_render_worker_truncated_response")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def call_render_worker(payload, pdf_path=None):
+    """Execute one-shot isolated pdf-render-worker over framed stdin/stdout."""
+    binary = find_render_worker()
+    pdf_bytes = b""
+    if pdf_path is not None:
+        size = Path(pdf_path).stat().st_size
+        require(0 < size <= PDF_INPUT_LIMIT, "input_limit")
+        pdf_bytes = Path(pdf_path).read_bytes()
+    header = dict(payload)
+    header["pdf_bytes"] = len(pdf_bytes)
+    hdr_bytes = json.dumps(header, separators=(",", ":")).encode("utf-8")
+    frame = struct.pack(">I", len(hdr_bytes)) + hdr_bytes + pdf_bytes
+
+    cmd = [
+        "prlimit",
+        "--as=536870912",
+        "--cpu=30",
+        "--core=0",
+        "--",
+        str(binary),
+    ]
+    start = time.monotonic_ns()
+    proc = subprocess.run(
+        cmd,
+        input=frame,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=35,
+        check=False,
+    )
+    elapsed_us = (time.monotonic_ns() - start) // 1000
+    STATS.append({
+        "op": f"render_worker:{payload.get('op', 'unknown')}",
+        "us": elapsed_us,
+        "rss_kib": 0,
+        "exit": proc.returncode,
+    })
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace")[-280:]
+        raise RuntimeError(f"pdf_render_worker:{proc.returncode}:{err}")
+    stream = io.BytesIO(proc.stdout)
+    (meta_len,) = struct.unpack(">I", _read_exact(stream, 4))
+    meta = json.loads(_read_exact(stream, meta_len).decode("utf-8"))
+    (png_len,) = struct.unpack(">I", _read_exact(stream, 4))
+    png_bytes = _read_exact(stream, png_len) if png_len > 0 else b""
+    if not meta.get("ok"):
+        raise RuntimeError(f"pdf_render_worker_error:{meta.get('error', 'unknown')}")
+    return meta, png_bytes
+
+
 def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
-    # No /home, PG sockets, host environment, writable mounts or network.
+    """Run Tesseract inside a minimal bwrap sandbox with zero host FS/network."""
+    require(cmd[0] == "/tesseract", "unsupported_bwrap_binary")
     args = [
         "bwrap",
         "--unshare-all",
@@ -87,28 +171,20 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
     if path is not None:
         require(Path(path).stat().st_size <= PDF_INPUT_LIMIT, "input_limit")
         args.extend(["--ro-bind", str(path), "/input.pdf"])
-    if cmd[0] == "/tesseract" and bundle is not None:
+    if bundle is not None:
         args.extend([
             "--ro-bind", str(bundle), "/bundle",
             "--setenv", "LD_LIBRARY_PATH", "/bundle",
             "--setenv", "TESSDATA_PREFIX", "/bundle/lang",
         ])
         cmd = ["/bundle/tesseract", *cmd[1:]]
-    elif cmd[0] == "/tesseract":
+    else:
         args.extend([
             "--ro-bind", str(TESS / "bin/tesseract"), "/tesseract",
             *ACTIVE.mounts(tess_lang),
             "--ro-bind", str(TESS / "lib/x86_64-linux-gnu"), "/libtess",
             "--setenv", "LD_LIBRARY_PATH", "/libtess",
             "--setenv", "TESSDATA_PREFIX", "/lang",
-        ])
-    else:
-        args.extend([
-            "--ro-bind", cmd[0], cmd[0],
-            "--ro-bind", "/etc/fonts", "/etc/fonts",
-            "--ro-bind", "/usr/share/fonts", "/usr/share/fonts",
-            "--ro-bind", "/usr/share/poppler", "/usr/share/poppler",
-            "--ro-bind", "/var/cache/fontconfig", "/var/cache/fontconfig",
         ])
     start = time.monotonic_ns()
     scratch_parent = os.environ.get("TMPDIR", str(WORK))
@@ -161,12 +237,13 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
 def inventory(path):
     with Path(path).open("rb") as f:
         require(f.read(5) == b"%PDF-", "shifted_header")
-    raw = run("pdfinfo", ["/usr/bin/pdfinfo", "/input.pdf"], path)
-    pages = int(next(x for x in raw.splitlines() if x.startswith(b"Pages:")).split()[1])
+    meta, _ = call_render_worker({"op": "inventory"}, path)
+    pages = int(meta["pages"])
     return {
         "pages": pages,
-        "poppler": pages,
+        "renderer": pages,
         "declared": pages,
+        "backend": meta.get("backend"),
         "objects": [None] * pages,
         "files": [],
         "gaps": [],
@@ -174,48 +251,54 @@ def inventory(path):
     }
 
 
-def poppler(path, page, dpi):
-    raw = run(
-        "poppler",
-        [
-            "/usr/bin/pdftoppm",
-            "-singlefile",
-            "-cropbox",
-            "-f",
-            str(page),
-            "-l",
-            str(page),
-            "-r",
-            str(dpi),
-            "/input.pdf",
-        ],
-        path,
-    )
-    im = Image.open(io.BytesIO(raw))
+def render_page(path, page, dpi, *, tile=None, strip_annotations=False, extract_native=True, ink_check=True):
+    payload = {
+        "op": "render",
+        "page": int(page),
+        "dpi": int(dpi),
+        "strip_annotations": bool(strip_annotations),
+        "extract_native": bool(extract_native),
+        "ink_check": bool(ink_check),
+    }
+    if tile is not None:
+        payload["tile"] = [int(v) for v in tile]
+    resp, png_bytes = call_render_worker(payload, path)
+    im = Image.open(io.BytesIO(png_bytes))
     require(im.width * im.height <= PIXEL_LIMIT, "pixel_limit")
     im.load()
-    return im
-
-
-def render(path, page, dpi):
-    image = poppler(path, page, dpi).convert("RGBA")
-    width_pt = image.width * 72 / dpi
-    height_pt = image.height * 72 / dpi
+    geo = resp.get("geometry") or {}
+    native = resp.get("native") or {"visible": "", "hidden": "", "glyphs": []}
+    native.setdefault("glyphs", [])
     meta = {
         "page": page,
-        "size": [image.width, image.height],
-        "geometry": {
-            "object": [page, 0],
-            "rotate": 0,
-            "media": [0, 0, width_pt, height_pt],
-            "crop": [0, 0, width_pt, height_pt],
-            "unit": 1,
-        },
-        "native": {"visible": "", "hidden": "", "glyphs": []},
+        "size": [im.width, im.height],
+        "geometry": geo,
+        "native": native,
+        "ink_check": resp.get("ink_check"),
+        "stripped_sig_annots": resp.get("stripped_sig_annots", 0),
+        "render_backend": resp.get("backend"),
         "raster": [],
         "operators": [],
     }
-    return meta, image
+    return meta, im
+
+
+def rasterize(path, page, dpi, *, tile=None, strip_annotations=False):
+    _, im = render_page(
+        path,
+        page,
+        dpi,
+        tile=tile,
+        strip_annotations=strip_annotations,
+        extract_native=False,
+        ink_check=False,
+    )
+    return im
+
+
+def render(path, page, dpi, *, tile=None, strip_annotations=False):
+    meta, im = render_page(path, page, dpi, tile=tile, strip_annotations=strip_annotations)
+    return meta, im.convert("RGBA")
 
 
 def mixed(s):
@@ -281,12 +364,15 @@ __all__ = [
     "STATS",
     "TESS",
     "WORK",
+    "call_render_worker",
     "encode",
+    "find_render_worker",
     "inventory",
     "mixed",
     "paddle",
-    "poppler",
+    "rasterize",
     "render",
+    "render_page",
     "require",
     "run",
     "sha",

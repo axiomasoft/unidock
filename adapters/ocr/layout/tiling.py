@@ -1,0 +1,181 @@
+"""Smart DPI planning, 2048x2048 overlapping tiling, IoU deduplication, and OBB unrotation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any
+
+TARGET_CAP_HEIGHT_PX = 32.0
+MIN_SMART_DPI = 150
+MAX_SMART_DPI = 600
+SINGLE_PASS_MAX_PIXELS = 12_000_000
+TILE_SIZE_PX = 2048
+TILE_OVERLAP_PX = 256
+MAX_TILES_PER_PAGE = 64
+MAX_COORD_PT = 1_000_000_000.0
+PT_PER_MM = 72.0 / 25.4
+
+
+@dataclass(frozen=True)
+class SmartDpiPlan:
+    dpi: int
+    width_px: int
+    height_px: int
+    pixels: int
+    mode: str
+    tiles: tuple[tuple[int, int, int, int], ...]
+    overlap_px: int
+    truncated: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dpi": self.dpi,
+            "width_px": self.width_px,
+            "height_px": self.height_px,
+            "pixels": self.pixels,
+            "mode": self.mode,
+            "tile_count": len(self.tiles),
+            "tile_size_px": TILE_SIZE_PX if self.mode == "tiled" else None,
+            "overlap_px": self.overlap_px,
+            "truncated": self.truncated,
+        }
+
+
+def compute_smart_dpi(cap_height_pt: float | None = None, *, cap_height_mm: float | None = None) -> int:
+    """Compute bounded DPI in [150, 600] so target glyph cap height maps to ~32 px."""
+    if cap_height_mm is not None:
+        cap_pt = cap_height_mm * PT_PER_MM
+    elif cap_height_pt is not None:
+        cap_pt = cap_height_pt
+    else:
+        cap_pt = 2.5 * PT_PER_MM
+    if not math.isfinite(cap_pt) or cap_pt <= 0.25:
+        cap_pt = 2.5 * PT_PER_MM
+    raw = TARGET_CAP_HEIGHT_PX * 72.0 / cap_pt
+    rounded = math.ceil(raw / 10.0) * 10
+    return max(MIN_SMART_DPI, min(MAX_SMART_DPI, int(rounded)))
+
+
+def plan_smart_dpi_and_tiling(
+    width_pt: float,
+    height_pt: float,
+    *,
+    cap_height_pt: float | None = None,
+    cap_height_mm: float | None = None,
+    user_unit: float = 1.0,
+) -> SmartDpiPlan:
+    """Plan single-pass render (<= 12 Mpx) or overlapping 2048x2048 tiles (<= 64 tiles)."""
+    dpi = compute_smart_dpi(cap_height_pt, cap_height_mm=cap_height_mm)
+    w_px = max(1, math.ceil(abs(width_pt) * user_unit * dpi / 72.0))
+    h_px = max(1, math.ceil(abs(height_pt) * user_unit * dpi / 72.0))
+    pixels = w_px * h_px
+    if pixels <= SINGLE_PASS_MAX_PIXELS:
+        return SmartDpiPlan(
+            dpi=dpi,
+            width_px=w_px,
+            height_px=h_px,
+            pixels=pixels,
+            mode="single_pass",
+            tiles=((0, 0, w_px, h_px),),
+            overlap_px=0,
+            truncated=False,
+        )
+    step = TILE_SIZE_PX - TILE_OVERLAP_PX
+    tiles: list[tuple[int, int, int, int]] = []
+    truncated = False
+    y = 0
+    while y < h_px:
+        th = min(TILE_SIZE_PX, h_px - y)
+        x = 0
+        while x < w_px:
+            tw = min(TILE_SIZE_PX, w_px - x)
+            if len(tiles) >= MAX_TILES_PER_PAGE:
+                truncated = True
+                break
+            tiles.append((x, y, tw, th))
+            if x + tw >= w_px:
+                break
+            x += step
+        if truncated or y + th >= h_px:
+            break
+        y += step
+    return SmartDpiPlan(
+        dpi=dpi,
+        width_px=w_px,
+        height_px=h_px,
+        pixels=pixels,
+        mode="tiled",
+        tiles=tuple(tiles),
+        overlap_px=TILE_OVERLAP_PX,
+        truncated=truncated,
+    )
+
+
+def _quad_bbox(quad: list[list[float]] | tuple[tuple[float, float], ...]) -> tuple[float, float, float, float]:
+    xs = [p[0] for p in quad]
+    ys = [p[1] for p in quad]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def bbox_iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    union = area_a + area_b - inter
+    return inter / union if union > 0.0 else 0.0
+
+
+def deduplicate_tile_words(words: list[dict[str, Any]], *, iou_threshold: float = 0.45) -> list[dict[str, Any]]:
+    """Deduplicate words across overlapping tile borders using IoU >= iou_threshold."""
+    ordered = sorted(
+        words,
+        key=lambda w: float(w.get("confidence", 0.0)),
+        reverse=True,
+    )
+    kept: list[dict[str, Any]] = []
+    kept_boxes: list[tuple[float, float, float, float]] = []
+    for word in ordered:
+        quad = word.get("quad")
+        if not quad or len(quad) != 4:
+            kept.append(word)
+            continue
+        box = _quad_bbox(quad)
+        if any(bbox_iou(box, prev) >= iou_threshold for prev in kept_boxes):
+            continue
+        kept.append(word)
+        kept_boxes.append(box)
+    return kept
+
+
+def to_pdf_mpt(coord_pt: float) -> int:
+    """Convert PDF points to milli-points with quantization error < 0.00051 pt."""
+    if not math.isfinite(coord_pt) or abs(coord_pt) > MAX_COORD_PT:
+        raise ValueError("coordinate_out_of_bounds")
+    return round(coord_pt * 1000.0)
+
+
+def obb_unrotate_crop(image: Any, quad_px: list[tuple[float, float]]) -> tuple[Any, tuple[float, float, float, float, float, float]]:
+    """Unrotate an oriented bounding box (e.g. angled SHX label) to horizontal for OCR."""
+    if len(quad_px) != 4:
+        raise ValueError("expected_4_point_obb")
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = quad_px
+    angle_deg = math.degrees(math.atan2(y1 - y0, x1 - x0))
+    cx = (x0 + x1 + x2 + x3) * 0.25
+    cy = (y0 + y1 + y2 + y3) * 0.25
+    w = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0)))
+    h = max(1, math.ceil(math.hypot(x3 - x0, y3 - y0)))
+    rad = math.radians(angle_deg)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    # PIL affine maps output (u, v) -> input (x, y) around OBB center.
+    tx = cx - (w * 0.5) * cos_a + (h * 0.5) * sin_a
+    ty = cy - (w * 0.5) * sin_a - (h * 0.5) * cos_a
+    coeffs = (cos_a, -sin_a, tx, sin_a, cos_a, ty)
+    from PIL import Image
+
+    cropped = image.transform((w, h), Image.Transform.AFFINE, coeffs, resample=Image.Resampling.BICUBIC, fillcolor=255)
+    return cropped, coeffs
