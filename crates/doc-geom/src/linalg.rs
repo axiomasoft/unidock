@@ -153,9 +153,9 @@ impl Homography3x3 {
 
     pub fn mul(&self, rhs: &Self) -> Self {
         let mut out = [[0.0; 3]; 3];
-        for r in 0..3 {
-            for c in 0..3 {
-                out[r][c] = (0..3).map(|k| self.h[r][k] * rhs.h[k][c]).sum();
+        for (r, out_row) in out.iter_mut().enumerate() {
+            for (c, slot) in out_row.iter_mut().enumerate() {
+                *slot = (0..3).map(|k| self.h[r][k] * rhs.h[k][c]).sum();
             }
         }
         Self { h: out }
@@ -207,9 +207,9 @@ impl Homography3x3 {
     /// Spectral condition number `sigma_max / sigma_min` via 3x3 Jacobi eigendecomposition.
     pub fn condition_number(&self) -> f64 {
         let mut ata = [[0.0f64; 3]; 3];
-        for r in 0..3 {
-            for c in 0..3 {
-                ata[r][c] = (0..3).map(|k| self.h[k][r] * self.h[k][c]).sum();
+        for (r, ata_row) in ata.iter_mut().enumerate() {
+            for (c, slot) in ata_row.iter_mut().enumerate() {
+                *slot = (0..3).map(|k| self.h[k][r] * self.h[k][c]).sum();
             }
         }
         let (evals, _) = jacobi_symmetric_eigen_3x3(ata);
@@ -265,25 +265,33 @@ pub fn jacobi_symmetric_eigen_3x3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3];
         };
         let c = 1.0 / (1.0 + t * t).sqrt();
         let s = t * c;
-        for k in 0..3 {
+        let mut col_p = [0.0f64; 3];
+        let mut col_q = [0.0f64; 3];
+        for (k, row) in a.iter_mut().enumerate() {
             if k != p && k != q {
-                let akp = a[k][p];
-                let akq = a[k][q];
-                a[k][p] = c * akp - s * akq;
-                a[p][k] = a[k][p];
-                a[k][q] = s * akp + c * akq;
-                a[q][k] = a[k][q];
+                let akp = row[p];
+                let akq = row[q];
+                row[p] = c * akp - s * akq;
+                row[q] = s * akp + c * akq;
+                col_p[k] = row[p];
+                col_q[k] = row[q];
+            }
+        }
+        for (k, (&vp, &vq)) in col_p.iter().zip(&col_q).enumerate() {
+            if k != p && k != q {
+                a[p][k] = vp;
+                a[q][k] = vq;
             }
         }
         a[p][p] = c * c * app - 2.0 * s * c * apq + s * s * aqq;
         a[q][q] = s * s * app + 2.0 * s * c * apq + c * c * aqq;
         a[p][q] = 0.0;
         a[q][p] = 0.0;
-        for k in 0..3 {
-            let vkp = v[k][p];
-            let vkq = v[k][q];
-            v[k][p] = c * vkp - s * vkq;
-            v[k][q] = s * vkp + c * vkq;
+        for row in &mut v {
+            let vkp = row[p];
+            let vkq = row[q];
+            row[p] = c * vkp - s * vkq;
+            row[q] = s * vkp + c * vkq;
         }
     }
     ([a[0][0], a[1][1], a[2][2]], v)
@@ -320,33 +328,41 @@ fn smallest_eigenvector_9x9(mut a: [[f64; 9]; 9]) -> [f64; 9] {
         };
         let c = 1.0 / (1.0 + t * t).sqrt();
         let s = t * c;
-        for k in 0..9 {
+        let mut col_p = [0.0f64; 9];
+        let mut col_q = [0.0f64; 9];
+        for (k, row) in a.iter_mut().enumerate() {
             if k != p && k != q {
-                let akp = a[k][p];
-                let akq = a[k][q];
-                a[k][p] = c * akp - s * akq;
-                a[p][k] = a[k][p];
-                a[k][q] = s * akp + c * akq;
-                a[q][k] = a[k][q];
+                let akp = row[p];
+                let akq = row[q];
+                row[p] = c * akp - s * akq;
+                row[q] = s * akp + c * akq;
+                col_p[k] = row[p];
+                col_q[k] = row[q];
+            }
+        }
+        for (k, (&vp, &vq)) in col_p.iter().zip(&col_q).enumerate() {
+            if k != p && k != q {
+                a[p][k] = vp;
+                a[q][k] = vq;
             }
         }
         a[p][p] = c * c * app - 2.0 * s * c * apq + s * s * aqq;
         a[q][q] = s * s * app + 2.0 * s * c * apq + c * c * aqq;
         a[p][q] = 0.0;
         a[q][p] = 0.0;
-        for k in 0..9 {
-            let vkp = v[k][p];
-            let vkq = v[k][q];
-            v[k][p] = c * vkp - s * vkq;
-            v[k][q] = s * vkp + c * vkq;
+        for row in &mut v {
+            let vkp = row[p];
+            let vkq = row[q];
+            row[p] = c * vkp - s * vkq;
+            row[q] = s * vkp + c * vkq;
         }
     }
     let min_idx = (0..9)
         .min_by(|&i, &j| a[i][i].total_cmp(&a[j][j]))
         .unwrap_or(8);
     let mut out = [0.0; 9];
-    for k in 0..9 {
-        out[k] = v[k][min_idx];
+    for (slot, row) in out.iter_mut().zip(&v) {
+        *slot = row[min_idx];
     }
     out
 }

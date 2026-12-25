@@ -101,6 +101,7 @@ pub struct TransformNode {
 }
 
 impl TransformNode {
+    #[allow(clippy::too_many_arguments)]
     pub fn affine(
         id: impl Into<String>,
         parent: Option<String>,

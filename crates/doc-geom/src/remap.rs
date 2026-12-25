@@ -61,7 +61,7 @@ impl RgbImage {
     pub fn to_luma(&self) -> GrayImage {
         let n = self.width * self.height;
         let mut data = Vec::with_capacity(n);
-        for px in self.data.chunks_exact(3) {
+        for px in self.data.as_chunks::<3>().0 {
             let y =
                 (77u32 * px[0] as u32 + 150u32 * px[1] as u32 + 29u32 * px[2] as u32 + 128) >> 8;
             data.push(y as u8);
@@ -169,7 +169,7 @@ pub fn box_area_downscale_gray(src: &GrayImage, dst_w: usize, dst_h: usize) -> G
                     cnt += 1;
                 }
             }
-            out[dy * dst_w + dx] = if cnt > 0 { (sum / cnt) as u8 } else { 255 };
+            out[dy * dst_w + dx] = sum.checked_div(cnt).unwrap_or(255) as u8;
         }
     }
     GrayImage {
@@ -247,11 +247,9 @@ pub fn box_area_downscale_rgb(src: &RgbImage, dst_w: usize, dst_h: usize) -> Rgb
                 }
             }
             let o = (dy * dst_w + dx) * 3;
-            if cnt > 0 {
-                out[o] = (r / cnt) as u8;
-                out[o + 1] = (g / cnt) as u8;
-                out[o + 2] = (b / cnt) as u8;
-            }
+            out[o] = r.checked_div(cnt).unwrap_or(0) as u8;
+            out[o + 1] = g.checked_div(cnt).unwrap_or(0) as u8;
+            out[o + 2] = b.checked_div(cnt).unwrap_or(0) as u8;
         }
     }
     RgbImage {

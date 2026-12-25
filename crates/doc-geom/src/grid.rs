@@ -50,8 +50,8 @@ impl GridMesh {
         interpolation: GridInterpolation,
         points_pt: Vec<(f64, f64)>,
     ) -> Result<Self> {
-        ensure!(cols >= 2 && cols <= 128, "grid_cols_bounds");
-        ensure!(rows >= 2 && rows <= 128, "grid_rows_bounds");
+        ensure!((2..=128).contains(&cols), "grid_cols_bounds");
+        ensure!((2..=128).contains(&rows), "grid_rows_bounds");
         ensure!(points_pt.len() == cols * rows, "grid_points_len_mismatch");
         ensure!(
             points_pt

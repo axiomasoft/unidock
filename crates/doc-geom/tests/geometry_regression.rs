@@ -319,8 +319,8 @@ fn gt04_transform_dag_roundtrip_zstd1_and_schema() {
 
     // Normalized DLT + RANSAC homography check in pixel space (matching n0 target).
     let sc = 300.0 / 72.0;
-    let src = vec![(0.0, 0.0), (500.0, 0.0), (500.0, 700.0), (0.0, 700.0)];
-    let dst = vec![(12.0, 8.0), (492.0, 18.0), (502.0, 696.0), (4.0, 688.0)];
+    let src = [(0.0, 0.0), (500.0, 0.0), (500.0, 700.0), (0.0, 700.0)];
+    let dst = [(12.0, 8.0), (492.0, 18.0), (502.0, 696.0), (4.0, 688.0)];
     assert!(is_trapezoid_significant(&[dst[0], dst[1], dst[2], dst[3]]));
     let src_px: Vec<_> = src.iter().map(|&(x, y)| (x * sc, y * sc)).collect();
     let dst_px: Vec<_> = dst.iter().map(|&(x, y)| (x * sc, y * sc)).collect();

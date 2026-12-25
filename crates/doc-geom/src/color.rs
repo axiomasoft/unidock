@@ -85,7 +85,7 @@ pub fn run_branch_a(rgb: &RgbImage, layout_has_seal: bool) -> BranchAOutput {
     let n = rgb.width * rgb.height;
     let mut mask = vec![false; n];
     let mut chromatic_count = 0usize;
-    for (i, px) in rgb.data.chunks_exact(3).enumerate() {
+    for (i, px) in rgb.data.as_chunks::<3>().0.iter().enumerate() {
         let max_c = px[0].max(px[1]).max(px[2]);
         let min_c = px[0].min(px[1]).min(px[2]);
         // Fast exact prefilter: near-achromatic pixels cannot exceed C* > 18.
@@ -308,7 +308,7 @@ pub fn run_branch_b(rgb: &RgbImage, branch_a: &BranchAOutput) -> BranchBOutput {
     let mut stamp_suppressed = false;
     let mut nmf_applied = false;
     let mut bg_sample_gray = Vec::with_capacity(n);
-    for (i, px) in rgb.data.chunks_exact(3).enumerate() {
+    for (i, px) in rgb.data.as_chunks::<3>().0.iter().enumerate() {
         let r = px[0];
         let g = px[1];
         let b = px[2];

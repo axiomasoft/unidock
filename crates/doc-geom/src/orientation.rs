@@ -179,11 +179,11 @@ pub fn classify_header_axis_cw(
     let aspect = h as f64 / w as f64;
     let mut row_proj = vec![0.0f64; h];
     let mut col_proj = vec![0.0f64; w];
-    for y in 0..h {
-        for x in 0..w {
+    for (y, rp) in row_proj.iter_mut().enumerate().take(h) {
+        for (x, cp) in col_proj.iter_mut().enumerate().take(w) {
             let ink = (255 - crop.get(x, y)) as f64;
-            row_proj[y] += ink;
-            col_proj[x] += ink;
+            *rp += ink;
+            *cp += ink;
         }
     }
     let row_var = variance(&row_proj) / (w as f64 * w as f64);
