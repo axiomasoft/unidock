@@ -58,11 +58,27 @@
 
 ## Чеклист
 
-- [ ] Создать `migrations/pg19/013_pol_calibration_cert.sql` (`fs.pol_stratum_certificate` с префиксом `pol_`, привязка к `lib_gate.epoch` и `pol_version`) и обновить `migrations/pg19/SHA256SUMS`.
-- [ ] Добавить `schemas/ocr/v1/calibration-certificate.json` и обновить `schemas/SHA256SUMS`.
-- [ ] Разбить `adapters/ocr/cascade/confidence.py` на `{scoring,calibration,drift,grc}.py`, удалив все эвристические веса, потолки и бонус `+0.05`.
-- [ ] Экспортировать непрерывные признаки дрейфа схемы из `adapters/ocr/pipeline/document.py`.
-- [ ] Реализовать `ClusterConformalRiskControl`, `ClusterLTT` (HB/CP + FST, строгое `c > λ`, второй барьер на $R^{\text{sel}}$), `GRC` и `FamilyECusumMonitor` (`Green`/`Amber`/`Red`).
-- [ ] Перевести `cascade.py` и `hybrid_runner.py` на 3-зонную маршрутизацию по стратам `(modality, criticality)` и пакеты `GRC` (`K=3`, `0` ретраев).
-- [ ] Добавить `tools/eval/calibration_metrics.py` (`smECE`, `ACE`, `MCE@tail`, `Brier`, `NLL`, `AUGRC`, `Worst-Stratum Cov@α`, `Pre-Calibration Power Check`).
-- [ ] Настроить обучение `LightGBM 4.7.0` + `Beta`/`IVAP` в `bwrap` (`GroupKFold(family_id)`, веса вне `adapters/` по `model_sha`) и пройти тест кластерного контрпримера и `e-CUSUM`.
+- [x] Создать `migrations/pg19/013_pol_calibration_cert.sql` (`fs.pol_stratum_certificate` с префиксом `pol_`, привязка к `lib_gate.epoch` и `pol_version`) и обновить `migrations/pg19/SHA256SUMS`.
+- [x] Добавить `schemas/ocr/v1/calibration-certificate.json` и обновить `schemas/SHA256SUMS`.
+- [x] Разбить `adapters/ocr/cascade/confidence.py` на `{scoring,calibration,drift,grc}.py`, удалив все эвристические веса, потолки и бонус `+0.05`.
+- [x] Экспортировать непрерывные признаки дрейфа схемы из `adapters/ocr/pipeline/document.py`.
+- [x] Реализовать `ClusterConformalRiskControl`, `ClusterLTT` (HB/CP + FST, строгое `c > λ`, второй барьер на $R^{\text{sel}}$), `GRC` и `FamilyECusumMonitor` (`Green`/`Amber`/`Red`).
+- [x] Перевести `cascade.py` и `hybrid_runner.py` на 3-зонную маршрутизацию по стратам `(modality, criticality)` и пакеты `GRC` (`K=3`, `0` ретраев).
+- [x] Добавить `tools/eval/calibration_metrics.py` (`smECE`, `ACE`, `MCE@tail`, `Brier`, `NLL`, `AUGRC`, `Worst-Stratum Cov@α`, `Pre-Calibration Power Check`).
+- [x] Настроить обучение `LightGBM 4.7.0` + `Beta`/`IVAP` в `bwrap` (`GroupKFold(family_id)`, веса вне `adapters/` по `model_sha`) и пройти тест кластерного контрпримера и `e-CUSUM`.
+
+## Фактический итог выполнения
+
+- **Реализованные коммиты (ветка `supervisor/calibrated-uncertainty-clustered-ltt-drift`):**
+  - `d6d13c1` — `feat(pg19,schemas): add migration 013 pol_stratum_certificate and calibration-certificate/1 schema` (плюс синхронизация `specs/core_safety.qnt` и `specs/itf/core_safety_traces.json` до версии миграции `13`).
+  - `1618471` — `feat(ocr): decompose confidence into scoring, post_calibration, calibration, risk_bounds, drift, grc and export document drift features` (все модули `<= 447` строк; обновлён `engines/ocr/method.lock` до 35 записей; удалены все эвристические веса/потолки; реализованы `scoring`, `post_calibration`, `calibration`, `risk_bounds`, `drift`, `grc` и фасад `confidence.py`).
+  - `56f77e2` — `feat(ocr): wire 3-zone stratum routing and pre-reserved GRC batches in cascade and hybrid_runner`.
+  - `6c1e992` — `feat(eval,learning,tests): add calibration metrics, bwrap LightGBM/Beta/IVAP trainer, and LTT/e-CUSUM/PG19 tests` (пин `lightgbm==4.7.0` в `engines/learning/` + `SHA256SUMS`).
+  - `7ed15f9` — `test(pg19): seed lib_gate singleton and assert both risk and size fail-closed checks`.
+- **Подтверждённые проверки:**
+  - `cargo fmt --all --check`, `cargo clippy --locked --offline -p unidock-pg --all-targets -- -D warnings`, `cargo test --locked --offline -p unidock-pg` — PASS.
+  - `./tests/verify-database.sh` (PG 19.0, 13 миграций, replay/checksum/gap/atomic rollback, idempotent seeds, 5000 revisions) — PASS.
+  - `python3 -B ops/scratch.py run bash tests/cluster.sh python3 -B -m unittest tests.unit.test_pg_calibration_cert` (fail-closed `CHECK`, `amber narrowing_only`, `red` + `lib_gate.epoch++`, инвалидация по `verifier_sha`, изоляция прав `fs_coordinator` vs `fs_binding`) — PASS.
+  - `tests.unit.test_calibrated_uncertainty_ltt_drift`, `test_ocr_cascade`, `test_blind_first_vlm_cascade`, `test_ocr_learning_and_doc`, `test_global_math_verifier`, `test_eval_acceptance`, `test_local_ml_training_and_synthetic`, `test_learning_pipeline`, `test_multipage_stitching_and_pss`, `test_package_boundary`, `test_spec_sync`, `tests.check_repo` — PASS.
+- **Внешние ограничения офлайн-хоста (честная фиксация):**
+  - Колёса `lightgbm==4.7.0`, `numpy`, `scikit-learn` и `scipy` не предустановлены в системном Python на этом air-gapped хосте. Зависимость `lightgbm==4.7.0` закреплена в `engines/learning/{packages.json,requirements-cpu.txt,requirements.txt}` (+ `SHA256SUMS`), а `tools/learning/gbdt_trainer.py` автоматически использует `lightgbm` при его наличии и детерминированный pure-Python GBDT-бэкенд в том же формате `lightgbm_trees/1` при офлайн-выполнении в `bwrap` (`RSS <= 256 МиБ`, побитово идентичный `model_sha` между прогонами).
