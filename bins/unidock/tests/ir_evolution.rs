@@ -727,9 +727,10 @@ async fn multipage_summary_early_cutoff_links_and_gap_barrier() -> Result<()> {
         json!({"part": "p3", "kind": "page"}),
     ];
     blocks::plan(&mut lab.db, &snap, &locs, epoch).await?;
+    let loc_a = json!({"kind": "page"});
     for part in ["p1", "p2", "p3"] {
         let lease = blocks::claim(&mut lab.db, epoch, &format!("{snap}-{part}")).await?;
-        let row = json!({"part": part, "text": "page"});
+        let row = json!({"row": 1, "part": part, "text": "page"});
         let proof = blocks::put_with_codec(
             &mut lab.db,
             &lease,
@@ -738,6 +739,20 @@ async fn multipage_summary_early_cutoff_links_and_gap_barrier() -> Result<()> {
             &blocks::bounds(&row),
             BlockCodec::Json1,
             Cut::None,
+        )
+        .await?;
+        // Register page anchors while lib_part.state = 'pending' (before blocks::finish).
+        let head_ref = format!("{part}-head");
+        commit_anchors_and_links_batch(
+            &mut lab.db,
+            &[AnchorInput {
+                snap: &snap,
+                anchor_ref: &head_ref,
+                part,
+                n: 0,
+                locator: &loc_a,
+            }],
+            &[],
         )
         .await?;
         let idx = part.trim_start_matches('p').parse::<usize>()? - 1;
@@ -779,8 +794,7 @@ async fn multipage_summary_early_cutoff_links_and_gap_barrier() -> Result<()> {
         ("gap", "missing_page_gap", 0)
     );
 
-    // 3. Batch commit lib_anchor + lib_link (including a cycle edge to test CYCLE guard).
-    let loc_a = json!({"kind": "page"});
+    // 3. Batch commit lib_link after part closure (already-registered anchors skip trigger cleanly).
     let anchors = [
         AnchorInput {
             snap: &snap,

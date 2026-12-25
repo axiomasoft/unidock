@@ -404,6 +404,11 @@ pub struct LinkInput<'a> {
 }
 
 /// Atomically register `fs.lib_anchor` prerequisites and commit `fs.lib_link` edges in batch.
+///
+/// New `fs.lib_anchor` registrations must occur while the target `lib_part` is still `pending`
+/// (enforced by the `open` trigger in `007_library_tx.sql`); already-registered anchors are
+/// skipped before the `BEFORE INSERT` trigger fires, while `fs.lib_link` edges referencing
+/// existing anchors may be committed at any time.
 pub async fn commit_anchors_and_links_batch(
     db: &mut PgConnection,
     anchors: &[AnchorInput<'_>],
@@ -412,7 +417,10 @@ pub async fn commit_anchors_and_links_batch(
     for anc in anchors {
         query(
             "INSERT INTO fs.lib_anchor(snap, ref, part, n, locator)
-             VALUES ($1, $2, $3, $4, $5)
+             SELECT $1, $2, $3, $4, $5
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM fs.lib_anchor WHERE snap = $1 AND ref = $2
+             )
              ON CONFLICT (snap, ref) DO NOTHING",
         )
         .bind(anc.snap)
