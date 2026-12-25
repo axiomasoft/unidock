@@ -58,10 +58,34 @@
 
 ## Чеклист
 
-- [ ] Реализовать доменно-нейтральный генератор `tools/chaos_gen/` (12 осей, `Single-Source Dual Emitter`, аналитический warp `< 0.00051 pt`, без `.json` и сметной лексики в `tools/`).
-- [ ] Реализовать 10 мутационных тестов валидатора и компаратора в `tools/eval/mutations.py` (`M1–M10`, `< 10/10 → FAIL-CLOSED`).
-- [ ] Усилить `tools/eval/comparator.py` (5-компонентный вектор вето, DAG порядка чтения, `swap-A/B`, кросс-семейный Уровень 2) и добавить 50-парный `comparator_meta_eval_v1`.
-- [ ] Добавить `tools/eval/{iaa,ppi,eprocess,gatekeeping}.py` (4-канальный `Krippendorff α` с кластерным бутстрэпом, `CR-StratPPI++`, `Predict-Then-Debias Bootstrap`, `Active Statistical Inference`, `Betting E-Process`, `Holm`/`BH`).
-- [ ] Обновить `tools/eval/silver_to_gold.py` (`Pure Double-Blind Gold Core 25–30%`, кросс-семейный `silver`, инъекция `5–10%` приманок с порогом `decoy_catch_rate ≥ 95%`).
-- [ ] Обновить `schemas/eval/v1/{protocol,reference-snapshot}.json`, добавить `schemas/eval/v1/release-quality-passport.json` и обновить `schemas/SHA256SUMS`.
-- [ ] Реализовать `tools/eval/emit_passport.py`, вывести `NW F1` из стоп-гейтов `acceptance.py`, подключить ежедневный хаос-прогон и мутантов в `.github/workflows/{ci,deep-checks}.yml`.
+- [x] Реализовать доменно-нейтральный генератор `tools/chaos_gen/` (12 осей, `Single-Source Dual Emitter`, аналитический warp `< 0.00051 pt`, без `.json` и сметной лексики в `tools/`).
+- [x] Реализовать 10 мутационных тестов валидатора и компаратора в `tools/eval/mutations.py` (`M1–M10`, `< 10/10 → FAIL-CLOSED`).
+- [x] Усилить `tools/eval/comparator.py` (5-компонентный вектор вето, DAG порядка чтения, `swap-A/B`, кросс-семейный Уровень 2) и добавить 50-парный `comparator_meta_eval_v1`.
+- [x] Добавить `tools/eval/{iaa,ppi,eprocess,gatekeeping}.py` (4-канальный `Krippendorff α` с кластерным бутстрэпом, `CR-StratPPI++`, `Predict-Then-Debias Bootstrap`, `Active Statistical Inference`, `Betting E-Process`, `Holm`/`BH`).
+- [x] Обновить `tools/eval/silver_to_gold.py` (`Pure Double-Blind Gold Core 25–30%`, кросс-семейный `silver`, инъекция `5–10%` приманок с порогом `decoy_catch_rate ≥ 95%`).
+- [x] Обновить `schemas/eval/v1/{protocol,reference-snapshot}.json`, добавить `schemas/eval/v1/release-quality-passport.json` и обновить `schemas/SHA256SUMS`.
+- [x] Реализовать `tools/eval/emit_passport.py`, вывести `NW F1` из стоп-гейтов `acceptance.py`, подключить ежедневный хаос-прогон и мутантов в `.github/workflows/{ci,deep-checks}.yml`.
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/synthetic-chaos-benchmark-and-eval-hardening` (база `bfef810ded79eb75d9e8c00320592c7668e5b993`).
+- **Коммиты реализации:**
+  - `ebcdff0` — `feat(schemas): update eval v1 protocol/snapshot schemas and add release-quality-passport`
+  - `d334f23` — `feat(chaos-gen): add domain-neutral 12-axis Single-Source Dual Emitter with analytical warp`
+  - `4d97304` — `feat(eval): add 4-channel IAA, CR-StratPPI++, Betting E-Process, and 2-level gatekeeping`
+  - `225bc10` — `feat(eval): harden comparator with 5-component veto, reading-order DAG, swap-A/B, and 50-pair meta-eval`
+  - `2c5a55c` — `feat(eval): harden silver-to-gold with blind gold core, cross-family silver, and decoy audit`
+  - `8472768` — `feat(eval): add 10 validator/comparator mutations, passport emitter, and acceptance/CI wiring`
+  - `ef90713` — `test(eval): add comprehensive unit tests for chaos generator, mutations, stats, comparator, and passport`
+- **Пройденные проверки:**
+  - `python3 -B -m tests.check_repo` → OK (`backlog: 16 tasks`, `hygiene: OK, baseline: 4, migrations: 14, schemas: 37 (core: 19)`, `markdown: 51, local links: 347, errors: []`).
+  - `sha256sum --quiet -c schemas/SHA256SUMS` → OK (37/37).
+  - `cargo fmt --all --check` → OK (Rust-крейты не изменялись).
+  - `python3 -B -m unittest tests.unit.test_package_boundary tests.unit.test_ci_contract tests.unit.test_eval_acceptance tests.unit.test_reference_snapshots tests.unit.test_release_gates tests.unit.test_chaos_gen tests.unit.test_eval_hardening tests.unit.test_calibrated_uncertainty_ltt_drift` → `Ran 62 tests ... OK`.
+  - `python3 -B -m tools.eval.mutations` → `score_label: "10/10"`, `passed: true`, `fail_closed: false`.
+  - `python3 -B -m tools.eval.comparator_meta` → `pairs_total: 50`, `crit_caught: 20/20`, `fnr_crit: 0.0`, `pc: 1.0`, `calm_rr: 1.0`, `alpha_gray: 1.0`, `passed: true`.
+  - `python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only` → `families: 200`, 8 форматов, `max_inverse_warp_error_pt: 2.5421149729252077e-13` (`< 0.00051 pt`), `ok: true`.
+  - `python3 -B -m tools.eval.stats` → `gates_ok: true`, `n_families: 60`, `cp_upper_one_sided_0_60: 0.048703`.
+  - `tools.eval.emit_passport` CLI (`--verify` и `--verify-file`) → `ok: true` (офлайн-подпись и верификация Ed25519 + JSON Schema Draft 2020-12).
+  - `Betting E-Process`: чистый поток достигает `E_t >= 20` на семействе `78` (в окне `75–99`); эмпирическая ошибка I рода под `H0: p=0.05` — `7/400 = 0.0175`.
+- **Честные внешние ограничения офлайн-хоста:** пакеты `typst`, `pikepdf`, `fitz` (PyMuPDF), `augraphy`, `rust_xlsxwriter`, `openpyxl`, `odfpy`, `python-docx`, `numpy`, `scipy` отсутствуют в офлайн-окружении (`gs`, `PIL 10.2.0`, `cryptography 41.0.7`, `jsonschema 4.26.0` доступны). Реализованы полностью функциональные чистые Python/Pillow-эмиттеры (валидные PDF 1.7 с ловушками `ToUnicode`/`Tr=3`/`OCG`/`OCMD`/белым перекрытием/`Form XObject`/растровыми сканами, XLSX со stale formula cache и скрытым листом, ODS с `table:number-columns-repeated="1024"`, DOCX с `w:ins`/`w:del`/`w:vanish`/`mc:AlternateContent`, XML, вложенные ZIP) и хуки детекции `probe_pdf_backends()` / `probe_office_backends()`. Реальная закрытая приёмка `D15` на 60+ реальных семействах с двойной слепой разметкой остаётся предметом задачи `d15-independent-acceptance`.
