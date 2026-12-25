@@ -1,0 +1,23 @@
+{
+  "schema": "stitching-model-manifest/1",
+  "model_id": "pss_dual_tower",
+  "model_name": "PSS-DualTower-Boundary-ONNX",
+  "task": "page_stream_segmentation",
+  "tier": 2,
+  "license": "Apache-2.0",
+  "format": "onnx",
+  "quantization": "fp32",
+  "profiles": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"],
+  "input": {
+    "pair_features_dim": 64,
+    "dtype": "float32"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "pss_dual_tower.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  },
+  "fallback_status": "WEIGHTS_UNAVAILABLE",
+  "fallback_gap": "pss_weights_unavailable"
+}

@@ -1,0 +1,61 @@
+{
+  "schema": "stitching-engine-manifest/1",
+  "engine_id": "multipage_stitching_pss",
+  "onnxruntime_version": "1.32.0",
+  "network_mode": "none",
+  "max_retries": 0,
+  "paid_fallback_allowed": false,
+  "determinism": {
+    "use_deterministic_compute": true,
+    "execution_mode": "ORT_SEQUENTIAL",
+    "intra_op_num_threads": 1,
+    "inter_op_num_threads": 1,
+    "no_tf32": true,
+    "graph_optimization_level": "ORT_ENABLE_EXTENDED"
+  },
+  "supply_chain_policy": {
+    "require_wheel_sha256": true,
+    "reject_pth_files": true,
+    "forbidden_licenses": [
+      "AGPL-3.0",
+      "AGPL-3.0-only",
+      "AGPL-3.0-or-later",
+      "GPL-3.0",
+      "GPL-3.0-only",
+      "GPL-3.0-or-later",
+      "SSPL",
+      "BSL"
+    ]
+  },
+  "thresholds": {
+    "minhash_jaccard": 0.85,
+    "phash_max_hamming": 6,
+    "dhash_max_hamming": 6,
+    "decimal_jaccard_exact": "1.00",
+    "decimal_jaccard_guarded": "0.98",
+    "lin_window": 8,
+    "misra_gries_k": 64,
+    "header_rapidfuzz_min": 0.85,
+    "hodgerank_kappa_max": 0.25,
+    "open_path_milp_max_nodes": 40,
+    "missing_page_prob_min": 0.50,
+    "hg_crc_n_min_families": 30,
+    "hg_crc_alpha": 0.005,
+    "ricot_w_max": 6,
+    "vertical_scale_range": [0.80, 1.25],
+    "vertical_shift_range": [-0.20, 0.20],
+    "vertical_tau": 0.008,
+    "vertical_min_inliers": 0.60,
+    "vertical_cost_cont_max": 0.25,
+    "vertical_cost_drift_max": 0.45,
+    "horizontal_scale_range": [0.85, 1.20],
+    "horizontal_tau": 0.007,
+    "horizontal_min_inliers": 0.70,
+    "horizontal_min_row_corr": 0.75,
+    "horizontal_anchor_rapidfuzz_min": 0.90
+  },
+  "packages": "packages.json",
+  "models": [
+    "models/pss_dual_tower.json"
+  ]
+}

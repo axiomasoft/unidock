@@ -1,0 +1,54 @@
+{
+  "schema": "stitching-packages-manifest/1",
+  "network_mode": "none",
+  "packages": {
+    "onnxruntime": {
+      "version": "1.32.0",
+      "license": "MIT",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    },
+    "python-crfsuite": {
+      "version": "0.9.12",
+      "license": "MIT",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    },
+    "datasketch": {
+      "version": "2.1.0",
+      "license": "MIT",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    },
+    "ImageHash": {
+      "version": "4.3.2",
+      "license": "BSD-2-Clause",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    },
+    "rapidfuzz": {
+      "version": "3.14.1",
+      "license": "MIT",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    },
+    "highspy": {
+      "version": "1.10.0",
+      "license": "MIT",
+      "in_git": false,
+      "pth_allowed": false,
+      "sha256_policy": "sha256_pinned_external",
+      "wheels": {}
+    }
+  }
+}
