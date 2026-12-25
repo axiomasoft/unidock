@@ -22,7 +22,7 @@
     "rapidocr-onnxruntime": {"version": "1.4.4", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
     "augraphy": {"version": "8.2.6", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
     "albumentations": {"version": "2.0.5", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
-    "lightgbm": {"version": "4.6.0", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "lightgbm": {"version": "4.7.0", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
     "numpy": {"version": "2.2.6", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
     "scipy": {"version": "1.15.2", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
     "scikit-learn": {"version": "1.6.1", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},

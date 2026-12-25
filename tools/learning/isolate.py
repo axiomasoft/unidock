@@ -17,6 +17,7 @@ PROCESSOR = {
     "critic_v2": "multitask-critic-v2",
     "l1_lora": "pp-ocrv6-lora",
     "tsr_edges": "tsr-edge-classifier",
+    "calibration": "confidence-calibration",
 }
 
 
@@ -100,7 +101,7 @@ def isolated(
     ]
     if not use_system_py:
         cmd.extend(["--ro-bind", str(resolved_env), "/env"])
-    for name in (script, "features.py", "readiness.py", "tsr_edge_trainer.py"):
+    for name in (script, "features.py", "readiness.py", "tsr_edge_trainer.py", "calibrate.py", "gbdt_trainer.py"):
         p = HERE / name
         if p.is_file():
             cmd.extend(["--ro-bind", str(p), "/" + name])

@@ -21,7 +21,10 @@ from adapters.ocr.engines.critic_v2 import (
     kendall_gal_cipolla_loss,
 )
 
-from .readiness import evaluate_canary_non_forgetting, l2_sp_penalty
+if __package__:
+    from .readiness import evaluate_canary_non_forgetting, l2_sp_penalty
+else:
+    from readiness import evaluate_canary_non_forgetting, l2_sp_penalty
 
 BASE = Path("/data")
 OUT = Path("/out")
@@ -291,5 +294,9 @@ if __name__ == "__main__":
         train_l1_lora_contour_b(BASE, OUT)
     elif mode == "tsr_edges":
         tsr_edges()
+    elif mode == "calibration":
+        from calibrate import train_confidence_calibrator_contour_a
+
+        train_confidence_calibrator_contour_a(BASE, OUT)
     else:
         raise SystemExit(f"unsupported_branch:{mode}")

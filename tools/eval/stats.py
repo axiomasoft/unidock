@@ -18,6 +18,17 @@ import random
 import sys
 from typing import Any, Callable, Sequence
 
+from tools.eval.calibration_metrics import (
+    adaptive_calibration_error,
+    augrc,
+    brier_decomposition,
+    hoeffding_bentkus_ucb,
+    mce_at_tail,
+    pre_calibration_power_check,
+    smooth_ece,
+    weighted_nll,
+    worst_stratum_coverage_at_alpha,
+)
 from tools.eval.stats_math import (
     _beta_ppf,
     _betacf,
@@ -29,14 +40,23 @@ from tools.eval.stats_math import (
 __all__ = [
     "_beta_ppf",
     "_betacf",
+    "adaptive_calibration_error",
+    "augrc",
+    "brier_decomposition",
     "clopper_pearson_ci",
     "cluster_bootstrap_by_family",
+    "hoeffding_bentkus_ucb",
     "krippendorff_alpha",
     "krippendorff_alpha_ci",
     "main",
+    "mce_at_tail",
     "needleman_wunsch_aligned_f1",
+    "pre_calibration_power_check",
     "regularized_incomplete_beta",
     "run_d15_gate_suite",
+    "smooth_ece",
+    "weighted_nll",
+    "worst_stratum_coverage_at_alpha",
 ]
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -286,6 +306,7 @@ def run_d15_gate_suite(report_path: Path | None = None) -> dict[str, Any]:
         "krippendorff_alpha": alpha_res,
         "cluster_bootstrap": boot_res,
         "clopper_pearson_0_of_60": cp_zero,
+        "calibration_power_check_60": pre_calibration_power_check(60, alpha=0.02, delta=0.05, strata_count=1),
         "needleman_wunsch_sample": {k: v for k, v in nw_res.items() if k != "aligned_pairs"},
         "gates_ok": (
             alpha_res["passes_gate"]

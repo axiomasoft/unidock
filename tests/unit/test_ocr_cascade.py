@@ -206,7 +206,8 @@ class ConfidenceAndConformalTests(unittest.TestCase):
         samples = [(0.95, 0.0)] * 40 + [(0.90, 0.0)] * 30 + [(0.70, 1.0)] * 30
         cal = ConformalCalibrator.fit(samples, alpha=0.02)
         self.assertLess(cal.threshold, 1.0)
-        self.assertGreater(cal.threshold, 0.70)
+        self.assertGreaterEqual(cal.threshold, 0.70)
+        self.assertFalse(cal.should_accept(cal.threshold))
         self.assertTrue(cal.should_accept(0.95))
         self.assertFalse(cal.should_accept(0.65))
         self.assertEqual(ConformalCalibrator.from_dict(cal.to_dict()), cal)
