@@ -89,25 +89,35 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
         ));
     }
     dir.sort();
-    // In the sandbox's C locale libarchive cannot convert UTF-8 entry names.
-    // For any entry explicitly flagged UTF-8 (bit 11 = 0x0800) with valid UTF-8
-    // bytes, clear bit 11 on a private copy so libarchive yields raw bytes.
-    // Compare the returned path byte-for-byte with the central directory and
-    // retain the original flags in inventory.
+    // In the sandbox's C locale libarchive cannot convert UTF-8 entry names and
+    // invokes glibc iconv_open -> openat(gconv-modules.cache) even on pure-ASCII
+    // names when bit 11 (0x0800) is set, which violates SECCOMP_RET_KILL_PROCESS.
+    // Clear bit 11 on a private copy for every flagged entry whose local header
+    // matches the central directory (and is valid UTF-8 if non-ASCII). Original
+    // flags are preserved in inventory from the unmodified `input`.
     let mut stream = std::borrow::Cow::Borrowed(input);
+    let mut had_non_ascii_utf8 = false;
     for (offset, name, ..) in &dir {
+        let start = usize::try_from(*offset)?;
+        let header = input
+            .get(start..)
+            .and_then(|b| b.get(..30 + name.len()))
+            .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
         if !name.is_ascii() {
-            let start = usize::try_from(*offset)?;
-            let header = input
-                .get(start..)
-                .and_then(|b| b.get(..30 + name.len()))
-                .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
             ensure!(
                 header.starts_with(b"PK\x03\x04")
                     && header[7] & 8 != 0
                     && u16::from_le_bytes([header[26], header[27]]) as usize == name.len()
                     && header[30..] == **name
                     && std::str::from_utf8(name).is_ok(),
+                Error::Ambiguous
+            );
+            had_non_ascii_utf8 = true;
+            stream.to_mut()[start + 7] &= !8;
+        } else if header.starts_with(b"PK\x03\x04") && (header[7] & 8) != 0 {
+            ensure!(
+                u16::from_le_bytes([header[26], header[27]]) as usize == name.len()
+                    && header[30..] == **name,
                 Error::Ambiguous
             );
             stream.to_mut()[start + 7] &= !8;
@@ -145,8 +155,7 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             ensure!(
                 names.insert(name.to_lowercase())
                     && (name.is_ascii()
-                        || (matches!(stream, std::borrow::Cow::Owned(_))
-                            && !name.chars().any(char::is_control)))
+                        || (had_non_ascii_utf8 && !name.chars().any(char::is_control)))
                     && !name.contains(['\\', '%'])
                     && !name
                         .trim_end_matches('/')
@@ -242,6 +251,23 @@ mod tests {
             - 30;
         unflagged[offset + 7] &= !8;
         assert!(unpack(&unflagged, &mut vec![0u8; 8192]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn clears_utf8_flag_for_ascii_entries_and_preserves_inventory_flags() -> Result<()> {
+        let mut raw = make_zip(&[("ascii.xml", b"<root/>")])?;
+        assert!(raw.starts_with(b"PK\x03\x04"));
+        // Set general-purpose bit 11 (UTF-8) on the ASCII entry local header.
+        raw[7] |= 8;
+        let mut buf = vec![0u8; 4096];
+        let pkg = unpack(&raw, &mut buf)?;
+        assert_eq!(
+            pkg.files.get("ascii.xml").copied(),
+            Some(b"<root/>".as_slice())
+        );
+        let flags = pkg.inventory[0]["flags"].as_u64().unwrap();
+        assert_ne!(flags & 0x0800, 0);
         Ok(())
     }
 }
