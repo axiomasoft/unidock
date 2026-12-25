@@ -185,7 +185,7 @@ def verify_tax_totals(
             scaled_div = round_money(item_sum_r / THOUSAND)
             scaled_mul = round_money(item_sum_r * THOUSAND)
             # Auto-detect x1000 scale shift via exact +-5.00 rub preimage even without passport flag.
-            if (
+            if abs(item_sum_r - pre_tax_target) > scale_thousand_tol and (
                 abs(scaled_div - pre_tax_target) <= scale_thousand_tol
                 or abs(scaled_mul - pre_tax_target) <= scale_thousand_tol
             ):

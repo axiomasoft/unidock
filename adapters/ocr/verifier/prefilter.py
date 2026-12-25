@@ -176,7 +176,8 @@ def run_prefilter(graph: MathGraph) -> tuple[PrefilterAnomaly, ...]:
             ))
 
         # M2: duplicate page subtotal (bounded subset-sum up to 4 subtotals).
-        if subtotals and delta < 0:
+        # Declared sum exceeds item sum (delta > 0) when a page subtotal is double-counted.
+        if subtotals and delta > 0:
             matched = _find_duplicate_subtotals(subtotals, abs_delta)
             if matched:
                 nids = tuple(matched) + (factor.output,)
@@ -217,8 +218,11 @@ def run_prefilter(graph: MathGraph) -> tuple[PrefilterAnomaly, ...]:
                         ))
 
         # M4: scale shift 10^{+-3} within exact thousand-scale preimage.
+        # Guard against small sums (< 5.00) matching expected_sum / 1000 within +-5.00.
         tol_k = policy_a_tolerance(factor.decimals, 1000)
-        if abs(expected_sum / 1000 - out_val) <= tol_k or abs(expected_sum * 1000 - out_val) <= tol_k:
+        if abs(delta) > tol_k and (
+            abs(expected_sum / 1000 - out_val) <= tol_k or abs(expected_sum * 1000 - out_val) <= tol_k
+        ):
             anomalies.append(PrefilterAnomaly(
                 code="scale_shift_1000_suspected",
                 kind="M4",

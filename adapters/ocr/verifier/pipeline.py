@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from decimal import Decimal
 
 from adapters.ocr.verifier.hc4 import run_hc4
 from adapters.ocr.verifier.models import (
@@ -12,6 +13,7 @@ from adapters.ocr.verifier.models import (
     NodeFinding,
     OverlayRecord,
     format_fraction,
+    parse_exact_decimal,
     parse_exact_fraction,
 )
 from adapters.ocr.verifier.prefilter import run_prefilter
@@ -36,9 +38,10 @@ def verify_math_graph(
     overlay_by_node = {o.node_id: o for o in overlays}
 
     solver_backend = "hc4_only"
-    all_diagnoses: list[Diagnosis] = []
+    tagged_diagnoses: list[tuple[int, Diagnosis]] = []
     peak_rss_kib: int | None = None
     updated_components = []
+    comp_idx = 0
 
     for comp in hc4.components:
         if comp.status != "active_inconsistent":
@@ -64,7 +67,9 @@ def verify_math_graph(
             )
         if solver_backend == "hc4_only" or backend == "scip_exact":
             solver_backend = backend
-        all_diagnoses.extend(diags)
+        for d in diags:
+            tagged_diagnoses.append((comp_idx, d))
+        comp_idx += 1
         updated_components.append(
             type(comp)(
                 component_id=comp.component_id,
@@ -75,12 +80,17 @@ def verify_math_graph(
             )
         )
 
-    # Re-rank diagnoses globally in deterministic order (cost, cardinality, assumptions).
+    # Interleave diagnoses across active components by per-component rank, then cost.
+    tagged_diagnoses.sort(
+        key=lambda item: (item[1].rank, parse_exact_decimal(item[1].total_cost) or Decimal("0"), item[0])
+    )
     ranked_diagnoses: list[Diagnosis] = []
-    for idx, d in enumerate(all_diagnoses, start=1):
-        ranked_diagnoses.append(
-            Diagnosis(rank=idx, assumptions=d.assumptions, total_cost=d.total_cost, posterior_weight=d.posterior_weight)
-        )
+    top_per_component: list[Diagnosis] = []
+    for idx, (_, d) in enumerate(tagged_diagnoses, start=1):
+        rd = Diagnosis(rank=idx, assumptions=d.assumptions, total_cost=d.total_cost, posterior_weight=d.posterior_weight)
+        ranked_diagnoses.append(rd)
+        if d.rank == 1:
+            top_per_component.append(rd)
 
     l3_probes = rank_voi_probes(graph, ranked_diagnoses)
 
@@ -96,7 +106,7 @@ def verify_math_graph(
             for nid in comp.node_ids:
                 status_by_node[nid] = ("unresolved_conflict", None, "active inconsistent component")
 
-    for diag in ranked_diagnoses[:1]:
+    for diag in top_per_component:
         for assump in diag.assumptions:
             if assump.kind == "cell" and assump.target_id in nodes_by_id:
                 ovl = overlay_by_node.get(assump.target_id)

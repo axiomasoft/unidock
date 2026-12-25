@@ -394,10 +394,14 @@ class HybridCascadeExecutor:
                 equation_addresses=(node.address,),
             )
             verified_str = str(outcome.value_decimal) if outcome.value_decimal is not None else None
-            if outcome.source_arithmetic_mismatch:
-                status = "source_arithmetic_defect"
-            elif outcome.action in ("accept_verified", "accept_verbatim") and verified_str is not None and verified_str != node.observed_value:
+            from adapters.ocr.verifier.rational import parse_exact_fraction
+            obs_f = parse_exact_fraction(node.observed_value)
+            ver_f = parse_exact_fraction(verified_str)
+            differs_from_l1 = obs_f is not None and ver_f is not None and obs_f != ver_f
+            if outcome.action in ("accept_verified", "accept_verbatim") and differs_from_l1:
                 status = "ocr_error_confirmed"
+            elif outcome.source_arithmetic_mismatch:
+                status = "source_arithmetic_defect"
             else:
                 status = "unresolved_conflict"
             overlays.append(build_overlay_record(

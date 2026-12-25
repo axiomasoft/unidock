@@ -238,7 +238,8 @@ pub fn run_prefilter(graph: &MathGraph) -> Vec<PrefilterAnomaly> {
         }
 
         // M2: duplicate page subtotal via exact bounded subset-sum.
-        if !subtotals.is_empty() && delta.is_negative() {
+        // Declared total exceeds item sum (delta > 0) when a page subtotal is double-counted.
+        if !subtotals.is_empty() && delta.is_positive() {
             let matched = find_duplicate_subtotals(&subtotals, &abs_delta);
             if !matched.is_empty() {
                 let mut nids = matched.clone();
@@ -301,11 +302,14 @@ pub fn run_prefilter(graph: &MathGraph) -> Vec<PrefilterAnomaly> {
         }
 
         // M4: scale shift 10^{+-3} within exact thousand-scale preimage.
+        // Guard against small sums (< 5.00) matching expected_sum / 1000 within +-5.00.
         let thousand = ExactRat::from_i128(1000);
         let tol_k = policy_a_tolerance(factor.decimals, 1000);
         let div_k = &expected_sum / &thousand;
         let mul_k = &expected_sum * &thousand;
-        if (&div_k - &out_val).abs() <= tol_k || (&mul_k - &out_val).abs() <= tol_k {
+        if abs_delta > tol_k
+            && ((&div_k - &out_val).abs() <= tol_k || (&mul_k - &out_val).abs() <= tol_k)
+        {
             anomalies.push(PrefilterAnomaly {
                 code: "scale_shift_1000_suspected".to_string(),
                 kind: "M4".to_string(),
