@@ -15,13 +15,11 @@ fn deterministic_simulation_is_reproducible_across_seeds() {
             let mut rng = DetRng::new(seed);
             let mut sim = SimCluster::new();
             let mut history = Vec::new();
-            let mut next_val = 1i64;
-            for tx_id in 1..=30 {
+            for (next_val, tx_id) in (1i64..).zip(1..=30) {
                 sim.advance_ms(rng.range(10) as u64 + 1);
                 let key = format!("k{}", rng.range(3));
                 let prev = sim.read_key(&key).into_iter().collect::<Vec<_>>();
                 let val = next_val;
-                next_val += 1;
                 sim.set_drop_after_commit(rng.range(8) == 0);
                 let res = sim.write_tx(&[(key.clone(), val)], &[]);
                 assert!(matches!(
