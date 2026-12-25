@@ -1,8 +1,9 @@
 {
-  "version": "E10/1",
+  "version": "E10/2",
   "seed": 20261224,
-  "strata": {"xlsx":14,"legacy":8,"text_pdf":7,"scan":8,"mixed":8,"word":6,"xml":5,"container":4},
-  "primary": ["M2-small","M2"],
+  "strata": {"xlsx": 6, "legacy": 6, "text_pdf": 8, "scan": 14, "mixed": 11, "word": 6, "xml": 4, "container": 5},
+  "target_scale_strata": {"xlsx": 8, "legacy": 8, "text_pdf": 16, "scan": 32, "mixed": 32, "word": 8, "xml": 8, "container": 8},
+  "primary": ["M2-small", "M2"],
   "metric": "whole_document",
   "bootstrap": 10000,
   "alpha": 0.05,
@@ -13,15 +14,69 @@
   "max_false_confirmations_per_class": 0,
   "max_missed_review_fraction": 0.01,
   "min_inventory": 0.995,
-  "min_aligned_f1": 0.92,
-  "min_pdf_f1": 0.85,
-  "denials": ["leak","silent_loss","false_complete","duplicate_effect","unknown","timeout","unverified_identity"],
-  "limits": {"wall_ms":120000,"cpu_ms":120000,"peak_mib":256,"parallelism":1,"gpu":false,
-             "max_windows":128,"max_launches":128,"max_usd8":50000000,"max_repairs":0,
-             "real_spend_usd8":0,"max_disk_mib":1024},
-  "tracks": ["packet","document"],
+  "diagnostic_metrics": {
+    "nw_f1_blocking": false,
+    "aligned_f1_reference": 0.92,
+    "pdf_f1_reference": 0.85
+  },
+  "iaa_channels": {
+    "alpha_role_min_ci_low": 0.8,
+    "alpha_decimal_min_ci_low": 0.9,
+    "alpha_decimal_min_raw": 0.97,
+    "gamma_2d_iou_min_ci_low": 0.85,
+    "alpha_struct_min_ci_low": 0.9
+  },
+  "mutation_gate": {
+    "required_mutants": 10,
+    "required_score": 1.0,
+    "fail_closed": true
+  },
+  "comparator_meta_eval": {
+    "pairs": 50,
+    "max_fnr_crit": 0.0,
+    "min_pc": 0.95,
+    "min_calm_rr": 0.95,
+    "min_alpha_gray": 0.85
+  },
+  "silver_gold_policy": {
+    "blind_gold_min_fraction": 0.25,
+    "blind_gold_max_fraction": 0.3,
+    "min_blind_families": 60,
+    "decoy_min_fraction": 0.05,
+    "decoy_max_fraction": 0.1,
+    "min_decoy_catch_rate": 0.95,
+    "require_cross_family_silver": true
+  },
+  "statistical_inference": {
+    "estimator": "cluster_robust_strat_ppi_pp",
+    "small_stratum_threshold": 15,
+    "small_stratum_fallback": "predict_then_debias_bootstrap",
+    "eprocess_null_p_crit": 0.05,
+    "eprocess_threshold": 20.0,
+    "primary_gatekeeping": "holm_bonferroni",
+    "secondary_gatekeeping": "benjamini_hochberg",
+    "fwer_alpha": 0.05,
+    "fdr_q": 0.05,
+    "active_tau_min": 0.15,
+    "active_tau_max": 0.25
+  },
+  "denials": ["leak", "silent_loss", "false_complete", "duplicate_effect", "unknown", "timeout", "unverified_identity"],
+  "limits": {
+    "wall_ms": 120000,
+    "cpu_ms": 120000,
+    "peak_mib": 256,
+    "parallelism": 1,
+    "gpu": false,
+    "max_windows": 128,
+    "max_launches": 128,
+    "max_usd8": 50000000,
+    "max_repairs": 0,
+    "real_spend_usd8": 0,
+    "max_disk_mib": 1024
+  },
+  "tracks": ["packet", "document"],
   "repetitions": 1,
-  "repeatability": {"selection":"first_allowed_per_stratum","routes":"primary","extra":2},
-  "tasks": ["known_field","locate","domain","document"],
+  "repeatability": {"selection": "first_allowed_per_stratum", "routes": "primary", "extra": 2},
+  "tasks": ["known_field", "locate", "domain", "document"],
   "release": false
 }

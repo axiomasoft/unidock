@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:release-quality-passport:1",
+  "title": "unidock release-quality-passport/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "passport_id",
+    "created_at",
+    "admitted",
+    "attestation",
+    "ml_bom",
+    "provenance",
+    "cohort_isolation_proof",
+    "chaos_and_mutation_gate",
+    "comparator_meta_eval",
+    "annotation_iaa_audit",
+    "disaggregated_metrics_and_ci",
+    "known_blind_spots",
+    "signature"
+  ],
+  "properties": {
+    "schema": {"const": "release-quality-passport/1"},
+    "passport_id": {"type": "string", "minLength": 1, "maxLength": 160},
+    "created_at": {"type": "string", "minLength": 1, "maxLength": 64},
+    "admitted": {"type": "boolean"},
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["_type", "predicateType", "subject", "predicate"],
+      "properties": {
+        "_type": {"const": "https://in-toto.io/Statement/v1"},
+        "predicateType": {"const": "https://slsa.dev/provenance/v1.2"},
+        "subject": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "digest"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "digest": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": ["sha256"],
+                "properties": {
+                  "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                }
+              }
+            }
+          }
+        },
+        "predicate": {"type": "object"}
+      }
+    },
+    "ml_bom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bomFormat", "specVersion", "croissant_metadata", "components"],
+      "properties": {
+        "bomFormat": {"const": "CycloneDX"},
+        "specVersion": {"type": "string", "minLength": 1},
+        "croissant_metadata": {"type": "object"},
+        "components": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "provenance": {"type": "object"},
+    "cohort_isolation_proof": {"type": "object"},
+    "chaos_and_mutation_gate": {"type": "object"},
+    "comparator_meta_eval": {"type": "object"},
+    "annotation_iaa_audit": {"type": "object"},
+    "disaggregated_metrics_and_ci": {"type": "object"},
+    "known_blind_spots": {"type": "object"},
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "key_id", "public_key_pem", "payload_sha256", "signature_b64"],
+      "properties": {
+        "algorithm": {"const": "Ed25519"},
+        "key_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "public_key_pem": {"type": "string", "minLength": 1},
+        "payload_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "signature_b64": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

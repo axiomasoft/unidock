@@ -18,6 +18,7 @@
     "schema": {"const": "reference-snapshot/1"},
     "snapshot_id": {"type": "string", "minLength": 1, "maxLength": 160},
     "source_sha": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "doc_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "family_id": {"type": "string", "minLength": 1, "maxLength": 160},
     "cohort": {"enum": ["train", "validation", "holdout"]},
     "status": {"enum": ["silver", "gold_verified", "disputed"]},
@@ -31,6 +32,10 @@
         "reviewer": {"type": ["string", "null"]},
         "discrepancies": {"type": "array", "items": {"type": "object"}}
       }
+    },
+    "global_modifiers": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/global_modifier"}
     },
     "pages": {
       "type": "array",
@@ -65,6 +70,45 @@
       "minItems": 4,
       "maxItems": 4
     },
+    "point_mpt": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "number"},
+        {"type": "number"}
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "polygon_mpt": {
+      "type": "array",
+      "minItems": 4,
+      "items": {"$ref": "#/$defs/point_mpt"}
+    },
+    "value_state": {
+      "enum": ["present", "zero", "empty", "absent", "gap"]
+    },
+    "global_modifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "factor", "scope"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1, "maxLength": 64},
+        "factor": {"type": "string", "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$"},
+        "scope": {"type": "string", "minLength": 1, "maxLength": 160},
+        "footnote_ref": {"type": ["string", "null"]},
+        "text": {"type": "string"},
+        "block_id": {"type": ["string", "null"]}
+      }
+    },
+    "order_edge": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "string", "minLength": 1},
+        {"type": "string", "minLength": 1}
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
     "table_cell": {
       "type": "object",
       "additionalProperties": false,
@@ -76,8 +120,14 @@
         "colspan": {"type": "integer", "minimum": 1, "default": 1},
         "text": {"type": "string"},
         "bbox": {"$ref": "#/$defs/bbox"},
+        "polygon_mpt": {"$ref": "#/$defs/polygon_mpt"},
         "critical": {"type": "boolean", "default": false},
-        "db_anchor": {"type": ["string", "null"]}
+        "db_anchor": {"type": ["string", "null"]},
+        "value_state": {"$ref": "#/$defs/value_state"},
+        "scale_factor": {"type": ["string", "null"]},
+        "author_error_in_source": {"type": "boolean", "default": false},
+        "author_expected_value": {"type": ["string", "null"]},
+        "address_ref": {"type": ["string", "null"]}
       }
     },
     "table": {
@@ -100,10 +150,16 @@
         "role": {"$ref": "#/$defs/role"},
         "bbox": {"$ref": "#/$defs/bbox"},
         "pdf_mpt": {"$ref": "#/$defs/bbox"},
+        "polygon_mpt": {"$ref": "#/$defs/polygon_mpt"},
         "text": {"type": "string"},
         "visibility": {"enum": ["visible", "hidden", "ocg_off", "annotation"]},
         "criticality": {"enum": ["critical", "normal", "context"]},
         "db_anchor": {"type": ["string", "null"]},
+        "value_state": {"$ref": "#/$defs/value_state"},
+        "scale_factor": {"type": ["string", "null"]},
+        "author_error_in_source": {"type": "boolean", "default": false},
+        "author_expected_value": {"type": ["string", "null"]},
+        "address_ref": {"type": ["string", "null"]},
         "table": {"$ref": "#/$defs/table"},
         "numeric_checks": {"type": "array", "items": {"type": "object"}}
       }
@@ -117,6 +173,15 @@
         "width_mpt": {"type": "number", "exclusiveMinimum": 0},
         "height_mpt": {"type": "number", "exclusiveMinimum": 0},
         "rotation": {"enum": [0, 90, 180, 270], "default": 0},
+        "inclusion_prob": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "strict_order_edges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/order_edge"}
+        },
+        "global_modifiers": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/global_modifier"}
+        },
         "blocks": {"type": "array", "items": {"$ref": "#/$defs/block"}}
       }
     }
