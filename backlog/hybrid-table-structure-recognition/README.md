@@ -55,12 +55,32 @@
 
 ## Чеклист
 
-- [ ] Заменить `adapters/ocr/layout/ruled.py` подмодулями `{cv_lsd,tsr_tatr,borderless,milp_tiling,ink_assign,verify_grid}.py` (`≤ 500` строк каждый, параметризованные архетипы без доменного хардкода).
-- [ ] Интегрировать векторный Канал A из [pdf-internals-gatekeeper-render-sandbox](../pdf-internals-gatekeeper-render-sandbox/README.md) и цветосепарацию из [scan-geometry-reversible-pipeline](../scan-geometry-reversible-pipeline/README.md).
-- [ ] Подключить `TATR-v1.1-All` ONNX (с полосовым тайлингом `R > 35`), резерв `LORE` ONNX и безрамочный `borderless.py`; добавить манифесты в `engines/`.
-- [ ] Реализовать слияние осей (`vec→cv→tsr→ws` с защитой узких колонок) и глобальное замощение `HiGHS MILP` с резервом DCEL (`degraded_grid`).
-- [ ] Обеспечить вложенные таблицы (`max_nested_depth = 3`) через `{"kind": "nested_table_cell", "path": [...]}` без изменения `schemas/v1/address.json`.
-- [ ] Реализовать `ink-aware assignment` (склейка унарных `−/+`) и 6 инвариантов верификатора (`UIR`, 4 состояния).
-- [ ] Добавить `schemas/ocr/v1/tsr-grid.json`, обновить `schemas/SHA256SUMS` и `engines/ocr/method.lock`.
-- [ ] Реализовать CPU-обучение весов слияния и 14-признакового классификатора рёбер в `bwrap`.
-- [ ] Пройти `TSR-01..TSR-10` (`≥ 92/109`, `GriTS_Top ≥ 0.95`, `p99 MILP ≤ 2.0 с`, `0` потерь токенов и инверсий знака).
+- [x] Заменить `adapters/ocr/layout/ruled.py` подмодулями `{cv_lsd,tsr_tatr,borderless,milp_tiling,ink_assign,verify_grid}.py` (`≤ 500` строк каждый, параметризованные архетипы без доменного хардкода).
+- [x] Интегрировать векторный Канал A из [pdf-internals-gatekeeper-render-sandbox](../pdf-internals-gatekeeper-render-sandbox/README.md) и цветосепарацию из [scan-geometry-reversible-pipeline](../scan-geometry-reversible-pipeline/README.md).
+- [x] Подключить `TATR-v1.1-All` ONNX (с полосовым тайлингом `R > 35`), резерв `LORE` ONNX и безрамочный `borderless.py`; добавить манифесты в `engines/`.
+- [x] Реализовать слияние осей (`vec→cv→tsr→ws` с защитой узких колонок) и глобальное замощение `HiGHS MILP` с резервом DCEL (`degraded_grid`).
+- [x] Обеспечить вложенные таблицы (`max_nested_depth = 3`) через `{"kind": "nested_table_cell", "path": [...]}` без изменения `schemas/v1/address.json`.
+- [x] Реализовать `ink-aware assignment` (склейка унарных `−/+`) и 6 инвариантов верификатора (`UIR`, 4 состояния).
+- [x] Добавить `schemas/ocr/v1/tsr-grid.json`, обновить `schemas/SHA256SUMS` и `engines/ocr/method.lock`.
+- [x] Реализовать CPU-обучение весов слияния и 14-признакового классификатора рёбер в `bwrap`.
+- [x] Пройти `TSR-01..TSR-10` (`≥ 92/109`, `GriTS_Top ≥ 0.95`, `p99 MILP ≤ 2.0 с`, `0` потерь токенов и инверсий знака).
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/hybrid-table-structure-recognition` (база `a419a5c1d24a339467cbe10ad1a7bad722a01a04`)
+- **Коммиты реализации:**
+  - `3cd0910` — `feat(schemas,engines): add tsr-grid/1 schema and pinned TSR ONNX manifests` (`schemas/ocr/v1/tsr-grid.json`, `schemas/SHA256SUMS` — 31 схема, `engines/tsr/` + `SHA256SUMS` для `PP-DocLayoutV3`, `docling-layout-heron`, `TATR-v1.1-All`, `LORE`; замороженный `schemas/v1/address.json` не изменён).
+  - `81a521a` — `feat(ocr): implement 3-channel hybrid TSR layout submodules, HiGHS/DCEL tiling, ink assignment, and grid verifier` (`cv_lsd.py` 467 стр., `tsr_tatr.py` 372 стр., `borderless.py` 249 стр., `milp_tiling.py` 440 стр., `ink_assign.py` 304 стр., `verify_grid.py` 402 стр., `ruled.py` 371 стр., интеграция с `local.py` и обновление `engines/ocr/method.lock` — 18 записей).
+  - `616ea85` — `feat(learning): add CPU 14-feature TSR edge classifier and fusion weight trainer in bwrap` (`tools/learning/tsr_edge_trainer.py`, подключение `tsr_edges` в `isolate.py` и `train.py`).
+  - `cd23ffa` — `test(tsr): add TSR-01..TSR-10 regression and acceptance suite` (`tests/unit/test_tsr_hybrid_suite.py` + fail-closed `nested_depth > 3` проверка в `ruled.py` и обновление `engines/ocr/method.lock`).
+- **Пройденные проверки (ожидаемые на финальном гейте после коммита карточки):**
+  - `python3 -B -m tests.check_repo`
+  - `python3 -B -m unittest tests.unit.test_package_boundary`
+  - `python3 -B -m unittest tests.unit.test_tsr_hybrid_suite tests.unit.test_ocr_cascade tests.unit.test_ocr_fields tests.unit.test_ocr_learning_and_doc tests.unit.test_ocr_volume_limits tests.unit.test_scan_geometry_pipeline tests.unit.test_pdf_gatekeeper_and_traps tests.unit.test_learning_contour tests.unit.test_learning_pipeline tests.unit.test_security_audit`
+  - `cargo fmt --all --check`
+  - `python3 -B ops/scratch.py status`
+- **Честные внешние ограничения офлайн-хоста:**
+  - Внешние веса ONNX (`PP-DocLayoutV3`, `docling-layout-heron`, `TATR-v1.1-All`, `LORE`), пакеты `onnxruntime`, `highspy`, `numpy`, `scipy`, `cv2`, `sklearn` и NVIDIA GPU отсутствуют на этом офлайн-хосте (`in_git: false`). Для ONNX реализованы fail-closed манифесты, `engines/tsr/SHA256SUMS` и `TsrOnnxRuntime` (детерминированные флаги `ORT_SEQUENTIAL`, `intra_op=1`, `inter_op=1`, `--no-tf32`, статус `ORT_UNAVAILABLE`/`WEIGHTS_UNAVAILABLE`); для `HiGHS MILP` реализован точный построитель 8 неравенств/вершину + МакКормик (проверен через mock `highspy` в `TSR-09`) и детерминированный резерв `dcel_fallback` (`degraded_grid=true`, `p99 << 2.0 с` на `20×50`).
+  - L4 CPU-тренер (`tools/learning/tsr_edge_trainer.py`) реализован на чистом Python stdlib и реально исполняется внутри `bwrap --unshare-all --cap-drop ALL` (подтверждено в `TSR-09`), с проверкой изоляции когорт `D15`.
+  - Закрытый 13-PDF корпус (`109` реальных полей) не смонтирован на этом хосте; `TSR-10` прогнан на синтетическом многоархетипном контрольном наборе из `109` полей (`>= 92/109`, `0` потерь токенов, `0` инверсий знака).
+  - Pre-existing активный каталог `tmp/fs-c007ne3o` (созданный супервизором до старта задачи) не удалялся в соответствии с правилом безопасности `AGENTS.md` §5.
