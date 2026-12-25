@@ -1,36 +1,240 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fasynthes:ext:estimates:1",
-  "title": "Estimate Extension Result Schema",
+  "title": "Universal Estimate Extension Result Schema",
+  "description": "Flexible domain schema aligned with Agelto estimate DB tables (prc_estimates, prc_estimate_sections, prc_estimate_items, prc_estimate_resources, prc_estimate_totals, prc_estimate_work_types). Domain classifications, roles, total kinds, passport fields, and row/footer attributes remain open strings and extensible objects rather than hardcoded form enums.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["estimate_id", "title", "start_page", "pages", "items", "detached_headers_linked", "confidence"],
+  "required": ["estimate_id", "ordinal", "items"],
   "properties": {
     "estimate_id": {"type": "string", "minLength": 1},
+    "ordinal": {"type": "integer", "minimum": 1},
+    "estimate_number": {"type": ["string", "null"]},
     "title": {"type": "string"},
+    "currency": {"type": ["string", "null"], "minLength": 3, "maxLength": 3},
+    "base_year": {"type": ["integer", "null"]},
+    "price_level": {"type": ["string", "null"]},
+    "regulatory_base": {"type": ["string", "null"]},
+    "calc_method": {"type": ["string", "null"]},
+    "tax_regime": {"type": ["string", "null"]},
+    "tax_rate": {"type": ["string", "null"]},
+    "total_amount": {"type": ["string", "null"]},
+    "labor_hours_workers": {"type": ["string", "null"]},
+    "labor_hours_machinists": {"type": ["string", "null"]},
+    "document_number": {"type": ["string", "null"]},
+    "document_date": {"type": ["string", "null"]},
+    "period_start": {"type": ["string", "null"]},
+    "period_end": {"type": ["string", "null"]},
+    "source_sheet_name": {"type": ["string", "null"]},
+    "source_row_start": {"type": ["integer", "null"], "minimum": 1},
+    "source_row_end": {"type": ["integer", "null"], "minimum": 1},
+    "source_page_start": {"type": ["integer", "null"], "minimum": 1},
+    "source_page_end": {"type": ["integer", "null"], "minimum": 1},
     "start_page": {"type": "integer", "minimum": 1},
     "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
-    "source_address": {"type": ["object", "null"]},
-    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "rows_expected": {"type": ["integer", "null"], "minimum": 0},
+    "rows_extracted": {"type": "integer", "minimum": 0},
     "detached_headers_linked": {"type": "integer", "minimum": 0},
-    "grand_total": {"type": ["string", "null"]},
-    "tax_rate": {"type": ["string", "null"]},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "source_address": {"type": ["object", "null"]},
+    "validation_status": {"type": ["string", "null"]},
+    "validation_notes": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/validation_note"}
+    },
+    "passport": {
+      "type": ["object", "null"],
+      "additionalProperties": true
+    },
+    "columns": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/column_definition"}
+    },
+    "sections": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/estimate_section"}
+    },
+    "rows": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/estimate_item"}
+    },
     "items": {
       "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["page", "row"],
-        "properties": {
-          "page": {"type": "integer", "minimum": 1},
-          "row": {"type": "integer", "minimum": 0},
-          "pos": {"type": "string"},
-          "name": {"type": "string"},
-          "unit": {"type": "string"},
-          "qty": {"type": "string"},
-          "price": {"type": "string"},
-          "total": {"type": "string"},
-          "address": {"type": ["object", "null"]}
-        }
+      "items": {"$ref": "#/$defs/estimate_item"}
+    },
+    "totals": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/estimate_total"}
+    },
+    "work_types": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/estimate_work_type"}
+    },
+    "attributes": {
+      "type": ["object", "null"],
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "validation_note": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["code", "level", "severity", "message"],
+      "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "level": {"type": "integer", "minimum": 1, "maximum": 4},
+        "severity": {"type": "string"},
+        "message": {"type": "string"},
+        "non_reaskable": {"type": "boolean"},
+        "row_index": {"type": ["integer", "null"]},
+        "expected": {"type": ["string", "null"]},
+        "actual": {"type": ["string", "null"]},
+        "delta": {"type": ["string", "null"]}
+      }
+    },
+    "column_definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["col_key", "col_index", "header_text"],
+      "properties": {
+        "col_key": {"type": "string", "minLength": 1},
+        "col_index": {"type": "integer", "minimum": 0},
+        "col_number": {"type": ["string", "null"]},
+        "header_text": {"type": "string"},
+        "role": {"type": ["string", "null"]},
+        "value_type": {"type": ["string", "null"]},
+        "price_level": {"type": ["string", "null"]},
+        "unit": {"type": ["string", "null"]},
+        "table_id": {"type": ["string", "null"]}
+      }
+    },
+    "estimate_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["section_id", "position", "title"],
+      "properties": {
+        "section_id": {"type": "string", "minLength": 1},
+        "parent_id": {"type": ["string", "null"]},
+        "position": {"type": "integer", "minimum": 1},
+        "title": {"type": "string"},
+        "number": {"type": ["string", "null"]},
+        "depth": {"type": "integer", "minimum": 1},
+        "heading_path": {"type": "array", "items": {"type": "string"}},
+        "start_row": {"type": ["integer", "null"], "minimum": 0},
+        "end_row": {"type": ["integer", "null"], "minimum": 0},
+        "declared_subtotal": {"type": ["string", "null"]},
+        "computed_subtotal": {"type": ["string", "null"]},
+        "address": {"type": ["object", "null"]},
+        "attributes": {"type": ["object", "null"], "additionalProperties": true}
+      }
+    },
+    "estimate_resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource_type", "name"],
+      "properties": {
+        "resource_type": {"type": "string", "minLength": 1},
+        "is_deductible": {"type": "boolean"},
+        "code": {"type": ["string", "null"]},
+        "name": {"type": "string"},
+        "unit": {"type": ["string", "null"]},
+        "unit_base": {"type": ["string", "null"]},
+        "unit_multiplier": {"type": ["string", "null"]},
+        "quantity": {"type": ["string", "null"]},
+        "price_base": {"type": ["string", "null"]},
+        "price_curr": {"type": ["string", "null"]},
+        "total_base": {"type": ["string", "null"]},
+        "total_curr": {"type": ["string", "null"]},
+        "index_code": {"type": ["string", "null"]},
+        "index_value": {"type": ["string", "null"]},
+        "transport_cost": {"type": ["string", "null"]},
+        "zsr_cost": {"type": ["string", "null"]},
+        "source_location": {"type": ["string", "null"]},
+        "attributes": {"type": ["object", "null"], "additionalProperties": true}
+      }
+    },
+    "estimate_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row_index"],
+      "properties": {
+        "row_index": {"type": "integer", "minimum": 0},
+        "row_type": {"type": ["string", "null"]},
+        "section_id": {"type": ["string", "null"]},
+        "section_title": {"type": ["string", "null"]},
+        "heading_path": {"type": "array", "items": {"type": "string"}},
+        "source_position_number": {"type": ["string", "null"]},
+        "code": {"type": ["string", "null"]},
+        "name": {"type": "string"},
+        "unit": {"type": ["string", "null"]},
+        "unit_base": {"type": ["string", "null"]},
+        "unit_multiplier": {"type": ["string", "null"]},
+        "quantity": {"type": ["string", "null"]},
+        "unit_price_base": {"type": ["string", "null"]},
+        "unit_price_curr": {"type": ["string", "null"]},
+        "total_price_base": {"type": ["string", "null"]},
+        "total_price_curr": {"type": ["string", "null"]},
+        "index_code": {"type": ["string", "null"]},
+        "index_value": {"type": ["string", "null"]},
+        "work_type_name": {"type": ["string", "null"]},
+        "is_deductible": {"type": "boolean"},
+        "resources": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/estimate_resource"}
+        },
+        "attributes": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        },
+        "extra_columns": {
+          "type": "object",
+          "additionalProperties": {"type": ["string", "null"]}
+        },
+        "quality": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        },
+        "page": {"type": "integer", "minimum": 1},
+        "row": {"type": "integer", "minimum": 0},
+        "source_location": {"type": ["string", "null"]},
+        "address": {"type": ["object", "null"]}
+      }
+    },
+    "estimate_total": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "position", "label"],
+      "properties": {
+        "node_id": {"type": "string", "minLength": 1},
+        "parent_id": {"type": ["string", "null"]},
+        "section_id": {"type": ["string", "null"]},
+        "position": {"type": "integer", "minimum": 1},
+        "label": {"type": "string"},
+        "kind": {"type": ["string", "null"]},
+        "amount": {"type": ["string", "null"]},
+        "rate": {"type": ["string", "null"]},
+        "chapter_number": {"type": ["integer", "null"]},
+        "page": {"type": ["integer", "null"]},
+        "source_location": {"type": ["string", "null"]},
+        "address": {"type": ["object", "null"]},
+        "attributes": {"type": ["object", "null"], "additionalProperties": true}
+      }
+    },
+    "estimate_work_type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "title"],
+      "properties": {
+        "work_type_id": {"type": ["string", "null"]},
+        "parent_id": {"type": ["string", "null"]},
+        "position": {"type": "integer", "minimum": 1},
+        "title": {"type": "string"},
+        "overhead_code": {"type": ["string", "null"]},
+        "overhead_rate": {"type": ["string", "null"]},
+        "overhead_rate_curr": {"type": ["string", "null"]},
+        "profit_code": {"type": ["string", "null"]},
+        "profit_rate": {"type": ["string", "null"]},
+        "profit_rate_curr": {"type": ["string", "null"]}
       }
     }
   }

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -142,12 +143,16 @@ class DockerClientTransport:
         image: str = "fasynthes/application:current",
         compose_file: Path | str | None = None,
         timeout_s: float = 60.0,
+        local_binding: str | None = None,
+        host_binding: str | None = None,
     ) -> None:
         self.project = project
         self.user = user
         self.image = image
         self.compose_file = Path(compose_file) if compose_file else _ROOT / "deploy/compose.yaml"
         self.timeout_s = timeout_s
+        self.local_binding = local_binding or os.environ.get("FS_LOCAL") or "11001:33:local"
+        self.host_binding = host_binding or os.environ.get("FS_HOST") or "11002:33:host"
 
     def _run_container(self, op: str, input_dir: Path, file_name: str, manifest_name: str) -> dict[str, Any]:
         cmd = [
@@ -162,6 +167,10 @@ class DockerClientTransport:
             "--security-opt=no-new-privileges",
             "--user",
             self.user,
+            "-e",
+            f"FS_LOCAL={self.local_binding}",
+            "-e",
+            f"FS_HOST={self.host_binding}",
             "-v",
             f"{self.project}_ipc:/ipc:ro",
             "-v",

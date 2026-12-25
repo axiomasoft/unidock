@@ -57,11 +57,12 @@ def _detached_body_table(row_id: str, qty: str, price: str, total: str) -> dict:
 
 class DomainExtensionsTests(unittest.TestCase):
     def test_zero_regex_hardcoding_and_clean_schemas(self) -> None:
-        for mod_path in (
-            ROOT / "extensions/estimates/module.py",
+        check_paths = [
+            *sorted((ROOT / "extensions/estimates").glob("*.py")),
             ROOT / "extensions/tz/module.py",
             ROOT / "adapters/extensions/structural.py",
-        ):
+        ]
+        for mod_path in check_paths:
             src = mod_path.read_text(encoding="utf-8")
             self.assertNotIn("re.compile", src, mod_path)
             tree = ast.parse(src)
@@ -69,6 +70,8 @@ class DomainExtensionsTests(unittest.TestCase):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
                         self.assertNotEqual(alias.name, "re", mod_path)
+                elif isinstance(node, ast.ImportFrom):
+                    self.assertNotEqual((node.module or "").split(".")[0], "re", mod_path)
 
         # Verify schemas & seed model.json files are valid JSON.
         for name in ("estimates", "tz"):
