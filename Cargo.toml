@@ -33,6 +33,7 @@ unidock-process = { path = "crates/process" }
 unidock-io = { path = "crates/io" }
 unidock-readers = { path = "crates/readers" }
 unidock-doc-geom = { path = "crates/doc-geom" }
+unidock-verifier-core = { path = "crates/verifier-core" }
 
 [profile.dev]
 debug = 0
