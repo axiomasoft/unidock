@@ -150,6 +150,7 @@ pub mod build;
 pub mod cap_alloc;
 pub mod extensions;
 pub mod failpoints;
+pub mod formula_audit;
 pub mod hardening;
 pub mod local;
 pub mod net_policy;
