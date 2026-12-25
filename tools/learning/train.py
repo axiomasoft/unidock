@@ -9,8 +9,6 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from PIL import Image
-
 from adapters.ocr.engines.critic_v2 import (
     DEFECT_HEAD_NAMES,
     MultiTaskCellCriticV2Model,
@@ -78,6 +76,8 @@ def train_critic_v2_contour_a(
     seed: int = SEED,
 ) -> dict[str, Any]:
     """Contour A (CPU-only, bit-exact): train FP32 MultiTaskCellCriticV2 from frozen `v0`."""
+    from PIL import Image
+
     del seed
     manifest, all_rows = _load_manifest_rows(base_dir, "multitask-critic-v2")
     train_rows = [r for r in all_rows if r.get("split") == "train"]

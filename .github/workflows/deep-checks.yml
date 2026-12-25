@@ -187,7 +187,7 @@ jobs:
             cmd: cargo test --locked --offline --release -p unidock-readers --features office,pdf --test physical -- --include-ignored
           - id: host-read
             cmd: |
-              ./ops/build.sh
+              FS_FAULT_INJECTION=1 ./ops/build.sh
               python3 -Bu -m tests.verify.verify_host_read
           - id: host-sdk
             cmd: |

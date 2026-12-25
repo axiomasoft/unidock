@@ -483,14 +483,21 @@ jobs:
           apt: libarchive-dev bubblewrap
           python-deps: "true"
           sandbox: "true"
-      - name: ./ops/build.sh (rustc 1.99.1, docker build --network none)
+      - name: ./ops/build.sh (production image, rustc 1.99.1, docker build --network none)
         run: ./ops/build.sh
-      - name: Compose e2e (standalone and host modes)
-        run: python3 -Bu -m tests.verify.verify_docker
       - name: Corpus extraction verification (71 inputs)
         run: |
           mkdir -p target/reports
           python3 -Bu -m benchmarks.corpus verify | tee target/reports/corpus-verify.log
+      - name: ./ops/build.sh (fault-injection test image for lost-response recovery)
+        env:
+          FS_FAULT_INJECTION: "1"
+          FS_IMAGE_TAG: ci-fi
+        run: ./ops/build.sh
+      - name: Compose e2e (standalone and host modes)
+        env:
+          FS_IMAGE_TAG: ci-fi
+        run: python3 -Bu -m tests.verify.verify_docker
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:
