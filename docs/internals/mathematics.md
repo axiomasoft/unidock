@@ -49,15 +49,16 @@ M_back   = M_deskew⁻¹
    - неоднозначная точка с 3 цифрами (`1.021`, `separator_ambiguous`): `c ≤ 0.55`;
    - смешанная кириллица и латиница в одном токене (`mixed_script`): `c ≤ 0.60`.
 4. **Нейросеть №2 (`critic_score` от LiteRT/Keras):** `c ← min(c, critic_score)`.
-5. **Математический критик `Decimal` (`adapters/ocr/cascade/critic.py`):** вычисления выполняются в `Decimal` (`prec = 256`, округление `ROUND_HALF_UP`):
-   - произведение: `qty × price == total`;
-   - горизонтальная и вертикальная сумма: `Σ part_i == total`;
-   - процент: `base × rate / 100 == amount`.
+5. **Математический критик и 4-уровневый гибридный верификатор (`adapters/ocr/verifier/`, `crates/verifier-core/`):** вычисления выполняются строго в точной рациональной арифметике `Q` (`i128`/`BigRational` в Rust и `Fraction`/`Decimal` в Python, без `float`) по контрактам `schemas/ocr/v1/math-graph.json` (`math-graph/1`) и `schemas/ocr/v1/math-audit.json` (`math-audit/1`):
+   - **Уровень 0 (префильтр M1–M7):** пропуск порядковых номеров и признак `|Δ| ≡ 0 mod 9` (M1), дубль подытогов страницы через ограниченный Subset-Sum (M2), скрытый коэффициент/НДС по `ratio_catalog` (M3), сдвиг масштаба `10^{±3}` с порогом `±5.00` (M4), альтернативная гипотеза ролей колонок (M5), взаимопогашение `+δ/−δ` и низкая алгебраическая наблюдаемость (M6/M7).
+   - **Уровень 1 (`HC4-revise` / AC-3 + декомпозиция компонент):** точные прообразы округления `ROUND_HALF_UP`/`HALF_EVEN`, Политика A (попозиционное округление, допуск `0.00` при `scale_unit = 1` и `±5.00` при `scale_unit = 1000`) и Политика B (суммирование неокруглённых, `±⌊N/2⌋·10⁻ᵈ` / `±⌈N/2⌉·10⁻ᵈ`).
+   - **Уровень 2 (`QuickXplain` + `HS-Tree Unified MBD`):** изолированный воркер `adapters.ocr.verifier.worker_cli` с квотой `256 МиБ` RSS (манифест `engines/math-solver/`: `OR-Tools CP-SAT v9.15.6755`, `num_workers = 1`, `random_seed = 42`, резервный `SCIP 10.0 Exact`, встроенный офлайн-фолбэк `exact_rational_mbd`).
+   - **Уровень 3 (VoI-пробы и неизменность L1):** ранжирование проб $\text{VoI}(v) = \Delta H(v) / \text{cost}_{L3}(v)$ в точном `Decimal`, публикация ответов L3 новым слоем `lib_ir_overlay` без мутации `observed_value` (`applied_to_observed = false`).
    При статусе `mismatch` (например `3 × 8 = 25`):
    ```text
    c ← 0.0,   conflict ← true,   signals += "arithmetic_mismatch"
    ```
-   При `exact` / `rounded` и отсутствии конфликта: `c ← min(1.0, c + 0.05)`.
+   При `exact` / `rounded` / `verified_exact` добавляется только сигнал — **повышение уверенности OCR (`+0.05`) запрещено** из-за риска взаимопогашения `+δ/−δ`.
 
 ## 3. Калибровка порогов (Conformal Risk Control)
 

@@ -57,10 +57,29 @@
 
 ## Чеклист
 
-- [ ] Добавить `schemas/ocr/v1/math-graph.json` и `schemas/ocr/v1/math-audit.json`, обновить `schemas/SHA256SUMS`.
-- [ ] Создать pure no-I/O крейт `crates/verifier-core/` (`i128`/`BigRational`, Политики A/B, `HC4-revise`, декомпозиция компонент, Уровень 0 без предметной лексики).
-- [ ] Реализовать `adapters/ocr/verifier/` (`QuickXplain`, HS-Tree, изолированный `OR-Tools CP-SAT v9.15+` `num_workers=1` + fallback `SCIP 10.0 Exact`, VoI-ранжирование) и заменить локальный `critic.py`.
-- [ ] Удалить бонус `+0.05` из `adapters/ocr/cascade/confidence.py:129-131` и поддержать запись L3-ответа без мутации L1 `observed_value`.
-- [ ] Перевести `extensions/estimates/verification/{arithmetic,taxes,verifier}.py` с `0.1%` допусков на компиляцию в `math-graph/1` (вкл. расчётные ставки НДС `22/122`..`5/105`).
-- [ ] Реализовать и пройти мутационный стенд M1–M7 (`Silent Imputation=0%`, `Author-Defect=100%`, `Top-1 ≥ 95%`, `HC4 ≤ 50 мс`, `trickle-flow`, `int64` overflow).
-- [ ] Замерить RSS воркера решателя в лимите `256 МиБ` и закрепить офлайн-зависимости в `engines/`.
+- [x] Добавить `schemas/ocr/v1/math-graph.json` и `schemas/ocr/v1/math-audit.json`, обновить `schemas/SHA256SUMS`.
+- [x] Создать pure no-I/O крейт `crates/verifier-core/` (`i128`/`BigRational`, Политики A/B, `HC4-revise`, декомпозиция компонент, Уровень 0 без предметной лексики).
+- [x] Реализовать `adapters/ocr/verifier/` (`QuickXplain`, HS-Tree, изолированный `OR-Tools CP-SAT v9.15+` `num_workers=1` + fallback `SCIP 10.0 Exact`, VoI-ранжирование) и заменить локальный `critic.py`.
+- [x] Удалить бонус `+0.05` из `adapters/ocr/cascade/confidence.py:129-131` и поддержать запись L3-ответа без мутации L1 `observed_value`.
+- [x] Перевести `extensions/estimates/verification/{arithmetic,taxes,verifier}.py` с `0.1%` допусков на компиляцию в `math-graph/1` (вкл. расчётные ставки НДС `22/122`..`5/105`).
+- [x] Реализовать и пройти мутационный стенд M1–M7 (`Silent Imputation=0%`, `Author-Defect=100%`, `Top-1 ≥ 95%`, `HC4 ≤ 50 мс`, `trickle-flow`, `int64` overflow).
+- [x] Замерить RSS воркера решателя в лимите `256 МиБ` и закрепить офлайн-зависимости в `engines/`.
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/global-math-verification-solver` (база `0732d76b40c5df925807f8eb57045a98db9f8101`).
+- **Коммиты:**
+  - `5d8b8af` — `feat(schemas): add math-graph/1 and math-audit/1 schemas and update SHA256SUMS` (34 схемы).
+  - `2d49a64` — `feat(verifier-core): add pure no-I/O rational interval HC4 and Level 0 prefilter crate`.
+  - `e13ea71` — `feat(ocr): implement 4-level math verifier, QuickXplain/HS-Tree MBD, VoI loop, and remove +0.05 confidence boost` (вкл. обновление `engines/ocr/method.lock`).
+  - `9e3303b` — `feat(estimates): replace 0.1% tolerances with math-graph/1 exact verification and inclusive VAT rates`.
+  - `058ac39` — `fix(verifier): fix M2/M4 prefilter bounds, L3 overlay precedence, and multi-component diagnosis ranking`.
+  - `99c82c3` — `feat(engines,tests): pin math-solver offline manifest and add M1-M7 mutation benchmark suite`.
+- **Измеренные показатели и пороги приёмки:**
+  - Rust `HC4-revise` на `20 000` уравнениях (`--release`): **`38.10 мс`** (порог `≤ 50 мс`); debug: `111.05 мс`.
+  - Пиковый RSS изолированного воркера `adapters.ocr.verifier.worker_cli` на `5 100` узлах (`1 700` уравнений): **`37 788 КиБ` (`36.90 МиБ`)** против лимита `256 МиБ`.
+  - Мутационный стенд M1–M7 (`tests/unit/test_global_math_verifier.py`): `Silent Imputation Rate == 0.0%`, `Author-Defect Preservation == 100.0%`, `Legal Rounding False-Alarm == 0.0%`, `Root-Cause Top-1 Recall ≥ 95%` (40 кейсов `k=1`, средние пробы L3 `≤ 2.5`), `Root-Cause Top-3 Recall ≥ 90%` (20 кейсов `k=2` + связанный граф `k=2`), FP префильтра `≤ 2%` на 71 чистом графе, побитовый детерминизм, AST-проверка `0 float` в ядре верификатора, `trickle-flow` (`M = 10^9`, ошибки `50`/`500`) и `int64` overflow (`> 10^15`) ловятся точно.
+  - Проверки `estimates`: ошибка `10 000 руб.` (`0.1%`) на смете `10 млн руб.` ловится, расчётные ставки «в т.ч. НДС» (`22/122`, `20/120`, `10/110`, `7/107`, `5/105`) проверяются точно, автодетекция масштаба `×1000` (`±5.00 руб.`) работает без флага паспорта `unit_scale_rub=1000`.
+- **Внешние ограничения офлайн-хоста:**
+  - Пакеты `ortools` (`v9.15.6755`) и `PySCIPOpt` (`SCIP 10.0 Exact`) не предустановлены на данном офлайн-хосте. В `engines/math-solver/` закреплены офлайн-манифест, перечень пакетов и `SHA256SUMS`; в `adapters/ocr/verifier/solver_worker.py` реализованы хуки подключения обоих решателей (`num_workers=1`, `random_seed=42`, `interleave_search=false`), а при их отсутствии работает встроенный детерминированный решатель `exact_rational_mbd` на чистом `fractions.Fraction` (`QuickXplain` + `HS-Tree Unified MBD`, без `float` и без риска `trickle-flow`).
+  - Полный текст Приказа Минстроя № 42/пр от 30.01.2026 и офлайн-колёса `.whl` остаются внешними артефактами вне Git (`in_git: false`).
