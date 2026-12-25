@@ -44,28 +44,28 @@ flowchart LR
 
 ## 3. Изолированное обучение ядра OCR (`tools/learning/isolate.py`, `train.py`)
 
-Обучение запускается **только явно** внутри песочницы `bwrap` (зависимости закреплены в [engines/learning/requirements.txt](../../engines/learning/requirements.txt)):
+Обучение запускается **только явно** в одном из двух изолированных контуров (зависимости закреплены в [engines/learning/requirements-cpu.txt](../../engines/learning/requirements-cpu.txt), манифесты — в [engines/learning/README.md](../../engines/learning/README.md)):
 
-- `--unshare-all`, `--cap-drop ALL`, `--hostname sandbox`, `--die-with-parent`, `--new-session`;
-- перед запуском `bwrap` функция `train(..., *, authority)` повторно вызывает `authority.open(dataset)` и сверяет `processor` и наличие `split == 'train'`;
-- read-only бинды `/usr`, `/env`, `/data`, `train.py`, `features.py`; запись разрешена только в `/out`;
-- строго **CPU-only и 1 поток**: `CUDA_VISIBLE_DEVICES=-1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `TF_NUM_INTRAOP_THREADS=1`, `TF_NUM_INTEROP_THREADS=1`, фиксированный `SEED = 20261224`, `tf.config.experimental.enable_op_determinism()`;
-- учёт ресурсов (`wall_s`, `cpu_s`, `peak_kib`, `usd8 = 0`, `hardware_cost = None`).
+- **Контур A (CPU `bwrap`, побитовый SHA-256):** `--unshare-all`, `--cap-drop ALL`, `--hostname sandbox`, `--die-with-parent`, `--new-session`, RO ФС, `OMP_NUM_THREADS=1`, `CUDA_VISIBLE_DEVICES=-1`. Обучает `MultiTaskCellCriticV2` (FP32) и `tsr_edges`; двойной прогон обязан дать идентичный SHA-256 артефакта (`verify_bit_exact_contour_a`).
+- **Контур B (GPU `--network=none`, CDI):** `engines/learning/Dockerfile.train-gpu`, `CUBLAS_WORKSPACE_CONFIG=:4096:8`, `CUDNN_DETERMINISTIC=1`, `CTC_BACKWARD_DEVICE=cpu`, свежая **LoRA/DoRA от замороженной базы `v0`** (`r ∈ {8, 16}`, `rsLoRA`; последовательная LoRA-on-LoRA запрещена). Приёмка — provenance + двойной прогон с `ΔCER_dev ≤ 0.001`.
+- **Анти-забывание и `Readiness Gate` (`tools/learning/readiness.py`):** Kish `DEFF` (`n_eff ≥ 30`), минимумы по тирам (`critic_v2`: ≥ 150 реальных из ≥ 15 семейств и ≥ 5 000 синтетики; `l1_lora`: ≥ 300 из ≥ 25; `vlm_lora`: ≥ 1 000 из ≥ 50), split `80/20` строго по `family_id`, replay `70–80%` синтетики с `m_max = 20`, `L2-SP`, `Canary Non-Forgetting` (200 строк, стоп при росте CER `> 0.2 п.п.`).
 
-Две поддерживаемые ветки в `tools/learning/train.py`:
+Две поддерживаемые ветки в `tools/learning/train.py` (устаревшие `lstmtraining` и 1-битная Keras CNN `32×112×1` удалены):
 
 | Ветка | Движок и задача | Процедура | Артефакты и самоконтроль |
 |---|---|---|---|
-| `numbers` | **Tesseract 5 LSTM** (`tesseract-numbers`) | `combine_tessdata -e` извлекает `numbers.lstm` из базового `rus.traineddata`; проверенный по SHA-256 `tesstrain/generate_line_box.py` (`BOX_SHA`) строит `.box`; `tesseract --psm 7 lstm.train` создаёт `.lstmf`; `lstmtraining --continue_from numbers.lstm --max_iterations 160 --learning_rate 0.0001 --sequential_training` | `numbers.traineddata` и квантизованный `integer.traineddata` (`--convert_to_int`); ошибка `no LSTM change`, если веса не изменились |
-| `comma` | **Keras → LiteRT** (`keras-comma`) | CNN на тензорах `(32, 112, 1)`: `Conv2D(8, 3)` → `MaxPool` → `Conv2D(12, 3)` → `MaxPool` → `Flatten` → `Dense(24)` → `Dense(1, sigmoid)`, `adam` + `binary_crossentropy`, 24 эпохи по 12 батчей | `initial.keras`, `checkpoint.keras`, `inference.keras`, `comma.tflite` (для Уровня 2 каскада) и `fingerprints.json`; ошибка `no Keras change`, если отпечаток весов не изменился |
+| `critic_v2` | **`MultiTaskCellCriticV2`** (`multitask-critic-v2`) | RGB `48×192×3` + `(y1, y2)` 1D-CNN + 16 мета-признаков + FiLM → 3 головы (калиброванная $T_A$ `p_err`, 8 дефектов, cross-check verifier). Лосс Kendall–Gal–Cipolla + Focal `γ=2` + `L2-SP` | `critic_v2.weights.bin`, `critic_v2.manifest.json`, `artifact.sha256`, `fingerprints.json`, `train_metrics.json` (побитовый SHA-256 в Контуре A) |
+| `l1_lora` | **`PP-OCRv6` LoRA** (`pp-ocrv6-lora`) | Контракт Контура B (`r ∈ {8, 16}`, `rsLoRA`, `CTCLoss` на CPU/NRTR, строго от замороженной `v0`) | `lora_adapter.bin`, `provenance.json`, `fingerprints.json` (`ΔCER_dev ≤ 0.001`) |
 
-## 4. Единый CLI, воспроизводимость и пакет проверенных исправлений (`tools/learning/{repro,amendments,evaluate,pipeline,__main__}.py`)
+Доменно-нейтральный генератор синтетики (`tools/learning/synthetic.py`) проверяет алфавит OFL/Apache-шрифтов (`osifont` исключён), ограничивает `InkBleed` в `[0.1, 0.3]` и принимает внешний `lexicon_provider` из `extensions/<name>/`. `Domain Gap Gate` (`tools/learning/domain_gap.py`) считает `KID`, `MMD²` и 5-fold `C2ST AUROC` на когорте `development` (`< 0.75` — пропуск, `> 0.95` — отказ).
 
-- **`repro.py` и `engines/tesseract/build.sh --check`:** проверяют все 47 закреплённых CPU-зависимостей `engines/learning/requirements.txt` (по PEP 503 без требования `pip`), синтаксис `build.sh`, все 10 хэшей `engines/tesseract/control.lock`, `best.lock`, SHA-256 `tesstrain/generate_line_box.py` (`BOX_SHA`) и работу `bwrap`.
-- **`amendments.py`:** `FileJournal` реализует append-only JSONL-журнал отзывов с цепочкой SHA-256 (`prev`, `event`, `digest`); `load_amendment_bundle()` загружает выгрузку проверенных исправлений (`development`/`synthetic`) с проверкой непересечения семейств между `train` и `validation`.
-- **`evaluate.py`:** прогоняет базовую и дообученную модели через `bwrap` (`litert` или `tesseract`), пропускает калиброванные чтения через `CascadeRouter` (`CPU_HYBRID_AGENT`) и вычисляет `measure_cascade_offloading`.
-- **`pipeline.py` и `__main__.py`:** единый CLI `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` без привязки к синтетическим данным; поддерживается атомарное состояние `state.json` и флаг `--verify-rollback`.
-- В `isolate.py` путь по умолчанию к Tesseract выровнен на `target/e05/tess/usr` (с `resolve_runtime_paths`), в `train.py` исправлено разбиение на батчи для небольших наборов проверенных исправлений (`max(1, min(12, len(y)))`).
+## 4. Единый CLI, воспроизводимость и `Exact Unlearning` (`tools/learning/{repro,amendments,evaluate,pipeline,unlearning,__main__}.py`)
+
+- **`repro.py`:** проверяет строгие пины `engines/learning/requirements-cpu.txt`, `engines/learning/SHA256SUMS`, `engines/paddle-ocr/SHA256SUMS`, `bwrap` и офлайн-аудит `.whl` (SHA-256, запрет `.pth` и `AGPL`/`GPL`/`SSPL`/`BSL`).
+- **`unlearning.py`:** доказательный `Exact Unlearning` при `grant.revoked` (приближённые методы `GA`/`GD`/`KL`/`NPO`/`SCRUB`/`INFLUENCE` запрещены). Исключает целую `family_id` из `Authority.revoked_families()`, отключает всех потомков в DAG `Registry` до `v0`, увеличивает `catalog_epoch`, чистит производные кэши (`TRUNCATE fs.wrk_ocr_staging`) с сохранением оригиналов D13 `keep`, SLA `≤ 5 с` (`tenant-LoRA < 1 с`). Поддерживает семейный `SISA` (`S = 4..8, R = 4`) при `N ≥ 20 000`.
+- **`offload.py`:** статгейт Холма–Бонферрони по 5 защищённым классам (`comma`, `minus`, `zero`, `unit`, `wrong_address`), `FWER ≤ 0.05`, блокировка выхода из `shadow` при `n_eff < 200`; `OffloadRolloutManager` (`shadow → canary_5 → canary_20 → promoted`) с маршрутизацией по `hash(family_id) mod 100` и автооткатом по SHA-256.
+- **`amendments.py` / `evaluate.py` / `pipeline.py` / `__main__.py`:** `FileJournal` с поддержкой `family` и цепочкой SHA-256, `catalog_epoch` в `state.json`, единый CLI `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` (`critic_v2` / `l1_lora`).
+- В `tools/learning/store.py` и `adapters/ocr/engines/{worker,tess_profile}.py` все прямые вызовы `tempfile` заменены на `ops.scratch.Scratch`.
 
 ## 5. Content-addressed реестр моделей и отзыв гранта (`tools/learning/registry.py`)
 
@@ -74,8 +74,8 @@ flowchart LR
 - Каждая модель адресуется неизменяемым `Version(engine, task, sha256_manifest)` с полями `contract`, `lineage`, `license`, `source`, `parents[]` и ссылкой на `run.dataset`.
 - **`resolve(version)`** рекурсивно проверяет всю цепочку родителей, отсутствие циклов, статус `disabled`, права на датасет и SHA-256 файлов.
 - **`choose(policy, operation, address, budget)`** проверяет допуск области (`region in budget['allow']`), режим размещения (`local` / `worker`), малый контракт (`operation`, `RGB8`, `memory_mib`, `cpu_ms`, `usd8`, `gpu = False`) **до** загрузки весов и выбирает маршрут в порядке `region → document → operation`.
-- **`impacted(grant, catalog)`** находит все модели (включая потомков по графу `parents`), в обучении которых участвовал отозванный `grant` (по `grant` или SQL `grant_id`), без повторного открытия изображений или весов.
-- **`disable(grant, catalog)`** и **`rollback(version, catalog)`** отключают затронутые версии в реестре и выбирают первого безопасного родителя, проходящего `resolve()`.
+- **`impacted(target, catalog)`** и **`impacted_by_family(family_ids, catalog)`** находят все модели (включая транзитивных потомков по графу `parents`), в обучении которых участвовал отозванный `grant`, `grant_id` или **целая `family_id`**, без повторного открытия изображений или весов.
+- **`disable(target, catalog)`** и **`rollback(version, catalog)`** отключают затронутые версии в реестре и рекурсивно обходят DAG до ближайшего чистого предка (`v0`).
 - Допуск `admission` выводится из фактических когорт манифеста: `synthetic-shadow` (только `synthetic`) или `reviewed-shadow` (с `development`).
 
 ## 6. Gradual Offloading и калибровка порогов

@@ -62,12 +62,29 @@
 
 ## Чеклист
 
-- [ ] Удалить `lstmtraining` и 1-битную Keras CNN (`32×112×1`) из `tools/learning/` и заглушку `paddle_unavailable` из `adapters/ocr/engines/worker.py`.
-- [ ] Создать `engines/paddle-ocr/` (pinned `PP-OCRv6`, `eslav_PP-OCRv5_mobile_rec`, `PARSeq-Russian ONNX`, словарь без латинских гомоглифов) и обновить `engines/learning/`.
-- [ ] Реализовать `OpenVINO FP32`/`ORT` раннер `PP-OCRv6` с CTC-логитами и условным 2-м голосом в `adapters/ocr/engines/`.
-- [ ] Реализовать `MultiTaskCellCriticV2` (`48×192×3` RGB + кандидаты + 16 фич + FiLM + 3 головы) и `MultiTaskCriticV2Engine` (`< 5 мс/кроп`).
-- [ ] Реализовать Контур A (`bwrap` CPU, побитовый SHA-256), Контур B (`--network=none` GPU, свежая LoRA от `v0`, `CTCLoss` на CPU/NRTR), `Readiness Gate`, replay `70–80%` и `Canary Non-Forgetting`.
-- [ ] Реализовать доменно-нейтральный генератор синтетики (OFL-шрифты без `osifont`, CI-тест алфавита) и Domain Gap Gate (`DINOv2-small` KID/MMD + `C2ST`).
-- [ ] Обновить `tools/learning/registry.py` под `Exact Unlearning` по `family_id` (`tenant-LoRA`, переобучение от `v0`, `SISA`) и `lib_gate.catalog_epoch++`.
-- [ ] Внедрить статгейт Холма–Бонферрони по 5 защищённым классам и `shadow → canary → promote` в `tools/learning/offload.py`.
-- [ ] Перевести `tools/learning/store.py` и `adapters/ocr/engines/tess_profile.py` на `ops.scratch.Scratch`.
+- [x] Удалить `lstmtraining` и 1-битную Keras CNN (`32×112×1`) из `tools/learning/` и заглушку `paddle_unavailable` из `adapters/ocr/engines/worker.py`.
+- [x] Создать `engines/paddle-ocr/` (pinned `PP-OCRv6`, `eslav_PP-OCRv5_mobile_rec`, `PARSeq-Russian ONNX`, словарь без латинских гомоглифов) и обновить `engines/learning/`.
+- [x] Реализовать `OpenVINO FP32`/`ORT` раннер `PP-OCRv6` с CTC-логитами и условным 2-м голосом в `adapters/ocr/engines/`.
+- [x] Реализовать `MultiTaskCellCriticV2` (`48×192×3` RGB + кандидаты + 16 фич + FiLM + 3 головы) и `MultiTaskCriticV2Engine` (`< 5 мс/кроп`).
+- [x] Реализовать Контур A (`bwrap` CPU, побитовый SHA-256), Контур B (`--network=none` GPU, свежая LoRA от `v0`, `CTCLoss` на CPU/NRTR), `Readiness Gate`, replay `70–80%` и `Canary Non-Forgetting`.
+- [x] Реализовать доменно-нейтральный генератор синтетики (OFL-шрифты без `osifont`, CI-тест алфавита) и Domain Gap Gate (`DINOv2-small` KID/MMD + `C2ST`).
+- [x] Обновить `tools/learning/registry.py` под `Exact Unlearning` по `family_id` (`tenant-LoRA`, переобучение от `v0`, `SISA`) и `lib_gate.catalog_epoch++`.
+- [x] Внедрить статгейт Холма–Бонферрони по 5 защищённым классам и `shadow → canary → promote` в `tools/learning/offload.py`.
+- [x] Перевести `tools/learning/store.py` и `adapters/ocr/engines/tess_profile.py` на `ops.scratch.Scratch`.
+
+## Фактический итог выполнения
+
+- **Коммиты в ветке `supervisor/local-ml-ocr-and-exact-unlearning`:**
+  - `5f4bb36` — `feat(engines): add pinned paddle-ocr manifests and upgrade learning dependencies`
+  - `cf98943` — `feat(ocr): implement PP-OCRv6 runner, MultiTaskCellCriticV2, and Scratch hygiene`
+  - `7fcfd54` — `feat(learning): implement 2-contour training, Readiness Gate, replay buffer, Canary, and Scratch store`
+  - `d2538f9` — `feat(learning): add domain-neutral synthetic generator, font alphabet CI gate, and Domain Gap Gate`
+  - `5502e2d` — `feat(learning): implement Exact Unlearning by family_id and Holm-Bonferroni Gradual Offloading`
+  - *(финальный коммит тестов/доков/бэклога)*
+- **Ключевые изменения:**
+  - Созданы офлайн-манифесты `engines/paddle-ocr/` (`manifest.json`, `cyrillic_dict.txt` из 105 токенов без латинских гомоглифов, 5 моделей, `SHA256SUMS`); обновлён `engines/learning/` (`requirements-cpu.txt`, `requirements.txt`, `packages.json`, `Dockerfile.train-gpu`, `SHA256SUMS`).
+  - В `adapters/ocr/engines/` добавлены `paddle_runner.py` (`PP-OCRv6` `OpenVINO FP32`/`ORT`, полные CTC-логиты, `eslav_PP-OCRv5_mobile_rec` fallback при просадке `> 0.5 п.п.` на `6 pt`, условный 2-й голос `PARSeq-RU`/`Tesseract 5.5.5 --oem 1 --psm 7 -c lstm_choice_mode=2`) и `critic_v2.py` (`MultiTaskCellCriticV2` RGB `48×192×3`, 16 мета-признаков, FiLM, 3 головы с температурой `T_A`, Focal `γ=2`, Kendall–Gal–Cipolla, запрет статического INT8); заглушка `paddle_unavailable` и `LiteRtCriticEngine` заменены, `engines/ocr/method.lock` обновлён (29 записей).
+  - В `tools/learning/` удалены `lstmtraining` и 1-битная Keras CNN; реализованы Контур A (`bwrap` CPU, побитовый SHA-256), Контур B (`--network=none` GPU CDI, свежая LoRA от `v0`, запрет LoRA-on-LoRA, `ΔCER_dev ≤ 0.001`), `readiness.py` (Kish `DEFF`, split `80/20` по `family_id`, replay `70–80%`, `m_max=20`, `L2-SP`, Canary 200 строк), `synthetic.py` (нейтральный рендерер + pure-Python `cmap` CI-тест без `osifont` + `InkBleed ∈ [0.1, 0.3]`), `domain_gap.py` (`KID`, RBF `MMD²`, 5-fold `C2ST AUROC`), `unlearning.py` (запрет приближённых методов, семейный `SISA` `S=4..8, R=4`, `tenant-LoRA < 1 с`, `catalog_epoch++`, сохранение оригиналов D13 `keep`), `offload.py` (Холм–Бонферрони по 5 классам при `n_eff ≥ 200`, `FWER ≤ 0.05`, `shadow → canary_5 → canary_20 → promoted` с автооткатом по SHA-256).
+  - Из `tools/learning/store.py`, `adapters/ocr/engines/worker.py` и `adapters/ocr/engines/tess_profile.py` полностью удалены прямые вызовы `tempfile`, всё переведено на `ops.scratch.Scratch`.
+- **Пройденные проверки:** `python3 -B -m tests.check_repo`, `python3 -B -m unittest tests.unit.test_package_boundary`, `cargo fmt --all --check`, 75/75 офлайн `unittest` (включая новые `test_paddle_and_critic_v2.py`, `test_local_ml_training_and_synthetic.py`, `test_exact_unlearning_and_offload.py`), `python3 -B ops/scratch.py status`.
+- **Честные внешние ограничения офлайн-хоста:** в этой среде отсутствуют дискретный NVIDIA GPU, установленные колёса `torch`/`openvino`/`onnxruntime`/`augraphy`/`albumentations`/`lightgbm`/`rapidocr-onnxruntime`, бинарники `tesseract`/`typst` и внешние веса `PP-OCRv6`/`eslav_v5`/`PARSeq-RU`/`DINOv2-small` (не хранятся в Git). Все контракты, манифесты, `SHA256SUMS`, аудит `.whl` и детерминированные pure-Python/Pillow FP32 эталонные реализации работают офлайн, fail-closed возвращают явные статусы `RUNTIME_UNAVAILABLE` / `WEIGHTS_UNAVAILABLE` при отсутствии внешних зависимостей и покрыты автотестами.

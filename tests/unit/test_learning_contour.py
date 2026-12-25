@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import time
 import unittest
@@ -11,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from adapters.wire import sha
 from ops.scratch import Scratch
 from tools.learning import isolate, store
-from tools.learning.registry import Registry, Version
+from tools.learning.registry import Registry
 from tools.learning.selection import Authority, partition
 
 
@@ -19,8 +18,10 @@ class _FakeJournal:
     def __init__(self) -> None:
         self.events: list[dict] = []
 
-    def revoke(self, key: str) -> None:
-        self.events.append({"kind": "grant.revoked", "key": key})
+    def revoke(self, key: str, **extra) -> None:
+        ev = {"kind": "grant.revoked", "key": key}
+        ev.update(extra)
+        self.events.append(ev)
 
     def verify(self) -> list[dict]:
         return list(self.events)
@@ -36,7 +37,7 @@ def _make_authority_fixture(root: Path, *, cohort: str = "development", grant_id
 
     crop_bytes = b"\x89PNG\r\n\x1a\ncrop-1"
     crop_sha = sha(crop_bytes)
-    basis_item = {"original": orig_sha, "crop_sha": crop_sha, "box": [0, 0, 10, 10]}
+    basis_item = {"original": orig_sha, "crop_sha": crop_sha, "box": [0, 0, 192, 48]}
 
     record = {
         "purpose": "general",
@@ -51,7 +52,7 @@ def _make_authority_fixture(root: Path, *, cohort: str = "development", grant_id
     }
     record["proof"] = sha([record["reviewer"], record["target"], record["basis"], record["label"]])
     issue = "iss_1"
-    processor = "keras-comma"
+    processor = "multitask-critic-v2"
     grant_key = sha([issue, "general", processor])
     now = 1_700_000_000.0
     permissions = {
@@ -77,14 +78,14 @@ def _make_authority_fixture(root: Path, *, cohort: str = "development", grant_id
     return auth, journal, grant_key, resolve, now
 
 
-def _contract(operation: str = "comma") -> dict:
+def _contract(operation: str = "critic_v2") -> dict:
     return {
         "operation": operation,
         "input": "RGB8",
         "schema": 1,
-        "output": "probability",
-        "memory_mib": 16,
-        "cpu_ms": 50,
+        "output": "critic_v2",
+        "memory_mib": 128,
+        "cpu_ms": 5,
         "usd8": 0,
         "gpu": False,
     }
@@ -95,26 +96,23 @@ class LearningContourTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             auth, journal, grant_key, resolve, now = _make_authority_fixture(root, cohort="development")
-            ds_dir, skipped = auth.export(root / "datasets", "general", "keras-comma", resolve)
+            ds_dir, skipped = auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             self.assertEqual(dict(skipped), {})
             manifest = auth.open(ds_dir)
             self.assertEqual(manifest["cohorts"], ["development"])
             self.assertEqual(manifest["rows"][0]["grant_id"], "g-1")
 
-            # Unlisted file fails open()
             extra = ds_dir / "stray.txt"
             extra.write_text("x", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unlisted files"):
                 auth.open(ds_dir)
             extra.unlink()
 
-            # Expiration fails closed via injected clock
             auth.clock = lambda: now + 7200.0
             with self.assertRaisesRegex(ValueError, "expired or revoked"):
                 auth.open(ds_dir)
             auth.clock = lambda: now
 
-            # Revocation fails closed
             journal.revoke(grant_key)
             with self.assertRaisesRegex(ValueError, "expired or revoked"):
                 auth.open(ds_dir)
@@ -124,7 +122,7 @@ class LearningContourTests(unittest.TestCase):
             root = Path(tmp)
             auth, _journal, _gk, resolve, _now = _make_authority_fixture(root, cohort="regression")
             with self.assertRaisesRegex(ValueError, "empty"):
-                auth.export(root / "datasets", "general", "keras-comma", resolve)
+                auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             with self.assertRaisesRegex(ValueError, "family overlap"):
                 partition({
                     "a": {"cohort": "development", "family": "f1", "split": "train"},
@@ -137,28 +135,28 @@ class LearningContourTests(unittest.TestCase):
             auth, journal, _gk, resolve, _now = _make_authority_fixture(
                 root, cohort="development", grant_id="sql-grant-42"
             )
-            ds_dir, _ = auth.export(root / "datasets", "general", "keras-comma", resolve)
+            ds_dir, _ = auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             reg = Registry(root / "models", auth, {ds_dir.name: ds_dir})
             base_ver = reg.register(
-                "keras", "comma", {"model.bin": b"base"}, _contract(), "base-lineage", "MIT", "synthetic"
+                "multitask-critic", "critic_v2", {"critic_v2.weights.bin": b"base"}, _contract(), "base-v0", "Apache-2.0", "synthetic"
             )
             tuned_ver = reg.register(
-                "keras",
-                "comma",
-                {"model.bin": b"tuned"},
+                "multitask-critic",
+                "critic_v2",
+                {"critic_v2.weights.bin": b"tuned"},
                 _contract(),
-                "tuned-lineage",
-                "MIT",
+                "tuned-v1",
+                "Apache-2.0",
                 "reviewed",
                 parents=(base_ver,),
-                run={"dataset": ds_dir.name, "processor": "keras-comma", "purpose": "general"},
+                run={"dataset": ds_dir.name, "processor": "multitask-critic-v2", "purpose": "general"},
             )
             tuned_meta, _ = reg.resolve(tuned_ver)
             self.assertEqual(tuned_meta["admission"], "reviewed-shadow")
 
             catalog = {"base": base_ver, "tuned": tuned_ver}
             self.assertEqual(reg.impacted("sql-grant-42", catalog), ["tuned"])
-            journal.revoke(sha(["iss_1", "general", "keras-comma"]))
+            journal.revoke(sha(["iss_1", "general", "multitask-critic-v2"]))
             with self.assertRaisesRegex(ValueError, "expired or revoked"):
                 reg.resolve(tuned_ver)
             self.assertEqual(reg.rollback(tuned_ver, catalog), base_ver)
@@ -171,17 +169,17 @@ class LearningContourTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             auth, _j, _gk, resolve, _now = _make_authority_fixture(root, cohort="synthetic")
-            ds_dir, _ = auth.export(root / "datasets", "general", "keras-comma", resolve)
+            ds_dir, _ = auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             reg = Registry(root / "models", auth, {ds_dir.name: ds_dir})
             ver = reg.register(
-                "keras",
-                "comma",
-                {"model.bin": b"syn"},
+                "multitask-critic",
+                "critic_v2",
+                {"critic_v2.weights.bin": b"syn"},
                 _contract(),
                 "syn-lineage",
-                "MIT",
+                "Apache-2.0",
                 "synthetic",
-                run={"dataset": ds_dir.name, "processor": "keras-comma"},
+                run={"dataset": ds_dir.name, "processor": "multitask-critic-v2"},
             )
             meta, _ = reg.resolve(ver)
             self.assertEqual(meta["admission"], "synthetic-shadow")
@@ -197,7 +195,7 @@ class LearningContourTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             auth, journal, grant_key, resolve, _now = _make_authority_fixture(root, cohort="development")
-            ds_dir, _ = auth.export(root / "datasets", "general", "keras-comma", resolve)
+            ds_dir, _ = auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
 
             fake_proc = MagicMock(returncode=0)
 
@@ -207,7 +205,7 @@ class LearningContourTests(unittest.TestCase):
                 return fake_proc
 
             with patch.object(isolate.subprocess, "run", side_effect=_fake_run) as mock_run:
-                isolate.train("comma", ds_dir, root / "out_ok", authority=auth)
+                isolate.train("critic_v2", ds_dir, root / "out_ok", authority=auth)
                 cmd = mock_run.call_args[0][0]
                 self.assertIn("--unshare-all", cmd)
                 self.assertIn("--cap-drop", cmd)
@@ -215,12 +213,12 @@ class LearningContourTests(unittest.TestCase):
                 self.assertNotIn("--share-net", cmd)
 
                 with self.assertRaisesRegex(ValueError, "scope"):
-                    isolate.train("numbers", ds_dir, root / "out_scope", authority=auth)
+                    isolate.train("l1_lora", ds_dir, root / "out_scope", authority=auth)
 
                 journal.revoke(grant_key)
                 mock_run.reset_mock()
                 with self.assertRaisesRegex(ValueError, "expired or revoked"):
-                    isolate.train("comma", ds_dir, root / "out_revoked", authority=auth)
+                    isolate.train("critic_v2", ds_dir, root / "out_revoked", authority=auth)
                 mock_run.assert_not_called()
 
     def test_synthetic_clock_does_not_depend_on_wall_time(self) -> None:
