@@ -28,6 +28,7 @@ impl CellMetadataIndex {
         self.dynamic_cm.contains(&cm_1based)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn properties(&self, cm_1based: usize) -> Option<&DynamicArrayProp> {
         self.props
             .iter()
@@ -128,6 +129,7 @@ mod tests {
         );
         let idx = parse_metadata(xml.as_bytes())?;
         assert!(idx.is_dynamic_array(1));
+        assert_eq!(idx.properties(1).unwrap().collapsed, false);
         assert!(!idx.is_dynamic_array(2));
         assert!(!idx.is_dynamic_array(3));
         Ok(())

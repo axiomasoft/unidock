@@ -18,6 +18,8 @@ mod ods;
 mod pdf;
 mod rtf;
 mod text;
+pub(crate) mod xlsb;
+mod xlsb_biff12;
 
 pub(crate) use docx::layer;
 pub use docx::word;
@@ -203,7 +205,7 @@ mod tests {
         let mut scratch = vec![0u8; 65536];
         let pkg = crate::archive::unpack(&ods_raw, &mut scratch)?;
         let out = ods(&pkg, None)?;
-        assert_eq!(out["format"], "xml");
+        assert_eq!(out["format"], "ods");
         assert_eq!(out["inventory"][0]["profile"], "ods");
         Ok(())
     }

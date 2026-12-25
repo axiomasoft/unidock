@@ -3,7 +3,7 @@
 WITH layers AS (
     SELECT CASE
                WHEN p.locator->>'format' IN
-                    ('xls','xlsx','xlsm','ods','doc','docx','rtf','txt','xml','gge','gsfx','pdf','jpg','png')
+                    ('xls','xlsb','xlsx','xlsm','ods','doc','docx','rtf','txt','xml','gge','gsfx','pdf','jpg','png')
                    THEN p.locator->>'format'
                WHEN p.locator ? 'page' THEN 'page'
                WHEN p.locator ? 'entry' THEN 'attachment'
@@ -15,7 +15,7 @@ WITH layers AS (
                      'raster','operators','annotations','visible','hidden')
                    THEN b.bounds->>'layer'
                WHEN b.bounds ? 'layer' THEN 'other'
-               WHEN p.locator->>'format' IN ('xls','xlsx','xlsm','ods') THEN 'grid'
+               WHEN p.locator->>'format' IN ('xls','xlsb','xlsx','xlsm','ods') THEN 'grid'
                ELSE 'record'
            END AS layer,
            b.codec, count(*) AS blocks, sum(b.raw_size) AS raw_bytes,

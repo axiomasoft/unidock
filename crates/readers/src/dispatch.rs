@@ -148,6 +148,19 @@ impl Office<'_> {
         if fmt == "docx" {
             bail!(Error::Unsupported)
         }
+        if fmt == "xlsb" {
+            #[cfg(feature = "office")]
+            {
+                let mut sst_guard = self.sst.as_ref().map(|s| s.borrow_mut());
+                let sst_arena = match sst_guard.as_mut() {
+                    Some(buf) => opc::sst_arena::SstArena::from_mapped(buf),
+                    None => opc::sst_arena::SstArena::in_memory(unidock_model::EXPANDED),
+                };
+                return office::xlsb::read(&pkg, sst_arena, emit);
+            }
+            #[cfg(not(feature = "office"))]
+            bail!(Error::Unsupported);
+        }
         let mut emit = emit;
         let mut sst_guard = self.sst.as_ref().map(|s| s.borrow_mut());
         let sst_arena = match sst_guard.as_mut() {

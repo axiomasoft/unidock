@@ -9,6 +9,8 @@ pub fn limits() -> Value {
 pub const ALL: &[&str] = &[
     "xlsx",
     "xlsm",
+    "xlsb",
+    "ods",
     "docx",
     "xls",
     "doc",
@@ -41,6 +43,12 @@ pub fn descriptor(binary: &str, formats: &[&str]) -> Value {
     if formats.contains(&"xml") {
         requires["xml"] = json!(["markup"]);
         requires["gsfx"] = json!(["archive", "markup"]);
+    }
+    if formats.contains(&"ods") {
+        requires["ods"] = json!(["archive", "markup"]);
+    }
+    if formats.contains(&"xlsb") {
+        requires["xlsb"] = json!(["archive", "markup"]);
     }
     json!({"protocol":"reader/1","network":false,"binary_sha":binary,"limits":limits(),
  "handlers":handlers,"formats":formats,"abi":1,"scratch":EXPANDED,

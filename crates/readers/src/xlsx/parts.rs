@@ -1,4 +1,5 @@
 //! Streaming extractors for supplementary OOXML parts without external dereferencing.
+#![cfg_attr(not(feature = "office"), allow(dead_code))]
 
 use crate::markup::{Token, walk};
 use anyhow::{Result, ensure};
