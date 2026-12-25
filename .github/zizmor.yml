@@ -1,0 +1,6 @@
+# zizmor runs in preflight with the default (regular) persona; any finding fails the job.
+rules:
+  # Local composite actions are referenced by `./.github/actions/` so they match CI contract checks
+  # and cannot be redirected to another repository.
+  self-repository:
+    disable: true

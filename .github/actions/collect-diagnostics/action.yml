@@ -1,0 +1,44 @@
+name: collect-diagnostics
+description: Collect failure diagnostics (reports, scratch status, git status, optional docker state) and upload artifact
+inputs:
+  label:
+    required: true
+    description: Unique job and matrix label
+  docker:
+    default: "false"
+    description: Collect docker containers and volumes snapshot
+runs:
+  using: composite
+  steps:
+    - name: Snapshot failure diagnostics
+      shell: bash
+      env:
+        COLLECT_DOCKER: ${{ inputs.docker }}
+      run: |
+        dir="target/reports/diagnostics"
+        mkdir -p "$dir"
+        {
+          echo "=== scratch status ==="
+          python3 -B ops/scratch.py status 2>&1 || true
+          echo "=== git status ==="
+          git status --porcelain 2>&1 || true
+          if [[ "$COLLECT_DOCKER" == "true" ]]; then
+            echo "=== docker ps -a ==="
+            docker ps -a --format '{{.Names}}\t{{.Status}}' 2>&1 || true
+            echo "=== docker volume ls ==="
+            docker volume ls -q 2>&1 | head -n 50 || true
+          fi
+        } > "$dir/summary.txt"
+        ls -la target/reports/ > "$dir/reports-index.txt" 2>&1 || true
+        if compgen -G 'target/p04-*.txt' >/dev/null; then
+          cp target/p04-*.txt "$dir/" || true
+        fi
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: diagnostics-${{ inputs.label }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: |
+          target/reports/
+          target/p04-*.txt
+        if-no-files-found: warn
+        retention-days: 7

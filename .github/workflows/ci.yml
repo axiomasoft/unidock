@@ -6,23 +6,21 @@ on:
   push:
     branches: [main]
   merge_group:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
-      full:
-        description: Run heavy verification tier (verify.sh, Docker e2e, corpus verify)
-        type: boolean
-        default: true
-  workflow_call:
-    inputs:
-      full:
-        type: boolean
-        default: true
+      scope:
+        description: Verification scope (routine skips heavy tier; full runs verify.sh and Docker e2e)
+        type: choice
+        options: [routine, full]
+        default: full
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'full' && github.sha || 'shared' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -41,6 +39,33 @@ defaults:
     shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
 
 jobs:
+  preflight:
+    name: preflight · actionlint + zizmor + ci-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure PyYAML is available
+        shell: bash
+        run: python3 -c 'import yaml' || sudo apt-get install -y --no-install-recommends python3-yaml
+      - name: actionlint
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD:/workspace:ro" -w /workspace --entrypoint actionlint \
+            rhysd/actionlint@sha256:ef8299f97635c4c30e2298f48f30763ab782a4ad2c95b744649439a039421e36 \
+            -no-color .github/workflows/*.yml
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          inputs: .github
+          config: .github/zizmor.yml
+          advanced-security: false
+          annotations: true
+      - name: CI contract invariants
+        run: python3 -B -m unittest -v tests.unit.test_ci_contract
+
   changes:
     name: changes
     runs-on: ubuntu-24.04
@@ -51,7 +76,7 @@ jobs:
       docs: ${{ steps.f.outputs.docs }}
       heavy: ${{ steps.f.outputs.heavy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -62,15 +87,16 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft == true }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           HEAVY_ON_PR: ${{ vars.UNIDOCK_HEAVY_ON_PR == 'true' }}
-          FULL_INPUT: ${{ inputs.full }}
+          SCOPE: ${{ inputs.scope }}
         run: |
           out() { echo "$1=$2" >>"$GITHUB_OUTPUT"; echo "$1=$2"; }
           if [[ $EVENT != pull_request ]]; then
             for k in rust python docs; do out "$k" true; done
-            case $EVENT in
-              workflow_dispatch|schedule|workflow_call) out heavy "${FULL_INPUT:-true}" ;;
-              *) out heavy true ;;
-            esac
+            if [[ $EVENT == workflow_dispatch && $SCOPE == routine ]]; then
+              out heavy false
+            else
+              out heavy true
+            fi
             exit 0
           fi
           files=$(git diff --name-only "$BASE"...HEAD)
@@ -91,7 +117,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -137,7 +163,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -157,7 +183,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -189,7 +215,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -220,7 +246,7 @@ jobs:
       matrix:
         python: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -252,11 +278,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - continue-on-error: ${{ vars.UNIDOCK_RUFF_ENFORCED != 'true' }}
-        run: pipx run "ruff==${RUFF_VERSION}" check --output-format=github .
+      - name: ruff check
+        env:
+          ENFORCED: ${{ vars.UNIDOCK_RUFF_ENFORCED == 'true' }}
+        run: |
+          if pipx run "ruff==${RUFF_VERSION}" check --output-format=github .; then
+            exit 0
+          fi
+          rc=$?
+          if [[ "$ENFORCED" == "true" ]]; then
+            exit "$rc"
+          fi
+          echo "::warning::ruff exited with $rc (UNIDOCK_RUFF_ENFORCED is not true)"
 
   docs:
     name: docs · VitePress
@@ -265,10 +301,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
       - run: npm install --no-audit --no-fund
@@ -276,7 +312,7 @@ jobs:
         env:
           VITEPRESS_BASE: /unidock/
         run: npm run docs:build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-site
           path: docs/.vitepress/dist
@@ -291,7 +327,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -324,13 +360,20 @@ jobs:
           assert r["ok"], r
           print("checked:", r["advisories_checked"], "vulnerable:", r["vulnerable_advisories_count"])
           PY
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
+      - uses: ./.github/actions/setup-cargo-deny
       - name: cargo-deny (bans, sources, licenses, advisories; offline)
-        continue-on-error: ${{ vars.UNIDOCK_DENY_ENFORCED != 'true' }}
-        run: cargo deny --offline --locked check bans sources licenses advisories
-      - uses: actions/upload-artifact@v4
+        env:
+          ENFORCED: ${{ vars.UNIDOCK_DENY_ENFORCED == 'true' }}
+        run: |
+          if cargo deny --offline --locked check bans sources licenses advisories; then
+            exit 0
+          fi
+          rc=$?
+          if [[ "$ENFORCED" == "true" ]]; then
+            exit "$rc"
+          fi
+          echo "::warning::cargo-deny exited with $rc (UNIDOCK_DENY_ENFORCED is not true)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: supply-chain-report
@@ -349,7 +392,7 @@ jobs:
     runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -367,7 +410,11 @@ jobs:
           FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1); export FS_READER_SHA
           tests/cluster.sh cargo test --offline --locked -p unidock-cli --features lab \
             --test d12_extensions --test search_ru_num --test zstd_blocks -- --nocapture --test-threads=1
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/collect-diagnostics
+        if: failure()
+        with:
+          label: verify-full
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: p04-summaries
@@ -386,7 +433,7 @@ jobs:
     runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -403,7 +450,12 @@ jobs:
         run: |
           mkdir -p target/reports
           python3 -Bu -m benchmarks.corpus verify | tee target/reports/corpus-verify.log
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/collect-diagnostics
+        if: failure()
+        with:
+          label: docker-e2e
+          docker: "true"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: corpus-regression
@@ -422,7 +474,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, hygiene, rust-lint, rust-test, extraction, python, ruff, docs, supply-chain, verify-full, docker-e2e]
+    needs: [preflight, changes, hygiene, rust-lint, rust-test, extraction, python, ruff, docs, supply-chain, verify-full, docker-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     defaults:

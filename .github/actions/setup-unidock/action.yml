@@ -1,11 +1,11 @@
 name: setup-unidock
-description: Pinned Rust from rust-toolchain.toml, apt packages, Cargo cache, one-time online fetch, Python deps, bwrap sandbox, and PG19 image
+description: Pinned Rust from rust-toolchain.toml, apt packages, Cargo source cache, one-time online fetch, Python deps, bwrap sandbox, and PG19 image
 inputs:
   rust:
     description: Install Rust from rust-toolchain.toml and run cargo fetch
     default: "true"
   cache-key:
-    description: shared-key for Swatinem/rust-cache (lint | test | release | full)
+    description: Optional cache key suffix (kept for caller compatibility)
     default: ""
   apt:
     description: Space-separated apt packages
@@ -42,11 +42,16 @@ runs:
         [[ $(rustc -V) == "rustc $want "* ]] || { echo "::error::$(rustc -V) != $want"; exit 1; }
         rustc -V && cargo -V
 
-    - uses: Swatinem/rust-cache@v2
+    - id: cargo-cache
       if: inputs.rust == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        shared-key: ${{ inputs.cache-key }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: ${{ runner.os }}-cargo-
 
     - name: One-time online cargo fetch (everything after runs --offline --locked)
       if: inputs.rust == 'true'
@@ -55,7 +60,16 @@ runs:
         CARGO_NET_OFFLINE: "false"
       run: python3 -B ops/scratch.py run cargo fetch --locked
 
-    - uses: actions/setup-python@v5
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: inputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
       if: inputs.python-deps == 'true'
       with:
         python-version: ${{ inputs.python-version }}
