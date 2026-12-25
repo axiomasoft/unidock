@@ -1,0 +1,36 @@
+{
+  "schema": "geometry-model-manifest/1",
+  "model_id": "uvdoc",
+  "model_name": "UVDoc",
+  "family": "UVDoc",
+  "task": "page_dewarp_grid_mesh",
+  "license": "MIT/Apache-2.0",
+  "format": "onnx",
+  "approx_size_mib": 30.3,
+  "grid_shape": [45, 31],
+  "profiles": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"],
+  "expected_latency_ms": {
+    "cpu_a4": 869.8,
+    "gpu_t4": 19.05
+  },
+  "rollback_gates": {
+    "curvature_activation_min": 0.004,
+    "det_j_positive": true,
+    "det_ratio_min": 0.35,
+    "det_ratio_max": 2.80,
+    "max_anisotropy": 2.20,
+    "straightness_ratio_max": 0.75
+  },
+  "input": {
+    "layout": "NCHW",
+    "dtype": "float32",
+    "size_hw": [712, 488],
+    "color": "RGB"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "UVDoc.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

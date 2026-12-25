@@ -1,0 +1,27 @@
+{
+  "schema": "geometry-model-manifest/1",
+  "model_id": "pp_ocrv4_mobile_seal_det",
+  "model_name": "PP-OCRv4_mobile_seal_det",
+  "family": "PaddleOCR 3.0",
+  "task": "seal_polygon_detection",
+  "license": "Apache-2.0",
+  "format": "onnx",
+  "approx_size_mib": 4.6,
+  "profiles": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"],
+  "trigger": {
+    "stamp_area_ratio_gt": 0.002,
+    "layout_class": "seal"
+  },
+  "input": {
+    "layout": "NCHW",
+    "dtype": "float32",
+    "dynamic_hw": true,
+    "color": "RGB"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "PP-OCRv4_mobile_seal_det.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema": "geometry-model-manifest/1",
+  "model_id": "pp_doclayout_l",
+  "model_name": "PP-DocLayout-L",
+  "family": "PaddleOCR 3.0",
+  "task": "document_layout_detection",
+  "license": "Apache-2.0",
+  "format": "onnx",
+  "approx_size_mib": 123.0,
+  "num_classes": 23,
+  "includes_seal_class": true,
+  "profiles": ["gpu-hybrid"],
+  "input": {
+    "layout": "NCHW",
+    "dtype": "float32",
+    "size_hw": [640, 640],
+    "color": "RGB"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "PP-DocLayout-L.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

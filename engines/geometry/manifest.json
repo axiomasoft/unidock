@@ -1,0 +1,55 @@
+{
+  "schema": "geometry-engine-manifest/1",
+  "engine_id": "doc_geom_onnx",
+  "onnxruntime_version": "1.32.0",
+  "network_mode": "none",
+  "max_retries": 0,
+  "paid_fallback_allowed": false,
+  "weights_policy": {
+    "in_git": false,
+    "integrity": "sha256_pinned_external",
+    "fallback_status": "WEIGHTS_UNAVAILABLE",
+    "fallback_gap": "geometry_weights_unavailable"
+  },
+  "determinism": {
+    "use_deterministic_compute": true,
+    "execution_mode": "ORT_SEQUENTIAL",
+    "intra_op_num_threads": 1,
+    "inter_op_num_threads": 1,
+    "no_tf32": true,
+    "graph_optimization_level": "ORT_ENABLE_EXTENDED"
+  },
+  "thresholds": {
+    "skew_dead_zone_deg": 0.15,
+    "skew_lsd_fft_agreement_deg": 0.8,
+    "skew_peak_ratio_min": 2.0,
+    "skew_peak_ratio_ci_min": 3.0,
+    "skew_min_inliers": 10,
+    "orientation_margin_min": 0.35,
+    "orientation_margin_volume_lock": 0.60,
+    "trapezoid_angle_diff_deg": 1.2,
+    "homography_cond2_max": 50.0,
+    "homography_min_corner_w": 0.1,
+    "dewarp_curvature_gate": 0.004,
+    "dewarp_det_ratio_min": 0.35,
+    "dewarp_det_ratio_max": 2.80,
+    "dewarp_anisotropy_max": 2.20,
+    "dewarp_straightness_ratio_max": 0.75,
+    "seal_chromatic_threshold": 18.0,
+    "seal_area_trigger_ratio": 0.002,
+    "roundtrip_max_error_pt": 0.00051,
+    "vector_rerender_cap_pt": 8.0,
+    "vector_rerender_dpi": 400,
+    "crop_upscale_cap_px": 22.0,
+    "crop_upscale_target_px": 30.0,
+    "crop_white_border_px": 12
+  },
+  "models": [
+    "models/pp_lcnet_x1_0_doc_ori.json",
+    "models/pp_lcnet_x1_0_textline_ori.json",
+    "models/pp_doclayout_m.json",
+    "models/pp_doclayout_l.json",
+    "models/uvdoc.json",
+    "models/pp_ocrv4_mobile_seal_det.json"
+  ]
+}
