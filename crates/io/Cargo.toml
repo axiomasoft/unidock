@@ -10,6 +10,7 @@ unidock-model.workspace = true
 unidock-core.workspace = true
 unidock-process.workspace = true
 unidock-reader-api.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 libc.workspace = true

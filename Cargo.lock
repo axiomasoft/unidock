@@ -3092,8 +3092,11 @@ name = "unidock-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hex",
+ "ring",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "unidock-model",
  "unidock-reader-api",
 ]
@@ -3124,6 +3127,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "tempfile",
  "unidock-core",

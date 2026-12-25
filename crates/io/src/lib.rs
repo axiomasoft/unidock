@@ -1,5 +1,6 @@
 pub mod anchor;
 mod child;
+pub mod extension_runner;
 mod files;
 pub mod host;
 pub mod policy_client;

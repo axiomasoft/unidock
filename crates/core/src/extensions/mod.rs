@@ -1,8 +1,29 @@
-//! Pure D12 extension descriptor, digest, and fail-closed narrowing evaluation.
+//! Pure D12 extension descriptor, digest, narrowing evaluation, and DomainModule v2
+//! isolation barriers (Ed25519 Biscuit attenuation, Proof & Coverage Gate, `K_schema` cache,
+//! and isolated worker runner profiles).
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unidock_model::{Error, digest, id};
+
+pub mod biscuit;
+pub mod gate;
+pub mod runner;
+pub mod schema_cache;
+
+pub use biscuit::{
+    AttenuationBlock, AttenuationCheck, BiscuitAuthorityClaims, BiscuitAuthorizer, BiscuitKeyPair,
+    BiscuitToken, MAX_BISCUIT_TTL_SECS, MIN_BISCUIT_TTL_SECS, PgSessionScope,
+    redact_biscuit_tokens,
+};
+pub use gate::{
+    CoverageAccounting, DiscrepancyClass, DiscrepancyRecord, DomainModuleV2Output, IgnoredInterval,
+    ProofAndCoverageGate, ProvDag, ProvEdge, ProvInvalidation, compute_dag_merkle_sha256,
+};
+pub use runner::{
+    MAX_WORKER_RSS_BYTES, MIN_LANDLOCK_ABI, MIN_WASMTIME_VERSION, WorkerIsolationProfile,
+};
+pub use schema_cache::{SchemaCache, SchemaCacheEntry, SchemaCacheKey, compute_k_schema};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtensionSpec {
