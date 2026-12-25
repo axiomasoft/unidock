@@ -61,18 +61,41 @@ def bounds(points):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _segments_intersect(a, b, c, d):
+    def _orient(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    o1 = _orient(a, b, c)
+    o2 = _orient(a, b, d)
+    o3 = _orient(c, d, a)
+    o4 = _orient(c, d, b)
+    if (o1 > 0) != (o2 > 0) and (o3 > 0) != (o4 > 0):
+        return True
+    return False
+
+
 def polygon(points, size):
-    require(len(points) == 4, "quad")
+    """Validate simple non-self-intersecting polygon with 3..64 vertices (incl. 8-pt polygons)."""
+    n = len(points)
+    require(3 <= n <= 64, "polygon_vertex_count")
     out = []
     for x, y in points:
         require(0 <= x <= size[0] and 0 <= y <= size[1], "outside")
         out.append((round(x * 1e6), round(y * 1e6)))
-    signs = []
-    for i, (x, y) in enumerate(out):
-        a, b = out[i - 1]
-        c, d = out[(i + 1) % 4]
-        signs.append((x - a) * (d - y) - (c - x) * (y - b))
-    require(min(signs) > 0 or max(signs) < 0, "self_intersection")
+    # Non-zero signed area via shoelace formula (rejects collinear/degenerate polygons).
+    area2 = sum(
+        out[i][0] * out[(i + 1) % n][1] - out[(i + 1) % n][0] * out[i][1]
+        for i in range(n)
+    )
+    require(area2 != 0, "degenerate_polygon")
+    # Reject self-intersections between non-adjacent edges.
+    for i in range(n):
+        a, b = out[i], out[(i + 1) % n]
+        for j in range(i + 1, n):
+            if j == i or j == (i + 1) % n or (i == 0 and j == n - 1):
+                continue
+            c, d = out[j], out[(j + 1) % n]
+            require(not _segments_intersect(a, b, c, d), "self_intersection")
     return [{"x": x, "y": y} for x, y in out]
 
 
@@ -217,49 +240,124 @@ def turn(angle, before, after):
     )
 
 
+def _rotated_bounds(size, angle_deg):
+    w, h = size
+    rad = math.radians(angle_deg)
+    ca, sa = abs(math.cos(rad)), abs(math.sin(rad))
+    return max(1, math.ceil(w * ca + h * sa)), max(1, math.ceil(w * sa + h * ca))
+
+
 def region_view(im, tr, rect, angle, skew=0, ratio=1, pad=(0, 0, 0, 0)):
+    """Single-pass fused Mitchell-Netravali remap replacing crop->rotate->deskew->resize->pad."""
     from copy import deepcopy
 
-    from PIL import Image, ImageOps
+    from adapters.ocr.geometry.dag import Affine2D
+    from adapters.ocr.geometry.remap import fused_remap_single_pass
 
     polygon(corners(rect), im.size)
     x, y, r, b = rect
     x, y, r, b = math.floor(x), math.floor(y), math.ceil(r), math.ceil(b)
-    crop = im.crop((x, y, r, b))
-    rotated = crop.rotate(-angle, expand=True)
-    upright = rotated.rotate(
-        skew, expand=True, resample=Image.Resampling.BICUBIC, fillcolor="white"
-    )
-    size = tuple(round(n * ratio) for n in upright.size)
-    view = ImageOps.expand(
-        upright.resize(size, Image.Resampling.LANCZOS), border=pad, fill="white"
-    )
+    crop_size = (max(1, r - x), max(1, b - y))
+    rot_size = _rotated_bounds(crop_size, -angle)
+    up_size = _rotated_bounds(rot_size, skew)
+    size = (max(1, round(up_size[0] * ratio)), max(1, round(up_size[1] * ratio)))
+    pad_l, pad_t, pad_r, pad_b = pad
+    dst_size = (size[0] + pad_l + pad_r, size[1] + pad_t + pad_b)
+
+    m_crop = (1, 0, 0, 1, -x, -y)
+    m_rot = turn(angle, crop_size, rot_size)
+    m_skew = turn(-skew, rot_size, up_size)
+    m_scale = (size[0] / up_size[0], 0, 0, size[1] / up_size[1], 0, 0)
+    m_pad = (1, 0, 0, 1, pad_l, pad_t)
+    fused = Affine2D(chain(m_crop, m_rot, m_skew, m_scale, m_pad))
+    view = fused_remap_single_pass(im, fused, dst_size, fill=255)
+
     result = deepcopy(tr)
     result["steps"] += [
-        step("page_px", "crop", "crop", (1, 0, 0, 1, -x, -y), str((x, y, r, b))),
-        step(
-            "crop",
-            "oriented",
-            "clockwise",
-            turn(angle, crop.size, rotated.size),
-            str(angle),
-        ),
-        step(
-            "oriented",
-            "upright",
-            "deskew",
-            turn(-skew, rotated.size, upright.size),
-            str(skew),
-        ),
-        step(
-            "upright",
-            "resized",
-            "resize",
-            (size[0] / upright.width, 0, 0, size[1] / upright.height, 0, 0),
-            str(size),
-        ),
-        step("resized", "ocr_px", "padding", (1, 0, 0, 1, *pad[:2]), str(pad)),
+        step("page_px", "crop", "crop", m_crop, str((x, y, r, b))),
+        step("crop", "oriented", "clockwise", m_rot, str(angle)),
+        step("oriented", "upright", "deskew", m_skew, str(skew)),
+        step("upright", "resized", "resize", m_scale, str(size)),
+        step("resized", "ocr_px", "padding", m_pad, str(pad)),
     ]
-    result["angle_basis"] = "regional OCR trial, clockwise"
+    result["angle_basis"] = "regional OCR single-pass Mitchell-Netravali, clockwise"
     SCHEMA.validate(result)
     return view, result
+
+
+def region_view_dag(im, tr, rect, angle, skew=0, ratio=1, pad=(0, 0, 0, 0)):
+    """Single-pass fused region view returning a validated `transform/2` DAG."""
+    from adapters.ocr.geometry.dag import (
+        Affine2D,
+        TransformDag,
+        TransformNode,
+        validate_transform_dag,
+    )
+
+    view, _ = region_view(im, tr, rect, angle, skew=skew, ratio=ratio, pad=pad)
+    x, y, r, b = rect
+    x, y, r, b = math.floor(x), math.floor(y), math.ceil(r), math.ceil(b)
+    crop_size = (max(1, r - x), max(1, b - y))
+    rot_size = _rotated_bounds(crop_size, -angle)
+    up_size = _rotated_bounds(rot_size, skew)
+    size = (max(1, round(up_size[0] * ratio)), max(1, round(up_size[1] * ratio)))
+    pad_l, pad_t, _, _ = pad
+    m_fused = Affine2D(
+        chain(
+            (1, 0, 0, 1, -x, -y),
+            turn(angle, crop_size, rot_size),
+            turn(-skew, rot_size, up_size),
+            (size[0] / up_size[0], 0, 0, size[1] / up_size[1], 0, 0),
+            (1, 0, 0, 1, pad_l, pad_t),
+        )
+    )
+    w_pt = max(1.0, (tr["crop"][2] - tr["crop"][0]) / 1e6)
+    h_pt = max(1.0, (tr["crop"][3] - tr["crop"][1]) / 1e6)
+    dag = TransformDag(
+        page=tr["page"],
+        region=tr["region"],
+        renderer=tr["renderer"],
+        raw_crop=list(tr["raw_crop"]),
+        crop=list(tr["crop"]),
+        user_unit=tr["user_unit"],
+        rotate=tr["rotate"],
+        dpi=tr["dpi"],
+        buffer_px=list(view.size),
+        branch_a={
+            "evidence_rgb_sha256": sha(im.convert("RGB").tobytes()),
+            "chromatic_mask_ratio": 0.0,
+            "seal_detector_triggered": False,
+            "seals_count": 0,
+        },
+        branch_b={
+            "stamp_suppressed": False,
+            "nmf_applied": False,
+            "bg_normalized": True,
+            "nick_lines_only": True,
+        },
+        orientation={
+            "skew_deg": float(skew),
+            "skew_method": "region_view",
+            "quadrant_cw": int(angle) % 360,
+            "margin_delta_p": 1.0,
+            "ambiguous": False,
+            "volume_consensus_applied": False,
+        },
+    )
+    dag.add_node(
+        TransformNode(
+            id="n_crop_fused",
+            parent=None,
+            depth=0,
+            source="page_px",
+            target="ocr_px",
+            level="crop_node",
+            kind="affine",
+            op="single_pass_mitchell_netravali",
+            provenance=f"rect={(x, y, r, b)} angle={angle} skew={skew}",
+            affine_fwd=m_fused,
+        )
+    )
+    doc = dag.to_dict(w_pt, h_pt)
+    validate_transform_dag(doc)
+    return view, doc

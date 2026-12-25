@@ -12,8 +12,10 @@ import subprocess
 import threading
 import time
 
-from PIL import Image, ImageFilter, ImageOps
-
+from adapters.ocr.geometry.color import nick_binarize_lines_only, run_branch_a, run_branch_b
+from adapters.ocr.geometry.dag import Affine2D, GAP_TRANSFORM_INVALID
+from adapters.ocr.geometry.remap import fused_remap_single_pass
+from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
 from adapters.ocr.layout import grid, ruled
 from adapters.ocr.cascade import retry
 from adapters.ocr.layout.align import align
@@ -64,23 +66,44 @@ def verify():
     return worker.sha(LOCK.read_bytes())
 
 
-def points(quad):
+def points(poly):
     from adapters.ocr.layout.tiling import to_pdf_mpt
 
-    worker.require(len(quad) == 4 and all(math.isfinite(x) for p in quad for x in p), "coordinate")
-    return [[to_pdf_mpt(x) for x in p] for p in quad]
+    worker.require(
+        3 <= len(poly) <= 64 and all(math.isfinite(x) for p in poly for x in p),
+        "coordinate",
+    )
+    return [[to_pdf_mpt(x) for x in p] for p in poly]
 
 
 def table(path, n, primary, readings, rows):
     dpi = primary["dpi"]
-    raw = ImageOps.autocontrast(worker.rasterize(path, n, dpi).convert("L"))
-    image = raw.rotate(-(primary["correction_cw"] or 0), expand=True)
-    angle = grid.skew(image)
-    clean = image.filter(ImageFilter.MedianFilter(3))
-    fixed = clean.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255)
-    back = chain(inverse(turn(-angle, image.size, fixed.size)), primary["inverse"])
+    raw_rgb = worker.rasterize(path, n, dpi)
+    branch_a = run_branch_a(raw_rgb)
+    branch_b = run_branch_b(raw_rgb, branch_a)
+    q_cw = primary["correction_cw"] or 0
+    w, h = raw_rgb.size
+    q_size = (h, w) if q_cw in (90, 270) else (w, h)
+    # Single-pass orientation + full-range (-45°, +45°] deskew via RGB Branch B.
+    rot_m = turn(q_cw, raw_rgb.size, q_size)
+    upright = (
+        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(rot_m), q_size, fill=255)
+        if q_cw
+        else branch_b.ocr_gray
+    )
+    angle = grid.skew(upright)
+    deskew_m = turn(-angle, upright.size, upright.size) if angle else (1, 0, 0, 1, 0, 0)
+    fused_m = chain(rot_m, deskew_m)
+    fixed = (
+        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), upright.size, fill=255)
+        if (q_cw or angle)
+        else branch_b.ocr_gray
+    )
+    # NICK binarization is strictly for ruled-line structure detection, never for OCR crops.
+    lines_bin = nick_binarize_lines_only(fixed, window=15, k=-0.15)
+    back = chain(inverse(deskew_m), primary["inverse"])
     forward = inverse(back)
-    xs, ys, cells, _ = ruled.detect(fixed)
+    xs, ys, cells, _ = ruled.detect(lines_bin)
     worker.require(len(cells) <= MAX_TABLE_CELLS, "table limit")
     if not cells:
         return []
@@ -209,7 +232,23 @@ def observe(path, request):
         if page["inverse"] is None:
             break
         if page["correction_cw"] is None:
-            gaps.append(mode+"_orientation_unknown")
+            gaps.append(GAP_ORIENTATION_AMBIGUOUS)
+        if isinstance(page.get("transform_dag"), dict):
+            rt = page["transform_dag"].get("roundtrip") or {}
+            if rt.get("valid") is False and GAP_TRANSFORM_INVALID not in gaps:
+                gaps.append(GAP_TRANSFORM_INVALID)
+        for seal in page.get("seal_candidates") or ():
+            sx0, sy0, sx1, sy1 = seal.bbox
+            if page.get("inverse") is not None:
+                seal_pts = [pt(page["inverse"], p) for p in corners((sx0, sy0, sx1, sy1))]
+                rows.append(
+                    dict(
+                        kind="seal",
+                        pdf_mpt=points(seal_pts),
+                        chromatic_ratio=round(float(seal.chromatic_ratio), 6),
+                        confidence=round(float(seal.confidence), 4),
+                    )
+                )
         region["profiles"][mode] = dict(dpi=page["dpi"], correction=page["correction_cw"],
                                          inverse=decimals(page["inverse"]), psm=3 if mode=="prepared" else 6)
         first = len(rows)

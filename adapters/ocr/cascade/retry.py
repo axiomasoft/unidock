@@ -2,8 +2,9 @@
 import re
 import subprocess
 
-from PIL import Image, ImageOps
+from PIL import Image
 
+from adapters.ocr.geometry.remap import upscale_crop_if_small
 from adapters.ocr.layout.geometry import bounds
 from adapters.ocr.layout.page import pt, worker
 from adapters.ocr.layout.ruled import ordered
@@ -38,16 +39,17 @@ def disputed(image, cells, budget):
 def local(image, cell, to_pdf, image_from_pdf, mode, words, *, dpi=300, offset=0):
     l, t, r, b = cell["box"]
     crop = image.crop((l+6, t+6, r-6, b-6))
-    ratio, pad = (1, 12) if mode == "cell_block" else (2, 20)
-    if ratio > 1:
-        crop = crop.resize((crop.width*ratio, crop.height*ratio), Image.Resampling.LANCZOS)
-        crop = ImageOps.autocontrast(crop)
-    view = ImageOps.expand(crop, border=pad, fill=255)
+    min_ratio, pad = (1.0, 12) if mode == "cell_block" else (2.0, 12)
+    cap_px = min(20.0, max(1.0, (b - t) * 0.55)) if mode == "cell_line" else None
+    view, fwd = upscale_crop_if_small(crop, median_cap_px=cap_px, min_ratio=min_ratio, pad=pad)
+    eff_sx = fwd.m[0]
+    eff_sy = fwd.m[3]
     psm = 7 if mode == "cell_line" and b-t < 75 else 6
-    matrix = (1/ratio, 0, 0, 1/ratio, l+6-pad/ratio, t+6-pad/ratio)
-    evidence = dict(psm=psm, dpi=dpi*ratio, crop_to_deskew=matrix, view_sha=sha(view.tobytes()))
+    matrix = (1 / eff_sx, 0, 0, 1 / eff_sy, l + 6 - pad / eff_sx, t + 6 - pad / eff_sy)
+    eff_dpi = round(dpi * eff_sx)
+    evidence = dict(psm=psm, dpi=eff_dpi, crop_to_deskew=matrix, view_sha=sha(view.tobytes()))
     try:
-        results = worker.tesseract(view, dpi*ratio, psm=psm)
+        results = worker.tesseract(view, eff_dpi, psm=psm)
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         return dict(evidence, status=type(exc).__name__)
     hits = []

@@ -1,12 +1,14 @@
-"""Bounded regional orientation vote, Smart DPI/tiling, trust gates, and inverse transforms."""
+"""Two-branch RGB geometry, SO(2) deskew + 4-signal quadrant arbitration, Smart DPI/tiling, and single-pass OCR."""
 import math
 from pathlib import Path
 import subprocess
 
-from PIL import ImageOps
-
 from adapters.ocr.engines import worker
-from adapters.ocr.layout.geometry import chain, device, inverse, pt
+from adapters.ocr.geometry.color import run_branch_a, run_branch_b
+from adapters.ocr.geometry.dag import Affine2D, TransformDag, TransformNode
+from adapters.ocr.geometry.remap import fused_remap_single_pass
+from adapters.ocr.geometry.skew import arbitrate_quadrant, estimate_skew, glyph_nn_anisotropy_probs
+from adapters.ocr.layout.geometry import chain, device, inverse, pt, turn
 from adapters.ocr.layout.tiling import deduplicate_tile_words, plan_smart_dpi_and_tiling
 from adapters.ocr.layout.trust import text_layer_trustworthy
 
@@ -27,7 +29,8 @@ class RenderFailedError(RuntimeError):
 
 def is_blank_image(image, *, threshold=245, min_dark_pixels=16):
     """True when the rendered image contains virtually no dark ink pixels."""
-    hist = image.convert("L").histogram()
+    luma = image if image.mode == "L" else image.convert("L")
+    hist = luma.histogram()
     return sum(hist[:threshold]) < min_dark_pixels
 
 
@@ -97,15 +100,37 @@ def decide(scores):
 def _ocr_tiled(path, page, plan, *, paragraphs=False):
     collected = []
     for tx, ty, tw, th in plan.tiles:
-        tile_img = ImageOps.autocontrast(
-            _render_page(path, page, plan.dpi, tile=(tx, ty, tw, th)).convert("L")
-        )
-        tile_words = worker.tesseract(tile_img, plan.dpi, psm=3, paragraphs=paragraphs)
+        tile_rgb = _render_page(path, page, plan.dpi, tile=(tx, ty, tw, th))
+        branch_a = run_branch_a(tile_rgb)
+        branch_b = run_branch_b(tile_rgb, branch_a)
+        tile_words = worker.tesseract(branch_b.ocr_gray, plan.dpi, psm=3, paragraphs=paragraphs)
         for word in tile_words:
             shifted = dict(word)
             shifted["quad"] = [[u + tx, v + ty] for u, v in word["quad"]]
             collected.append(shifted)
     return deduplicate_tile_words(collected, iou_threshold=0.45)
+
+
+def _orient_rgb_two_branch(rgb_image, *, pdf_rotate_hint_cw=0, four_view_probs=None, volume_consensus_cw=None):
+    """Preserve RGB color for Branch A seal detection, deskew first, then arbitrate quadrant."""
+    branch_a = run_branch_a(rgb_image)
+    branch_b = run_branch_b(rgb_image, branch_a)
+    skew_est = estimate_skew(branch_b.ocr_gray)
+    deskew_m = turn(-skew_est.angle_deg, rgb_image.size, rgb_image.size) if skew_est.angle_deg else (1, 0, 0, 1, 0, 0)
+    deskewed = (
+        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(deskew_m), rgb_image.size, fill=255)
+        if skew_est.angle_deg
+        else branch_b.ocr_gray
+    )
+    aniso = glyph_nn_anisotropy_probs(deskewed)
+    model_probs = four_view_probs if four_view_probs is not None else (0.85, 0.05, 0.05, 0.05)
+    quad = arbitrate_quadrant(
+        model_probs,
+        aniso,
+        pdf_rotate_hint_cw=pdf_rotate_hint_cw,
+        volume_consensus_cw=volume_consensus_cw,
+    )
+    return branch_a, branch_b, skew_est, deskewed, deskew_m, quad
 
 
 def read(path, page, mode, preview=None):
@@ -121,8 +146,8 @@ def read(path, page, mode, preview=None):
     prepared = mode != "ocr"
     g = meta["geometry"]
     crop = g["crop"]
-    width_pt = abs(crop[2] - crop[0])
-    height_pt = abs(crop[3] - crop[1])
+    width_pt = max(1.0, abs(crop[2] - crop[0]))
+    height_pt = max(1.0, abs(crop[3] - crop[1]))
     plan = plan_smart_dpi_and_tiling(width_pt, height_pt, user_unit=float(g.get("unit", 1.0)))
     dpi = plan.dpi if prepared else preview_dpi
 
@@ -185,37 +210,34 @@ def read(path, page, mode, preview=None):
             tiling=plan.to_dict(),
         )
 
-    scores = {}
-    if prepared:
-        sample_dpi = min(200, dpi)
-        small = _render_page(path, page, sample_dpi).convert("L")
-        w, h = small.size
-        sample = small.crop((w // 4, h // 5, 3 * w // 4, 4 * h // 5))
-    else:
-        sample_dpi = preview_dpi
-        sample = thumb
-    for angle in ANGLES:
-        words = worker.tesseract(
-            sample.rotate(-angle, expand=True),
-            sample_dpi,
-            psm=3 if prepared else 6,
-            paragraphs=preview is not None,
-        )
-        scores[angle] = score(words, prepared)
-        if not angle:
-            base = words
-    turn = decide(scores)
-    image = ImageOps.autocontrast(_render_page(path, page, dpi).convert("L")) if prepared else thumb
-    rotated = image.rotate(-(turn or 0), expand=True)
-    if is_blank_image(rotated):
+    source_rgb = _render_page(path, page, dpi) if prepared else thumb
+    branch_a, branch_b, skew_est, deskewed, deskew_m, quad = _orient_rgb_two_branch(
+        source_rgb,
+        pdf_rotate_hint_cw=int(g.get("rotate", 0)) % 360,
+        four_view_probs=meta.get("doc_ori_probs"),
+        volume_consensus_cw=meta.get("volume_consensus_cw"),
+    )
+    turn_cw = quad.quadrant_cw
+    q_eff = turn_cw or 0
+    quad_m = clockwise(deskewed.size, q_eff)
+    w, h = deskewed.size
+    out_size = (h, w) if q_eff in (90, 270) else (w, h)
+    # Single-pass fused Mitchell-Netravali remap (deskew + quadrant together).
+    fused_m = chain(deskew_m, quad_m)
+    rectified = (
+        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
+        if (skew_est.angle_deg or q_eff)
+        else branch_b.ocr_gray
+    )
+    if is_blank_image(rectified):
         return dict(
             page=page,
             status=STATUS_EMPTY_RENDER,
             geometry=g,
             images=meta["raster"],
             native=meta["native"],
-            scores=scores,
-            correction_cw=turn,
+            scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, quad.probabilities)},
+            correction_cw=turn_cw,
             dpi=dpi,
             inverse=None,
             words=[],
@@ -223,17 +245,69 @@ def read(path, page, mode, preview=None):
             suspicious_text_layer=trust.suspicious_text_layer,
             tiling=plan.to_dict(),
         )
+
+    # Single OCR pass (no 4-pass Tesseract OSD loop).
     if mode == "paddle":
-        words, _ = worker.paddle(rotated)
-    elif prepared or turn:
-        words = worker.tesseract(rotated, dpi, psm=3 if prepared else 6, paragraphs=preview is not None)
+        words, _ = worker.paddle(rectified)
     else:
-        words = base
+        words = worker.tesseract(rectified, dpi, psm=3 if prepared else 6, paragraphs=preview is not None)
+
     _, matrix = device(g, dpi)
-    back = inverse(chain(matrix, clockwise(image.size, turn or 0)))
+    back = inverse(chain(matrix, fused_m))
     for word in words:
         word["pdf_pt"] = [pt(back, p) for p in word["quad"]]
         worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
+
+    dag = TransformDag(
+        page=page,
+        region="page",
+        renderer=worker.BINARY,
+        raw_crop=[round(v * 1e6) for v in crop],
+        crop=[round(v * 1e6) for v in crop],
+        user_unit=round(float(g.get("unit", 1.0)) * 1e6),
+        rotate=int(g.get("rotate", 0)) % 360,
+        dpi=dpi,
+        buffer_px=list(out_size),
+        branch_a=branch_a.to_summary_dict(),
+        branch_b=branch_b.to_summary_dict(),
+        orientation={
+            "skew_deg": skew_est.angle_deg,
+            "skew_method": skew_est.method,
+            "quadrant_cw": turn_cw,
+            "margin_delta_p": quad.margin_delta_p,
+            "ambiguous": quad.ambiguous,
+            "volume_consensus_applied": quad.volume_consensus_applied,
+        },
+    )
+    dag.add_node(
+        TransformNode(
+            id="n_render",
+            parent=None,
+            depth=0,
+            source="pdf_pt",
+            target="page_px",
+            level="page_root",
+            kind="affine",
+            op="render",
+            provenance="CropBox intersect MediaBox, nominal DPI",
+            affine_fwd=Affine2D(matrix),
+        )
+    )
+    dag.add_node(
+        TransformNode(
+            id="n_deskew_quad",
+            parent="n_render",
+            depth=1,
+            source="page_px",
+            target="upright_px",
+            level="page_root",
+            kind="affine",
+            op="so2_deskew_and_quadrant",
+            provenance=f"{skew_est.method} skew={skew_est.angle_deg} cw={q_eff}",
+            affine_fwd=Affine2D(fused_m),
+        )
+    )
+    dag_doc = dag.to_dict(width_pt, height_pt)
     status = STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY
     return dict(
         page=page,
@@ -241,8 +315,14 @@ def read(path, page, mode, preview=None):
         geometry=g,
         images=meta["raster"],
         native=meta["native"],
-        scores=scores,
-        correction_cw=turn,
+        scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, quad.probabilities)},
+        correction_cw=turn_cw,
+        skew_deg=skew_est.angle_deg,
+        orientation=dag_doc["orientation"],
+        branch_a=branch_a.to_summary_dict(),
+        branch_b=branch_b.to_summary_dict(),
+        seal_candidates=branch_a.seal_candidates,
+        transform_dag=dag_doc,
         dpi=dpi,
         inverse=back,
         words=words,

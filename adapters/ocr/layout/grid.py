@@ -3,19 +3,15 @@ from PIL import Image
 
 
 def projection(image):
-    return [255-x for x in image.resize((1, image.height), Image.Resampling.BOX).tobytes()]
+    gray = image if image.mode == "L" else image.convert("L")
+    return [255 - x for x in gray.resize((1, gray.height), Image.Resampling.BOX).tobytes()]
 
 
 def skew(image):
-    small = image.copy()
-    small.thumbnail((1400, 1400))
-    def energy(angle):
-        rows = projection(small.rotate(angle, fillcolor=255))
-        return sum(x*x for x in rows)
-    # Require a meaningful gain over the unchanged page. Never extrapolate.
-    baseline = energy(0)
-    value, angle = max((energy(k/10), k/10) for k in range(-25, 26))
-    return angle if value > 1.08 * baseline and abs(angle) < 2.5 else 0
+    """Full-range `(-45°, +45°]` deskew replacing the legacy `±2.5°` ceiling."""
+    from adapters.ocr.geometry.skew import estimate_skew
+
+    return estimate_skew(image).angle_deg
 
 
 def rules(profile, minimum=60):
