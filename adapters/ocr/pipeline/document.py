@@ -2,6 +2,7 @@
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+import math
 import re
 from typing import Any
 
@@ -183,3 +184,125 @@ def attach_modifiers_to_pages(
     """Pass 2: attach collected global modifiers/footnotes to each page copy without mutating inputs."""
     payload = modifiers.to_dict()
     return [{**page, "global_modifiers": payload} for page in pages]
+
+
+@dataclass(frozen=True)
+class DriftFeatures:
+    """Continuous schema-drift features exported for calibrated uncertainty / LTT monitoring."""
+
+    hamming_mean: float
+    hamming_max: float
+    col_count_delta_ratio: float
+    type_entropy_delta: float
+    drift_rate: float
+
+    def to_dict(self) -> dict[str, float]:
+        return {
+            "hamming_mean": round(self.hamming_mean, 6),
+            "hamming_max": round(self.hamming_max, 6),
+            "col_count_delta_ratio": round(self.col_count_delta_ratio, 6),
+            "type_entropy_delta": round(self.type_entropy_delta, 6),
+            "drift_rate": round(self.drift_rate, 6),
+        }
+
+
+@dataclass(frozen=True)
+class SchemaEpochReport:
+    schema_epoch: int
+    mutation_rows: tuple[int, ...]
+    alerts: tuple[DriftAlert, ...]
+    features: DriftFeatures
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_epoch": self.schema_epoch,
+            "mutation_rows": list(self.mutation_rows),
+            "alerts": [a.to_dict() for a in self.alerts],
+            "features": self.features.to_dict(),
+        }
+
+
+def _type_entropy(sigs: Sequence[Sequence[str]]) -> float:
+    counts: Counter[str] = Counter(tok for s in sigs for tok in s if tok != "empty")
+    total = sum(counts.values())
+    if total == 0:
+        return 0.0
+    ent = 0.0
+    for c in counts.values():
+        p = c / total
+        ent -= p * math.log2(p)
+    return ent
+
+
+def track_schema_epoch_drift(
+    rows: Sequence[Sequence[str | None]],
+    *,
+    header_rows: Sequence[Sequence[str]] = (),
+    baseline_rows: int = 3,
+    threshold: float = 0.45,
+    unit: re.Pattern[str] | None = None,
+) -> SchemaEpochReport:
+    """Track `schema_epoch` mutations and export continuous drift features across rows."""
+    if len(rows) <= baseline_rows or baseline_rows <= 0:
+        return SchemaEpochReport(
+            schema_epoch=0,
+            mutation_rows=(),
+            alerts=(),
+            features=DriftFeatures(0.0, 0.0, 0.0, 0.0, 0.0),
+        )
+    sigs = [row_signature(r, unit=unit) for r in rows]
+    width = max(len(s) for s in sigs[:baseline_rows])
+    baseline = tuple(
+        Counter(s[col] if col < len(s) else "<missing>" for s in sigs[:baseline_rows]).most_common(1)[0][0]
+        for col in range(width)
+    )
+    base_entropy = _type_entropy(sigs[:baseline_rows])
+    header_set = {tuple(str(c).strip().casefold() for c in hr) for hr in header_rows if hr}
+
+    epoch = 0
+    mutation_rows: list[int] = []
+    alerts: list[DriftAlert] = []
+    distances: list[float] = []
+    col_deltas: list[float] = []
+    active_baseline = baseline
+    active_width = max(1, len(baseline))
+
+    for idx in range(baseline_rows, len(sigs)):
+        sig = sigs[idx]
+        if all(t == "empty" for t in sig):
+            continue
+        dist = hamming_distance(active_baseline, sig)
+        distances.append(dist)
+        col_deltas.append(abs(len(sig) - active_width) / active_width)
+        is_header_change = False
+        if header_set:
+            norm_row = tuple(str(c or "").strip().casefold() for c in rows[idx])
+            if norm_row in header_set:
+                is_header_change = True
+        if dist >= threshold:
+            reason = "column_count_shift" if len(sig) != len(active_baseline) else "column_type_drift"
+            alerts.append(DriftAlert(idx, dist, active_baseline, sig, reason))
+            if len(sig) != len(active_baseline) or is_header_change or dist >= min(0.85, threshold + 0.25):
+                epoch += 1
+                mutation_rows.append(idx)
+                active_baseline = sig
+                active_width = max(1, len(sig))
+
+    obs_entropy = _type_entropy(sigs[baseline_rows:])
+    h_mean = sum(distances) / len(distances) if distances else 0.0
+    h_max = max(distances) if distances else 0.0
+    c_ratio = sum(col_deltas) / len(col_deltas) if col_deltas else 0.0
+    d_rate = len(alerts) / len(distances) if distances else 0.0
+    features = DriftFeatures(
+        hamming_mean=h_mean,
+        hamming_max=h_max,
+        col_count_delta_ratio=c_ratio,
+        type_entropy_delta=obs_entropy - base_entropy,
+        drift_rate=d_rate,
+    )
+    return SchemaEpochReport(
+        schema_epoch=epoch,
+        mutation_rows=tuple(mutation_rows),
+        alerts=tuple(alerts),
+        features=features,
+    )
