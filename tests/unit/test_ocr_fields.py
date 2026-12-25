@@ -72,7 +72,16 @@ class Tables(unittest.TestCase):
 
 
     def test_synthetic_stream_table_and_arithmetic(self):
-        from benchmarks.ocr.estimates import ssr8_arithmetic_check
+        from extensions.estimates.engine.ocr_projection import (
+            EstimateOcrPolicy,
+            com_arithmetic_check,
+            extract,
+            percent_check,
+            ssr8_arithmetic_check,
+            tables_to_domain_document,
+        )
+        from extensions.estimates import EstimateExtension
+        from benchmarks.ocr.ocr_fields import correct
 
         def w(row_num, text, x0, x1, y_top, crop_h=800):
             y0, y1 = crop_h - y_top - 8, crop_h - y_top
@@ -114,3 +123,37 @@ class Tables(unittest.TestCase):
             ssr8_arithmetic_check({1: table}, ("prepared",)),
             {"checked": 1, "consistent": 1, "mismatch": 0, "status": "consistent"},
         )
+        extracted = extract({1: table}, ("prepared",))
+        self.assertEqual(extracted["ssr8_pos1"][1].text, "1")
+        self.assertEqual(extracted["ssr8_total1"][1].text, "120,75")
+        policy = EstimateOcrPolicy()
+        self.assertEqual(
+            policy.check_arithmetic("EST-PDF-SSR-001", {1: table}, ("prepared",), extracted)["status"],
+            "consistent",
+        )
+        doc = tables_to_domain_document("ssr-test", {1: table}, ("prepared",))
+        self.assertEqual(len(doc.blocks), 2)
+        self.assertEqual(doc.blocks[0].address["ref"], "ocr1-row12")
+        self.assertIsInstance(EstimateExtension().analyze(doc).stats["pages_seen"], int)
+
+        # Verify neutral regex normalization in correct() works for Russian & English headings.
+        self.assertTrue(correct("section1", "Раздел 1: Работы", "Раздел 1. Работы"))
+        self.assertTrue(correct("section1", "Section 2: Works", "Section 2. Works"))
+        self.assertTrue(correct("tax", "НДС (20%)", "НДС 20%"))
+        self.assertTrue(correct("tax", "VAT (10%)", "VAT 10%"))
+
+        # Verify percent_check & com_arithmetic_check without regexes.
+        fake_addr = {"ref": "r1"}
+        sel_pct = {
+            "amount1": (1, Reading(fake_addr, "prepared", "1 000,00", (), False)),
+            "name2": (1, Reading(fake_addr, "prepared", "НДС 22%", (), False)),
+            "amount2": (1, Reading(fake_addr, "prepared", "220,00", (), False)),
+        }
+        self.assertEqual(percent_check(sel_pct), "consistent")
+        sel_com = {
+            "com_qty1": (1, Reading(fake_addr, "prepared", "2", (), False)),
+            "com_price1": (1, Reading(fake_addr, "prepared", "150,50", (), False)),
+            "com_total1": (1, Reading(fake_addr, "prepared", "301,00", (), False)),
+            "com_grand_total": (1, Reading(fake_addr, "prepared", "301,00", (), False)),
+        }
+        self.assertEqual(com_arithmetic_check(sel_com)["status"], "consistent")

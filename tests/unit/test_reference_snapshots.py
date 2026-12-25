@@ -1,4 +1,4 @@
-"""Tests for Stage 20.10: reference-snapshot/1, silver->gold, and two-level comparator."""
+"""Tests for reference-snapshot/1, silver->gold, and two-level comparator."""
 from __future__ import annotations
 
 import copy
@@ -138,6 +138,75 @@ class ReferenceSnapshotsTests(unittest.TestCase):
         report4 = cmp.compare(expected, bad_span)
         self.assertFalse(report4.passed)
         self.assertEqual(len(report4.topology_diffs), 1)
+
+        # Non-critical table cell wording difference goes to gray_zone / Level-2 arbiter.
+        cell_gray = copy.deepcopy(actual)
+        cell_gray["pages"][0]["blocks"][0]["table"]["cells"][0]["text"] = "Щит 600х400"
+        calls.clear()
+        report5 = cmp.compare(expected, cell_gray)
+        self.assertTrue(report5.passed)
+        self.assertEqual(report5.arbiter_calls, 1)
+        self.assertEqual(len(report5.layout_equivalent), 1)
+        self.assertEqual(report5.layout_equivalent[0]["coord"], [0, 0])
+
+        # Duplicate table cell coordinates fail deterministically.
+        dup_cell = copy.deepcopy(actual)
+        dup_cell["pages"][0]["blocks"][0]["table"]["cells"].append(
+            {"row": 0, "col": 0, "rowspan": 1, "colspan": 1, "text": "dup", "critical": False}
+        )
+        report6 = cmp.compare(expected, dup_cell)
+        self.assertFalse(report6.passed)
+        self.assertTrue(any(d["reason"] == "duplicate_cell_coord" for d in report6.topology_diffs))
+
+    def test_snapshot_archive_guards_and_strict_silver_to_gold_audit(self) -> None:
+        from tools.eval.silver_to_gold import _parse_decimal, audit_geometry, audit_table_decimals
+
+        with Scratch() as tmp:
+            archive = Path(tmp) / "refs"
+            save_snapshot(archive, _sample_snapshot("s1", "fam_a", "train"))
+            with self.assertRaisesRegex(ValueError, "unsafe_snapshot_id"):
+                save_snapshot(archive, _sample_snapshot("../escape", "fam_a", "train"))
+            # Rogue unlisted JSON must fail load_archive.
+            (archive / "rogue.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "snapshot manifest mismatch"):
+                load_archive(archive)
+
+        # _parse_decimal uses fullmatch so malformed numeric strings fail closed.
+        self.assertIsNone(_parse_decimal("12.34.56"))
+        self.assertIsNone(_parse_decimal("10abc20"))
+        # Exact Decimal sum catches sub-cent drift without rounding to 0.01.
+        pages_sum_bad = [
+            {
+                "page": 1,
+                "blocks": [
+                    {
+                        "block_id": "t1",
+                        "numeric_checks": [
+                            {"kind": "sum", "terms": ["0.004", "0.004"], "total": "0.009"}
+                        ],
+                    }
+                ],
+            }
+        ]
+        self.assertEqual(len(audit_table_decimals(pages_sum_bad)), 1)
+        # audit_geometry catches both a missed small box (despite high set_IoU) and missing page.
+        geom_pages = [
+            {
+                "page": 1,
+                "blocks": [{"block_id": "b1", "bbox": [0, 0, 100, 100]}],
+            }
+        ]
+        geom_issues = audit_geometry(
+            geom_pages,
+            {
+                1: [(0, 0, 100, 100), (150, 150, 160, 160)],
+                2: [(10, 10, 50, 50)],
+            },
+            min_set_iou=0.5,
+        )
+        issue_types = {i["type"] for i in geom_issues}
+        self.assertIn("missed_reference_region", issue_types)
+        self.assertIn("missing_page", issue_types)
 
 
 if __name__ == "__main__":

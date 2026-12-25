@@ -1,4 +1,4 @@
-"""G13 rehearsal on separated containers (21.4).
+"""Host cutover rehearsal on separated containers (G13).
 
 Exercises an independent host client (deploy/host.yaml / HostClient) against a separate
 unidock project (deploy/compose.yaml):
@@ -178,7 +178,7 @@ def run_g13(directory: Path) -> dict:
             "post_revoke_epoch": rec["epoch"],
             "local_unaffected": True,
         }
-        print("PASS verify_g13", json.dumps(report))
+        print("PASS verify_host_cutover", json.dumps(report))
         return report
     finally:
         compose(project, "down", "-v")

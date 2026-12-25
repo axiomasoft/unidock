@@ -59,7 +59,15 @@ flowchart LR
 | `numbers` | **Tesseract 5 LSTM** (`tesseract-numbers`) | `combine_tessdata -e` извлекает `numbers.lstm` из базового `rus.traineddata`; проверенный по SHA-256 `tesstrain/generate_line_box.py` (`BOX_SHA`) строит `.box`; `tesseract --psm 7 lstm.train` создаёт `.lstmf`; `lstmtraining --continue_from numbers.lstm --max_iterations 160 --learning_rate 0.0001 --sequential_training` | `numbers.traineddata` и квантизованный `integer.traineddata` (`--convert_to_int`); ошибка `no LSTM change`, если веса не изменились |
 | `comma` | **Keras → LiteRT** (`keras-comma`) | CNN на тензорах `(32, 112, 1)`: `Conv2D(8, 3)` → `MaxPool` → `Conv2D(12, 3)` → `MaxPool` → `Flatten` → `Dense(24)` → `Dense(1, sigmoid)`, `adam` + `binary_crossentropy`, 24 эпохи по 12 батчей | `initial.keras`, `checkpoint.keras`, `inference.keras`, `comma.tflite` (для Уровня 2 каскада) и `fingerprints.json`; ошибка `no Keras change`, если отпечаток весов не изменился |
 
-## 4. Content-addressed реестр моделей и отзыв гранта (`tools/learning/registry.py`)
+## 4. Единый CLI, воспроизводимость и пакет проверенных исправлений (`tools/learning/{repro,amendments,evaluate,pipeline,__main__}.py`)
+
+- **`repro.py` и `engines/tesseract/build.sh --check`:** проверяют все 47 закреплённых CPU-зависимостей `engines/learning/requirements.txt` (по PEP 503 без требования `pip`), синтаксис `build.sh`, все 10 хэшей `engines/tesseract/control.lock`, `best.lock`, SHA-256 `tesstrain/generate_line_box.py` (`BOX_SHA`) и работу `bwrap`.
+- **`amendments.py`:** `FileJournal` реализует append-only JSONL-журнал отзывов с цепочкой SHA-256 (`prev`, `event`, `digest`); `load_amendment_bundle()` загружает выгрузку проверенных исправлений (`development`/`synthetic`) с проверкой непересечения семейств между `train` и `validation`.
+- **`evaluate.py`:** прогоняет базовую и дообученную модели через `bwrap` (`litert` или `tesseract`), пропускает калиброванные чтения через `CascadeRouter` (`CPU_HYBRID_AGENT`) и вычисляет `measure_cascade_offloading`.
+- **`pipeline.py` и `__main__.py`:** единый CLI `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` без привязки к синтетическим данным; поддерживается атомарное состояние `state.json` и флаг `--verify-rollback`.
+- В `isolate.py` путь по умолчанию к Tesseract выровнен на `target/e05/tess/usr` (с `resolve_runtime_paths`), в `train.py` исправлено разбиение на батчи для небольших наборов проверенных исправлений (`max(1, min(12, len(y)))`).
+
+## 5. Content-addressed реестр моделей и отзыв гранта (`tools/learning/registry.py`)
 
 `Registry` исключает плавающие теги вроде `latest`:
 
@@ -70,21 +78,21 @@ flowchart LR
 - **`disable(grant, catalog)`** и **`rollback(version, catalog)`** отключают затронутые версии в реестре и выбирают первого безопасного родителя, проходящего `resolve()`.
 - Допуск `admission` выводится из фактических когорт манифеста: `synthetic-shadow` (только `synthetic`) или `reviewed-shadow` (с `development`).
 
-## 5. Gradual Offloading и калибровка порогов
+## 6. Gradual Offloading и калибровка порогов
 
 После выпуска новой версии модели качество сравнивается на `validation` без затрагивания `holdout D15`:
 
 - **`evaluate_offloading` / `measure_cascade_offloading` (`tools/learning/offload.py`):** считает `accuracy_delta`, `offload_reduction_pp` (снижение доли эскалаций в `CascadeReport` / `HybridExecutionReport`). Допуск (`admitted = True`) требует одновременно `accuracy_delta >= min_accuracy_delta` и `tuned_wrong_address <= max_wrong_address` (по умолчанию `0`).
 - **`ConformalCalibrator` (`adapters/ocr/cascade/confidence.py`):** подбирает порог `λ` под целевой риск `α` (по умолчанию `0.02`); при недостаточной калибровочной выборке возвращает `λ = 1.0` (fail-closed, все спорные ячейки идут на проверку).
 
-## 6. Обучение предметных модулей `D12` (`extensions/`)
+## 7. Обучение предметных модулей `D12` (`extensions/`)
 
 Предметные модули не разделяют веса с общим OCR ядра и хранят собственные `model.json` + опциональный `weights_dir`:
 
 - **Обязательный барьер `D15`:** методы `tune()` и функции экспорта датасета вызывают `guard_domain_training_cohort(examples)` из `adapters/extensions/base.py` (допускаются только `train`/`development`/`synthetic`, конфликты по `family_id` отклоняются).
 - **`extensions/estimates/training/`:**
-  - `classifiers.py` — посимвольная токенизация (`ё→е`, униграммы и биграммы, без `re`) и три сериализуемые линейные головы `LinearMultiClassHead` (averaged perceptron): `column_role_classifier`, `row_type_classifier`, `total_kind_classifier`, веса сохраняются прямо в `model.json`.
+  - `classifiers.py` — посимвольная токенизация (`ё→е`, униграммы и биграммы, без `re`) и три сериализуемые линейные головы `LinearMultiClassHead` (averaged perceptron): `column_role_classifier`, `row_type_classifier`, `total_kind_classifier`, веса сохраняются в `model.json` либо отдельно в `weights_dir` через `weights.py` (с проверкой SHA-256).
   - `dataset.py` — `export_training_dataset()` выгружает разделы `columns.jsonl`, `rows.jsonl`, `totals.jsonl` и `dataset_manifest.json` с SHA-256 и списком `families`.
 - **`extensions/tz/engine/extractor.py`:** `tune()` пополняет словари `equipment_tokens` и `unit_to_parameter` в версионируемом артефакте `DomainModelArtifact`.
 
-Текущий статус: контур `tools/learning/` поддерживает когорты `synthetic` (`synthetic-shadow`) и `development` (`reviewed-shadow`), повторную проверку гранта перед `bwrap` и откат `Registry.rollback()`; перевод на проверенные живые исправления отслеживается в [backlog/gradual-offloading-training](../../backlog/gradual-offloading-training/README.md).
+Текущий статус: контур `tools/learning/` проверен сквозным циклом `python3 -B -m tools.learning cycle --verify-rollback` на когорте `development` (`admission=reviewed-shadow`) для обеих веток — `comma` (Keras 3.16 → LiteRT 2.0.3: `accuracy_delta=+0.50`, `offload_reduction_pp=+100.0`, `tuned_wrong_address=0`, `wall_s=2.22s`) и `numbers` (Tesseract 5.3.4 LSTM на float `tessdata_best`: `accuracy_delta=0.0`, `pair_accuracy=1.0`, `tuned_wrong_address=0`, `wall_s=6.43s`), с подтверждённым откатом к базовой версии после отзыва гранта. Промышленное включение штатного PDF/OCR остаётся закрытым до независимой выборки `D15` ([backlog/d15-independent-acceptance](../../backlog/d15-independent-acceptance/README.md)).

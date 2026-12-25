@@ -42,8 +42,8 @@ class TechnicalSpecExtension(DomainModule):
         self.descriptor = DomainModuleDescriptor(
             family="tz_domain",
             version="1",
-            rules_version="tz-d12/1",
-            result_schema="tz-equipment-table/1",
+            rules_version="tz_d12_v1",
+            result_schema="tz_equipment_table_v1",
             narrowing_only=True,
         )
         if model is not None:

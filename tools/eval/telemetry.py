@@ -1,4 +1,4 @@
-"""Aggregate host efficiency telemetry calculator & validator (Stage 21.7).
+"""Aggregate host efficiency telemetry calculator & validator.
 
 Exports privacy-safe aggregate metrics (N, r_sha, r_fam, c_rev, disk_expansion_ratio)
 matching schemas/host/v1/telemetry.json so external hosts can compute break-even r*

@@ -213,12 +213,29 @@ def update_passport_from_text(
         cm = detect_calc_method(weights, text)
         if cm is not None:
             est["calc_method"] = cm
-    for field in ("regulatory_base", "regulatory_amendments", "index_letter", "price_level", "generator"):
+    for field in (
+        "regulatory_base",
+        "regulatory_amendments",
+        "index_letter",
+        "price_level",
+        "generator",
+        "reference",
+        "contract_number",
+        "object_address",
+        "estimate_guid",
+    ):
         if passport.get(field) is None and any(norm_text(t) in low for t in ptok.get(field, ())):
             val = " ".join(text.split())
             passport[field] = val
             if field in ("regulatory_base", "price_level") and est.get(field) is None:
                 est[field] = val
+    for labor_field in ("labor_hours_workers", "labor_hours_machinists"):
+        if est.get(labor_field) is None and any(norm_text(t) in low for t in ptok.get(labor_field, ())):
+            for tok in text.replace(":", " ").replace(";", " ").split():
+                parsed = parse_decimal_exact(tok)
+                if parsed is not None:
+                    est[labor_field] = str(parsed)
+                    break
     if any(norm_text(t) in low for t in ptok.get("scale_thousand", ())):
         passport["unit_scale_rub"] = 1000
     has_usn = any(norm_text(t) in low for t in ptok.get("usn_marker", ()))

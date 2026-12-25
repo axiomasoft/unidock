@@ -1,4 +1,4 @@
-"""Offline supply-chain, license, and 152-FZ compliance auditor (Stage 21.5)."""
+"""Offline supply-chain, license, and 152-FZ compliance auditor."""
 
 from __future__ import annotations
 

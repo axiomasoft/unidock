@@ -6,10 +6,20 @@ from extensions.estimates.training.classifiers import (
     train_estimate_classifiers,
 )
 from extensions.estimates.training.dataset import export_training_dataset
+from extensions.estimates.training.weights import (
+    MANIFEST_FILE,
+    WEIGHTS_FILE,
+    load_classifier_weights,
+    save_classifier_weights,
+)
 
 __all__ = [
+    "MANIFEST_FILE",
+    "WEIGHTS_FILE",
     "LinearMultiClassHead",
     "export_training_dataset",
+    "load_classifier_weights",
+    "save_classifier_weights",
     "tokenize_text",
     "train_estimate_classifiers",
 ]

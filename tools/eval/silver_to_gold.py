@@ -1,4 +1,4 @@
-"""Silver -> Gold reference-snapshot/1 pipeline (Stage 20.10).
+"""Silver -> Gold reference-snapshot/1 pipeline.
 
 1. Strong visual model (Neon-class via AGY or pluggable VisionDraftProvider) drafts `silver`.
 2. Decimal arithmetic critic checks table row/column totals.
@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP
 import re
 from typing import Any, Protocol
 
@@ -45,7 +45,7 @@ class AgyNeonDraftProvider:
 
 
 def _parse_decimal(text: str) -> Decimal | None:
-    match = _NUM_RE.search(text or "")
+    match = _NUM_RE.fullmatch(" ".join((text or "").split()))
     if not match:
         return None
     raw = match.group(0).replace(" ", "").replace("\u00a0", "").replace(",", ".")
@@ -53,6 +53,20 @@ def _parse_decimal(text: str) -> Decimal | None:
         return Decimal(raw)
     except InvalidOperation:
         return None
+
+
+def _product_matches(a: Decimal, b: Decimal, expected: Decimal) -> bool:
+    prod = a * b
+    if prod == expected:
+        return True
+    exp_digits = expected.as_tuple().exponent
+    if isinstance(exp_digits, int) and exp_digits <= 0:
+        quantum = Decimal(1).scaleb(exp_digits)
+        return (
+            prod.quantize(quantum, rounding=ROUND_HALF_UP) == expected
+            or prod.quantize(quantum, rounding=ROUND_HALF_EVEN) == expected
+        )
+    return False
 
 
 def audit_table_decimals(pages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -66,7 +80,7 @@ def audit_table_decimals(pages: Sequence[Mapping[str, Any]]) -> list[dict[str, A
                     a = _parse_decimal(str(chk.get("a", "")))
                     b = _parse_decimal(str(chk.get("b", "")))
                     expected = _parse_decimal(str(chk.get("total", "")))
-                    if a is None or b is None or expected is None or (a * b).quantize(Decimal("0.01")) != expected.quantize(Decimal("0.01")):
+                    if a is None or b is None or expected is None or not _product_matches(a, b, expected):
                         issues.append({
                             "type": "decimal_mismatch",
                             "page": page["page"],
@@ -76,7 +90,7 @@ def audit_table_decimals(pages: Sequence[Mapping[str, Any]]) -> list[dict[str, A
                 elif kind == "sum":
                     vals = [_parse_decimal(str(v)) for v in chk.get("terms", [])]
                     expected = _parse_decimal(str(chk.get("total", "")))
-                    if not vals or any(v is None for v in vals) or expected is None or sum(vals, Decimal(0)).quantize(Decimal("0.01")) != expected.quantize(Decimal("0.01")):
+                    if not vals or any(v is None for v in vals) or expected is None or sum(vals, Decimal(0)) != expected:
                         issues.append({
                             "type": "decimal_sum_mismatch",
                             "page": page["page"],
@@ -95,22 +109,25 @@ def audit_geometry(
 ) -> list[dict[str, Any]]:
     """Flags ink regions present in Poppler/Tesseract boxes that are missing from draft."""
     issues: list[dict[str, Any]] = []
-    for page in pages:
-        pno = int(page["page"])
-        ref_boxes = list(reference_boxes_by_page.get(pno, ()))
+    pages_by_no = {int(page["page"]): page for page in pages}
+    for pno, raw_refs in sorted(reference_boxes_by_page.items()):
+        ref_boxes = list(raw_refs)
         if not ref_boxes:
             continue
+        if pno not in pages_by_no:
+            issues.append({"type": "missing_page", "page": pno, "ref_count": len(ref_boxes)})
+            continue
+        page = pages_by_no[pno]
         draft_boxes = [tuple(float(v) for v in b["bbox"]) for b in page.get("blocks", []) if b.get("bbox")]
         if not draft_boxes:
             issues.append({"type": "missing_all_boxes", "page": pno, "ref_count": len(ref_boxes)})
             continue
-        # Check union set_IoU and per-box coverage of reference ink boxes against draft boxes.
         overall_set_iou = set_iou(ref_boxes, draft_boxes)
-        if overall_set_iou >= min_set_iou:
-            continue
+        page_issue_count = 0
         for idx, rbox in enumerate(ref_boxes):
             best_io_new = max((io_new(dbox, rbox) for dbox in draft_boxes), default=0.0)
             if best_io_new < max_uncovered_io_new:
+                page_issue_count += 1
                 issues.append({
                     "type": "missed_reference_region",
                     "page": pno,
@@ -119,6 +136,13 @@ def audit_geometry(
                     "best_io_new": round(best_io_new, 4),
                     "page_set_iou": round(overall_set_iou, 4),
                 })
+        if overall_set_iou < min_set_iou and page_issue_count == 0:
+            issues.append({
+                "type": "low_page_set_iou",
+                "page": pno,
+                "page_set_iou": round(overall_set_iou, 4),
+                "min_set_iou": min_set_iou,
+            })
     return issues
 
 

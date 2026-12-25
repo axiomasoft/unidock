@@ -345,6 +345,30 @@ class CascadeRouter:
         if not cells_by_row:
             if summary["page_confidence"] >= scoring and not summary["layer_conflicts"]:
                 decisions.append(CascadeDecision("page", "accept_local", "page_confident", summary["page_confidence"]))
+            elif policy.scheme == CascadeScheme.GPU_HYBRID and not policy.gpu_available:
+                if "gpu_unavailable" not in page_gaps:
+                    page_gaps.append("gpu_unavailable")
+                if policy.agent_grant:
+                    decisions.append(
+                        CascadeDecision(
+                            "page",
+                            "escalate_agent",
+                            "gpu_unavailable_fallback_agent",
+                            summary["page_confidence"],
+                            engine_used=policy.preferred_agent,
+                            gaps=("gpu_unavailable",),
+                        )
+                    )
+                else:
+                    decisions.append(
+                        CascadeDecision(
+                            "page",
+                            "gap",
+                            "gpu_unavailable",
+                            summary["page_confidence"],
+                            gaps=("gpu_unavailable",),
+                        )
+                    )
             elif policy.scheme != CascadeScheme.CPU_ONLY and policy.agent_grant:
                 decisions.append(
                     CascadeDecision(

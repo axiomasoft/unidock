@@ -128,7 +128,8 @@ def comma():
     model.save(OUT / "initial.keras")
     rng = np.random.default_rng(SEED)
     for _ in range(24):
-        for batch in np.array_split(rng.permutation(len(y)), 12):
+        n_batches = max(1, min(12, len(y)))
+        for batch in np.array_split(rng.permutation(len(y)), n_batches):
             model.train_on_batch(x[batch], y[batch])
     if before == fingerprint():
         raise ValueError("no Keras change")

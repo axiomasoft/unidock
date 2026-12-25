@@ -1,4 +1,4 @@
-"""Four-way table audit and pure-Python BLAKE3 crash-injection gate (Stage 21.5).
+"""Four-way table audit and pure-Python BLAKE3 crash-injection gate.
 
 Checks:
   1. Token preservation: exact multiset/sequence match of extracted cell tokens.

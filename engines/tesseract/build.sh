@@ -25,6 +25,10 @@ if [[ ${1:-} == --fetch ]]; then
         dpkg-deb -x "$file" tess
     done < "$engine/tesseract.lock"
     (cd "$root" && python3 -B -m adapters.ocr.engines.tess_profile --fetch)
+elif [[ ${1:-} == --check ]]; then
+    [[ $# == 1 ]]
+    sha256sum --quiet -c "$engine/control.lock"
+    exit 0
 else
     [[ $# == 0 ]]
     (cd "$root" && python3 -B -m adapters.ocr.engines.tess_profile)

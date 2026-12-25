@@ -1,0 +1,30 @@
+{
+  "schema": "engine-manifest/1",
+  "engine_id": "deepseek_ocr_2",
+  "version": "deepseek-ocr-2",
+  "tier": "gpu_vlm",
+  "enabled_by_default": false,
+  "target_requirements": {
+    "gpu_vendor": "nvidia",
+    "cuda_min": "12.1",
+    "compute_capability_min": "8.0",
+    "min_vram_mib": 16384,
+    "recommended_vram_mib": 24576,
+    "docker_runtime": "nvidia"
+  },
+  "runtime_contract": {
+    "network_mode": "none",
+    "endpoint_policy": "loopback_http_only",
+    "max_retries": 0,
+    "fallback_status": "GPU_UNAVAILABLE",
+    "fallback_gap": "gpu_unavailable",
+    "paid_fallback_allowed": false,
+    "timeout_s": 30
+  },
+  "weights": {
+    "in_git": false,
+    "integrity": "sha256_pinned_external",
+    "expected_files": []
+  },
+  "compose_overlay": "deploy/profiles/gpu-hybrid.yaml"
+}

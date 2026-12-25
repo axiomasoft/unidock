@@ -62,6 +62,19 @@ def reserved_families(snapshots: Iterable[Mapping[str, Any]]) -> frozenset[str]:
     )
 
 
+def _safe_snapshot_name(snapshot_id: str) -> str:
+    if (
+        not snapshot_id
+        or "/" in snapshot_id
+        or "\\" in snapshot_id
+        or "\x00" in snapshot_id
+        or snapshot_id in (".", "..")
+        or ".." in Path(snapshot_id).parts
+    ):
+        raise ValueError(f"unsafe_snapshot_id:{snapshot_id}")
+    return f"{snapshot_id}.json"
+
+
 def write_sha256sums(directory: Path) -> Path:
     entries = []
     for path in sorted(directory.glob("*.json")):
@@ -78,25 +91,34 @@ def verify_sha256sums(directory: Path) -> int:
     manifest = directory / "SHA256SUMS"
     if not manifest.is_file() or manifest.is_symlink():
         raise ValueError(f"missing SHA256SUMS in {directory}")
-    count = 0
+    listed: set[str] = set()
+    root_resolved = directory.resolve()
     for line in manifest.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         expected, name = line.split("  ", 1)
+        if "/" in name or "\\" in name or "\x00" in name or name in (".", "..") or ".." in Path(name).parts:
+            raise ValueError(f"unsafe manifest path: {name}")
         target = directory / name
-        if not target.is_file() or target.is_symlink():
+        if not target.is_file() or target.is_symlink() or target.resolve().parent != root_resolved:
             raise ValueError(f"missing snapshot file: {name}")
         actual = hashlib.sha256(target.read_bytes()).hexdigest()
         if actual != expected:
             raise ValueError(f"snapshot SHA mismatch: {name}")
-        count += 1
-    return count
+        listed.add(name)
+    actual_jsons = {p.name for p in directory.glob("*.json")}
+    if actual_jsons != listed:
+        raise ValueError(f"snapshot manifest mismatch: {sorted(actual_jsons ^ listed)}")
+    return len(listed)
 
 
 def save_snapshot(directory: Path, snapshot: Mapping[str, Any], *, update_manifest: bool = True) -> Path:
     obj = validate_snapshot(snapshot)
+    filename = _safe_snapshot_name(str(obj["snapshot_id"]))
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / f"{obj['snapshot_id']}.json"
+    target = directory / filename
+    if target.resolve().parent != directory.resolve():
+        raise ValueError(f"snapshot path escapes directory: {obj['snapshot_id']}")
     target.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if update_manifest:
         write_sha256sums(directory)

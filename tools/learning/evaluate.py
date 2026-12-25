@@ -1,0 +1,192 @@
+"""Isolated inference evaluation and CascadeRouter Gradual Offloading measurement."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import json
+from pathlib import Path
+from typing import Any
+
+from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
+from adapters.wire import require
+from ops.scratch import Scratch
+
+from . import isolate
+from .amendments import FileJournal, catalog_to_versions, load_amendment_bundle, load_workspace_state
+from .offload import measure_cascade_offloading
+from .registry import Registry
+
+
+def evaluate_predictions(
+    branch: str,
+    validation_items: list[dict[str, Any]],
+    preds: Mapping[str, list[Any]],
+    *,
+    threshold: float = 0.85,
+) -> tuple[list[Any], int, int, list[dict[str, Any]]]:
+    """Routes predictions through `CascadeRouter` and counts correct pairs and address errors."""
+    router = CascadeRouter()
+    policy = CascadePolicy(
+        scheme=CascadeScheme.CPU_HYBRID_AGENT,
+        threshold=threshold,
+        agent_grant=True,
+        preferred_agent="agy",
+    )
+    reports = []
+    correct_count = 0
+    wrong_address = 0
+    details = []
+    for item in validation_items:
+        stem = str(item["crop_sha"])
+        raw_ans, ms, err = preds.get(stem, [None, 0.0, "missing_prediction"])
+        gold_label = str(item["label"])
+        if item.get("address") is None:
+            wrong_address += 1
+
+        if branch == "comma":
+            gold_bool = "," in gold_label
+            if err is None and raw_ans is not None:
+                prob = float(raw_ans)
+                pred_bool = prob >= 0.5
+                conf = max(prob, 1.0 - prob)
+                pred_text = "comma" if pred_bool else "int"
+                is_correct = pred_bool == gold_bool
+            else:
+                conf = 0.0
+                pred_text = ""
+                is_correct = False
+            readings = {"prepared": {"text": pred_text, "words": [2]}} if pred_text else {}
+            critic_scores: dict[int, float] | None = {0: conf}
+        else:
+            pred_text = " ".join(str(raw_ans).split()) if (err is None and raw_ans is not None) else ""
+            norm_gold = " ".join(gold_label.split())
+            is_correct = pred_text == norm_gold
+            readings = {"prepared": {"text": pred_text, "words": [2]}} if pred_text else {}
+            if item.get("secondary_reading"):
+                readings["ocr"] = {"text": str(item["secondary_reading"]), "words": [2]}
+            conf = 0.92 if (pred_text and err is None) else 0.0
+            critic_scores = {0: conf}
+
+        if is_correct:
+            correct_count += 1
+
+        records = [
+            {"kind": "region", "status": "OK"},
+            {"kind": "word", "text": pred_text, "confidence": conf * 100.0},
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "confidence": conf,
+                "readings": readings,
+            },
+        ]
+        rep = router.route_page(
+            records,
+            policy=policy,
+            address_base=item.get("address") or {"page": 1},
+            critic_scores=critic_scores,
+        )
+        reports.append(rep)
+        details.append({
+            "id": item.get("id", stem[:12]),
+            "family": item.get("family"),
+            "correct": is_correct,
+            "action": rep.decisions[0].action if rep.decisions else "gap",
+            "confidence": round(conf, 4),
+            "ms": ms,
+            "error": err,
+        })
+    return reports, correct_count, wrong_address, details
+
+
+def cmd_evaluate(
+    bundle_dir: Path,
+    workspace: Path,
+    *,
+    branch: str,
+    base_key: str | None = None,
+    tuned_key: str | None = None,
+    threshold: float = 0.85,
+    env_dir: Path | None = None,
+    tess_dir: Path | None = None,
+    journal: FileJournal | None = None,
+    clock: Any = None,
+) -> dict[str, Any]:
+    """Runs isolated inference for base vs tuned and measures Gradual Offloading via CascadeRouter."""
+    require(branch in isolate.PROCESSOR, "branch")
+    kwargs: dict[str, Any] = {"journal": journal}
+    if clock is not None:
+        kwargs["clock"] = clock
+    auth, _j, resolve_crop, meta = load_amendment_bundle(bundle_dir, **kwargs)
+    validation_items = meta["validation"]
+    require(validation_items, "empty validation set")
+
+    state = load_workspace_state(workspace)
+    datasets = {digest: Path(p) for digest, p in (state.get("datasets") or {}).items()}
+    catalog = catalog_to_versions(state.get("catalog") or {})
+    reg = Registry(workspace / "models", auth, datasets)
+    b_key = base_key or f"{branch}-base"
+    t_key = tuned_key or f"{branch}-tuned"
+    require(b_key in catalog and t_key in catalog, "missing model versions")
+
+    base_ver = catalog[b_key]
+    tuned_ver = catalog[t_key]
+    reg.resolve(base_ver)
+    reg.resolve(tuned_ver)
+
+    op = "litert" if branch == "comma" else "line"
+    use_tess = branch == "numbers"
+
+    with Scratch() as tmp:
+        inputs_dir = Path(tmp) / "inputs"
+        inputs_dir.mkdir(mode=0o700)
+        for item in validation_items:
+            (inputs_dir / f"{item['crop_sha']}.png").write_bytes(resolve_crop(item))
+
+        base_out = Path(tmp) / "base_infer"
+        tuned_out = Path(tmp) / "tuned_infer"
+        isolate.infer(
+            op,
+            base_ver.path(reg.root),
+            inputs_dir,
+            base_out,
+            tess=use_tess,
+            env_dir=env_dir,
+            tess_dir=tess_dir,
+        )
+        isolate.infer(
+            op,
+            tuned_ver.path(reg.root),
+            inputs_dir,
+            tuned_out,
+            tess=use_tess,
+            env_dir=env_dir,
+            tess_dir=tess_dir,
+        )
+        base_preds = json.loads((base_out / "results.json").read_text(encoding="utf-8"))
+        tuned_preds = json.loads((tuned_out / "results.json").read_text(encoding="utf-8"))
+
+    base_reps, base_ok, base_wa, base_det = evaluate_predictions(
+        branch, validation_items, base_preds, threshold=threshold
+    )
+    tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(
+        branch, validation_items, tuned_preds, threshold=threshold
+    )
+    offload = measure_cascade_offloading(
+        base_reps,
+        tuned_reps,
+        baseline_correct=base_ok,
+        tuned_correct=tuned_ok,
+        baseline_wrong_address=base_wa,
+        tuned_wrong_address=tuned_wa,
+    )
+    return {
+        "action": "evaluate",
+        "branch": branch,
+        "validation_count": len(validation_items),
+        "threshold": threshold,
+        "offloading": offload,
+        "baseline_details": base_det,
+        "tuned_details": tuned_det,
+    }

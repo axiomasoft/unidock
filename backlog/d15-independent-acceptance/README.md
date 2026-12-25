@@ -22,3 +22,14 @@
 - [ ] Подготовить полные эталоны `reference-snapshot/1` (`silver → gold_verified`) с проверкой `Decimal`-критиком и геометрией `set_IoU`/`IoNew`.
 - [ ] Прогнать полную парную матрицу `источники × маршруты × повторы` (`M1`–`M4`) через `tools/eval/study.py` и `tests/integration/postgres.py`.
 - [ ] Проверить статгейты `tools/eval/stats.py` и зафиксировать решение о допуске или ограничениях штатного PDF/OCR в `docs/reference/readiness.md`.
+
+## Готовый CLI приёмки
+
+После сбора реальной закрытой выборки (60 семейств) и двойной слепой разметки людей используйте `tools/eval/acceptance.py`:
+
+```bash
+python3 -B -m tools.eval.acceptance validate-manifest /abs/path/manifest.json
+python3 -B -m tools.eval.acceptance check-annotations /abs/path/ratings.json
+python3 -B -m tools.eval.acceptance promote-archive /abs/path/silver /abs/path/gold --boxes /abs/path/boxes.json
+python3 -B -m tools.eval.acceptance evaluate-gates /abs/path/records.json /abs/path/ratings.json --out target/reports/d15-verdict.json
+```

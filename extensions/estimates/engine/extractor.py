@@ -55,7 +55,13 @@ from extensions.estimates.engine.records import (
     record_subtotal,
     record_summary_row,
 )
+from extensions.estimates.engine.stitcher import stitch_estimate
 from extensions.estimates.training.classifiers import LinearMultiClassHead, train_estimate_classifiers
+from extensions.estimates.training.weights import (
+    MANIFEST_FILE,
+    load_classifier_weights,
+    save_classifier_weights,
+)
 from extensions.estimates.verification import (
     VerificationDiagnostic,
     verify_estimate,
@@ -71,8 +77,8 @@ class EstimateExtension(DomainModule):
         self.descriptor = DomainModuleDescriptor(
             family="estimates_domain",
             version="1",
-            rules_version="estimates-d12/4",
-            result_schema="estimate-analysis/1",
+            rules_version="estimates_d12_v2",
+            result_schema="estimate_result_v1",
             narrowing_only=True,
         )
         if model is not None:
@@ -81,7 +87,13 @@ class EstimateExtension(DomainModule):
             self.model = DomainModelArtifact.from_json_file(model_path or _DEFAULT_MODEL_PATH)
 
     def _heads(self) -> tuple[LinearMultiClassHead, LinearMultiClassHead, LinearMultiClassHead]:
-        cw = self.model.weights.get("classifier_weights") or {}
+        cw: Mapping[str, Any] = {}
+        if self.model.weights_dir:
+            wdir = Path(self.model.weights_dir)
+            if (wdir / MANIFEST_FILE).is_file():
+                cw = load_classifier_weights(wdir)
+        if not cw:
+            cw = self.model.weights.get("classifier_weights") or {}
         return (
             LinearMultiClassHead.from_dict(cw.get("column_role_classifier") or {}),
             LinearMultiClassHead.from_dict(cw.get("row_type_classifier") or {}),
@@ -144,12 +156,15 @@ class EstimateExtension(DomainModule):
                     open_estimate(" ".join(b.text.split()), logical_page, b.address, 1.0)
                     continue
                 if b.role == "unreadable":
-                    gaps.append({
+                    gap_rec = {
                         "reason": "unreadable_block",
                         "page": logical_page,
                         "block_id": b.block_id,
                         "address": b.address,
-                    })
+                    }
+                    gaps.append(gap_rec)
+                    if current is not None:
+                        current["gaps"].append(gap_rec)
                     continue
                 if not b.table:
                     if current is not None:
@@ -165,10 +180,13 @@ class EstimateExtension(DomainModule):
                 if b.address is None:
                     gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id})
                 rows = table_rows(b.table)
+                prev_gap_len = len(gaps)
                 resolved = resolve_table(
                     weights, b, logical_page, rows, active_header, col_head, agent_resolver, escalations, gaps
                 )
                 if resolved is None:
+                    if current is not None and len(gaps) > prev_gap_len:
+                        current["gaps"].extend(gaps[prev_gap_len:])
                     continue
                 (
                     header_map,
@@ -226,7 +244,12 @@ class EstimateExtension(DomainModule):
                         )
                         continue
 
-                    t_kind = classify_total_kind(weights, label, total_head) if (label and total_dec is not None) else None
+                    has_inline_rate = extract_tax_rate(weights, label, ()) is not None if label else False
+                    t_kind = (
+                        classify_total_kind(weights, label, total_head, has_rate=has_inline_rate)
+                        if (label and (total_dec is not None or has_inline_rate))
+                        else None
+                    )
                     if row_type == "summary_row" or (
                         t_kind is not None
                         and not mapped_vals.get("qty")
@@ -249,10 +272,15 @@ class EstimateExtension(DomainModule):
                     record_item_row(
                         weights, current, sec_stack, label, mapped_vals, extra_cols, total_dec, unit_aliases,
                         logical_page, r, src_loc, b.address,
+                        row_cells=row, header_map=header_map,
                     )
 
         conflicts: list[dict[str, Any]] = []
         for idx, est in enumerate(estimates):
+            stitch_estimate(est)
+            for g in est["gaps"]:
+                if g.get("reason") == "orphan_numbers_unmatched":
+                    gaps.append(g)
             v_res = verify_estimate(
                 est,
                 policy=verif_policy,
@@ -263,6 +291,27 @@ class EstimateExtension(DomainModule):
             )
             est["validation_status"] = v_res["validation_status"]
             est["validation_notes"] = v_res["validation_notes"]
+            row_diags: dict[int, list[dict[str, Any]]] = {}
+            for note in v_res["validation_notes"]:
+                ridx = note.get("row_index")
+                if isinstance(ridx, int):
+                    row_diags.setdefault(ridx, []).append(note)
+            for it in est["items"]:
+                notes_for_row = row_diags.get(it["row_index"])
+                if notes_for_row:
+                    it["quality"] = {
+                        "validator": {
+                            "reasons": [n["code"] for n in notes_for_row],
+                            "notes": [n["message"] for n in notes_for_row],
+                        }
+                    }
+                else:
+                    it["quality"] = None
+            has_unresolved_loss = any(g.get("reason") == "unresolved_table_header" for g in est["gaps"])
+            if est["rows_extracted"] == 0 and (
+                has_unresolved_loss or (est["rows_expected"] is not None and est["rows_expected"] > 0)
+            ):
+                est["validation_status"] = "invalid"
             if v_res["total_amount"] is not None:
                 est["total_amount"] = v_res["total_amount"]
             if v_res["tax_regime"] is not None:
@@ -297,7 +346,13 @@ class EstimateExtension(DomainModule):
             },
         )
 
-    def tune(self, examples: Sequence[Mapping[str, Any]], *, new_version: str) -> DomainModelArtifact:
+    def tune(
+        self,
+        examples: Sequence[Mapping[str, Any]],
+        *,
+        new_version: str,
+        weights_dir: Path | str | None = None,
+    ) -> DomainModelArtifact:
         """Updates external `model.json` tokens and trains linear classifiers under D15 cohort guard."""
         guard_domain_training_cohort(examples)
         updated_roles: dict[str, list[str]] = {
@@ -315,16 +370,24 @@ class EstimateExtension(DomainModule):
                 if norm and norm not in updated_titles:
                     updated_titles.append(norm)
 
-        updated_classifiers = train_estimate_classifiers(
-            self.model.weights.get("classifier_weights"),
-            examples,
-        )
+        base_cw = self.model.weights.get("classifier_weights")
+        if self.model.weights_dir and (Path(self.model.weights_dir) / MANIFEST_FILE).is_file():
+            base_cw = load_classifier_weights(self.model.weights_dir)
+        updated_classifiers = train_estimate_classifiers(base_cw, examples)
+        target_weights_dir = str(weights_dir) if weights_dir is not None else self.model.weights_dir
+        stored_cw = updated_classifiers
+        if weights_dir is not None:
+            save_classifier_weights(weights_dir, updated_classifiers)
+            stored_cw = {
+                name: {"classes": list(head["classes"]), "bias": {}, "tokens": {}, "features": {}}
+                for name, head in updated_classifiers.items()
+            }
         new_weights = with_training_lineage(
             {
                 **self.model.weights,
                 "column_role_tokens": updated_roles,
                 "title_tokens": updated_titles,
-                "classifier_weights": updated_classifiers,
+                "classifier_weights": stored_cw,
             },
             examples,
         )
@@ -332,6 +395,6 @@ class EstimateExtension(DomainModule):
             self.descriptor.family,
             new_version,
             new_weights,
-            weights_dir=self.model.weights_dir,
+            weights_dir=target_weights_dir,
         )
         return self.model

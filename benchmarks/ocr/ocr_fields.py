@@ -1,20 +1,41 @@
 """Score a fixed regression subset. Only this evaluator sees labels and visual control boxes."""
 
+import argparse
 from collections import Counter, defaultdict
 from decimal import Decimal
+import importlib
 import json
 from pathlib import Path
 import re
-import sys
 
 from jsonschema import Draft202012Validator
 
 from adapters.host.projections.tables import Table, decimal
 from benchmarks.storage import batch
 from benchmarks.corpus import ARCHIVE, check, documents, scan, sha
-from benchmarks.ocr.estimates import com_arithmetic_check, extract, percent_check, ssr8_arithmetic_check
 from benchmarks.ocr.pdf_scan import SCAN
 from tools.progress import report
+
+
+class _NullPolicy:
+    """Default domain-neutral policy when no external D12 policy is passed."""
+
+    def extract(self, tables, profiles):
+        return {}
+
+    def check_arithmetic(self, code, tables, profiles, selected):
+        return None
+
+
+def load_policy(spec: str | None):
+    """Dynamically loads an optional external policy factory/object via `module:attr`."""
+    if not spec:
+        return _NullPolicy()
+    mod_name, sep, attr_name = spec.partition(":")
+    if not sep or not mod_name or not attr_name:
+        raise ValueError("policy spec must be 'module:attribute'")
+    attr = getattr(importlib.import_module(mod_name), attr_name)
+    return attr() if callable(attr) else attr
 
 SCHEMA = Draft202012Validator(
     json.loads((Path(__file__).resolve().parents[2] / "schemas/ocr/v1/observation.json").read_bytes())
@@ -106,9 +127,9 @@ def correct(role, text, expected):
     if role.startswith("ssr8_pos"):
         return value.rstrip(".") == expected
     if role.startswith("section"):
-        value = re.sub(r"^(Раздел [0-9]+): ", r"\1. ", value)
+        value = re.sub(r"^([^\s:]+ [0-9]+): ", r"\1. ", value)
     if role == "tax":
-        value = re.sub(r"^НДС \(([0-9]+%)\)$", r"НДС \1", value)
+        value = re.sub(r"^([^\s(]+) \(([0-9]+%)\)$", r"\1 \2", value)
     return value == expected
 
 
@@ -278,7 +299,8 @@ def junction(tables, visual, source):
     return totals
 
 
-def evaluate(folder, visual=None):
+def evaluate(folder, visual=None, *, policy=None):
+    active_policy = policy if policy is not None else _NullPolicy()
     index, files = scan(ARCHIVE, True)
     source = {doc["sha"]: doc["code"] for doc in documents(index) if doc["format"] == "pdf"}
     fixtures = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
@@ -295,7 +317,7 @@ def evaluate(folder, visual=None):
             "trial state",
         )
         tables, counts = pages(folder, row, method)
-        predictions = {m: extract(tables, profiles) for m, profiles in MODES.items()}
+        predictions = {m: active_policy.extract(tables, profiles) for m, profiles in MODES.items()}
         gold = []
         if paths.get(code):
             labels = json.loads(files["evaluator/" + paths[code].removeprefix("resources/corpus/")])
@@ -318,12 +340,9 @@ def evaluate(folder, visual=None):
         for mode, selected in predictions.items():
             states, audit, pairs = score(code, gold, selected)
             entry[mode] = pairs
-            if code == SSR:
-                entry.setdefault("arithmetic", {})[mode] = percent_check(selected)
-            if code == COM:
-                entry.setdefault("arithmetic", {})[mode] = com_arithmetic_check(selected)
-            if code in (SSR1, SSR2):
-                entry.setdefault("arithmetic", {})[mode] = ssr8_arithmetic_check(tables, MODES[mode])
+            arith = active_policy.check_arithmetic(code, tables, MODES[mode], selected)
+            if arith is not None:
+                entry.setdefault("arithmetic", {})[mode] = arith
             results[mode].append(
                 dict(
                     code=code,
@@ -342,6 +361,12 @@ def evaluate(folder, visual=None):
 
 
 if __name__ == "__main__":
-    run, audit = evaluate(Path(sys.argv[1]), Path(sys.argv[3]) if len(sys.argv) > 3 else None)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run_dir", type=Path)
+    parser.add_argument("out_dir", type=Path)
+    parser.add_argument("visual", type=Path, nargs="?", default=None)
+    parser.add_argument("--policy", default=None, help="Optional external policy 'module:attr'")
+    args = parser.parse_args()
+    run, audit = evaluate(args.run_dir, args.visual, policy=load_policy(args.policy))
     for key, data in [("ocr_fields", run), ("ocr_layer", audit)]:
-        (Path(sys.argv[2]) / (key + ".json")).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        (args.out_dir / (key + ".json")).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")

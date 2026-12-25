@@ -1,0 +1,21 @@
+# Optional GPU worker image template for discrete NVIDIA hosts (CUDA >= 12.1, VRAM >= 16 GiB).
+# Build on the target GPU node only; mount external SHA-256-verified weights read-only at /weights.
+FROM nvidia/cuda:12.4.1-runtime-ubuntu24.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-pip pciutils \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home gpuworker
+
+WORKDIR /opt/deepseek-ocr
+COPY manifest.json check_gpu.sh serve.py ./
+RUN chmod 0555 check_gpu.sh serve.py
+
+# Install your pinned offline wheels for torch/transformers/pillow before running in air-gapped mode.
+USER 10001:10001
+ENTRYPOINT ["python3", "-B", "/opt/deepseek-ocr/serve.py", "--host", "127.0.0.1", "--port", "8091", "--weights-dir", "/weights"]

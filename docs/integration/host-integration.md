@@ -87,3 +87,29 @@
 - проверки отсутствия обращений прежних потребителей (включая очереди, расписания и динамические регистрации);
 - проверенного отката и независимой резервной копии исходников хоста;
 - явного решения владельца.
+
+## Регламент расследования несовпадений журнала и `checksum_failures` (D13 / E14)
+
+Дефолт **`keep` (`D13`) остаётся включённым** до явного операционного подписания владельца ([backlog/e14-physical-deletion-signoff](../../backlog/e14-physical-deletion-signoff/README.md)). Регламент применяется при любой репетиции или инциденте целостности.
+
+### 1. Порядок взаимодействия с внешним хостом при `E14` и `crypto-shredding`
+
+- **Удержания и споры (`pol_original_hold` / `pol_finding`):** размещение удержания (`keep_source`) или открытие замечания (`report_issue`) автоматически отзывает активные голоса освобождения (`pol_release_vote.withdrawn` через триггеры `expire_hold` / `expire_issue`).
+- **Несколько владельцев:** снять удержание вправе только тот же `owner_id` (`release_hold`). Частичное освобождение не разрешает `arm_retirement` — требуются снятие **всех** удержаний, истечение `retain_to` и валидный голос `pol_release_vote`.
+- **Удаление и `crypto-shredding`:** физический `unlink` и затирание/fsync/unlink per-object DEK (`DekKeyStore::shred_dek`, запись надгробия `.shredded`) выполняются только после `COMMIT` транзакции `arm_retirement` и до `finish_retirement`. Восстановленные из холодного бэкапа конверты `ShredEnvelope` для shredded-объектов необратимо возвращают `Error::Denied`, а удерживаемые объекты расшифровываются и читаются без потерь.
+
+### 2. Несовпадение журнала отзывов или барьера (`Error::Journal`)
+
+1. **Остановить выдачу (fail-closed):** система автоматически блокирует `read`/`search`/`status` при расхождении эпохи или водяного знака между `/authority` и `/journal`. Не обходить проверку и не очищать `/journal/denials`.
+2. **Диагностика:** выполнить `/unidock ready`, проверить `sha256sum` и содержимое `/authority/denials` и `/journal/denials` (а также `identity` и `space`).
+3. **Если `/authority/denials` — строгое расширение `/journal/denials`:** выполнить `/unidock reconcile` и подтвердить совпадение эпохи и прохождение `/unidock ready`.
+4. **Если префикс разошёлся или файл повреждён:** оставить сервис остановленным, сохранить копию томов для разбора, восстановить установку на **новом** Compose-проекте через `python3 -B -m ops.volumes restore <new_project> <backup_dir>` (проверка независимого свидетеля `authority`/`journal` встроена) и повторно пройти `ops/dr_check.py`.
+
+### 3. `checksum_failures > 0`, сбой `pg_amcheck` или `verify-store`
+
+1. **Остановить запись:** `docker compose -p <project> -f deploy/compose.yaml stop app`, зафиксировать текущее состояние томов и логи без перезаписи оригиналов.
+2. **Запустить полную DR-диагностику:** `python3 -B -m ops.dr_check --project <project> --report target/reports/dr.json` — фиксирует `SHOW data_checksums`, `sum(checksum_failures)` из `pg_stat_database`, `pg_amcheck --heapallindexed`, `/unidock verify-store`, `/unidock ready` и метрики `observability/1` (`unlinked_open_fds`, `originals_du_bytes`, `df_minus_du_bytes`, `n_dead_tup`).
+3. **Локализовать область:**
+   - при `verify-store` ошибке проверить строки `lib_replica` с `state = 'held'` / `'lost'` и сверить контрольные суммы файлов в `/originals` (чтение без модификации);
+   - при `checksum_failures > 0` или ошибке `pg_amcheck` выявить затронутые таблицы/индексы и **не** выполнять `REINDEX`/`VACUUM FULL` поверх единственной копии.
+4. **Восстановить и подтвердить:** развернуть проверенную холодную резервную копию на чистом проекте (`python3 -B -m ops.volumes restore`), выполнить повторный `ops/dr_check.py` (критерий допуска: `data_checksums = "on"`, `checksum_failures == 0`, `amcheck_ok = true`, `verify_store_ok = true`, `metrics.schema == "observability/1"`), сверить чтение контрольных адресов `address/1` и только после этого фиксировать инцидент и решение владельца.

@@ -26,8 +26,7 @@ from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
 from adapters.ocr.engines.registry import default_registry
 from benchmarks.storage import batch
 from benchmarks.corpus import ARCHIVE, ROOT, check, documents, prepare, scan, sha
-from benchmarks.ocr.estimates import com_arithmetic_check, extract, percent_check, ssr8_arithmetic_check
-from benchmarks.ocr.ocr_fields import COM, CONTROLS, MODES, SSR, SSR1, SSR2, correct, score
+from benchmarks.ocr.ocr_fields import COM, CONTROLS, MODES, SSR, SSR1, SSR2, correct, load_policy, score
 from benchmarks.ocr.pdf_scan import SCAN
 from ops.scratch import Scratch
 from tools.learning.offload import OffloadMetrics, evaluate_offloading
@@ -291,7 +290,8 @@ def _render_markdown(summary_data):
     return "\n".join(lines) + "\n"
 
 
-def run_summary(out_dir: Path, *, use_agy: bool = False, max_agy: int = 8, from_cache: Path | None = None):
+def run_summary(out_dir: Path, *, use_agy: bool = False, max_agy: int = 8, from_cache: Path | None = None, policy=None):
+    active_policy = policy if policy is not None else load_policy(None)
     inputs = prepare()
     index, files = scan(ARCHIVE, True)
     method_sha = sha((ROOT / "engines/ocr/method.lock").read_bytes())
@@ -435,18 +435,15 @@ def run_summary(out_dir: Path, *, use_agy: bool = False, max_agy: int = 8, from_
         for _ in gold:
             error_classes["code"]["frame"] += 1
 
-        predictions = {m: extract(tables, profiles) for m, profiles in MODES.items()}
+        predictions = {m: active_policy.extract(tables, profiles) for m, profiles in MODES.items()}
         for mode, selected in predictions.items():
             states, audit, _ = score(code, gold, selected)
             if code not in gold_paths or not gold:
                 check(len(selected) == 0, f"unexpected false proposal on negative PDF {code} ({mode})")
             check(audit["address_wrong"] == 0, f"wrong address on {code} ({mode})")
-            if code == SSR:
-                arithmetic.setdefault(code, {})[mode] = percent_check(selected)
-            elif code == COM:
-                arithmetic.setdefault(code, {})[mode] = com_arithmetic_check(selected)
-            elif code in (SSR1, SSR2):
-                arithmetic.setdefault(code, {})[mode] = ssr8_arithmetic_check(tables, MODES[mode])
+            arith = active_policy.check_arithmetic(code, tables, MODES[mode], selected)
+            if arith is not None:
+                arithmetic.setdefault(code, {})[mode] = arith
 
             for idx, role, page_no, box in CONTROLS.get(code, ()):
                 st = states[idx]
@@ -619,8 +616,15 @@ def main():
     parser.add_argument("--agy", action="store_true", help="Escalate bounded disputed tail to live agy CLI")
     parser.add_argument("--max-agy", type=int, default=8)
     parser.add_argument("--from-cache", type=Path, default=None, help="Reuse stage18-local-cache.json")
+    parser.add_argument("--policy", default=None, help="Optional external policy 'module:attr'")
     args = parser.parse_args()
-    json_path, md_path, data = run_summary(args.out, use_agy=args.agy, max_agy=args.max_agy, from_cache=args.from_cache)
+    json_path, md_path, data = run_summary(
+        args.out,
+        use_agy=args.agy,
+        max_agy=args.max_agy,
+        from_cache=args.from_cache,
+        policy=load_policy(args.policy),
+    )
     modes = data["progress"]["runs"]["stage18_summary"]["modes"]
     print(f"wrote {json_path} and {md_path}")
     for mode, info in modes.items():

@@ -409,7 +409,7 @@ jobs:
           export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
           FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1); export FS_READER_SHA
           tests/cluster.sh cargo test --offline --locked -p unidock-cli --features lab \
-            --test d12_extensions --test search_ru_num --test zstd_blocks -- --nocapture --test-threads=1
+            --test domain_extensions --test search_ru_num --test zstd_blocks -- --nocapture --test-threads=1
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:

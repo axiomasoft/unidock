@@ -104,10 +104,12 @@ class EngineRegistry:
 class TesseractEngine:
     """Adapter wrapping the isolated Tesseract CPU worker."""
 
-    def __init__(self, version: str = "best"):
-        self.spec = EngineSpec("tesseract", version, EngineTier.CPU_OCR, requires_gpu=False, enabled=True)
+    def __init__(self, version: str = "best", *, enabled: bool = True):
+        self.spec = EngineSpec("tesseract", version, EngineTier.CPU_OCR, requires_gpu=False, enabled=enabled)
 
     def run(self, request: EngineRequest) -> EngineResult:
+        if not self.spec.enabled:
+            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
         from adapters.ocr.engines import worker
 
         start = time.monotonic_ns()
@@ -148,10 +150,12 @@ class TesseractEngine:
 class PaddleEngine:
     """Optional PaddleOCR CPU adapter; yields ENGINE_UNAVAILABLE when absent."""
 
-    def __init__(self, version: str = "paddle-local"):
-        self.spec = EngineSpec("paddle", version, EngineTier.CPU_OCR, requires_gpu=False, enabled=True)
+    def __init__(self, version: str = "paddle-local", *, enabled: bool = True):
+        self.spec = EngineSpec("paddle", version, EngineTier.CPU_OCR, requires_gpu=False, enabled=enabled)
 
     def run(self, request: EngineRequest) -> EngineResult:
+        if not self.spec.enabled:
+            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
         from adapters.ocr.engines import worker
 
         start = time.monotonic_ns()
@@ -191,11 +195,13 @@ class PaddleEngine:
 class LiteRtCriticEngine:
     """Neural network #2 adapter: lightweight CPU LiteRT/Keras confidence & defect critic."""
 
-    def __init__(self, scorer=None, *, version: str = "litert-critic-v1"):
+    def __init__(self, scorer=None, *, version: str = "litert-critic-v1", enabled: bool = True):
         self._scorer = scorer
-        self.spec = EngineSpec("litert_critic", version, EngineTier.LOCAL_CRITIC, requires_gpu=False, enabled=True)
+        self.spec = EngineSpec("litert_critic", version, EngineTier.LOCAL_CRITIC, requires_gpu=False, enabled=enabled)
 
     def run(self, request: EngineRequest) -> EngineResult:
+        if not self.spec.enabled:
+            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
         if self._scorer is None:
             return EngineResult(
                 self.spec.engine_id,
@@ -276,14 +282,17 @@ class DeepSeekGpuEngine:
         endpoint: str | None = None,
         version: str = "deepseek-ocr-2",
         timeout_s: float = 30.0,
+        enabled: bool = True,
     ):
         self._runner = runner
         self._gpu_available = gpu_available
         self.endpoint = endpoint
         self.timeout_s = timeout_s
-        self.spec = EngineSpec("deepseek_ocr_2", version, EngineTier.GPU_VLM, requires_gpu=True, enabled=True)
+        self.spec = EngineSpec("deepseek_ocr_2", version, EngineTier.GPU_VLM, requires_gpu=True, enabled=enabled)
 
     def _call_endpoint(self, request: EngineRequest) -> dict[str, Any]:
+        import base64
+        import io
         import json
         from urllib.parse import urlparse
         import urllib.request
@@ -302,6 +311,15 @@ class DeepSeekGpuEngine:
             def redirect_request(self, *args, **kwargs):
                 return None
 
+        image_b64: str | None = None
+        if request.image is not None and hasattr(request.image, "save"):
+            buf = io.BytesIO()
+            request.image.save(buf, format="PNG", dpi=(request.dpi, request.dpi))
+            png = buf.getvalue()
+            if len(png) > (2 << 20):
+                raise ValueError("image_too_large")
+            image_b64 = base64.b64encode(png).decode("ascii")
+
         body = json.dumps(
             dict(
                 model=self.spec.version,
@@ -310,6 +328,7 @@ class DeepSeekGpuEngine:
                 crop_box=list(request.crop_box) if request.crop_box else None,
                 dpi=request.dpi,
                 address=request.address,
+                image_b64=image_b64,
                 max_retries=self.max_retries,
             )
         ).encode("utf-8")
@@ -327,6 +346,14 @@ class DeepSeekGpuEngine:
         return json.loads(data.decode("utf-8"))
 
     def run(self, request: EngineRequest) -> EngineResult:
+        if not self.spec.enabled:
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "DISABLED",
+                confidence=0.0,
+                gaps=(f"{self.spec.engine_id}_disabled",),
+            )
         if not self._gpu_available or (self._runner is None and not self.endpoint):
             return EngineResult(
                 self.spec.engine_id,

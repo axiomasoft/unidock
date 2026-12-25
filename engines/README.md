@@ -9,6 +9,7 @@
 | `tesseract/` | CPU OCR и контрольные зависимости Poppler: `best.lock` (текущий профиль Tesseract), `control.lock` (Poppler + Tesseract 5.3.4), `tesseract.lock` (deb-пакеты контрольной среды), `build.sh` (подготовка закреплённого окружения) |
 | `ocr/` | `method.lock` — закреплённый SHA-256 манифест конвейера CPU OCR (`adapters/ocr/`) и профилей Tesseract |
 | `learning/` | `requirements.txt` — закреплённые CPU-зависимости изолированного обучения Tesseract LSTM / Keras / LiteRT для `tools/learning/` |
+| `deepseek-ocr/` | `manifest.json`, `check_gpu.sh`, `README.md` — манифест опционального GPU-профиля (`DeepSeek-OCR-2`), требования CUDA/VRAM и офлайн-диагностика `gpu_unavailable` (без весов в Git) |
 
 ## Опциональные будущие движки
 
@@ -16,4 +17,4 @@
 
 - `paddle/` — независимый второй контур CPU OCR;
 - `litert/` — лёгкий классификатор уверенности, запятых и дефектов OCR (TensorFlow/Keras → LiteRT на CPU);
-- `deepseek-ocr/` — опциональный GPU-профиль (`DeepSeek-OCR-2` / локальные VLM); при отсутствии GPU возвращает `gpu_unavailable` и каскад продолжает работу по разрешённой ветке.
+- натурный прогон `deepseek-ocr/` требует отдельного дискретного NVIDIA GPU-узла (см. [deepseek-ocr/README.md](deepseek-ocr/README.md)).

@@ -1,4 +1,4 @@
-"""Tests for Stage 20.11: neutral D12 extension SDK and detached extensions/{estimates,tz}."""
+"""Tests for neutral D12 extension SDK and detached extensions/{estimates,tz}."""
 from __future__ import annotations
 
 import ast

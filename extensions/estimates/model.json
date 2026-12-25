@@ -1,6 +1,6 @@
 {
   "module_family": "estimates_domain",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "weights_dir": null,
   "weights": {
     "confidence_threshold": 0.6,
@@ -406,10 +406,32 @@
       "regulatory_amendments": ["приказ минстроя россии об утверждении дополнений", "изм. к фснб-2022"],
       "index_letter": ["письмо минстроя россии об индексах", "письмо об индексах"],
       "price_level": ["уровень цен", "в текущих ценах", "в ценах на"],
+      "reference": ["основание:", "основание составления"],
+      "contract_number": ["договор подряда", "договор №", "контракт №"],
+      "object_address": ["адрес объекта", "местоположение объекта"],
+      "estimate_guid": ["guid", "гуид"],
+      "labor_hours_workers": ["затраты труда рабочих"],
+      "labor_hours_machinists": ["затраты труда машинистов"],
       "scale_thousand": ["тыс. руб", "тыс.руб", "в тысячах рублей"],
       "usn_marker": ["усн", "упрощенная система налогообложения"],
       "vat_exempt_marker": ["ндс не облагается", "без ндс", "ст. 145 нк рф"],
       "generator": ["гранд-смета", "1с:смета", "смета.ру", "smeta.ru", "госстройсмета"]
+    },
+    "ocr_projection": {
+      "com_header": {
+        "pos": ["№"],
+        "name": ["наименование"],
+        "qty": ["объем", "объём", "кол"],
+        "price": ["расцен", "цена"],
+        "total": ["стоимость", "сумма"]
+      },
+      "com_grand_prefixes": ["итого"],
+      "ssr8_above_tokens": ["сметная стоимость"],
+      "ssr8_skip_prefixes": ["итого по главе", "итого по главам", "всего по главам"],
+      "section_prefixes": ["раздел "],
+      "chapter_prefixes": ["глава "],
+      "tax_prefixes": ["ндс ("],
+      "total_header_tokens": ["всего"]
     },
     "canonical_unit_aliases": {
       "м": ["m", "п.м", "пм", "пог.м", "погм"],

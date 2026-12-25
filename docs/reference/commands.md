@@ -26,6 +26,10 @@
 | `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
 | `python3 -Bu -m tests.verify.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |
 | `python3 -Bu -m tests.verify.verify_host_sdk` | Проверка клиентского SDK хоста против Docker Compose |
+| `python3 -Bu -m tests.verify.verify_retention_dr` | Натурная репетиция `E14` (`keep`, `E06`, несколько владельцев, `save/restore`, `ops/dr_check.py`) |
+| `python3 -Bu -m tests.verify.verify_gpu_hybrid [--live-gpu]` | Диагностика GPU, `ToolsConfig`, fallback `gpu_unavailable` и loopback/live аттестация `DeepSeek-OCR-2` |
+| `python3 -Bu -m tests.verify.verify_https_providers [--live --provider ...]` | Офлайн-проверка HTTPS-провайдеров (`E08`: local TLS, `store=false`, `max_retries=0`, `USD-8`) или opt-in live запуск |
+| `python3 -B -m tools.eval.acceptance {validate-manifest,check-annotations,promote-archive,evaluate-gates}` | Готовый CLI приёмки `D15` (без генерации синтетической выборки или разметки людей) |
 | `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.corpus.regression`) |
 | `python3 -B -m benchmarks.corpus.regression "$REPORT"` | Сверка прогона с [контрольным baseline](../../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
 
@@ -35,9 +39,9 @@
 
 - **Preflight и инварианты CI (`ci.yml`):** `preflight` (`actionlint` в закреплённом образе, `zizmor` по [.github/zizmor.yml](../../.github/zizmor.yml), `tests.unit.test_ci_contract`), полная фиксация всех внешних `uses:` на 40-символьных SHA, `permissions: { contents: read }`, отсутствие `continue-on-error`, cron-расписаний и update-ботов.
 - **Быстрый контур `ci.yml` (каждый PR/push/release):** `changes` → `hygiene` (`check_repo`, `test_package_boundary`, `SHA256SUMS`, append-only миграции `pg19`), `rust-lint` (`fmt`, `clippy`), `rust-test` (`check-readers.sh`, `libarchive.so.13`, `core`/`process`/`pg`/`io`/`readers`), `extraction` (физическое извлечение текста по `corpus/archive` + `combat_limits`), `python` (`3.11`/`3.12`), `ruff`, `docs` (VitePress), `supply-chain` (изоляция `reader-worker` в 3 режимах фич, `tools.security.audit` с проверкой `advisory_db_scanned`, `setup-cargo-deny` с проверкой SHA-256 и `cargo-deny`).
-- **Тяжёлый контур `ci.yml` (`main`, `merge_group`, `release`, `workflow_dispatch` с `scope=full`, метка `ci:full`, либо `vars.UNIDOCK_HEAVY_ON_PR=true`):** `verify-full` (`./tests/verify.sh` + `d12_extensions`, `search_ru_num`, `zstd_blocks`) и `docker-e2e` (`./ops/build.sh`, `verify_docker`, `benchmarks.corpus verify`). При падении вызывается `collect-diagnostics`.
+- **Тяжёлый контур `ci.yml` (`main`, `merge_group`, `release`, `workflow_dispatch` с `scope=full`, метка `ci:full`, либо `vars.UNIDOCK_HEAVY_ON_PR=true`):** `verify-full` (`./tests/verify.sh` + `domain_extensions`, `search_ru_num`, `zstd_blocks`) и `docker-e2e` (`./ops/build.sh`, `verify_docker`, `benchmarks.corpus verify`). При падении вызывается `collect-diagnostics`.
 - **Единый гейт branch protection:** `ci-ok`.
-- **Ручной глубокий контур `deep-checks.yml` (строго `workflow_dispatch`, без cron):** `functional` (`verify-integration`, `verify-migration`, `verify-search`, `verify-eval` с `benchmark.sql`), `performance` (`verify-storage`, `combat_limits`, `table_audit`, `d15-stats`), `load` (`db_throughput`, `hardening_e14_dr`/EXP-1, `hardening_e12`, `benchmarks.corpus batch`), `extraction` (`physical` с `office,pdf`, `verify_host_read`, `verify_host_sdk`), `rust-advisories` (свежая RustSec `advisory-db` + `tools.security.audit` + `cargo-deny`).
+- **Ручной глубокий контур `deep-checks.yml` (строго `workflow_dispatch`, без cron):** `functional` (`verify-integration`, `verify-migration`, `verify-search`, `verify-eval` с `benchmark.sql`), `performance` (`verify-storage`, `combat_limits`, `table_audit`, `d15-stats`), `load` (`db_throughput`, `retention_dr`/EXP-1, `queue_observability`, `benchmarks.corpus batch`), `extraction` (`physical` с `office,pdf`, `verify_host_read`, `verify_host_sdk`), `rust-advisories` (свежая RustSec `advisory-db` + `tools.security.audit` + `cargo-deny`).
 - **Переменные репозитория:** `UNIDOCK_HEAVY_ON_PR`, `UNIDOCK_DENY_ENFORCED`, `UNIDOCK_RUFF_ENFORCED`, `UNIDOCK_HEAVY_RUNNER`, `UNIDOCK_PERF_RUNNER`.
 
 ## Временные файлы

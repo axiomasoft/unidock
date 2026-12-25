@@ -1,4 +1,4 @@
-"""Live Docker Compose verification for the Stage 20.1/20.2 HostClient SDK."""
+"""Live Docker Compose verification for the HostClient SDK."""
 from __future__ import annotations
 
 import json

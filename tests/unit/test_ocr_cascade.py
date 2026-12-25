@@ -356,6 +356,62 @@ class EvidenceAndCascadeTests(unittest.TestCase):
         res = critic.run(EngineRequest("s", 1, None, 300, None, _blank_image()))
         self.assertEqual(res.status, "ENGINE_UNAVAILABLE")
 
+    def test_gpu_unavailable_without_grant_emits_gap_and_zero_paid_calls(self) -> None:
+        from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
+
+        img = _drawing_image()
+        recs = _sample_records()
+
+        class _BoomAgent:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def run_bundle(self, bundle, *, targets=("value",)):
+                self.calls += 1
+                raise AssertionError("hidden paid agent escalation must not happen without agent_grant")
+
+        agent = _BoomAgent()
+        executor = HybridCascadeExecutor(agents={"agy": agent})
+        rep = executor.execute_page(
+            recs,
+            page_image=img,
+            policy=CascadePolicy(
+                scheme=CascadeScheme.GPU_HYBRID,
+                gpu_available=False,
+                agent_grant=False,
+            ),
+            registry=default_registry(gpu_available=False),
+            address_base={"page": 1, "source_sha": "a" * 64},
+        )
+        self.assertEqual(agent.calls, 0)
+        self.assertEqual(rep.escalations_sent, 0)
+        self.assertIn("gpu_unavailable", rep.cascade.gaps)
+        self.assertEqual(rep.decisions[0].action, "accept_local")
+        self.assertEqual(rep.decisions[1].action, "gap")
+        self.assertEqual(rep.decisions[1].reason, "gpu_unavailable")
+        self.assertIsNotNone(rep.decisions[1].bundle)
+
+        # Non-tabular low-confidence page under GPU_HYBRID + gpu_unavailable records gap cleanly.
+        non_tab = [
+            {"kind": "region", "status": "OK", "gaps": []},
+            {"kind": "word", "profile": "ocr", "text": "12,3", "confidence": "40.0"},
+        ]
+        rep_nt = executor.execute_page(
+            non_tab,
+            page_image=img,
+            policy=CascadePolicy(
+                scheme=CascadeScheme.GPU_HYBRID,
+                gpu_available=False,
+                agent_grant=False,
+            ),
+            registry=default_registry(gpu_available=False),
+            address_base={"page": 1, "source_sha": "b" * 64},
+        )
+        self.assertEqual(agent.calls, 0)
+        self.assertIn("gpu_unavailable", rep_nt.cascade.gaps)
+        self.assertEqual(rep_nt.decisions[0].action, "gap")
+        self.assertEqual(rep_nt.decisions[0].reason, "gpu_unavailable")
+
 
 if __name__ == "__main__":
     unittest.main()

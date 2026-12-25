@@ -8,15 +8,56 @@ from adapters.wire import require, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/learning"
-TESS_BUILD = ROOT / "target/tesseract"
+TESS_BUILD = ROOT / "target/e05"
 TESS = TESS_BUILD / "tess/usr"
 HERE = ROOT / "tools/learning"
 BOX_SHA = "05095500cc08daf07783d6a79fbd7c76659c251dcd4142f3296b883bd97e01bd"
 PROCESSOR = {"numbers": "tesseract-numbers", "comma": "keras-comma"}
 
 
-def isolated(script, mode, out, mounts, timeout=120):
+def resolve_runtime_paths(
+    *,
+    env_dir: Path | str | None = None,
+    tess_dir: Path | str | None = None,
+    tesstrain_dir: Path | str | None = None,
+    require_existing: bool = True,
+) -> dict[str, Path]:
+    """Resolves pinned learning venv, CPU Tesseract, and tesstrain directories."""
+
+    def _pick(explicit: Path | str | None, candidates: tuple[Path, ...], label: str) -> Path:
+        if explicit is not None:
+            p = Path(explicit)
+            if require_existing and not p.exists():
+                raise FileNotFoundError(f"missing {label}: {p}")
+            return p
+        for cand in candidates:
+            if cand.exists():
+                return cand
+        if require_existing:
+            raise FileNotFoundError(f"missing {label}: checked {[str(c) for c in candidates]}")
+        return candidates[0]
+
+    resolved_env = _pick(env_dir, (WORK / "env", ROOT / "target/08/env"), "learning python env")
+    resolved_tess = _pick(
+        tess_dir,
+        (TESS, ROOT / "target/tesseract/tess/usr"),
+        "tesseract runtime",
+    )
+    resolved_tesstrain = _pick(
+        tesstrain_dir,
+        (WORK / "tesstrain", ROOT / "target/08/tesstrain"),
+        "tesstrain directory",
+    )
+    return {
+        "env_dir": resolved_env,
+        "tess_dir": resolved_tess,
+        "tesstrain_dir": resolved_tesstrain,
+    }
+
+
+def isolated(script, mode, out, mounts, timeout=120, *, env_dir=None):
     out.mkdir(mode=0o700)
+    resolved_env = Path(env_dir) if env_dir is not None else resolve_runtime_paths(require_existing=False)["env_dir"]
     cmd = [
         "bwrap",
         "--unshare-all",
@@ -45,7 +86,7 @@ def isolated(script, mode, out, mounts, timeout=120):
         "--tmpfs",
         "/tmp",
         "--ro-bind",
-        WORK / "env",
+        resolved_env,
         "/env",
         "--bind",
         out,
@@ -94,7 +135,13 @@ def isolated(script, mode, out, mounts, timeout=120):
             timeout=timeout,
             check=False,
         )
-    require(proc.returncode == 0, "worker failed: " + str(out / "log"))
+    if proc.returncode != 0:
+        tail = ""
+        log_path = out / "log"
+        if log_path.is_file():
+            tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:].strip()
+        detail = f"worker failed: {log_path}" + (f"\n{tail}" if tail else "")
+        raise ValueError(detail)
     _wall, user, system, rss = (out / "resources").read_text().split()
     return {
         "wall_s": round(time.monotonic() - start, 4),
@@ -105,32 +152,52 @@ def isolated(script, mode, out, mounts, timeout=120):
     }
 
 
-def train(branch, dataset, out, base=None, *, authority):
+def train(
+    branch,
+    dataset,
+    out,
+    base=None,
+    *,
+    authority,
+    env_dir=None,
+    tess_dir=None,
+    tesstrain_dir=None,
+):
     require(branch in PROCESSOR, "branch")
     manifest = authority.open(dataset)
     require(manifest["processor"] == PROCESSOR[branch], "scope")
     require(any(r["split"] == "train" for r in manifest["rows"]), "empty train")
+    paths = resolve_runtime_paths(
+        env_dir=env_dir,
+        tess_dir=tess_dir,
+        tesstrain_dir=tesstrain_dir,
+        require_existing=False,
+    )
     mounts = [(dataset, "/data")]
     if branch == "numbers":
-        box = WORK / "tesstrain/generate_line_box.py"
+        require(base is not None, "base traineddata required")
+        box = paths["tesstrain_dir"] / "generate_line_box.py"
         require(sha(box.read_bytes()) == BOX_SHA, "tesstrain SHA")
+        tess_usr = paths["tess_dir"]
         mounts.extend(
             [
-                (TESS / "bin", "/tess/bin"),
-                (TESS / "lib", "/tess/lib"),
+                (tess_usr / "bin", "/tess/bin"),
+                (tess_usr / "lib", "/tess/lib"),
                 (box, "/box.py"),
                 (base, "/base/rus.traineddata"),
                 (
-                    TESS / "share/tesseract-ocr/5/tessdata/configs/lstm.train",
+                    tess_usr / "share/tesseract-ocr/5/tessdata/configs/lstm.train",
                     "/base/configs/lstm.train",
                 ),
             ]
         )
-    return isolated("train.py", branch, out, mounts, timeout=360)
+    return isolated("train.py", branch, out, mounts, timeout=360, env_dir=paths["env_dir"])
 
 
-def infer(op, model_dir, inputs, out, *, tess=False, timeout=120):
+def infer(op, model_dir, inputs, out, *, tess=False, timeout=120, env_dir=None, tess_dir=None):
+    paths = resolve_runtime_paths(env_dir=env_dir, tess_dir=tess_dir, require_existing=False)
     mounts = [(model_dir, "/model"), (inputs, "/inputs")]
     if tess:
-        mounts.extend([(TESS / "bin", "/tess/bin"), (TESS / "lib", "/tess/lib")])
-    return isolated("infer.py", op, out, mounts, timeout=timeout)
+        tess_usr = paths["tess_dir"]
+        mounts.extend([(tess_usr / "bin", "/tess/bin"), (tess_usr / "lib", "/tess/lib")])
+    return isolated("infer.py", op, out, mounts, timeout=timeout, env_dir=paths["env_dir"])

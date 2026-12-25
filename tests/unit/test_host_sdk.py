@@ -1,4 +1,4 @@
-"""Unit tests for Stage 20.1: deploy profiles and extensible D18 Host SDK."""
+"""Unit tests for deploy profiles and extensible D18 Host SDK."""
 from __future__ import annotations
 
 import hashlib

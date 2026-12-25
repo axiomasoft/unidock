@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
+from adapters.extensions.structural import parse_decimal_exact
 from extensions.estimates.engine.classify import (
     classify_resource_type,
     detect_calc_method,
@@ -24,6 +25,27 @@ from extensions.estimates.engine.columns import (
     NR_SP_ROLE_MAP,
 )
 from extensions.estimates.normalization.units import normalize_unit
+
+
+_STATE_ROLES = ("pos", "code", "name", "unit", "qty", "price_base", "price", "total_base", "total")
+
+
+def _extract_field_and_state(
+    row_cells: Mapping[int, str],
+    header_map_rev: Mapping[str, int],
+    role: str,
+) -> tuple[str | None, str]:
+    col = header_map_rev.get(role)
+    if col is None or col not in row_cells:
+        return None, "absent"
+    raw = str(row_cells[col]).strip()
+    if raw == "":
+        return None, "empty"
+    if role in ("qty", "price_base", "price", "total_base", "total"):
+        parsed = parse_decimal_exact(raw)
+        if parsed is not None and parsed == Decimal("0"):
+            return raw, "zero"
+    return raw, "present"
 
 
 def new_estimate(
@@ -81,6 +103,8 @@ def new_estimate(
         "items": [],
         "totals": [],
         "work_types": [],
+        "gaps": [],
+        "stitch_report": None,
         "attributes": None,
     }
 
@@ -93,9 +117,12 @@ def record_returnable_row(
     src_loc: str,
     address: dict[str, Any] | None,
 ) -> None:
+    node_id = f"tot_{len(est['totals']) + 1}"
     est["totals"].append({
-        "node_id": f"tot_{len(est['totals']) + 1}",
+        "node_id": node_id,
         "parent_id": None,
+        "source_node_id": node_id,
+        "source_parent_node_id": None,
         "section_id": None,
         "position": len(est["totals"]) + 1,
         "label": label,
@@ -251,6 +278,8 @@ def record_summary_row(
     est["totals"].append({
         "node_id": node_id,
         "parent_id": parent_total_id,
+        "source_node_id": node_id,
+        "source_parent_node_id": parent_total_id,
         "section_id": None,
         "position": len(est["totals"]) + 1,
         "label": label,
@@ -346,8 +375,31 @@ def record_item_row(
     r: int,
     src_loc: str,
     address: dict[str, Any] | None,
+    *,
+    row_cells: Mapping[int, str] | None = None,
+    header_map: Mapping[int, str] | None = None,
 ) -> None:
-    raw_unit = mapped_vals.get("unit")
+    cell_states: dict[str, str] = {}
+    if row_cells is not None and header_map is not None:
+        header_map_rev = {role: col for col, role in header_map.items()}
+        field_vals: dict[str, str | None] = {}
+        for role in _STATE_ROLES:
+            val, state = _extract_field_and_state(row_cells, header_map_rev, role)
+            field_vals[role] = val
+            cell_states[role] = state
+    else:
+        field_vals = {role: (mapped_vals.get(role) or None) for role in _STATE_ROLES}
+        for role in _STATE_ROLES:
+            raw = mapped_vals.get(role)
+            if raw is None:
+                cell_states[role] = "absent"
+            elif raw.strip() == "":
+                cell_states[role] = "empty"
+            else:
+                parsed = parse_decimal_exact(raw) if role in ("qty", "price_base", "price", "total_base", "total") else None
+                cell_states[role] = "zero" if (parsed is not None and parsed == Decimal("0")) else "present"
+
+    raw_unit = field_vals["unit"]
     unit_base, unit_mult, _ = normalize_unit(raw_unit, unit_aliases)
     is_ded = is_deductible_label(weights, label, total_dec)
 
@@ -379,21 +431,23 @@ def record_item_row(
         "section_id": sec_stack[-1][0] if sec_stack else None,
         "section_title": sec_stack[-1][3] if sec_stack else None,
         "heading_path": [entry[3] for entry in sec_stack],
-        "source_position_number": mapped_vals.get("pos"),
-        "code": mapped_vals.get("code"),
+        "source_position_number": field_vals["pos"],
+        "code": field_vals["code"],
         "name": label,
         "unit": raw_unit,
         "unit_base": unit_base,
         "unit_multiplier": str(unit_mult),
-        "quantity": mapped_vals.get("qty"),
-        "unit_price_base": mapped_vals.get("price_base"),
-        "unit_price_curr": mapped_vals.get("price"),
-        "total_price_base": mapped_vals.get("total_base"),
-        "total_price_curr": mapped_vals.get("total"),
-        "index_code": mapped_vals.get("index_code"),
-        "index_value": mapped_vals.get("index_value"),
-        "work_type_name": mapped_vals.get("work_type_name"),
+        "quantity": field_vals["qty"],
+        "unit_price_base": field_vals["price_base"],
+        "unit_price_curr": field_vals["price"],
+        "total_price_base": field_vals["total_base"],
+        "total_price_curr": field_vals["total"],
+        "index_code": mapped_vals.get("index_code") or None,
+        "index_value": mapped_vals.get("index_value") or None,
+        "work_type_name": mapped_vals.get("work_type_name") or None,
         "is_deductible": is_ded,
+        "cell_states": cell_states,
+        "quality": None,
         "page": logical_page,
         "row": r,
         "source_location": src_loc,

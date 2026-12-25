@@ -1,0 +1,94 @@
+{
+  "schema": "tools-config/1",
+  "cascade_scheme": "cpu-only",
+  "agent_grant": false,
+  "preferred_agent": "agy",
+  "preferred_gpu_engine": "deepseek_ocr_2",
+  "gates": {
+    "pdf_ocr_enabled": false,
+    "physical_deletion_enabled": false
+  },
+  "tools": {
+    "tesseract": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "paddle": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "litert_critic": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "deepseek_ocr_2": {
+      "enabled": false,
+      "model": "deepseek-ocr-2",
+      "endpoint": "http://127.0.0.1:8091/v1/ocr",
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "agy": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 120.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "codex": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 120.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "openai_responses": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "anthropic": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "compatible_vllm": {
+      "enabled": false,
+      "model": "",
+      "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    }
+  }
+}

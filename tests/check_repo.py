@@ -118,6 +118,18 @@ def check_hygiene():
             f"stage-numbered test filename found: {p.relative_to(ROOT)}",
         )
 
+    plan_code_re = re.compile(r"(^|_)(stage\d+|e\d{2}|g\d{2}|d\d{2})(_|\.|$)", re.I)
+    for rel_dir in ("tests", "tools", "adapters", "ops", "bins/unidock/tests"):
+        base = ROOT / rel_dir
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            if p.is_file() and p.suffix in (".py", ".rs"):
+                require(
+                    not plan_code_re.search(p.name),
+                    f"opaque plan-coded filename found: {p.relative_to(ROOT)}",
+                )
+
     for p in sorted(DOCS.glob("*.md")):
         require(
             p.name in ("README.md", "index.md"),

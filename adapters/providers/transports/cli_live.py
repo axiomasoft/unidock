@@ -37,11 +37,12 @@ class DirectCliConfig:
     memory_limit_mb: int = 512
     binary_path: str | None = None
     extra_args: tuple[str, ...] = ()
+    auth_home: str | None = None
+    verify_model_identity: bool = True
+    require_reported_model: bool = False
 
     def validate_for(self, route: str) -> str | None:
-        if route == "agy" and not self.agy_enabled:
-            return "agent_disabled"
-        if route == "codex" and not self.codex_enabled:
+        if (route == "agy" and not self.agy_enabled) or (route == "codex" and not self.codex_enabled):
             return "agent_disabled"
         if not self.model.strip():
             return "model_not_configured"
@@ -49,18 +50,20 @@ class DirectCliConfig:
             return "invalid_timeout"
         if self.max_calls_per_run < 0 or self.max_output_bytes <= 0 or self.memory_limit_mb < 0:
             return "invalid_limits"
+        if self.auth_home is not None:
+            p = Path(self.auth_home)
+            if not p.is_absolute() or p.is_symlink() or not p.is_dir():
+                return "invalid_auth_home"
         if any(a.split("=", 1)[0].startswith(_UNSAFE_EXTRA) for a in self.extra_args):
             return "unsafe_extra_args"
         return None
 
 
-def _minimal_env(home: Path) -> dict[str, str]:
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-    }
+def _minimal_env(home: Path, *, extra_path: str | None = None) -> dict[str, str]:
+    path_val = "/usr/local/bin:/usr/bin:/bin"
+    if extra_path and extra_path not in path_val.split(":"):
+        path_val = f"{path_val}:{extra_path}"
+    return {"HOME": str(home), "PATH": path_val, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
 
 
 def _read_bounded(path: Path, limit: int) -> bytes:
@@ -118,17 +121,39 @@ class DirectCliAdapter:
         image_path: Path,
         out_path: Path,
         work_dir: Path,
+        targets: tuple[str, ...] = ("value",),
     ) -> tuple[list[str], bytes]:
         raise NotImplementedError
 
-    def _parse_output(self, stdout: bytes, out_path: Path, targets: tuple[str, ...]) -> dict[str, Any]:
+    def _parse_output(
+        self, stdout: bytes, out_path: Path, targets: tuple[str, ...]
+    ) -> tuple[dict[str, Any], str | None]:
         raise NotImplementedError
+
+    def _prepare_env(self, cwd: Path, binary: str) -> dict[str, str]:
+        extra_path = str(Path(binary).parent)
+        if self.config.auth_home is None:
+            return _minimal_env(cwd, extra_path=extra_path)
+        auth_root = Path(self.config.auth_home)
+        if self.route == "agy":
+            return _minimal_env(auth_root, extra_path=extra_path)
+        env = _minimal_env(cwd, extra_path=extra_path)
+        codex_home = cwd / ".codex"
+        codex_home.mkdir(mode=0o700, exist_ok=True)
+        src_auth = auth_root / ".codex" / "auth.json"
+        if src_auth.is_file() and not src_auth.is_symlink():
+            dst_auth = codex_home / "auth.json"
+            dst_auth.write_bytes(src_auth.read_bytes())
+            dst_auth.chmod(0o600)
+        env["CODEX_HOME"] = str(codex_home)
+        return env
 
     def _run_subprocess(
         self,
         argv: list[str],
         stdin_bytes: bytes,
         cwd: Path,
+        env: dict[str, str],
     ) -> tuple[int, bytes, bytes]:
         prlimit = shutil.which("prlimit")
         full_cmd = argv
@@ -137,24 +162,16 @@ class DirectCliAdapter:
                 raise RuntimeError("prlimit_unavailable")
             mem_bytes = self.config.memory_limit_mb * 1024 * 1024
             full_cmd = [
-                prlimit,
-                f"--as={mem_bytes}",
+                prlimit, f"--as={mem_bytes}",
                 f"--fsize={max(65536, self.config.max_output_bytes * 2)}",
-                "--core=0",
-                "--",
-                *argv,
+                "--core=0", "--", *argv,
             ]
         stdout_path = cwd / "stdout.bin"
         stderr_path = cwd / "stderr.bin"
         with stdout_path.open("xb") as out_fh, stderr_path.open("xb") as err_fh:
             proc = subprocess.Popen(
-                full_cmd,
-                stdin=subprocess.PIPE,
-                stdout=out_fh,
-                stderr=err_fh,
-                cwd=str(cwd),
-                env=_minimal_env(cwd),
-                start_new_session=True,
+                full_cmd, stdin=subprocess.PIPE, stdout=out_fh, stderr=err_fh,
+                cwd=str(cwd), env=env, start_new_session=True,
             )
             try:
                 proc.communicate(input=stdin_bytes, timeout=self.config.timeout_s)
@@ -162,9 +179,7 @@ class DirectCliAdapter:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-        out = _read_bounded(stdout_path, self.config.max_output_bytes)
-        err = stderr_path.read_bytes()[:4096]
-        return proc.returncode, out, err
+        return proc.returncode, _read_bounded(stdout_path, self.config.max_output_bytes), stderr_path.read_bytes()[:4096]
 
     def run_bundle(
         self,
@@ -230,108 +245,76 @@ class DirectCliAdapter:
                     image_path=image_path,
                     out_path=out_path,
                     work_dir=root,
+                    targets=targets,
                 )
-                rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root)
+                rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, self._prepare_env(root, binary))
                 elapsed = (time.monotonic_ns() - start) // 1_000_000
                 if rc != 0:
                     return EngineResult(
-                        self.spec.engine_id,
-                        self.spec.version,
-                        "CLI_ERROR",
+                        self.spec.engine_id, self.spec.version, "CLI_ERROR",
                         gaps=(f"{self.route}_exit_{rc}",),
-                        observations=(
-                            {
-                                "route": self.route,
-                                "model": self.config.model,
-                                "unit": "launch",
-                                "usage": 1,
-                                "latency_ms": elapsed,
-                                "bundle_id": bundle.bundle_id,
-                                "png_sha": bundle.png_sha,
-                                "stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256],
-                            },
-                        ),
+                        observations=({
+                            "route": self.route, "model": self.config.model,
+                            "max_retries": self.max_retries, "unit": "launch", "usage": 1,
+                            "latency_ms": elapsed, "bundle_id": bundle.bundle_id,
+                            "png_sha": bundle.png_sha,
+                            "stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256],
+                        },),
                         elapsed_ms=elapsed,
                     )
-                parsed = self._parse_output(stdout, out_path, targets)
+                parsed, reported_model = self._parse_output(stdout, out_path, targets)
         except subprocess.TimeoutExpired:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
-                self.spec.engine_id,
-                self.spec.version,
-                "TIMEOUT",
+                self.spec.engine_id, self.spec.version, "TIMEOUT",
                 gaps=(f"{self.route}_timeout",),
-                observations=(
-                    {
-                        "route": self.route,
-                        "model": self.config.model,
-                        "unit": "launch",
-                        "usage": 1,
-                        "latency_ms": elapsed,
-                        "bundle_id": bundle.bundle_id,
-                        "png_sha": bundle.png_sha,
-                    },
-                ),
+                observations=({
+                    "route": self.route, "model": self.config.model,
+                    "max_retries": self.max_retries, "unit": "launch", "usage": 1,
+                    "latency_ms": elapsed, "bundle_id": bundle.bundle_id, "png_sha": bundle.png_sha,
+                },),
                 elapsed_ms=elapsed,
             )
         except RuntimeError as exc:
-            if str(exc) == "prlimit_unavailable":
-                elapsed = (time.monotonic_ns() - start) // 1_000_000
-                return EngineResult(
-                    self.spec.engine_id,
-                    self.spec.version,
-                    "ENGINE_UNAVAILABLE",
-                    gaps=("prlimit_unavailable",),
-                    elapsed_ms=elapsed,
-                )
             elapsed = (time.monotonic_ns() - start) // 1_000_000
-            return EngineResult(
-                self.spec.engine_id,
-                self.spec.version,
-                "INVALID_OUTPUT",
-                gaps=(f"{self.route}_invalid_output:{type(exc).__name__}",),
-                elapsed_ms=elapsed,
-            )
+            if str(exc) == "prlimit_unavailable":
+                return EngineResult(self.spec.engine_id, self.spec.version, "ENGINE_UNAVAILABLE", gaps=("prlimit_unavailable",), elapsed_ms=elapsed)
+            return EngineResult(self.spec.engine_id, self.spec.version, "INVALID_OUTPUT", gaps=(f"{self.route}_invalid_output:{type(exc).__name__}",), elapsed_ms=elapsed)
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
-                self.spec.engine_id,
-                self.spec.version,
-                "INVALID_OUTPUT",
+                self.spec.engine_id, self.spec.version, "INVALID_OUTPUT",
                 gaps=(f"{self.route}_invalid_output:{type(exc).__name__}",),
-                observations=(
-                    {
-                        "route": self.route,
-                        "model": self.config.model,
-                        "unit": "launch",
-                        "usage": 1,
-                        "latency_ms": elapsed,
-                        "bundle_id": bundle.bundle_id,
-                        "png_sha": bundle.png_sha,
-                    },
-                ),
+                observations=({
+                    "route": self.route, "model": self.config.model,
+                    "max_retries": self.max_retries, "unit": "launch", "usage": 1,
+                    "latency_ms": elapsed, "bundle_id": bundle.bundle_id, "png_sha": bundle.png_sha,
+                },),
                 elapsed_ms=elapsed,
             )
 
+        obs = {
+            "route": self.route, "model": self.config.model,
+            "requested_model": self.config.model, "reported_model": reported_model,
+            "model_verified": reported_model == self.config.model if reported_model else False,
+            "model_identity_source": "reported" if reported_model else "cli_arg_only",
+            "max_retries": self.max_retries, "unit": "launch", "usage": 1,
+            "latency_ms": elapsed, "bundle_id": bundle.bundle_id,
+            "png_sha": bundle.png_sha, "address": bundle.address, "answer": parsed,
+        }
+        if reported_model is not None and self.config.verify_model_identity and reported_model != self.config.model:
+            return EngineResult(
+                self.spec.engine_id, self.spec.version, "MODEL_MISMATCH",
+                gaps=("model_identity_mismatch",), observations=(obs,), elapsed_ms=elapsed,
+            )
+        if reported_model is None and self.config.require_reported_model:
+            return EngineResult(
+                self.spec.engine_id, self.spec.version, "MODEL_UNVERIFIED",
+                gaps=("model_identity_unreported",), observations=(obs,), elapsed_ms=elapsed,
+            )
         return EngineResult(
-            self.spec.engine_id,
-            self.spec.version,
-            "OK",
-            observations=(
-                {
-                    "route": self.route,
-                    "model": self.config.model,
-                    "unit": "launch",
-                    "usage": 1,
-                    "latency_ms": elapsed,
-                    "bundle_id": bundle.bundle_id,
-                    "png_sha": bundle.png_sha,
-                    "address": bundle.address,
-                    "answer": parsed,
-                },
-            ),
-            confidence=0.0,
-            elapsed_ms=elapsed,
+            self.spec.engine_id, self.spec.version, "OK",
+            observations=(obs,), confidence=0.0, elapsed_ms=elapsed,
         )
 
     def run(self, request: EngineRequest) -> EngineResult:
@@ -361,12 +344,16 @@ class AgyDirectAdapter(DirectCliAdapter):
         image_path: Path,
         out_path: Path,
         work_dir: Path,
+        targets: tuple[str, ...] = ("value",),
     ) -> tuple[list[str], bytes]:
         timeout_arg = f"{max(1, int(self.config.timeout_s))}s"
+        fields = ", ".join(targets)
         argv = [
             binary,
             "-p",
-            f"Read only the assigned packet in {task_path} and image {image_path}",
+            f"Read image {image_path} (optional OCR hints in {task_path}). "
+            f"Return the verbatim text visible in the image for schema field(s) {fields} matching {schema_path}. "
+            "Put ONLY the raw visible text string in each field value, never a JSON object or metadata.",
             "--model",
             self.config.model,
             "--mode",
@@ -386,7 +373,9 @@ class AgyDirectAdapter(DirectCliAdapter):
         ]
         return argv, b""
 
-    def _parse_output(self, stdout: bytes, out_path: Path, targets: tuple[str, ...]) -> dict[str, Any]:
+    def _parse_output(
+        self, stdout: bytes, out_path: Path, targets: tuple[str, ...]
+    ) -> tuple[dict[str, Any], str | None]:
         event = json.loads(stdout.decode("utf-8"))
         if not isinstance(event, dict) or event.get("status") != "SUCCESS":
             raise ValueError("agy_status_not_success")
@@ -398,7 +387,10 @@ class AgyDirectAdapter(DirectCliAdapter):
         for val in structured.values():
             if val is not None and not isinstance(val, str):
                 raise ValueError("agy_value_type")
-        return structured
+        usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+        raw_model = event.get("model") or event.get("model_id") or usage.get("model")
+        reported = raw_model if isinstance(raw_model, str) and raw_model.strip() else None
+        return structured, reported
 
 
 class CodexDirectAdapter(DirectCliAdapter):
@@ -415,6 +407,7 @@ class CodexDirectAdapter(DirectCliAdapter):
         image_path: Path,
         out_path: Path,
         work_dir: Path,
+        targets: tuple[str, ...] = ("value",),
     ) -> tuple[list[str], bytes]:
         argv = [
             binary,
@@ -442,7 +435,21 @@ class CodexDirectAdapter(DirectCliAdapter):
         ]
         return argv, task_path.read_bytes()
 
-    def _parse_output(self, stdout: bytes, out_path: Path, targets: tuple[str, ...]) -> dict[str, Any]:
+    def _parse_output(
+        self, stdout: bytes, out_path: Path, targets: tuple[str, ...]
+    ) -> tuple[dict[str, Any], str | None]:
+        reported: str | None = None
+        events = [json.loads(ln) for ln in stdout.decode("utf-8").splitlines() if ln.strip()]
+        if events:
+            if not any(isinstance(e, dict) and e.get("type") == "turn.completed" for e in events):
+                raise ValueError("codex_turn_incomplete")
+            for ev in events:
+                if isinstance(ev, dict):
+                    if ev.get("type") in ("turn.failed", "error"):
+                        raise ValueError("codex_event_error")
+                    raw_model = ev.get("model") or ev.get("model_id")
+                    if reported is None and isinstance(raw_model, str) and raw_model.strip():
+                        reported = raw_model
         raw_file = _read_bounded(out_path, self.config.max_output_bytes)
         parsed = json.loads(raw_file.decode("utf-8"))
         if not isinstance(parsed, dict) or set(parsed.keys()) != set(targets):
@@ -450,4 +457,4 @@ class CodexDirectAdapter(DirectCliAdapter):
         for val in parsed.values():
             if val is not None and not isinstance(val, str):
                 raise ValueError("codex_value_type")
-        return parsed
+        return parsed, reported

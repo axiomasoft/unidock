@@ -82,7 +82,7 @@ def detect_whole_ruble_mode(
     for it in items:
         if it.get("row_type", "item") != "item":
             continue
-        raw = it.get("total_price_curr") or it.get("total")
+        raw = it.get("total_price_curr") if it.get("total_price_curr") is not None else it.get("total")
         val = parse_decimal_exact(str(raw)) if raw is not None else None
         if val is None:
             continue

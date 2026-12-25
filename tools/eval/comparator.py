@@ -1,4 +1,4 @@
-"""Two-level order-independent comparator for reference-snapshot/1 (Stage 20.10).
+"""Two-level order-independent comparator for reference-snapshot/1.
 
 Level 1 (deterministic, 0 tokens): optimal geometric + role matching independent of
 block ordering, table topology (row/col/rowspan/colspan) diff, and Decimal-exact
@@ -116,18 +116,29 @@ class TwoLevelComparator:
         block_id: str,
         exp_table: Mapping[str, Any] | None,
         act_table: Mapping[str, Any] | None,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         if not exp_table and not act_table:
-            return [], []
+            return [], [], []
         topo_diffs: list[dict[str, Any]] = []
         crit_diffs: list[dict[str, Any]] = []
+        gray_diffs: list[dict[str, Any]] = []
         exp_sig = _table_signature(exp_table)
         act_sig = _table_signature(act_table)
-        exp_map = {(r, c): (rs, cs, txt, crit) for r, c, rs, cs, txt, crit in exp_sig}
-        act_map = {(r, c): (rs, cs, txt, crit) for r, c, rs, cs, txt, crit in act_sig}
+        exp_map: dict[tuple[int, int], tuple[int, int, str, bool]] = {}
+        act_map: dict[tuple[int, int], tuple[int, int, str, bool]] = {}
+        for r, c, rs, cs, txt, crit in exp_sig:
+            if (r, c) in exp_map:
+                topo_diffs.append({"page": page_no, "block_id": block_id, "coord": [r, c], "reason": "duplicate_cell_coord"})
+                return topo_diffs, crit_diffs, gray_diffs
+            exp_map[(r, c)] = (rs, cs, txt, crit)
+        for r, c, rs, cs, txt, crit in act_sig:
+            if (r, c) in act_map:
+                topo_diffs.append({"page": page_no, "block_id": block_id, "coord": [r, c], "reason": "duplicate_cell_coord"})
+                return topo_diffs, crit_diffs, gray_diffs
+            act_map[(r, c)] = (rs, cs, txt, crit)
         if set(exp_map) != set(act_map):
             topo_diffs.append({"page": page_no, "block_id": block_id, "reason": "cell_coords_mismatch"})
-            return topo_diffs, crit_diffs
+            return topo_diffs, crit_diffs, gray_diffs
         for coord, (rs, cs, txt, crit) in exp_map.items():
             a_rs, a_cs, a_txt, _ = act_map[coord]
             if (rs, cs) != (a_rs, a_cs):
@@ -146,7 +157,17 @@ class TwoLevelComparator:
                         "expected": txt,
                         "actual": a_txt,
                     })
-        return topo_diffs, crit_diffs
+                else:
+                    gray_diffs.append({
+                        "page": page_no,
+                        "block_id": block_id,
+                        "coord": list(coord),
+                        "expected_role": "cell",
+                        "actual_role": "cell",
+                        "expected_text": txt,
+                        "actual_text": a_txt,
+                    })
+        return topo_diffs, crit_diffs, gray_diffs
 
     def compare(self, expected: Mapping[str, Any], actual: Mapping[str, Any]) -> ComparisonReport:
         exp_pages = {int(p["page"]): p for p in expected.get("pages", [])}
@@ -184,11 +205,12 @@ class TwoLevelComparator:
                 eb, ab = e_blocks[ei], a_blocks[ai]
                 is_crit = eb.get("criticality") == "critical"
 
-                t_diffs, c_diffs = self._compare_table(
+                t_diffs, c_diffs, g_diffs = self._compare_table(
                     page_no, eb["block_id"], eb.get("table"), ab.get("table")
                 )
                 topology_diffs.extend(t_diffs)
                 critical_mismatches.extend(c_diffs)
+                gray_zone.extend(g_diffs)
 
                 if _texts_equal(eb["text"], ab["text"], critical=is_crit):
                     matched += 1

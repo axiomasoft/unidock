@@ -1,4 +1,4 @@
-"""Pure-stdlib statistical rigor gates for D15 acceptance (Stage 21.6).
+"""Pure-stdlib statistical rigor gates for D15 acceptance.
 
 Implements:
   - Krippendorff's alpha (nominal, ordinal, interval) with bootstrap 95% CI (gate: ci_low >= 0.800)
@@ -44,9 +44,11 @@ def krippendorff_alpha(
     level: str = "nominal",
 ) -> float:
     """Compute Krippendorff's alpha for coders x units matrix (None = missing)."""
-    if not reliability_matrix:
-        raise ValueError("empty reliability matrix")
+    if len(reliability_matrix) < 2:
+        raise ValueError("insufficient_pairable_units")
     n_units = len(reliability_matrix[0])
+    if n_units == 0:
+        raise ValueError("insufficient_pairable_units")
     for row in reliability_matrix:
         if len(row) != n_units:
             raise ValueError("all coder rows must have the same number of units")
@@ -62,7 +64,7 @@ def krippendorff_alpha(
 
     total_n = len(all_values)
     if total_n < 2:
-        return 1.0
+        raise ValueError("insufficient_pairable_units")
 
     rank_map: dict[Any, float] | None = None
     if level == "ordinal":
@@ -113,18 +115,29 @@ def krippendorff_alpha_ci(
     alpha_sig: float = 0.05,
 ) -> dict[str, Any]:
     """Bootstrap 95% CI over units for Krippendorff's alpha."""
+    if n_boot <= 0:
+        raise ValueError("n_boot must be positive")
+    if not (0.0 < alpha_sig < 1.0):
+        raise ValueError(f"invalid alpha_sig={alpha_sig}")
     point = krippendorff_alpha(reliability_matrix, level=level)
     n_units = len(reliability_matrix[0])
     n_coders = len(reliability_matrix)
     rng = random.Random(seed)
     samples: list[float] = []
+    skipped = 0
     for _ in range(n_boot):
         idxs = [rng.randrange(n_units) for _ in range(n_units)]
         resampled = [[reliability_matrix[c][i] for i in idxs] for c in range(n_coders)]
-        samples.append(krippendorff_alpha(resampled, level=level))
+        try:
+            samples.append(krippendorff_alpha(resampled, level=level))
+        except ValueError:
+            skipped += 1
+    if not samples:
+        raise ValueError("insufficient_pairable_units")
     samples.sort()
-    lo_idx = max(0, int(math.floor((alpha_sig / 2.0) * n_boot)))
-    hi_idx = min(n_boot - 1, int(math.ceil((1.0 - alpha_sig / 2.0) * n_boot)) - 1)
+    eff_boot = len(samples)
+    lo_idx = max(0, int(math.floor((alpha_sig / 2.0) * eff_boot)))
+    hi_idx = min(eff_boot - 1, int(math.ceil((1.0 - alpha_sig / 2.0) * eff_boot)) - 1)
     ci_low = samples[lo_idx]
     ci_high = samples[hi_idx]
     return {
@@ -134,8 +147,9 @@ def krippendorff_alpha_ci(
         "level": level,
         "n_units": n_units,
         "n_boot": n_boot,
+        "n_boot_skipped": skipped,
         "gate_threshold": 0.800,
-        "passes_gate": ci_low >= 0.800,
+        "passes_gate": ci_low >= 0.800 and skipped == 0,
     }
 
 
@@ -154,13 +168,21 @@ def cluster_bootstrap_by_family(
     """Resample whole family_id clusters within strata."""
     if not records:
         raise ValueError("records must not be empty")
+    if n_boot <= 0:
+        raise ValueError("n_boot must be positive")
+    if not (0.0 < alpha_sig < 1.0):
+        raise ValueError(f"invalid alpha_sig={alpha_sig}")
     strata_families: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
-    all_families: set[str] = set()
+    family_stratum: dict[str, str] = {}
     for rec in records:
         stratum = str(rec.get("stratum", "default"))
         fam = str(rec["family_id"])
+        prev = family_stratum.get(fam)
+        if prev is not None and prev != stratum:
+            raise ValueError(f"family_in_multiple_strata:{fam}:{prev}!={stratum}")
+        family_stratum[fam] = stratum
         strata_families[stratum][fam].append(rec)
-        all_families.add(fam)
+    all_families = set(family_stratum)
 
     strata_lists = {s: list(fams.values()) for s, fams in sorted(strata_families.items())}
     point = float(metric_fn(records))

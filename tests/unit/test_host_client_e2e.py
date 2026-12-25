@@ -1,4 +1,4 @@
-"""End-to-end verification of the independent D18 client SDK (Stage 20.2).
+"""End-to-end verification of the independent D18 client SDK.
 
 Covers: direct document, archive entry with origin chain, lost-response receipt
 recovery via host.status, paginated host.read + point/cell read, safe replay

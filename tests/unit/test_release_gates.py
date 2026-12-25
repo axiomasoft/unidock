@@ -1,4 +1,4 @@
-"""Unit tests for Stage 21 security, audit, statistical, and telemetry gates."""
+"""Unit tests for security, audit, statistical, and telemetry release gates."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from tools.security import audit as sec_audit
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class Stage21SecurityTests(unittest.TestCase):
+class SecurityAuditTests(unittest.TestCase):
     def test_repo_deny_and_lockfile_audit_pass(self) -> None:
         report = sec_audit.run_audit(report_path=None)
         self.assertTrue(report["deny_toml_ok"], report["deny_errors"])
@@ -58,7 +58,7 @@ class Stage21SecurityTests(unittest.TestCase):
         self.assertFalse(sec_audit._is_version_vulnerable("1.3.5", {"patched": ["^1.3.2"]}))
 
 
-class Stage21TableAuditTests(unittest.TestCase):
+class TableAuditTests(unittest.TestCase):
     def test_blake3_official_vectors(self) -> None:
         ok, errs = table_audit.verify_blake3_vectors()
         self.assertTrue(ok, errs)
@@ -77,7 +77,7 @@ class Stage21TableAuditTests(unittest.TestCase):
         self.assertEqual(res["missing"], {"шт": 1})
 
 
-class Stage21StatsTests(unittest.TestCase):
+class StatisticalGateTests(unittest.TestCase):
     def test_krippendorff_alpha_high_and_low(self) -> None:
         a = [f"c{i % 5}" for i in range(60)]
         b = list(a)
@@ -130,8 +130,25 @@ class Stage21StatsTests(unittest.TestCase):
         self.assertTrue(empty["empty_exact"])
         self.assertIsNone(empty["f1"])
 
+    def test_stats_fail_closed_on_unpairable_and_cross_stratum_family(self) -> None:
+        with self.assertRaisesRegex(ValueError, "insufficient_pairable_units"):
+            stats.krippendorff_alpha([["a", "b"]])
+        with self.assertRaisesRegex(ValueError, "insufficient_pairable_units"):
+            stats.krippendorff_alpha([[None, None], [None, None]])
+        with self.assertRaisesRegex(ValueError, "insufficient_pairable_units"):
+            stats.krippendorff_alpha([["a", None], [None, "b"]])
+        with self.assertRaisesRegex(ValueError, "family_in_multiple_strata"):
+            stats.cluster_bootstrap_by_family(
+                [
+                    {"family_id": "dup_fam", "stratum": "xlsx", "val": 1.0},
+                    {"family_id": "dup_fam", "stratum": "scan", "val": 0.0},
+                ],
+                lambda xs: sum(x["val"] for x in xs) / len(xs),
+                n_boot=50,
+            )
 
-class Stage21TelemetryTests(unittest.TestCase):
+
+class TelemetryTests(unittest.TestCase):
     def test_telemetry_computation_and_schema(self) -> None:
         events = [
             {"sha256": "1" * 64, "family_id": "famA", "revision_id": "rev1", "bytes": 100},

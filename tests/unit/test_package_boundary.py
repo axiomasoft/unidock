@@ -152,10 +152,8 @@ class PackageBoundary(unittest.TestCase):
         legacy_allowlist = {
             # Pinned in engines/ocr/method.lock (pending OCR re-lock migration).
             "adapters/ocr/layout/ruled.py",
-            # Existing corpus regression scorer / OCR estimate rules (backlog/estimates-extension-agelto).
+            # Matches pinned key names inside benchmarks/baseline/regression.json.
             "benchmarks/corpus/score.py",
-            "benchmarks/ocr/estimates.py",
-            "benchmarks/ocr/ocr_fields.py",
         }
         for top in ("adapters", "ops", "tools", "benchmarks"):
             for path in (ROOT / top).rglob("*.py"):

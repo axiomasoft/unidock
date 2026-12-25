@@ -1,4 +1,4 @@
-"""Tests for Stage 20.3: direct AGY/Codex CLI adapters, HybridCascadeExecutor, and offloading."""
+"""Tests for direct AGY/Codex CLI adapters, HybridCascadeExecutor, and offloading."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -266,6 +266,70 @@ print(json.dumps({"type": "turn.completed"}))
             u_res = unsafe.run_bundle(bundle)
             self.assertEqual(u_res.status, "DISABLED")
             self.assertIn("unsafe_extra_args", u_res.gaps)
+
+    def test_model_identity_verification_and_auth_home_validation(self) -> None:
+        bundle = _make_bundle()
+        with Scratch() as tmp:
+            root = Path(tmp)
+            reported_match = _make_fake_cli(
+                root,
+                "agy_match",
+                'import json; print(json.dumps({"status":"SUCCESS","model":"gemini-helium-low","structured_output":{"value":"123,45"}}))\n',
+            )
+            reported_wrong = _make_fake_cli(
+                root,
+                "agy_wrong",
+                'import json; print(json.dumps({"status":"SUCCESS","model":"other-model","structured_output":{"value":"123,45"}}))\n',
+            )
+            reported_none = _make_fake_cli(
+                root,
+                "agy_none",
+                'import json; print(json.dumps({"status":"SUCCESS","structured_output":{"value":"123,45"}}))\n',
+            )
+            ok = AgyDirectAdapter(
+                DirectCliConfig(
+                    agy_enabled=True,
+                    model="gemini-helium-low",
+                    binary_path=str(reported_match),
+                    memory_limit_mb=0,
+                    require_reported_model=True,
+                )
+            ).run_bundle(bundle)
+            self.assertEqual(ok.status, "OK")
+            self.assertTrue(ok.observations[0]["model_verified"])
+            self.assertEqual(ok.observations[0]["model_identity_source"], "reported")
+            self.assertEqual(ok.observations[0]["max_retries"], 0)
+
+            mismatch = AgyDirectAdapter(
+                DirectCliConfig(
+                    agy_enabled=True,
+                    model="gemini-helium-low",
+                    binary_path=str(reported_wrong),
+                    memory_limit_mb=0,
+                )
+            ).run_bundle(bundle)
+            self.assertEqual(mismatch.status, "MODEL_MISMATCH")
+            self.assertIn("model_identity_mismatch", mismatch.gaps)
+
+            unverified = AgyDirectAdapter(
+                DirectCliConfig(
+                    agy_enabled=True,
+                    model="gemini-helium-low",
+                    binary_path=str(reported_none),
+                    memory_limit_mb=0,
+                    require_reported_model=True,
+                )
+            ).run_bundle(bundle)
+            self.assertEqual(unverified.status, "MODEL_UNVERIFIED")
+            self.assertIn("model_identity_unreported", unverified.gaps)
+
+            # Relative/symlink auth_home rejected fail-closed.
+            rel_cfg = DirectCliConfig(agy_enabled=True, model="m", auth_home="relative/dir")
+            self.assertEqual(AgyDirectAdapter(rel_cfg).run_bundle(bundle).status, "DISABLED")
+            link = root / "home_link"
+            link.symlink_to(root)
+            link_cfg = DirectCliConfig(agy_enabled=True, model="m", auth_home=str(link))
+            self.assertEqual(AgyDirectAdapter(link_cfg).run_bundle(bundle).status, "DISABLED")
 
 
 if __name__ == "__main__":

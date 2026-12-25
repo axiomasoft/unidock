@@ -135,13 +135,13 @@ jobs:
               cargo build --release --offline --locked --workspace
               FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
               tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
-                --test hardening_e14_dr -- --nocapture --test-threads=1
+                --test retention_dr -- --nocapture --test-threads=1
           - id: e12-leases-load
             cmd: |
               cargo build --release --offline --locked --workspace
               FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
               tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
-                --test hardening_e12 -- --nocapture --test-threads=1
+                --test queue_observability -- --nocapture --test-threads=1
           - id: corpus-batch
             cmd: |
               ./ops/build.sh

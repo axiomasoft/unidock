@@ -1,4 +1,4 @@
-"""Tests for Stage 20.6: HTTPS model transports (T-01..T-10), VisionCanary, and USD-8 billing."""
+"""Tests for HTTPS model transports (T-01..T-10), VisionCanary, and USD-8 billing."""
 from __future__ import annotations
 
 import datetime

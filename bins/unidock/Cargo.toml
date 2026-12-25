@@ -30,7 +30,7 @@ name = "search_ru_num"
 required-features = ["lab"]
 
 [[test]]
-name = "d12_extensions"
+name = "domain_extensions"
 required-features = ["lab"]
 
 [[test]]

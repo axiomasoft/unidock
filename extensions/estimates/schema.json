@@ -70,12 +70,39 @@
       "type": "array",
       "items": {"$ref": "#/$defs/estimate_work_type"}
     },
+    "gaps": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/estimate_gap"}
+    },
+    "stitch_report": {
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "properties": {
+        "dropped_duplicates": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "merged_split_rows": {"type": "array", "items": {"type": "object"}},
+        "unmatched_incomplete": {"type": "array", "items": {"type": "object"}},
+        "section_title_mismatches": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+      }
+    },
     "attributes": {
       "type": ["object", "null"],
       "additionalProperties": true
     }
   },
   "$defs": {
+    "estimate_gap": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["reason"],
+      "properties": {
+        "reason": {"type": "string", "minLength": 1},
+        "page": {"type": ["integer", "null"], "minimum": 1},
+        "block_id": {"type": ["string", "null"]},
+        "row_index": {"type": ["integer", "null"], "minimum": 0},
+        "message": {"type": ["string", "null"]},
+        "address": {"type": ["object", "null"]}
+      }
+    },
     "validation_note": {
       "type": "object",
       "additionalProperties": true,
@@ -194,10 +221,21 @@
           "type": ["object", "null"],
           "additionalProperties": true
         },
+        "cell_states": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": ["present", "zero", "empty", "absent", "gap"]
+          }
+        },
         "page": {"type": "integer", "minimum": 1},
         "row": {"type": "integer", "minimum": 0},
         "source_location": {"type": ["string", "null"]},
-        "address": {"type": ["object", "null"]}
+        "address": {"type": ["object", "null"]},
+        "source_addresses": {
+          "type": "array",
+          "items": {"type": "object"}
+        }
       }
     },
     "estimate_total": {
@@ -207,6 +245,8 @@
       "properties": {
         "node_id": {"type": "string", "minLength": 1},
         "parent_id": {"type": ["string", "null"]},
+        "source_node_id": {"type": ["string", "null"]},
+        "source_parent_node_id": {"type": ["string", "null"]},
         "section_id": {"type": ["string", "null"]},
         "position": {"type": "integer", "minimum": 1},
         "label": {"type": "string"},
