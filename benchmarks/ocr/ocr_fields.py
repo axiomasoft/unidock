@@ -17,7 +17,7 @@ from benchmarks.ocr.pdf_scan import SCAN
 from tools.progress import report
 
 SCHEMA = Draft202012Validator(
-    json.loads((Path(__file__).resolve().parents[2] / "adapters/ocr/observation-v1.json").read_bytes())
+    json.loads((Path(__file__).resolve().parents[2] / "schemas/ocr/v1/observation.json").read_bytes())
 )
 SSR1 = "EST-PDF-SSR-001"
 SSR2 = "EST-PDF-SSR-002"
@@ -283,7 +283,7 @@ def evaluate(folder, visual=None):
     source = {doc["sha"]: doc["code"] for doc in documents(index) if doc["format"] == "pdf"}
     fixtures = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
     paths = {f["code"]: f["gold_path"] for f in fixtures}
-    method = sha(Path("adapters/ocr/method.lock").read_bytes())
+    method = sha(Path("engines/ocr/method.lock").read_bytes())
     manifest, rows = batch.read_run(folder)
     results = {m: [] for m in MODES}
     evidence = {}

@@ -188,7 +188,7 @@ def verify(report, expected_images=None):
         "copies",
     )
     verify_witness(report, rows)
-    protocol = json.loads((ROOT / "tools/eval/protocol.json").read_bytes())
+    protocol = json.loads((ROOT / "schemas/eval/protocol.json").read_bytes())
     require(
         report["d15"] == {"missing": protocol["strata"], "labels": 0, "arbitrations": 0}
         and report["release"] is False

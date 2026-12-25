@@ -9,7 +9,7 @@ from adapters.wire import encode, require
 from ops.volumes import IMAGES, ROOT
 
 LOCAL, HOST = "11001:33", "11002:33"
-WIRE = jsonschema.Draft202012Validator(json.loads((ROOT / "adapters/host/host-read.json").read_bytes()))
+WIRE = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas/host/v1/host-read.json").read_bytes()))
 ADDRESS = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas/v1/address.json").read_bytes()))
 
 

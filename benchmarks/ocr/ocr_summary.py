@@ -294,7 +294,7 @@ def _render_markdown(summary_data):
 def run_summary(out_dir: Path, *, use_agy: bool = False, max_agy: int = 8, from_cache: Path | None = None):
     inputs = prepare()
     index, files = scan(ARCHIVE, True)
-    method_sha = sha((ROOT / "adapters/ocr/method.lock").read_bytes())
+    method_sha = sha((ROOT / "engines/ocr/method.lock").read_bytes())
     local.verify()
 
     pdf_docs = sorted(

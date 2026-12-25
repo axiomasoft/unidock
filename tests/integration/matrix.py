@@ -14,7 +14,7 @@ from tools.eval.report import markdown, report
 from tools.eval.study import POLICY, ROOT, collect, plan, rescore, schedule
 
 SCHEMA = jsonschema.Draft202012Validator(
-    strict((ROOT / "adapters/host/evaluation-v1.json").read_bytes())
+    strict((ROOT / "schemas/host/v1/evaluation-v1.json").read_bytes())
 )
 
 

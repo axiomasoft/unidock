@@ -120,5 +120,6 @@ End.proof     = SHA-256([part_proof_0, ..., part_proof_{m-1}])
 
 ## Ссылки
 
-- Исходные миграции: `migrations/pg19/001..011` и [Схемы и миграции](../schemas.md).
+- Исходные миграции: `migrations/pg19/001..011` и [Схемы и миграции](../reference/schemas.md).
+- Запланированный переход таблиц на доменные префиксы (`lib_`, `wrk_`, `pol_`, `hst_`, `srch_`, `rev_`): [backlog/pg-domain-prefixes](../../backlog/pg-domain-prefixes/README.md).
 - Формулы координат, уверенности, Conformal Risk Control и `set_IoU`: [Математика и инварианты](mathematics.md).

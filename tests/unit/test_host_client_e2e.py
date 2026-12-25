@@ -31,10 +31,10 @@ from adapters.wire import encode
 
 ROOT = Path(__file__).resolve().parents[2]
 _RESPONSE_SCHEMA = jsonschema.Draft202012Validator(
-    json.loads((ROOT / "adapters/host/host-response.json").read_bytes())
+    json.loads((ROOT / "schemas/host/v1/host-response.json").read_bytes())
 )
 _READ_SCHEMA = jsonschema.Draft202012Validator(
-    json.loads((ROOT / "adapters/host/host-read.json").read_bytes())
+    json.loads((ROOT / "schemas/host/v1/host-read.json").read_bytes())
 )
 
 

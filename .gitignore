@@ -15,7 +15,7 @@ __pycache__/
 htmlcov/
 
 # Сборки и локальная выдача (включая target/reports/ для сессионных прогонов).
-# Cargo.lock, plan/ и benchmarks/baseline/ хранятся в Git.
+# Cargo.lock, backlog/ и benchmarks/baseline/ хранятся в Git.
 target/
 /build/
 /dist/

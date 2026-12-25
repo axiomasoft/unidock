@@ -35,7 +35,7 @@ from adapters.ocr.layout.page import (
 )
 from ops.scratch import Scratch
 
-LOCK = Path(__file__).resolve().parents[1] / "method.lock"
+LOCK = Path(__file__).resolve().parents[3] / "engines/ocr/method.lock"
 FRAME = 1 << 20
 DEFAULT_MAX_OCR_PAGES = 32
 HARD_MAX_OCR_PAGES = 1024

@@ -40,7 +40,7 @@ def reconcile(folder, manifest, versions, gold):
         ).stdout.strip()
 
     require(sql("SELECT count(*) FROM fs.gate;") == "0", "not disposable")
-    sql((ROOT / "plan/sql/p031/09-benchmark.sql").read_text())
+    sql((ROOT / "tests/integration/sql/benchmark.sql").read_text())
     routes = [sha(r) for r in manifest["routes"]]
     sources = [r["sha"] for r in manifest["sources"]]
     study = sha(manifest)

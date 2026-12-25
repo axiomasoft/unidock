@@ -11,7 +11,7 @@ pub use fasynthes_core::ocr_plan::{
     validate_channel_path,
 };
 
-pub(super) const METHOD: &[u8] = include_bytes!("../../../adapters/ocr/method.lock");
+pub(super) const METHOD: &[u8] = include_bytes!("../../../engines/ocr/method.lock");
 const FRAME: usize = 1 << 20;
 const BUDGET: usize = 16 << 20;
 

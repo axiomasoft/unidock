@@ -158,7 +158,7 @@ pub async fn apply(
             live.get::<&str, _>("digest") == old.get::<&str, _>("digest"),
             Error::Conflict
         );
-        query(include_str!("../../../../adapters/consumer/revise.sql"))
+        query(include_str!("../../../../migrations/consumer/revise.sql"))
             .bind(&space)
             .bind(consumer)
             .bind(eid)

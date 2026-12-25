@@ -25,7 +25,7 @@ for name in [project, clone, host, upgrade]:
 for name in ["FS_LOCAL", "FS_HOST", "FS_CLIENT_USER", "FS_SENDER_USER", "FS_RUNTIME"]:
     os.environ.pop(name, None)
 os.environ["FS_PROJECT"] = project
-os.environ["FS_ALLOWED_PATHS"] = json.dumps(json.loads((ROOT / "adapters/host/demo-paths.json").read_text()))
+os.environ["FS_ALLOWED_PATHS"] = json.dumps(json.loads((ROOT / "deploy/demo-paths.json").read_text()))
 
 
 def run(*args, fail=False, target=project):
@@ -255,7 +255,7 @@ def test(root):
     expected_paths = []
     for remote in (False, True):
         owner = "host" if remote else "local"
-        path = (json.loads((ROOT / "adapters/host/demo-paths.json").read_text())[0] if remote
+        path = (json.loads((ROOT / "deploy/demo-paths.json").read_text())[0] if remote
                 else {"occurrence": "direct", "origin": []})
         link = {"kind": "document", "object_key": "one", "version_key": "1",
                 "occurrence": path["occurrence"]}

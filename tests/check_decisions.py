@@ -1,4 +1,5 @@
-"""Offline cross-checks for the decision register and its P04 baseline."""
+"""Offline cross-checks for the decision register and shipped core schemas."""
+import hashlib
 import re
 from pathlib import Path
 
@@ -15,35 +16,38 @@ def check_ids(label, actual, expected):
 
 
 decisions = {f"D{i:02}" for i in range(19)}
-experiments = {f"E{i:02}" for i in range(1, 16)}
-reports = {f"{i:02}" for i in range(1, 12)}
-register = (root / "DECISIONS.md").read_text()
+register = (root / "DECISIONS.md").read_text(encoding="utf-8")
 rows = re.findall(r"^\| (D\d+) \| [^|\n]+ \| [^|\n]+ \|$", register, re.M)
 check_ids("register", rows, decisions)
 require(len(rows) == len(decisions), "duplicate decision")
 
-roadmap = (root / "plan/README.md").read_text()
-links = re.findall(r"^\| [^|\n]+ \| ([\d, ]+) \| (D[^|\n]+) \|", roadmap, re.M)
-check_ids("report map", re.findall(r"\d+", " ".join(r for r, _ in links)), reports)
-refs = " ".join(ids for _, ids in links)
-check_ids("decision map", re.findall(r"\bD\d+\b", refs), decisions)
-check_ids("experiment map", re.findall(r"\bE\d+\b", refs), experiments)
+# Verify shipped core baseline schemas are listed in schemas/SHA256SUMS and match digests.
+manifest_lines = [
+    ln for ln in (root / "schemas/SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()
+]
+manifest = {}
+for line in manifest_lines:
+    digest, rel = line.split("  ", 1)
+    require(rel.startswith("schemas/"), f"schema entry outside schemas/: {rel}")
+    manifest[rel] = digest
 
-# Compare the shipped P04 schemas, including the transform adopted in E05.
-baseline = {
-    "schemas/reader/v1/selection.json": "p031/readers.schema.json",
-    "schemas/reader/v1/probe.json": "p031/probe.json",
-    "schemas/v2/event.json": "p031/event-v2.json",
-    "adapters/host/host-ingest.json": "p032/host-ingest.json",
-    "adapters/host/host-response.json": "p032/host-response.json",
-}
-for name in "ack address answer block candidate cell envelope gap inventory receipt response task transform".split():
-    baseline[f"schemas/v1/{name}.json"] = f"v1/{name}.json"
-manifest = (root / "schemas/SHA256SUMS").read_text().splitlines()
-listed = {line.split("  ", 1)[1] for line in manifest}
-for current, original in baseline.items():
-    require(current in listed, f"unlisted {current}")
-    require((root / current).read_bytes() == (root / "plan/contracts" / original).read_bytes(), current)
+core_schemas = [
+    "schemas/reader/v1/selection.json",
+    "schemas/reader/v1/probe.json",
+    "schemas/v2/event.json",
+    "schemas/host/v1/host-ingest.json",
+    "schemas/host/v1/host-response.json",
+    "schemas/host/v1/host-read.json",
+    *[
+        f"schemas/v1/{name}.json"
+        for name in "ack address answer block candidate cell envelope gap inventory receipt response task transform".split()
+    ],
+]
+for rel in core_schemas:
+    require(rel in manifest, f"unlisted {rel}")
+    path = root / rel
+    require(path.is_file() and not path.is_symlink(), f"missing {rel}")
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    require(actual == manifest[rel], f"digest mismatch {rel}")
 
-print(f"OK: {len(rows)} decisions, {len(experiments)} experiments, "
-      f"{len(reports)} report refs, {len(baseline)} P04 schemas")
+print(f"OK: {len(rows)} decisions, {len(core_schemas)} core schemas verified")

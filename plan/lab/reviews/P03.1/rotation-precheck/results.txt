@@ -1,5 +1,0 @@
-pdfinfo version 24.02.0
-estimates matched files 10 pages 28 reported rotation degrees {0: 28}
-EST-PDF-PILOT-001 page,rotation,image_count,text_present [(1, 0, 0, True), (2, 270, 0, True), (3, 0, 0, True)]
-MIX-PDF-001 page,rotation,image_count,text_present [(1, 0, 0, True), (2, 90, 0, True)]
-DRAW-PDF-001 page,rotation,image_count,text_present [(1, 0, 0, True), (2, 90, 1, False)]

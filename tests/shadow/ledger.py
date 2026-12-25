@@ -65,7 +65,7 @@ def setup(project, recipient):
         sql(recipient, f"CREATE ROLE {c} NOLOGIN; CREATE DATABASE {c};")
         sql(
             recipient,
-            (ROOT / "adapters/consumer/inbox.sql").read_text()
+            (ROOT / "migrations/consumer/inbox.sql").read_text()
             + f"""
             REVOKE ALL ON DATABASE {c} FROM PUBLIC;
             GRANT USAGE ON SCHEMA sink TO {c};

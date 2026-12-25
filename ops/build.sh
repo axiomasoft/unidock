@@ -42,7 +42,7 @@ for bin in fasynthes reader-worker; do
 done
 sha256sum target/release/reader-worker | cut -d' ' -f1 >"$stage/runtime/reader.sha"
 while read -r sha schema; do
-    [[ "$schema" =~ ^(schemas|adapters/host)/[a-z0-9/-]+\.json$ && ! -L "$schema" ]]
+    [[ "$schema" =~ ^schemas/[a-z0-9/-]+\.json$ && ! -L "$schema" ]]
     install -D -m644 "$schema" "$stage/runtime/$schema"
 done <schemas/SHA256SUMS
 tag=${FS_IMAGE_TAG:-current}

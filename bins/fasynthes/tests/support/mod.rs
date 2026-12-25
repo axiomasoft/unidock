@@ -57,8 +57,9 @@ pub fn send(mut s: UnixStream, raw: &[u8], bytes: Option<&[u8]>, truncated: bool
         answer["id"] == "send" || answer["status"] == "error",
         "correlation"
     );
-    let schema =
-        serde_json::from_str(include_str!("../../../../adapters/host/host-response.json"))?;
+    let schema = serde_json::from_str(include_str!(
+        "../../../../schemas/host/v1/host-response.json"
+    ))?;
     ensure!(jsonschema::is_valid(&schema, &answer), "response schema");
     Ok(answer)
 }

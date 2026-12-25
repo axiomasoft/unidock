@@ -42,7 +42,9 @@ impl Review<'_> {
         ensure!(
             cmd.to_string().len() <= 4096
                 && jsonschema::is_valid(
-                    &serde_json::from_str(include_str!("../../../../adapters/host/feedback.json"))?,
+                    &serde_json::from_str(include_str!(
+                        "../../../../schemas/host/v1/feedback.json"
+                    ))?,
                     cmd
                 ),
             Error::BadSchema

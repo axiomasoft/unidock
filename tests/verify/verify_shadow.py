@@ -429,7 +429,7 @@ def exercise(root):
         dict(cut, writer=entry["writer_generation"])
         for cut, entry in zip((first, second, last), (history[0], history[1], history[3]))
     ]
-    protocol = json.loads((ROOT / "tools/eval/protocol.json").read_bytes())
+    protocol = json.loads((ROOT / "schemas/eval/protocol.json").read_bytes())
     return {
         "protocol": "shadow/15",
         "projects": list(PROJECTS),

@@ -31,9 +31,9 @@ class PackageBoundary(unittest.TestCase):
     def test_d18_v1(self):
         # A breaking contract must coexist under a new name through the rollback window.
         for path, digest in {
-            "adapters/host/host-ingest.json": "48ae3774197ec148903d4748d009e266ea2447c5412cefd8d8083b298a63766c",
-            "adapters/host/host-response.json": "f1751633e2d7d350253c059c75cbfac52eff9016f3a00053b266de0915bc0499",
-            "adapters/host/host-read.json": "b763fbd893fa45a9c9bca8136a5d22a079f2fc115a5ceeaa37c7b9e0250708f3",
+            "schemas/host/v1/host-ingest.json": "48ae3774197ec148903d4748d009e266ea2447c5412cefd8d8083b298a63766c",
+            "schemas/host/v1/host-response.json": "f1751633e2d7d350253c059c75cbfac52eff9016f3a00053b266de0915bc0499",
+            "schemas/host/v1/host-read.json": "b763fbd893fa45a9c9bca8136a5d22a079f2fc115a5ceeaa37c7b9e0250708f3",
             "schemas/v1/address.json": "b4e951f0ef44013dbbd49450886296f86e4387dc6a1e89c8de4f1d29c2031546",
         }.items():
             self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(), digest, path)
@@ -54,9 +54,13 @@ class PackageBoundary(unittest.TestCase):
                     self.assertNotIn("integrations/", content, path)
                     self.assertNotIn("extensions/", content, path)
                     self.assertNotIn("plan/", content, path)
+                    self.assertNotIn("experiments/", content, path)
                     self.assertNotIn("FS_LAB", content, path)
                     self.assertNotIn("fasynthes-fasynthes", content, path)
         self.assertFalse((ROOT / "integrations").exists(), "host-specific integrations/ must not exist in package")
+        self.assertFalse((ROOT / "plan").exists(), "legacy plan/ must not exist; use backlog/")
+        self.assertFalse((ROOT / "experiments").exists(), "legacy experiments/ must not exist")
+        self.assertFalse((ROOT / "examples").exists(), "legacy examples/ must not exist")
         self.assertNotIn("integrations/", (ROOT/"ops/build.sh").read_text())
         for directory in ("crates", "bins", "adapters", "ops", "migrations/pg19", "migrations/seeds"):
             base = ROOT / directory
@@ -76,7 +80,7 @@ class PackageBoundary(unittest.TestCase):
             "tests": {"experiments"},
             "extensions": {"benchmarks", "experiments", "tests", "examples"},
         }
-        for name in ("adapters", "ops", "benchmarks", "tests", "tools", "experiments", "extensions"):
+        for name in ("adapters", "ops", "benchmarks", "tests", "tools", "extensions"):
             for path in (ROOT / name).rglob("*.py"):
                 text = path.read_text()
                 tree = ast.parse(text, filename=str(path))
@@ -102,7 +106,7 @@ class PackageBoundary(unittest.TestCase):
                             self.assertNotIn(top, forbidden[name], f"{path}: import {alias.name}")
 
     def test_method_lock_clean_and_valid(self):
-        lock = ROOT / "adapters/ocr/method.lock"
+        lock = ROOT / "engines/ocr/method.lock"
         lines = [ln for ln in lock.read_text().splitlines() if ln.strip()]
         self.assertTrue(lines)
         for line in lines:
@@ -114,8 +118,19 @@ class PackageBoundary(unittest.TestCase):
             actual = hashlib.sha256(target.read_bytes()).hexdigest()
             self.assertEqual(actual, expected, rel)
 
+    def test_pure_python_packages_no_mixed_assets(self):
+        for name in ("adapters", "tools"):
+            base = ROOT / name
+            for path in base.rglob("*"):
+                if path.is_file():
+                    self.assertNotIn(
+                        path.suffix,
+                        (".json", ".sql", ".lock"),
+                        f"non-code asset inside Python package: {path.relative_to(ROOT)}",
+                    )
+
     def test_no_legacy_numbered_reports_paths(self):
         legacy = re.compile(r"""["']reports/\d+""")
-        for name in ("adapters", "ops", "benchmarks", "tests", "tools", "experiments"):
+        for name in ("adapters", "ops", "benchmarks", "tests", "tools", "extensions"):
             for path in (ROOT / name).rglob("*.py"):
                 self.assertIsNone(legacy.search(path.read_text()), f"legacy reports/ path in {path}")

@@ -94,8 +94,9 @@ pub fn client(op: &str, args: &[String]) -> Result<Value> {
         lose,
     )?;
     if !lose {
-        let schema =
-            serde_json::from_str(include_str!("../../../../adapters/host/host-response.json"))?;
+        let schema = serde_json::from_str(include_str!(
+            "../../../../schemas/host/v1/host-response.json"
+        ))?;
         ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
     }
     Ok(reply)

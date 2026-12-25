@@ -12,11 +12,8 @@ include = ["adapters*", "ops*", "tools*", "benchmarks*"]
 target-version = "py311"
 line-length = 120
 exclude = [
-    "plan/archive",
-    "plan/lab",
     "corpus",
     "target",
-    "research",
     "tmp",
     ".checkpoints",
 ]

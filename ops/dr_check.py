@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             fresh(project)
             os.environ["FS_PROJECT"] = project
             os.environ["FS_ALLOWED_PATHS"] = json.dumps(
-                json.loads((ROOT / "adapters/host/demo-paths.json").read_text(encoding="utf-8"))
+                json.loads((ROOT / "deploy/demo-paths.json").read_text(encoding="utf-8"))
             )
             up = _compose(project, "up", "-d", "--wait")
             if up.returncode != 0:

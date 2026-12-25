@@ -113,4 +113,4 @@ d_H(b, s) = (1 / m) · Σ_{i=1}^m 1[b_i ≠ s_i]
   offload_reduction_pp = (esc_rate_base − esc_rate_tuned) × 100
   admitted            = (wrong_address_tuned ≤ 0) ∧ (accuracy_delta ≥ 0)
   ```
-- **Критерии независимой приёмки D15 (этап 21):** 60 независимых семейств (диапазон 50–100), согласованность разметчиков **Krippendorff α ≥ 0.800** (нижняя граница 95% ДИ), **cluster bootstrap по `family_id`**, верхние доверительные границы **Clopper-Pearson** для редких критичных ошибок и **Needleman-Wunsch aligned F1**.
+- **Критерии независимой приёмки D15:** 60 независимых семейств (диапазон 50–100), согласованность разметчиков **Krippendorff α ≥ 0.800** (нижняя граница 95% ДИ), **cluster bootstrap по `family_id`**, верхние доверительные границы **Clopper-Pearson** для редких критичных ошибок и **Needleman-Wunsch aligned F1**. Подробнее: [Оценка и приёмка (D10/D15)](evaluation-protocol.md).

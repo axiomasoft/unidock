@@ -1,6 +1,0 @@
-agy preflight True rc 0
-2026-12-23T16:22:56.150732+00:00 label 625382 png_sha256 42565a5ecd50d115852f41dd60a44daf0c1366761933b1b38c65f64bc55494f6 bytes 11042 requested gemini-4-neon-low
-exit 0 seconds 18.13 stdout_sha256 7de45aaf40ada568b9eb74c4fec44f327b9ebcddc5aec4604dc8d2d56a820c91 stderr_bytes 78
-keys ['conversation_id', 'duration_seconds', 'json_schema', 'num_turns', 'response', 'status', 'structured_output', 'usage'] turns 1
-event SUCCESS  model unreported usage {'input_tokens': 15796, 'output_tokens': 210, 'thinking_tokens': 154, 'cache_read_tokens': 10071, 'total_tokens': 16006}
-exact True digits 625382

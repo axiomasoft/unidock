@@ -62,7 +62,7 @@ pub fn frame(s: &mut UnixStream, expected: u8) -> Result<Vec<u8>> {
 }
 pub fn hello() -> Value {
     json!({"v":1,"id":"hello","op":"hello","payload":{"protocol":"host-ingest/1","max_bytes":MAX,"chunk":65536,
- "schema":hash(include_bytes!("../../../adapters/host/host-ingest.json"))}})
+ "schema":hash(include_bytes!("../../../schemas/host/v1/host-ingest.json"))}})
 }
 pub fn answer(id: &str, epoch: i64, data: Value, error: Option<&str>) -> Value {
     json!({"v":1,"id":id,"epoch":epoch,"data":data,"status":if error.is_none(){"ok"}else{"error"},"error":error,"retry":if error==Some("UnknownCommit"){"lookup"}else{"none"}})

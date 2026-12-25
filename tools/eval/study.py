@@ -8,7 +8,7 @@ from pathlib import Path
 from adapters.wire import encode, require, sha, strict
 
 ROOT = Path(__file__).resolve().parents[2]
-POLICY = strict(Path(__file__).with_name("protocol.json").read_bytes())
+POLICY = strict((ROOT / "schemas/eval/protocol.json").read_bytes())
 
 
 def plan(sources, routes, known):

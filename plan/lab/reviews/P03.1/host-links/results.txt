@@ -1,3 +1,0 @@
-19.0 (Debian 19.0-2.pgdg13+1)
-OK rollback, replay, altered bytes, wrong proof, conflicting document and version, no orphan events
-OK two-way lookup, 5 revisions, 2 blobs, 0 fabricated parent revisions, selective revocation

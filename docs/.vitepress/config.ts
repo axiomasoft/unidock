@@ -10,40 +10,43 @@ const sidebar = [
     items: [
       { text: 'Введение', link: '/getting-started/introduction' },
       { text: 'Быстрый старт', link: '/getting-started/quick-start' },
-      { text: 'Установка и эксплуатация', link: '/installation' },
+      { text: 'Установка и эксплуатация', link: '/getting-started/installation' },
     ],
   },
   {
-    text: 'Как это работает',
+    text: 'Архитектура',
     items: [
-      { text: 'Архитектура', link: '/architecture' },
-      { text: 'Путь документа и изоляция', link: '/concepts/pipeline' },
-      { text: '5-уровневый каскад и движки', link: '/concepts/cascade-schemes' },
-      { text: 'Предметные модули (D12)', link: '/concepts/domain-modules' },
+      { text: 'Обзор', link: '/architecture/overview' },
+      { text: 'Стандарт структуры репозитория', link: '/architecture/repo-standard' },
+      { text: 'Путь документа и изоляция', link: '/architecture/pipeline' },
+      { text: '5-уровневый каскад и движки', link: '/architecture/cascade-schemes' },
+      { text: 'Предметные модули (D12)', link: '/architecture/domain-modules' },
     ],
   },
   {
-    text: 'Хранение и математика',
+    text: 'Хранение и протоколы',
     items: [
       { text: 'Хранение в PostgreSQL 19', link: '/internals/database-storage' },
       { text: 'Математика и инварианты', link: '/internals/mathematics' },
+      { text: 'Переходы G0–G17', link: '/internals/state-machine' },
+      { text: 'Оценка и приёмка (D10/D15)', link: '/internals/evaluation-protocol' },
     ],
   },
   {
     text: 'Интеграция и API',
     items: [
-      { text: 'Подключение хоста', link: '/host-integration' },
-      { text: 'API хоста (D18)', link: '/host-api' },
-      { text: 'Пакетная обработка', link: '/batch' },
+      { text: 'Подключение хоста', link: '/integration/host-integration' },
+      { text: 'API хоста (D18) и Wire v1', link: '/integration/host-api' },
+      { text: 'Пакетная обработка', link: '/integration/batch' },
+      { text: 'Телеметрия хоста', link: '/integration/telemetry' },
     ],
   },
   {
     text: 'Справочник',
     items: [
-      { text: 'Схемы и миграции', link: '/schemas' },
-      { text: 'Телеметрия хоста', link: '/telemetry' },
-      { text: 'Сводка готовности', link: '/readiness' },
-      { text: 'Команды и tmp/', link: '/commands' },
+      { text: 'Схемы и миграции', link: '/reference/schemas' },
+      { text: 'Сводка готовности', link: '/reference/readiness' },
+      { text: 'Команды и tmp/', link: '/reference/commands' },
     ],
   },
 ]
@@ -53,17 +56,17 @@ export default defineConfig({
   title: 'fasynthes',
   description: 'Автономный пакет приёма, универсального синтеза и адресуемого хранения документов в PostgreSQL 19.',
   base,
-  // Existing repo docs link to files outside docs/ (DECISIONS.md, plan/, tests/, schemas/).
+  // Existing repo docs link to files outside docs/ (DECISIONS.md, backlog/, tests/, schemas/).
   // Internal links inside docs/ remain strictly validated by both VitePress and tests/check_repo.py.
   ignoreDeadLinks: [/^(\.\/)?\.\.\//],
   themeConfig: {
     siteTitle: 'fasynthes',
     nav: [
-      { text: 'Начало', link: '/getting-started/introduction', activeMatch: '/(getting-started|installation)/' },
-      { text: 'Архитектура', link: '/architecture', activeMatch: '/(architecture|concepts)/' },
-      { text: 'База и математика', link: '/internals/database-storage', activeMatch: '/internals/' },
-      { text: 'API', link: '/host-api', activeMatch: '/(host-integration|host-api|batch)/' },
-      { text: 'Справочник', link: '/schemas', activeMatch: '/(schemas|commands)/' },
+      { text: 'Начало', link: '/getting-started/introduction', activeMatch: '/getting-started/' },
+      { text: 'Архитектура', link: '/architecture/overview', activeMatch: '/architecture/' },
+      { text: 'Хранение', link: '/internals/database-storage', activeMatch: '/internals/' },
+      { text: 'Интеграция', link: '/integration/host-api', activeMatch: '/integration/' },
+      { text: 'Справочник', link: '/reference/schemas', activeMatch: '/reference/' },
     ],
     sidebar,
     search: { provider: 'local' },

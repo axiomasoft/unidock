@@ -288,7 +288,7 @@ async fn host_read(l: &Lab, r: &Accepted, query: Value) -> Result<Value> {
     receipt["state"] = json!("accepted");
     let req =
         json!({"v":1,"id":"read","op":"host.read","payload":{"receipt":receipt,"query":query}});
-    let schema = serde_json::from_str(include_str!("../../../adapters/host/host-read.json"))?;
+    let schema = serde_json::from_str(include_str!("../../../schemas/host/v1/host-read.json"))?;
     assert!(jsonschema::is_valid(&schema, &req));
     let (a, mut b) = UnixStream::pair()?;
     host::control(&mut b, 1, &host::read::hello())?;

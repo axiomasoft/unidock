@@ -19,19 +19,19 @@ from adapters.wire import encode
 
 _ROOT = Path(__file__).resolve().parents[2]
 _INGEST_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads((_ROOT / "adapters/host/host-ingest.json").read_bytes())
+    json.loads((_ROOT / "schemas/host/v1/host-ingest.json").read_bytes())
 )
 _RESPONSE_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads((_ROOT / "adapters/host/host-response.json").read_bytes())
+    json.loads((_ROOT / "schemas/host/v1/host-response.json").read_bytes())
 )
 _READ_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads((_ROOT / "adapters/host/host-read.json").read_bytes())
+    json.loads((_ROOT / "schemas/host/v1/host-read.json").read_bytes())
 )
 _ADDRESS_VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_ROOT / "schemas/v1/address.json").read_bytes())
 )
 _FEEDBACK_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads((_ROOT / "adapters/host/feedback.json").read_bytes())
+    json.loads((_ROOT / "schemas/host/v1/feedback.json").read_bytes())
 )
 
 
@@ -97,7 +97,7 @@ def _read_input_bytes(path_or_bytes: bytes | bytearray | Path | str) -> bytes:
 
 
 def validate_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate a D18 host-ingest/1 manifest strictly against adapters/host/host-ingest.json."""
+    """Validate a D18 host-ingest/1 manifest strictly against schemas/host/v1/host-ingest.json."""
     obj = json.loads(encode(dict(manifest)))
     errors = list(_INGEST_VALIDATOR.iter_errors(obj))
     if errors:
@@ -106,7 +106,7 @@ def validate_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def validate_feedback(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate a feedback/amendment payload against adapters/host/feedback.json."""
+    """Validate a feedback/amendment payload against schemas/host/v1/feedback.json."""
     obj = json.loads(encode(dict(payload)))
     errors = list(_FEEDBACK_VALIDATOR.iter_errors(obj))
     if errors:

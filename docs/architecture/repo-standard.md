@@ -1,0 +1,42 @@
+# Стандарт структуры репозитория
+
+[Документация](../README.md) · [Обзор архитектуры](overview.md) · [Схемы и миграции](../reference/schemas.md) · [Команды](../reference/commands.md)
+
+Репозиторий хранит **только актуальное состояние** продукта, проверок и открытых задач. История закрытых этапов и экспериментов хранится в Git — архивные примечания, старые каталоги этапов и неиспользуемые прототипы в рабочем дереве не держатся.
+
+## Верхнеуровневые каталоги
+
+| Каталог | Назначение | Что запрещено |
+|---|---|---|
+| `crates/`, `bins/` | Rust workspace (`fasynthes`, `reader-worker` и библиотеки ядра) | Ссылки на `extensions/`, `integrations/`, `plan/`, `experiments/` |
+| `migrations/` | DDL-миграции PostgreSQL 19 (`pg19/`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Предметные сиды и хардкод доменов |
+| `schemas/` | **Единственный источник истины** для JSON Schema и протокольных JSON (`v1/`, `v2/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/`) + `SHA256SUMS` | Исполняемый код |
+| `adapters/` | Чистые Python-пакеты адаптеров (`host/`, `batch/`, `extensions/`, `ocr/`, `providers/`, `wire.py`) | Файлы `.json`, `.sql`, `.lock`, импорты из `benchmarks/`, `tests/`, `extensions/` |
+| `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`) со своими `schema.json`, `model.json`, `seed.sql` | Импорт из ядра и зашитые предметные регулярные выражения |
+| `engines/` | Закреплённые манифесты, lock-файлы, зависимости и скрипты подготовки движков (`tesseract/`, `ocr/`, `learning/`) | Исходники внешних движков, веса моделей, архивные примечания |
+| `deploy/`, `ops/` | Docker Compose, Dockerfile, профили `deploy/profiles/`, демо-конфиги (`demo-paths.json`) и скрипты эксплуатации (`build.sh`, `batch.py`, `volumes.py`, `seed.py`, `scratch.py`, `dr_check.py`) | Зависимость от `benchmarks/`, `tests/`, `extensions/` |
+| `tools/` | Чистые Python-инструменты оценки и обучения (`eval/`, `learning/`, `security/`, `progress.py`) | Файлы `.json`, `.sql`, `.lock` (схемы и протоколы лежат в `schemas/`) |
+| `benchmarks/` | Стенды локального корпуса, регрессия (`corpus/`, `office/`, `ocr/`, `storage/`), SQL замеров (`sql/`) и контрольный срез (`baseline/` + `SHA256SUMS`) | Импорт из `tests/` или `extensions/` |
+| `tests/` | Автопроверки (`check_repo.py`, `check_decisions.py`, `verify*.sh`, `cluster.sh`), юнит-тесты (`unit/`), живые верификаторы (`verify/`), `integration/` (вкл. `sql/`), `migration/`, `shadow/`, `fixtures/` | Номера этапов в именах тестов (`test_stage*.py`) |
+| `docs/` | Актуальная документация VitePress (`index.md`, `README.md` и 5 тематических разделов) | Заметки сессий, промпты, номера этапов в именах файлов, лишние `.md` в корне `docs/` |
+| `backlog/` | Открытые задачи: `backlog/README.md` (индекс) + папки `backlog/{slug}/README.md` | Закрытый мусор без чеклиста |
+| `corpus/` | Регрессионный архив (`archive/` в Git; `unpacked/` и `runs/` вне Git) | — |
+
+## Правила именования и чистоты
+
+1. **Никаких номеров этапов** в именах новых файлов и модулей (миграции имеют порядковый номер `NNN_name.sql`, тесты и инструменты называются по предмету: `test_release_gates.py`, `benchmark.sql`).
+2. **Разделение кода и данных:** JSON Schema живут только в `schemas/`, SQL — в `migrations/`, `benchmarks/sql/`, `tests/integration/sql/` или `extensions/*/seed.sql`, lock-файлы движков — в `engines/`.
+3. **Запрещённые корневые каталоги:** `reports/`, `integrations/`, `research/`, `plan/`, `experiments/`, `examples/`, `engines/darkline/`. Разовые отчёты пишутся в `target/reports/` (вне Git), временные файлы — только в `tmp/` через `ops/scratch.py`.
+4. **Стандарт задачи в `backlog/{task}/`:**
+   - имя каталога — `kebab-case` (`[a-z0-9-]+`);
+   - обязательный файл `backlog/{task}/README.md` начинается с заголовка `# ...` и содержит цель, контекст, критерии приёмки и чеклист `- [ ]`;
+   - каждая папка задачи зарегистрирована в таблице `backlog/README.md`;
+   - опциональные дополнительные файлы допускаются внутри папки задачи при необходимости.
+
+## Автоматическая проверка
+
+Инварианты этого стандарта проверяются в офлайн-режиме при каждом запуске `./tests/verify.sh`:
+
+- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, чистота корня `docs/`, отсутствие `test_stage*`, валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`) и всех локальных Markdown-ссылок и якорей.
+- `python3 -B -m tests.check_decisions` — полнота реестра `D00–D18` и совпадение поставляемых схем с `schemas/SHA256SUMS`.
+- `python3 -B -m unittest tests.unit.test_package_boundary` — неизменность контрольных сумм D18 v1, отсутствие `sys.path.insert`, инвертированных импортов, доменных утечек и валидность `engines/ocr/method.lock`.

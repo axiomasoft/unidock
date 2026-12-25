@@ -55,7 +55,7 @@ def history(previous, n, levels, copies):
             archive.addfile(info, io.BytesIO(name.encode()))
     utility(PROJECT, "originals", "tar", "-C", "/store", "--keep-old-files",
             "--no-same-owner", "-xf", "-", write=True, input=body.getvalue())
-    script = (ROOT / "benchmarks/storage/storage-history.sql").read_text()
+    script = (ROOT / "benchmarks/sql/storage-history.sql").read_text()
     for lo in range(previous+1, n+1, 10000):
         capacity()
         hi = min(n, lo+9999)

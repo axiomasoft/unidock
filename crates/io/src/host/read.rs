@@ -1,7 +1,7 @@
 use super::*;
 use fasynthes_core::Permit;
 
-const SCHEMA: &str = include_str!("../../../../adapters/host/host-read.json");
+const SCHEMA: &str = include_str!("../../../../schemas/host/v1/host-read.json");
 const MAX_RESULT: usize = 25 << 20;
 pub fn hello() -> Value {
     json!({"v":1,"id":"hello","op":"hello","payload":{"protocol":"host-read/1",
