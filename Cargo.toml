@@ -32,6 +32,7 @@ unidock-pg = { path = "crates/pg" }
 unidock-process = { path = "crates/process" }
 unidock-io = { path = "crates/io" }
 unidock-readers = { path = "crates/readers" }
+unidock-doc-geom = { path = "crates/doc-geom" }
 
 [profile.dev]
 debug = 0

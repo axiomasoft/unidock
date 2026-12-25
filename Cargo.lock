@@ -3099,6 +3099,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "unidock-doc-geom"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "hex",
+ "jsonschema",
+ "png",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "zstd",
+]
+
+[[package]]
 name = "unidock-io"
 version = "0.1.0"
 dependencies = [
