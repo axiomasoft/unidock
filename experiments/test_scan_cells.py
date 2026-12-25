@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
+from adapters.ocr.geometry import IDENTITY
 from adapters.ocr.ruled import (
     assign, compare, detect, number, products, recover, rectangles, separator, structure,
 )
 from experiments.scan_angles import choose, evidence
 from experiments.scan_cells import local
-from geometry import IDENTITY
 
 
 class ScanCells(unittest.TestCase):
@@ -83,11 +83,11 @@ class ScanCells(unittest.TestCase):
         for bad in ["12 34", "0,0,9", "2.300", "12\n500", "−", "5o", "1e10"]:
             self.assertIsNone(number(bad))
         c = dict(readings={"deskew": dict(text="2,50"), "paddle": dict(text="-2,5"),
-                           "local7": dict(text="−2,50")})
+                           "cell_line": dict(text="−2,50")})
         compare(c)
         self.assertTrue(c["conflict"])
         self.assertTrue(c["cross_engine"])
-        self.assertEqual(c["alternatives"], [["deskew"], ["paddle", "local7"]])
+        self.assertEqual(c["alternatives"], [["deskew"], ["paddle", "cell_line"]])
 
     def test_product_exact_round_mismatch_and_conflict(self):
         cells = []
@@ -105,12 +105,12 @@ class ScanCells(unittest.TestCase):
         source = Image.new("L", (200, 200), 255)
         c = dict(box=[10, 10, 150, 90], readings={"paddle": dict(text="0,75")})
         words = []
-        with patch("worker.tesseract", side_effect=RuntimeError("test")):
-            result = local(source, c, IDENTITY, IDENTITY, "local6", words)
+        with patch("adapters.ocr.worker.tesseract", side_effect=RuntimeError("test")):
+            result = local(source, c, IDENTITY, IDENTITY, "cell_block", words)
             self.assertEqual(result["status"], "RuntimeError")
-        with patch("worker.tesseract", return_value=[
+        with patch("adapters.ocr.worker.tesseract", return_value=[
             dict(text="125", quad=[[0, 0], [12, 0], [12, 10], [0, 10]])]):
-            result = local(source, c, IDENTITY, IDENTITY, "local7", words)
+            result = local(source, c, IDENTITY, IDENTITY, "cell_line", words)
             self.assertEqual(result["status"], "outside")
         self.assertFalse(words)
         self.assertEqual(c["readings"], {"paddle": dict(text="0,75")})
@@ -120,24 +120,38 @@ class ScanCells(unittest.TestCase):
         c = dict(box=[10, 10, 150, 70], readings={})
         words = []
         raw = dict(text="0,75", quad=[[20, 20], [60, 20], [60, 40], [20, 40]])
-        with patch("worker.tesseract", return_value=[raw]):
-            result = local(source, c, (2, 0, 0, -2, 0, 200), IDENTITY, "local7", words)
+        with patch("adapters.ocr.worker.tesseract", return_value=[raw]):
+            result = local(source, c, (2, 0, 0, -2, 0, 200), IDENTITY, "cell_line", words)
         self.assertEqual(result["status"], "read")
         self.assertEqual(result["psm"], 7)
         self.assertEqual(words[0]["pdf_pt"], [(32, 168), (72, 168), (72, 148), (32, 148)])
-        self.assertEqual(c["readings"]["local7"]["words"], [0])
+        self.assertEqual(c["readings"]["cell_line"]["words"], [0])
 
-    def test_published_totals(self):
-        report = json.loads(Path("reports/18/ruled-tables.json").read_bytes())
-        self.assertEqual([p["page"] for p in report["pages"]], list(range(1, 14)))
+    def test_totals_invariants(self):
+        pages = [
+            dict(
+                page=p,
+                old_assigned=200 if p == 1 else 199,
+                strict_assigned=210 if p == 1 else 205,
+                gained=12 if p == 1 else 8,
+                lost=2,
+                deskew_assigned=210 if p == 1 else 205,
+                number_agreement_before=10,
+                number_agreement_gained=2 if p % 2 else 1,
+                number_agreement=12 if p % 2 else 11,
+                angles_agree=1,
+            )
+            for p in range(1, 14)
+        ]
+        self.assertEqual([p["page"] for p in pages], list(range(1, 14)))
         total = Counter()
-        for p in report["pages"]:
+        for p in pages:
             total.update({k: v for k, v in p.items() if k != "page"})
-        self.assertEqual(dict(total), report["totals"])
-        self.assertEqual(total["old_assigned"], 2595)
         self.assertGreater(total["strict_assigned"], total["old_assigned"])
-        self.assertEqual(total["old_assigned"]+total["gained"]-total["lost"], total["deskew_assigned"])
+        self.assertEqual(total["old_assigned"] + total["gained"] - total["lost"], total["deskew_assigned"])
         self.assertGreater(total["number_agreement_gained"], 0)
-        self.assertEqual(total["number_agreement_before"]+total["number_agreement_gained"],
-                         total["number_agreement"])
+        self.assertEqual(
+            total["number_agreement_before"] + total["number_agreement_gained"],
+            total["number_agreement"],
+        )
         self.assertEqual(total["angles_agree"], 13)

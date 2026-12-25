@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from adapters.wire import encode, require, sha
-from experiments.pdf.tess_profile import select, verify
+from adapters.ocr.tess_profile import select, verify
 from ops.scratch import Scratch
 from tests.migration.recovery import Witness
 from tools.learning.registry import Registry
@@ -227,7 +227,7 @@ def run(root, work):
     readings, timings["e05"] = execute_batch(work, "line", control_files, crops, "e05")
     control.check()
     results["e05"] = compare(truth, readings, baseline)
-    lock = (ROOT / "engines/darkline/upstream.lock").read_text().splitlines()
+    lock = (ROOT / "engines/tesseract/control.lock").read_text().splitlines()
     paddle = {
         Path(p).name: verify(E05 / p, digest)
         for digest, p in (line.split() for line in lock)

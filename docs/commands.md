@@ -9,10 +9,10 @@
 | Команда | Назначение |
 |---|---|
 | `./ops/build.sh` | Сборка образов `fasynthes/application:current` и `fasynthes/database:current` (другой тег задаётся через `FS_IMAGE_TAG`) |
-| `python3 -B ops/demo.py` | Локальная демонстрация: запуск стенда, отправка `MIX-XLSX-001` и проверка F3 |
-| `python3 -Bu ops/batch.py --directory /abs/path` | Пакетное чтение разрешённого каталога через D18 |
-| `python3 -Bu ops/batch.py --corpus` | Пакетное чтение встроенного корпуса (71 вход) |
-| `python3 -B ops/volumes.py save\|restore PROJECT BACKUP` | Холодное резервное копирование и восстановление четырёх томов |
+| `python3 -B -m ops.demo` | Локальная демонстрация: запуск стенда, отправка `MIX-XLSX-001` и проверка F3 |
+| `python3 -Bu -m ops.batch --directory /abs/path` | Пакетное чтение разрешённого каталога через D18 |
+| `python3 -Bu -m benchmarks.corpus batch` | Пакетное чтение встроенного корпуса (71 вход) |
+| `python3 -B -m ops.volumes save\|restore PROJECT BACKUP` | Холодное резервное копирование и восстановление четырёх томов |
 | `python3 -B ops/scratch.py run\|status\|clean` | Изолированные временные каталоги в локальном `tmp/` |
 
 ## Проверка и регрессия

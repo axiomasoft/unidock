@@ -5,6 +5,7 @@ use crate::authority::ReadSection;
 use crate::search::Library;
 use anyhow::Context;
 use fasynthes_core::local::*;
+use fasynthes_model::Error;
 use std::collections::BTreeMap;
 pub(crate) mod pixels;
 pub use pixels::PixelGrant;
@@ -21,7 +22,7 @@ pub async fn register(db: &mut PgConnection, handler: &dyn LocalHandler) -> Resu
     let version = m["handler"]["version"].as_str().context("version")?;
     ensure!(
         id(family) && id(version) && m["handler"]["schema"] == "local-answer/1",
-        "BadSchema"
+        Error::BadSchema
     );
     // A rebuild can change the adapter without changing the handler's own
     // version. Register the whole method, keeping the declared version in m.
@@ -48,20 +49,23 @@ impl Library<'_> {
     ) -> Result<Value> {
         let a = &i.address;
         let (source, c, _) = binding(db, &a.rev).await?;
-        ensure!(source == self.permit.source && c.acl == "acl", "Denied");
+        ensure!(
+            source == self.permit.source && c.acl == "acl",
+            Error::Denied
+        );
         let p = section.require(&source, &c)?;
         ensure!(
             p.source == source
                 && p.epoch == self.permit.epoch
                 && p.watermark == self.permit.watermark
                 && p.denied_anchors == self.permit.denied_anchors,
-            "Denied"
+            Error::Denied
         );
         let (reader,version):(String,String)=sqlx::query_as("SELECT encode(reader,'hex'),h.version::text FROM snapshot s
             JOIN handler h ON h.spec=s.reader JOIN part t USING(snap) WHERE s.snap=$1 AND t.part=$2 AND t.acl='acl'")
             .bind(&a.snap).bind(&a.part).fetch_one(&mut *db).await?;
         let value = if a.selector.get("cell").is_some() {
-            ensure!(i.crop.is_none(), "Denied");
+            ensure!(i.crop.is_none(), Error::Denied);
             let address: Address = serde_json::from_value(json!(a))?;
             let cell = blocks::read(db, p, &c, &address).await?;
             let lexeme = if cell["type"] == "s" {
@@ -78,12 +82,12 @@ impl Library<'_> {
                 i.crop.is_none()
                     && record.selector.path[0] == n.to_string()
                     && a.anchor == anchor(&a.part, n),
-                "Denied"
+                Error::Denied
             );
             let mut addr = json!(a);
             addr["selector"] = json!({"cell":""});
             let row = blocks::row(db, p, &c, &serde_json::from_value(addr)?).await?;
-            ensure!(row["row"] == n, "Corrupt");
+            ensure!(row["row"] == n, Error::Corrupt);
             json!({"layer":"text","state":if row["text"].is_string(){"present"}else{"unknown"},"lexeme":row["text"]})
         } else {
             let bytes = pages::read(db, p, &c, a).await?;
@@ -104,7 +108,7 @@ impl Library<'_> {
                     );
                     json!({"state":"transform","transform":tr})
                 }
-                _ => anyhow::bail!("Denied"),
+                _ => anyhow::bail!(Error::Denied),
             }
         };
         Ok(
@@ -129,7 +133,7 @@ impl Library<'_> {
         for (i, role) in w.inputs() {
             let mut observation = self.observe(db, i, section, grants).await?;
             size += observation.to_string().len();
-            ensure!(size <= 1048576, "Limit");
+            ensure!(size <= 1048576, Error::Limit);
             let value = observation["value"].clone();
             if role == "target" {
                 let (profile, why) = plan.route(i, &value);
@@ -196,7 +200,7 @@ impl Library<'_> {
         handler: &dyn LocalHandler,
         grants: &[PixelGrant],
     ) -> Result<String> {
-        ensure!(id(key), "BadSchema");
+        ensure!(id(key), Error::BadSchema);
         let order = plan.order()?;
         let a = &plan.windows[0].targets[0].address;
         let p = self.permit;
@@ -240,7 +244,7 @@ impl Library<'_> {
             let (packet, obs) = self.packet(&mut read, plan, w, &section, grants).await?;
             read.commit().await?;
             size += obs.to_string().len();
-            ensure!(size <= 4 << 20, "Limit");
+            ensure!(size <= 4 << 20, Error::Limit);
             p.check()?;
             section.check()?;
             let answers = handler.execute(&packet)?;
@@ -311,7 +315,7 @@ impl Library<'_> {
                 ensure!(query("UPDATE job SET state='leased',worker='local',expires=clock_timestamp()+interval '4 seconds',
                     fence=fence+1 WHERE job=$1 AND state='ready' AND eligible(job,$2)
                     AND NOT EXISTS(SELECT FROM dependency d JOIN job j ON j.job=d.prior WHERE d.job=$1 AND j.state<>'done')")
-                    .bind(&job).bind(p.epoch).execute(&mut *tx).await?.rows_affected()==1,"Denied");
+                    .bind(&job).bind(p.epoch).execute(&mut *tx).await?.rows_affected()==1, Error::Denied);
                 for answer in answers {
                     partial |= answer.gap.is_some();
                     save(&mut tx, &job, &plan.windows[n], &obs, &answer, &spec).await?;
@@ -322,7 +326,7 @@ impl Library<'_> {
                     .await?;
                 ensure!(query("UPDATE job SET state='done',worker=NULL,expires=NULL WHERE job=$1 AND state='leased'
                     AND expires>clock_timestamp() AND eligible(job,$2)").bind(&job).bind(p.epoch)
-                    .execute(&mut *tx).await?.rows_affected()==1,"Denied");
+                    .execute(&mut *tx).await?.rows_affected()==1, Error::Denied);
             }
             query("UPDATE run SET state=$2 WHERE run=$1")
                 .bind(&run)
@@ -378,8 +382,8 @@ impl Library<'_> {
             "SELECT scope,state,plan_sha::bytea FROM run WHERE run=$1 AND actor=$2 AND state IN ('complete','partial')
              AND EXISTS(SELECT FROM handler h WHERE h.spec=run.profile AND h.status<>'disabled')
              AND readable(snap,run) AND NOT EXISTS(SELECT FROM invalid_output i WHERE i.snap=run.snap AND i.node='*')")
-            .bind(run).bind(&self.permit.source).fetch_optional(&mut *db).await?.context("Denied")?;
-        ensure!(proof == digest(&scope), "Corrupt");
+            .bind(run).bind(&self.permit.source).fetch_optional(&mut *db).await?.context(Error::Denied)?;
+        ensure!(proof == digest(&scope), Error::Corrupt);
         let plan: Plan = serde_json::from_value(scope["plan"].clone())?;
         let mut windows = Vec::new();
         for (n, w) in plan.windows.iter().enumerate() {
@@ -392,14 +396,14 @@ impl Library<'_> {
             .bind(digest(&json!([job, obs])))
             .fetch_one(&mut *db)
             .await?;
-            ensure!(valid, "Denied");
+            ensure!(valid, Error::Denied);
             let outcomes:Vec<Value>=query_scalar("SELECT jsonb_build_object('item',o.item,'id',coalesce(c.id::text,o.job||'/'||o.item),
                 'status',o.state,'reason',o.reason,'proposal',c.payload,'verification',v.decision,
                 'proof',encode(o.proof,'hex')) FROM outcome o JOIN input i USING(job,item)
                 LEFT JOIN candidate c USING(job,item) LEFT JOIN verdict v ON v.candidate=c.id
                 WHERE o.job=$1 AND readable(i.snap,coalesce(c.id,o.job)) ORDER BY o.item")
                 .bind(&job).fetch_all(&mut *db).await?;
-            ensure!(outcomes.len() == w.targets.len(), "Denied");
+            ensure!(outcomes.len() == w.targets.len(), Error::Denied);
             windows.push(json!({"job":job,"observations":obs,"outcomes":outcomes}));
         }
         Ok(json!({"run":run,"state":state,"scope":scope,"windows":windows}))

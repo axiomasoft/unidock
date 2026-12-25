@@ -8,7 +8,7 @@ import resource
 import sys
 import time
 
-from benchmarks.scan18 import RUS, DECIMAL
+from benchmarks.pdf_scan import RUS, DECIMAL
 from adapters.ocr.page import ANGLES
 from experiments.scan import Scratch, cpu, prepare, track_workers, worker
 

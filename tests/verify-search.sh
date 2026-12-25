@@ -13,7 +13,7 @@ export FS_READER_SHA
 FS_E07_OUTPUT=$(mktemp -d "$PWD/target/e07-XXXXXXXX")
 export FS_E07_OUTPUT
 echo "$FS_E07_OUTPUT"
-tests/cluster.sh cargo test --offline --locked -p fasynthes-fasynthes --test scan -- --nocapture --test-threads=1 "$@" | sed -e 's/[[:space:]]*$//' -e '/^$/d' | tee "$FS_E07_OUTPUT/protocol.txt"
+tests/cluster.sh cargo test --offline --locked -p fasynthes-cli --test scan -- --nocapture --test-threads=1 "$@" | sed -e 's/[[:space:]]*$//' -e '/^$/d' | tee "$FS_E07_OUTPUT/protocol.txt"
 if [[ $# == 0 ]]; then
-    python3 -B -m tests.check_search "$FS_E07_OUTPUT"
+    python3 -B -m tests.verify_search "$FS_E07_OUTPUT"
 fi

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from benchmarks.corpus import check
 from tests.verify_batch import rows
-from tests.verify_host_read import LOCAL, read
+from adapters.host.client import LOCAL, read
 
 POINTS = {"MIX-XLSX-001": "F3", "EST-XLSX-LSR-001": "A45", "EST-XLSX-COM-002": "G14",
           "EST-XLSX-SSR-001": "D36", "EST-XLS-LSR-001": "P64", "EST-XLS-SSR-002": "F13",

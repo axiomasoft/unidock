@@ -16,10 +16,10 @@ pub(super) async fn serve(
     guard: &mut Option<Permit>,
 ) -> Result<Value> {
     let req: Envelope<HostRead> =
-        serde_json::from_slice(raw).map_err(|_| anyhow::anyhow!("BadSchema"))?;
+        serde_json::from_slice(raw).map_err(|_| anyhow::anyhow!(Error::BadSchema))?;
     ensure!(
         req.v == 1 && id(&req.id) && req.op == "host.read",
-        "BadSchema"
+        Error::BadSchema
     );
     *id_out = req.id;
     let read = req.payload;
@@ -34,7 +34,7 @@ pub(super) async fn serve(
             && reply.epoch == permit.epoch
             && reply.watermark == permit.watermark
             && reply.denied_anchors == permit.denied_anchors,
-        "Denied"
+        Error::Denied
     );
     reply.expires = reply.expires.min(permit.expires);
     *guard = Some(reply);
@@ -51,7 +51,7 @@ pub(super) fn write(s: &mut UnixStream, mut response: Value, p: &Permit) -> Resu
     }
     drop(raw);
     let body = serde_json::to_vec(&response["data"])?;
-    ensure!(body.len() <= MAX_RESULT, "Limit");
+    ensure!(body.len() <= MAX_RESULT, Error::Limit);
     let digest = sha(&body);
     let end = [&(body.len() as u64).to_be_bytes()[..], &digest].concat();
     for chunk in body.chunks(65536) {
@@ -66,7 +66,7 @@ pub(super) fn write(s: &mut UnixStream, mut response: Value, p: &Permit) -> Resu
 }
 
 pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
-    ensure!(credentials(&s)? == (33, 33), "Denied");
+    ensure!(credentials(&s)? == (33, 33), Error::Denied);
     let _stop = deadline_guard(&s)?;
     let h = hello();
     control(&mut s, 1, &h)?;
@@ -78,9 +78,9 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
             h["payload"].clone(),
             None
         ),
-        "BadSchema"
+        Error::BadSchema
     );
-    ensure!((1..=1048576).contains(&raw.len()), "Limit");
+    ensure!((1..=1048576).contains(&raw.len()), Error::Limit);
     send(&mut s, 1, raw)?;
     let mut body = Vec::new();
     let mut ended = false;
@@ -88,7 +88,7 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
         let mut head = [0; 5];
         s.read_exact(&mut head)?;
         if lose {
-            ensure!(head[0] == 4 || head[0] == 2, "BadSchema");
+            ensure!(head[0] == 4 || head[0] == 2, Error::BadSchema);
             return Ok(json!({"state":"unknown"}));
         }
         let size = u32::from_be_bytes(head[1..].try_into()?) as usize;
@@ -103,7 +103,7 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
                 s.read_exact(&mut end)?;
                 ensure!(
                     end[..8] == (body.len() as u64).to_be_bytes() && end[8..] == sha(&body),
-                    "Corrupt"
+                    Error::Corrupt
                 );
                 ended = true;
             }
@@ -112,31 +112,31 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
                 s.read_exact(&mut buf)?;
                 let mut reply: Value = serde_json::from_slice(&buf)?;
                 let schema: Value = serde_json::from_str(SCHEMA)?;
-                ensure!(jsonschema::is_valid(&schema, &reply), "BadSchema");
+                ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
                 if !body.is_empty() {
                     ensure!(
                         ended
                             && reply["data"]
                                 == json!({"state":"stream","bytes":body.len(),"sha":hash(&body)}),
-                        "Corrupt"
+                        Error::Corrupt
                     );
                     reply["data"] = serde_json::from_slice(&body)?;
-                    ensure!(jsonschema::is_valid(&schema, &reply), "BadSchema");
+                    ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
                 }
                 ensure!(
                     reply["data"]["state"] != "stream" && reply["status"].is_string(),
-                    "BadSchema"
+                    Error::BadSchema
                 );
                 if reply["status"] == "ok" {
                     let request: Value = serde_json::from_slice(raw)?;
                     ensure!(
                         request["id"] == reply["id"] && jsonschema::is_valid(&schema, &request),
-                        "BadSchema"
+                        Error::BadSchema
                     );
                 }
                 return Ok(reply);
             }
-            _ => anyhow::bail!("BadSchema"),
+            _ => anyhow::bail!(Error::BadSchema),
         }
     }
 }

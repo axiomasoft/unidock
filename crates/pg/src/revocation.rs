@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 
 /// A stale backup may only advance from a verified prefix of the authority log.
 pub async fn reconcile(db: &mut PgConnection, entries: &[Denial]) -> Result<()> {
@@ -10,7 +11,7 @@ pub async fn reconcile(db: &mut PgConnection, entries: &[Denial]) -> Result<()> 
     let start = usize::try_from(epoch - 1)?;
     ensure!(
         start <= entries.len() && checkpoint(&entries[..start]) == (epoch, mark),
-        "journal"
+        Error::Journal
     );
     for (i, d) in entries.iter().enumerate().skip(start) {
         let (source, kind, key, version) = d.fields()?;

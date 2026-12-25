@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
+use fasynthes_cli::Runtime;
 use fasynthes_core::{OriginalStore, PolicyGate};
-use fasynthes_fasynthes::Runtime;
 use fasynthes_io::{Files, Worker, host, policy_client::Policy, record};
 use fasynthes_model::*;
 use fasynthes_pg::{self as pg, Cut, Ingress, installation as install};
@@ -58,7 +58,7 @@ fn live(dir: &str, path: &str) -> Result<()> {
     ensure!(
         matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
             && fs::symlink_metadata(path)?.file_type().is_socket(),
-        "offline"
+        Error::Offline
     );
     Ok(())
 }
@@ -142,19 +142,20 @@ async fn process_one(settings: Settings) -> Result<bool> {
             match build(&mut db, &rev).await {
                 Ok(()) => break,
                 Err(e)
-                    if e.downcast_ref::<sqlx::Error>().is_some() || e.to_string() == "Denied" =>
+                    if e.downcast_ref::<sqlx::Error>().is_some()
+                        || Error::from_anyhow(&e) == Some(Error::Denied) =>
                 {
                     return Err(e);
                 }
                 Err(e) => {
-                    let reason = match e.to_string().as_str() {
-                        "CursorConflict" => "CursorConflict",
-                        "Corrupt" => "Corrupt",
+                    let reason = match Error::from_anyhow(&e) {
+                        Some(Error::CursorConflict) => "CursorConflict",
+                        Some(Error::Corrupt) => "Corrupt",
                         _ if attempt < settings.reader_attempts => continue,
                         _ => "reader_failed",
                     };
                     pg::queue::interrupted(&mut db, &rev, reason).await?;
-                    return Err(e.context("incomplete"));
+                    return Err(e.context(Error::Incomplete));
                 }
             }
         }
@@ -185,9 +186,9 @@ fn drain(settings: Settings, rx: std::sync::mpsc::Receiver<()>) -> Result<()> {
 }
 async fn serve(settings: Settings) -> Result<Value> {
     let writer = File::open("/journal")?;
-    writer.try_lock().context("writer")?;
+    writer.try_lock().context(Error::Writer)?;
     let ipc = File::open("/ipc")?;
-    ipc.try_lock().context("writer")?;
+    ipc.try_lock().context(Error::Writer)?;
     let mut db = settings.connection("coordinator").await?;
     check(&mut db).await?;
     pg::storage::verify(&mut db, &settings.pools()?).await?;
@@ -222,25 +223,47 @@ async fn serve(settings: Settings) -> Result<Value> {
 }
 
 pub fn reason(e: &anyhow::Error) -> &'static str {
-    match e.to_string().as_str() {
-        "configuration" => "configuration",
-        "Denied" => "Denied",
-        "binding" => "binding",
-        "database" => "database",
-        "writer" => "writer",
-        "policy" => "policy",
-        "worker" => "worker",
-        "journal" => "journal",
-        "incomplete" => "incomplete",
-        "migration mismatch" => "migrations",
-        "Limit" => "Limit",
-        "originals" => "originals",
-        "offline" => "offline",
-        "BadSchema" => "BadSchema",
-        "Stale" => "Stale",
-        "Conflict" => "Conflict",
+    match Error::from_anyhow(e) {
+        Some(
+            err @ (Error::Configuration
+            | Error::Denied
+            | Error::Binding
+            | Error::Database
+            | Error::Writer
+            | Error::Policy
+            | Error::Worker
+            | Error::Journal
+            | Error::Incomplete
+            | Error::Migrations
+            | Error::Limit
+            | Error::Originals
+            | Error::Offline
+            | Error::BadSchema
+            | Error::Stale
+            | Error::Conflict),
+        ) => err.code(),
         _ => "Unavailable",
     }
+}
+
+#[cfg(feature = "fault-injection")]
+fn is_client_op(op: &str) -> bool {
+    matches!(op, "send" | "status" | "lose")
+}
+
+#[cfg(not(feature = "fault-injection"))]
+fn is_client_op(op: &str) -> bool {
+    matches!(op, "send" | "status")
+}
+
+#[cfg(feature = "fault-injection")]
+fn is_host_read_op(op: &str) -> bool {
+    matches!(op, "host-read" | "lose-read")
+}
+
+#[cfg(not(feature = "fault-injection"))]
+fn is_host_read_op(op: &str) -> bool {
+    op == "host-read"
 }
 
 pub async fn run(op: &str) -> Result<Value> {
@@ -253,16 +276,16 @@ pub async fn run(op: &str) -> Result<Value> {
     match op {
         "settings" => Ok(json!(settings)),
         "policy" | "policy-live" | "revoke" => peer::policy(op, &args),
-        "send" | "status" | "lose" => peer::client(op, &args),
+        op if is_client_op(op) => peer::client(op, &args),
         "batch-one" if args.len() == 1 => batch::run(&args[0]),
-        "host-read" | "lose-read" if args.is_empty() => {
+        op if is_host_read_op(op) && args.is_empty() => {
             use std::io::Read;
             let mut raw = Vec::new();
             std::io::stdin().take(1048577).read_to_end(&mut raw)?;
             host::read::exchange(
                 std::os::unix::net::UnixStream::connect(SOCKET)?,
                 &raw,
-                op == "lose-read",
+                cfg!(feature = "fault-injection") && op == "lose-read",
             )
         }
         "serve" => serve(settings).await,
@@ -284,8 +307,11 @@ pub async fn run(op: &str) -> Result<Value> {
             let space = check(&mut db).await?;
             match op {
                 "library" => {
-                    let source = args.first().context("BadSchema")?;
-                    ensure!(peer::peers()?.iter().any(|p| p.source == *source), "Denied");
+                    let source = args.first().context(Error::BadSchema)?;
+                    ensure!(
+                        peer::peers()?.iter().any(|p| p.source == *source),
+                        Error::Denied
+                    );
                     library::command(&mut db, &Policy::remote(source), &args[1..]).await
                 }
                 "ready" => {
@@ -296,8 +322,40 @@ pub async fn run(op: &str) -> Result<Value> {
                 "snapshot" | "record" | "read" | "search" => {
                     inspect(&mut db, &space, op, &args).await
                 }
-                _ => anyhow::bail!("BadSchema"),
+                _ => anyhow::bail!(Error::BadSchema),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_client_op, is_host_read_op, reason};
+    use fasynthes_model::Error;
+
+    #[test]
+    fn reason_maps_typed_errors_even_when_wrapped() {
+        assert_eq!(reason(&anyhow::anyhow!(Error::Denied)), "Denied");
+        assert_eq!(
+            reason(&anyhow::anyhow!(Error::Migrations).context("boot")),
+            "migrations"
+        );
+        assert_eq!(
+            reason(&anyhow::anyhow!(Error::CursorConflict)),
+            "Unavailable"
+        );
+        assert_eq!(reason(&anyhow::anyhow!("arbitrary")), "Unavailable");
+    }
+
+    #[test]
+    fn fault_injection_ops_are_feature_gated() {
+        assert!(is_client_op("send"));
+        assert!(is_client_op("status"));
+        assert!(is_host_read_op("host-read"));
+        assert_eq!(is_client_op("lose"), cfg!(feature = "fault-injection"));
+        assert_eq!(
+            is_host_read_op("lose-read"),
+            cfg!(feature = "fault-injection")
+        );
     }
 }

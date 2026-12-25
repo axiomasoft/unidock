@@ -2,6 +2,7 @@
 import ast
 import hashlib
 import os
+import re
 from unittest.mock import patch
 from pathlib import Path
 import unittest
@@ -49,6 +50,61 @@ class PackageBoundary(unittest.TestCase):
         for directory in ("crates", "bins"):
             for path in (ROOT/directory).rglob("*"):
                 if path.suffix in (".rs", ".toml"):
-                    self.assertNotIn("integrations/", path.read_text(), path)
+                    content = path.read_text()
+                    self.assertNotIn("integrations/", content, path)
+                    self.assertNotIn("plan/", content, path)
+                    self.assertNotIn("FS_LAB", content, path)
+                    self.assertNotIn("fasynthes-fasynthes", content, path)
         self.assertFalse((ROOT / "integrations").exists(), "host-specific integrations/ must not exist in package")
         self.assertNotIn("integrations/", (ROOT/"ops/build.sh").read_text())
+
+    def test_no_sys_path_insert_or_inverted_imports(self):
+        forbidden = {
+            "adapters": {"experiments", "benchmarks", "tests", "examples"},
+            "ops": {"benchmarks", "tests", "experiments", "examples"},
+            "benchmarks": {"tests", "examples", "experiments"},
+            "tests": {"experiments"},
+        }
+        for name in ("adapters", "ops", "benchmarks", "tests", "tools", "experiments"):
+            for path in (ROOT / name).rglob("*.py"):
+                text = path.read_text()
+                tree = ast.parse(text, filename=str(path))
+                for node in ast.walk(tree):
+                    if (
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "insert"
+                        and isinstance(node.func.value, ast.Attribute)
+                        and node.func.value.attr == "path"
+                        and isinstance(node.func.value.value, ast.Name)
+                        and node.func.value.value.id == "sys"
+                    ):
+                        self.fail(f"sys.path.insert found in {path}")
+                    if name not in forbidden:
+                        continue
+                    if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                        top = node.module.split(".")[0]
+                        self.assertNotIn(top, forbidden[name], f"{path}: from {node.module}")
+                    elif isinstance(node, ast.Import):
+                        for alias in node.names:
+                            top = alias.name.split(".")[0]
+                            self.assertNotIn(top, forbidden[name], f"{path}: import {alias.name}")
+
+    def test_method_lock_clean_and_valid(self):
+        lock = ROOT / "adapters/ocr/method.lock"
+        lines = [ln for ln in lock.read_text().splitlines() if ln.strip()]
+        self.assertTrue(lines)
+        for line in lines:
+            expected, rel = line.split()
+            self.assertFalse(rel.startswith("experiments/"), rel)
+            self.assertNotIn("darkline", rel, rel)
+            target = ROOT / rel
+            self.assertTrue(target.is_file(), rel)
+            actual = hashlib.sha256(target.read_bytes()).hexdigest()
+            self.assertEqual(actual, expected, rel)
+
+    def test_no_legacy_numbered_reports_paths(self):
+        legacy = re.compile(r"""["']reports/\d+""")
+        for name in ("adapters", "ops", "benchmarks", "tests", "tools", "experiments"):
+            for path in (ROOT / name).rglob("*.py"):
+                self.assertIsNone(legacy.search(path.read_text()), f"legacy reports/ path in {path}")

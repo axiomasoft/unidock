@@ -1,5 +1,6 @@
 use super::*;
 use fasynthes_core::PolicyGate;
+use fasynthes_model::Error;
 pub async fn events(db: &mut PgConnection, consumer: &str, resync: bool) -> Result<Vec<String>> {
     if !resync {
         return Ok(query_scalar("SELECT eid::text FROM delivery WHERE consumer=$1 AND ack IS NULL AND due<=clock_timestamp() ORDER BY eid LIMIT 1000").bind(consumer).fetch_all(db).await?);
@@ -36,7 +37,10 @@ pub async fn apply(
         .bind(eid)
         .fetch_one(&mut *db)
         .await?;
-    ensure!(scope.source == before.get::<String, _>("source"), "Denied");
+    ensure!(
+        scope.source == before.get::<String, _>("source"),
+        Error::Denied
+    );
     let projection = query(include_str!("../sql/confirmed-projection.sql"))
         .bind(eid)
         .fetch_optional(&mut *db)
@@ -63,7 +67,10 @@ pub async fn apply(
         .fetch_one(&mut *tx)
         .await?;
     scope.check()?;
-    ensure!(scope.watermark == e.get::<String, _>("watermark"), "Denied");
+    ensure!(
+        scope.watermark == e.get::<String, _>("watermark"),
+        Error::Denied
+    );
     let space: String = e.get("space");
     let kind: &str = e.get("kind");
     let doc: String = e.get("doc");
@@ -76,7 +83,7 @@ pub async fn apply(
                 && p.watermark == scope.watermark
                 && p.denied_anchors.is_empty()
                 && p.check().is_ok()),
-            "Denied"
+            Error::Denied
         );
     }
     let event = json!({"v":2,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>(2),
@@ -149,7 +156,7 @@ pub async fn apply(
             .await?;
         ensure!(
             live.get::<&str, _>("digest") == old.get::<&str, _>("digest"),
-            "Conflict"
+            Error::Conflict
         );
         query(include_str!("../../../adapters/consumer/revise.sql"))
             .bind(&space)
@@ -175,7 +182,7 @@ pub async fn apply(
     if current && applicable {
         permit
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Denied"))?
+            .ok_or_else(|| anyhow::anyhow!(Error::Denied))?
             .check()?;
     }
     recipient.commit().await?;

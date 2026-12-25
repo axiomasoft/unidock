@@ -30,13 +30,13 @@
 ```bash
 ./ops/build.sh
 docker compose -f deploy/compose.yaml up -d --wait
-python3 -Bu ops/batch.py --directory /absolute/path/to/inputs
+python3 -Bu -m ops.batch --directory /absolute/path/to/inputs
 ```
 
-Для встроенного контрольного корпуса используйте `python3 -Bu ops/batch.py --corpus`. Итог и ссылки на страницы наблюдений записываются в `target/batch/run-…/summary.txt`. Подробности: [пакетная обработка](docs/batch.md) и [демонстрация](docs/installation.md).
+Для встроенного контрольного корпуса используйте `python3 -Bu -m benchmarks.corpus batch`. Итог и ссылки на страницы наблюдений записываются в `target/batch/run-…/summary.txt`. Подробности: [пакетная обработка](docs/batch.md) и [демонстрация](docs/installation.md).
 
 ```bash
-python3 -B ops/demo.py
+python3 -B -m ops.demo
 docker compose -f deploy/compose.yaml exec -T app /fasynthes ready
 docker compose -f deploy/compose.yaml exec -T app /fasynthes storage
 docker compose -f deploy/compose.yaml stop

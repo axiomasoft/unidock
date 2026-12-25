@@ -8,13 +8,17 @@ from benchmarks.corpus import ROOT, check, sha
 from benchmarks.corpus_report import load
 
 
-def summary(control, current):
+def summary(control, current, baseline_path=ROOT / "benchmarks/baseline/regression.json"):
     old, new = load(control), load(current)
-    baseline = json.loads((ROOT / "reports/09/platform.json").read_bytes())
+    baseline = json.loads(Path(baseline_path).read_bytes())
     prior = baseline["regression"]
     before, after = evidence(old), evidence(new)
-    check(old["images"] == [baseline["current"][k] for k in ("application", "database")],
-          "unexpected control images")
+    expected_images = (
+        baseline["images"]
+        if "images" in baseline
+        else [baseline["current"][k] for k in ("application", "database")]
+    )
+    check(old["images"] == expected_images, "unexpected control images")
     for key in ("inventory_sha256", "observations_sha256"):
         check(before[key] == prior[key], "stage 09 " + key)
     for key in ("protocol", "inventory_sha256", "tools_sha256"):
@@ -61,5 +65,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("control", type=Path)
     parser.add_argument("current", type=Path)
+    parser.add_argument("--baseline", type=Path, default=ROOT / "benchmarks/baseline/regression.json")
     args = parser.parse_args()
-    print(json.dumps(summary(args.control, args.current), indent=2))
+    print(json.dumps(summary(args.control, args.current, args.baseline), indent=2))

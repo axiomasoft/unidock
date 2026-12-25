@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from adapters.wire import require, sha
-from experiments.hybrid.books import workbook
+from tests.fixtures.ooxml import workbook
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ("left", "right")
@@ -117,10 +117,11 @@ def verify_rows(rows, keys):
     require(rows["left"]["observation"] == rows["right"]["observation"], "different paths")
 
 
-def verify(report):
+def verify(report, expected_images=None):
+    if expected_images is None:
+        expected_images = json.loads((ROOT / "benchmarks/baseline/regression.json").read_bytes())["images"]
     require(
-        report["protocol"] == "shadow/15"
-        and report["images"] == json.loads((ROOT / "reports/14/ocr.json").read_bytes())["images"],
+        report["protocol"] == "shadow/15" and report["images"] == expected_images,
         "control",
     )
     require(report["inventory"] == inventory(), "host inventory")

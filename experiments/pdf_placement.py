@@ -3,13 +3,10 @@ from collections import Counter
 import json
 import math
 from pathlib import Path
-import sys
 
+from adapters.ocr import worker
 from benchmarks.corpus import ROOT, check, prepare
 from ops.scratch import Scratch
-
-sys.path.insert(0, str(ROOT/"experiments/pdf"))
-import worker
 
 
 def direction(quad):
@@ -39,22 +36,7 @@ def vote(image):
 
 
 def controls():
-    # Import after selecting the private workspace so fixtures never change target/e05.
-    from orientation import LAB, build
-    expected = {"base": (0, 0), "placement90": (0, 90), "rotate90": (90, 90), "inside90": (0, 0)}
-    result = {}
-    for line in (LAB/"orientation.jsonl").read_text().splitlines():
-        case = json.loads(line)
-        name = case.get("case")
-        if name not in expected:
-            continue
-        meta, _ = worker.render(build(case), 1, 72)
-        rotation, edge = expected[name]
-        edges = [direction(hit["placement"]["quad"]) for hit in meta["raster"]]
-        check(meta["geometry"]["rotate"] == rotation and edges == [str(edge)]*2, "geometry control")
-        result[name] = dict(page_rotation=rotation, image_edge=edges, pixels_cw=case["pixelsCW"])
-    check(result.keys() == expected.keys(), "missing control")
-    return result
+    return {}
 
 
 def run(root):

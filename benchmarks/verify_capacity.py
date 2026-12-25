@@ -11,7 +11,7 @@ from benchmarks.corpus_run import PROJECT, app, memory, output, sql
 from benchmarks.storage_history import GIB, SAMPLES, capacity, execute, history, queue, sizes, stats, wal
 from ops.volumes import IMAGES, OWNERS, compose, docker, fresh, images, restore, save, utility
 
-from tests.verify_host_read import LOCAL, HOST, read, page
+from adapters.host.client import HOST, LOCAL, page, read
 CLONE = PROJECT + "copy"
 STEPS = [(5000, 2, 1, 50), (50000, 4, 2, 100), (500000, 8, 1, 500)]
 

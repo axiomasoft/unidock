@@ -1,5 +1,6 @@
 use super::*;
 use crate::storage::Pool;
+use fasynthes_model::Error;
 
 pub(crate) async fn seed(
     db: &mut PgConnection,
@@ -52,7 +53,7 @@ pub async fn initialize(
     let space = seed(&mut tx, config.clone(), &[("office", "reader", manifest)]).await?;
     for pool in pools {
         let capacity = pool.capacity.unwrap_or(Pool::DEFAULT_BYTES);
-        ensure!(capacity > 0, "configuration");
+        ensure!(capacity > 0, Error::Configuration);
         query("INSERT INTO resource_pool (pool, capacity) VALUES($1,$2)")
             .bind(&pool.source)
             .bind(capacity)

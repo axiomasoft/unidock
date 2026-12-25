@@ -1,6 +1,7 @@
 use super::*;
 use anyhow::Context;
 use fasynthes_core::{Permit, PolicyGate};
+use fasynthes_model::Error;
 
 pub struct Task {
     pub run: String,
@@ -66,7 +67,7 @@ pub async fn plan(
     let plan = json!({"v":1,"job":job,"run":run,"profile":hash(profile().to_string()),
  "output_schema":hash(include_bytes!("../../../../schemas/v1/answer.json")),"targets":["E3","F3"],"context":["D3"],
  "inputs":inputs,"max_bytes":8192,"deadline_ms":5000});
-    ensure!(json!([plan, grid]).to_string().len() <= 8192, "Limit");
+    ensure!(json!([plan, grid]).to_string().len() <= 8192, Error::Limit);
     ensure!(
         jsonschema::is_valid(
             &serde_json::from_str(include_str!("../../../../schemas/v1/task.json"))?,
@@ -142,7 +143,7 @@ impl Task {
         digest(&json!([self.plan, self.grid]))
     }
     pub async fn verify(&self, db: &mut PgConnection, p: &Permit) -> Result<()> {
-        ensure!(p.epoch == self.lease.epoch, "Denied");
+        ensure!(p.epoch == self.lease.epoch, Error::Denied);
         for input in self.plan["inputs"].as_array().context("inputs")? {
             let crop: Option<[i64; 4]> = serde_json::from_value(input["crop_box"].clone())?;
             fasynthes_core::check_scope(
@@ -152,7 +153,7 @@ impl Task {
                 false,
                 false,
             )?;
-            ensure!(input["payload_kind"] == "DerivedGrid", "Denied");
+            ensure!(input["payload_kind"] == "DerivedGrid", Error::Denied);
         }
         let valid: bool = query_scalar(
             "SELECT work_sha=$2 AND fence=$3 AND eligible(job,$4) FROM job WHERE job=$1",
@@ -163,13 +164,13 @@ impl Task {
         .bind(p.epoch)
         .fetch_one(&mut *db)
         .await?;
-        ensure!(valid, "Denied");
+        ensure!(valid, Error::Denied);
         for item in ["E3", "F3", "D3"] {
             let mut addr = self.base.clone();
             addr.selector.cell = item.into();
             ensure!(
                 blocks::read(db, p, &self.command, &addr).await? == self.grid[item],
-                "Denied"
+                Error::Denied
             );
         }
         Ok(())

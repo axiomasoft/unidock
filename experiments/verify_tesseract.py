@@ -10,20 +10,15 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "pdf"))
-from layers import GROUPS
-from recovery import manifest
-from tess_profile import ACTIVE, TESS, WORK, select
-from worker import tesseract
+from adapters.ocr.tess_profile import ACTIVE, TESS, WORK, select
+from adapters.ocr.worker import tesseract
 
 
 class Profiles(unittest.TestCase):
     def test_trial_identity(self):
-        reader = manifest({"dpi": 300})
-        self.assertTrue(reader["trial"])
-        self.assertFalse(reader["production"])
-        self.assertEqual(reader["tesseract"], ACTIVE.manifest())
-        self.assertEqual(reader["tesseract"]["lineage"], GROUPS["tesseract"])
+        manifest = ACTIVE.manifest()
+        self.assertEqual(manifest["profile"], ACTIVE.name)
+        self.assertEqual(manifest["lineage"], "tesseract-lstm")
 
     def test_isolation(self):
         a, b = select("best"), select("e05")

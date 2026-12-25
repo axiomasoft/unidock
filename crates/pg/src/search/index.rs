@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 use projection::{MAX_QUERY, Task};
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
@@ -29,7 +30,7 @@ pub struct Staged {
 pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Staged> {
     let (scope, generation) = {
         let permit = policy.library()?;
-        ensure!(permit.denied_anchors.is_empty(), "Denied");
+        ensure!(permit.denied_anchors.is_empty(), Error::Denied);
         let library = Library {
             permit: &permit,
             policy,
@@ -78,7 +79,7 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                     && p.watermark == permit.watermark
                     && p.denied_anchors.is_empty()
                     && permit.denied_anchors.is_empty(),
-                "Denied"
+                Error::Denied
             );
             let mut tx = db.begin().await?;
             query("SELECT guard($1)")
@@ -91,8 +92,8 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                  AND g.active_index IS NOT DISTINCT FROM $3 AND g.watermark=$4 AND g.space::text=$5
                  AND readable(s.snap) AND path_ok(s.rev)")
                 .bind(snap).bind(scope.cut).bind(scope.generation).bind(&permit.watermark).bind(&scope.space)
-                .fetch_optional(&mut *tx).await?.context("Stale")?;
-            ensure!(rev == expected, "Stale");
+                .fetch_optional(&mut *tx).await?.context(Error::Stale)?;
+            ensure!(rev == expected, Error::Stale);
             p.check()?;
             let parts:Vec<(String,String)>=sqlx::query_as(
                 "SELECT part::text,state FROM part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
@@ -153,7 +154,7 @@ impl Library<'_> {
             .execute(&mut *tx)
             .await?;
         let scope = self.scope(&mut tx, &approved, None).await?;
-        ensure!(scope.fingerprint == staged.scope, "Stale");
+        ensure!(scope.fingerprint == staged.scope, Error::Stale);
         query("SELECT gen FROM generation WHERE gen=$1 AND state='building' FOR UPDATE")
             .bind(staged.generation)
             .fetch_one(&mut *tx)
@@ -163,7 +164,7 @@ impl Library<'_> {
             SELECT (SELECT count(*) FROM expected)=$2 AND NOT EXISTS(
              SELECT FROM expected FULL JOIN actual USING(snap) WHERE entries IS DISTINCT FROM coalesce(n,0))")
             .bind(staged.generation).bind(scope.heads.len() as i64).fetch_one(&mut *tx).await?;
-        ensure!(valid, "Corrupt");
+        ensure!(valid, Error::Corrupt);
         query("SELECT switch_index($1,$2,$3)")
             .bind(self.permit.epoch)
             .bind(staged.generation)
@@ -187,7 +188,7 @@ impl Library<'_> {
                 && !q.term.contains('\0')
                 && (1..=50).contains(&q.limit)
                 && q.tag.iter().flatten().all(|v| id(v)),
-            "BadSchema"
+            Error::BadSchema
         );
         let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
@@ -197,7 +198,7 @@ impl Library<'_> {
         if let Some(token) = cursor {
             last=sqlx::query_as("SELECT snap::text,ref::text,fragment FROM search_cursor
                 WHERE token=$1::text::uuid AND scope_sha=$2 AND query_sha=$3 AND expires>clock_timestamp()")
-                .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context("Stale")?;
+                .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context(Error::Stale)?;
         }
         let snaps: Vec<_> = scope.current.keys().collect();
         let sql = match q.mode {

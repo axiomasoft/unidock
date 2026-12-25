@@ -99,8 +99,14 @@ class CellTests(unittest.TestCase):
             self.assertEqual(score["exact_units"], unit)
 
     def test_report(self):
-        previous = json.loads((ROOT / "reports/18/learning-cells.json").read_bytes())
-        doc = json.loads((ROOT / "reports/18/learning-cells2.json").read_bytes())
+        reports = ROOT / "target/reports"
+        prev_path = reports / "learning-cells.json"
+        doc_path = reports / "learning-cells2.json"
+        legacy_path = reports / "learning.json"
+        if not (prev_path.is_file() and doc_path.is_file() and legacy_path.is_file()):
+            self.skipTest("no local report artifacts in target/reports/")
+        previous = json.loads(prev_path.read_bytes())
+        doc = json.loads(doc_path.read_bytes())
         for group in ("cells", "legacy"):
             self.assertEqual(
                 doc["results"][group]["probe"], previous["results"][group]["probe"]
@@ -150,7 +156,7 @@ class CellTests(unittest.TestCase):
             },
         )
         self.assertLess(doc["conversion_max_error"], 1e-4)
-        legacy = json.loads((ROOT / "reports/18/learning.json").read_bytes())
+        legacy = json.loads(legacy_path.read_bytes())
         self.assertEqual(doc["results"]["legacy"]["probe"], legacy["probe"])
         for group, n in (("legacy", 48), ("cells", 96)):
             metrics = doc["results"][group]["readings"]

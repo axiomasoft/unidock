@@ -2,12 +2,47 @@
 use super::*;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const CHANNEL: &str = "/ocr.sock";
 pub(super) const METHOD: &[u8] = include_bytes!("../../../adapters/ocr/method.lock");
 const FRAME: usize = 1 << 20;
 const BUDGET: usize = 16 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OcrProfile {
+    Ocr,
+    Prepared,
+    CellBlock,
+    CellLine,
+}
+
+impl OcrProfile {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "ocr" => Some(Self::Ocr),
+            "prepared" => Some(Self::Prepared),
+            "cell_block" => Some(Self::CellBlock),
+            "cell_line" => Some(Self::CellLine),
+            _ => None,
+        }
+    }
+}
+
+fn validate_channel_path(raw: &str) -> Result<PathBuf> {
+    ensure!(!raw.is_empty() && raw.len() <= 256, Error::Configuration);
+    let path = Path::new(raw);
+    ensure!(
+        path.is_absolute() && !path.components().any(|c| matches!(c, Component::ParentDir)),
+        Error::Configuration
+    );
+    Ok(path.to_path_buf())
+}
+
+fn channel_path() -> Result<PathBuf> {
+    let raw = std::env::var("FS_OCR_SOCKET").map_err(|_| anyhow::anyhow!(Error::Configuration))?;
+    validate_channel_path(&raw)
+}
 
 pub fn layers(catalog: &Value, pages: &[Value]) -> Vec<Value> {
     if catalog["format"] != "pdf" {
@@ -29,7 +64,7 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
     let mut reply: Value = serde_json::from_slice(buf)?;
     ensure!(
         serde_json::to_vec(&reply)? == buf && reply["request"] == *request,
-        "Corrupt"
+        Error::Corrupt
     );
     let values = reply["records"].take();
     let region = &values[0];
@@ -61,7 +96,7 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
         let kind = data["kind"].as_str().context("kind")?;
         ensure!(
             i < 4096 && serde_json::to_vec(data)?.len() <= 65536,
-            "Limit"
+            Error::Limit
         );
         ensure!(
             if i == 0 {
@@ -77,8 +112,7 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
         if kind == "word" || kind == "line" {
             let profile = data["profile"].as_str().context("profile")?;
             ensure!(
-                matches!(profile, "ocr" | "prepared" | "local6" | "local7")
-                    && region["profiles"][profile].is_object(),
+                OcrProfile::parse(profile).is_some() && region["profiles"][profile].is_object(),
                 "profile"
             );
             if kind == "line" {
@@ -119,7 +153,7 @@ fn receive(mut socket: UnixStream, request: &Value) -> Result<Vec<Value>> {
     let mut len = [0u8; 4];
     socket.read_exact(&mut len)?;
     let len = u32::from_be_bytes(len) as usize;
-    ensure!((1..=FRAME).contains(&len), "Limit");
+    ensure!((1..=FRAME).contains(&len), Error::Limit);
     let mut buf = vec![0; len];
     socket.read_exact(&mut buf)?;
     decode(&buf, request)
@@ -129,7 +163,7 @@ fn packets(rows: Vec<Value>) -> Result<Vec<Value>> {
     let mut result = vec![];
     for chunk in rows.chunks(128) {
         let value = json!({"v":1,"kind":"rows","cells":{},"strings":{},"records":chunk});
-        ensure!(serde_json::to_vec(&value)?.len() <= FRAME, "Limit");
+        ensure!(serde_json::to_vec(&value)?.len() <= FRAME, Error::Limit);
         result.push(value);
     }
     Ok(result)
@@ -143,10 +177,10 @@ impl Runtime<'_> {
         request: &Value,
         bytes: &[u8],
     ) -> Result<Vec<Value>> {
-        let mut socket = UnixStream::connect(CHANNEL)?;
+        let mut socket = UnixStream::connect(channel_path()?)?;
         socket.set_write_timeout(Some(Duration::from_secs(3)))?;
         let header = serde_json::to_vec(request)?;
-        ensure!(header.len() <= 32768, "Limit");
+        ensure!(header.len() <= 32768, Error::Limit);
         socket.set_read_timeout(Some(Duration::from_secs(3)))?;
         let mut method = [0; 32];
         socket.read_exact(&mut method)?;
@@ -155,10 +189,10 @@ impl Runtime<'_> {
             let permit = self
                 .policy
                 .require(c, "build")
-                .map_err(|_| anyhow::anyhow!("Denied"))?;
+                .map_err(|_| anyhow::anyhow!(Error::Denied))?;
             ensure!(
                 permit.epoch == epoch && permit.denied_anchors.is_empty(),
-                "Denied"
+                Error::Denied
             );
             permit.check()?;
             socket.write_all(&(header.len() as u32).to_be_bytes())?;
@@ -190,10 +224,10 @@ impl Runtime<'_> {
                 let (count, size): (i64,i64) = sqlx::query_as(
                     "SELECT count(*),coalesce(sum(raw_size),0)::bigint FROM block WHERE snap=$1 AND part=$2")
                     .bind(snap).bind(part).fetch_one(&mut *self.db).await?;
-                ensure!(count == saved.len() as i64, "Corrupt");
+                ensure!(count == saved.len() as i64, Error::Corrupt);
                 remaining = remaining
                     .checked_sub(usize::try_from(size)?)
-                    .context("Corrupt")?;
+                    .context(Error::Corrupt)?;
                 continue;
             }
             let request = json!({"v":1,"method":loc["method"],"sha":c.sha,"bytes":bytes.len(),
@@ -205,7 +239,7 @@ impl Runtime<'_> {
                 } else {
                     match self.request_page(c, epoch, &request, bytes) {
                         Ok(data) => (data, "ocr_unverified"),
-                        Err(e) if e.to_string() == "Denied" => return Err(e),
+                        Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => return Err(e),
                         Err(_) => (vec![], "ocr_unavailable"),
                     }
                 };
@@ -217,7 +251,7 @@ impl Runtime<'_> {
                 remaining -= size;
             }
             let mut proofs = vec![];
-            ensure!(saved.len() <= data.len(), "CursorConflict");
+            ensure!(saved.len() <= data.len(), Error::CursorConflict);
             for (n, row) in data.iter().enumerate() {
                 let span = bounds(row);
                 let addresses = refs(part, row, &span)?;
@@ -226,10 +260,10 @@ impl Runtime<'_> {
                 let permit = self.policy.require(c, "put")?;
                 ensure!(
                     permit.epoch == epoch && permit.denied_anchors.is_empty(),
-                    "Denied"
+                    Error::Denied
                 );
                 if let Some((old, map)) = saved.get(n) {
-                    ensure!(*old == sha && *map == addresses, "CursorConflict");
+                    ensure!(*old == sha && *map == addresses, Error::CursorConflict);
                 } else {
                     put(self.db, &lease, n as i32, row, &span, Cut::None).await?;
                 }
@@ -300,5 +334,21 @@ mod tests {
         let expected_method = hash(METHOD);
         ensure!(out.iter().all(|v| v["method"] == expected_method));
         Ok(())
+    }
+
+    #[test]
+    fn ocr_profile_and_channel_validation() {
+        assert_eq!(OcrProfile::parse("ocr"), Some(OcrProfile::Ocr));
+        assert_eq!(OcrProfile::parse("prepared"), Some(OcrProfile::Prepared));
+        assert_eq!(OcrProfile::parse("cell_block"), Some(OcrProfile::CellBlock));
+        assert_eq!(OcrProfile::parse("cell_line"), Some(OcrProfile::CellLine));
+        assert_eq!(OcrProfile::parse("local6"), None);
+        assert_eq!(OcrProfile::parse("local7"), None);
+        assert_eq!(OcrProfile::parse("unknown"), None);
+
+        assert!(validate_channel_path("/run/fasynthes/ocr.sock").is_ok());
+        assert!(validate_channel_path("").is_err());
+        assert!(validate_channel_path("relative/ocr.sock").is_err());
+        assert!(validate_channel_path("/run/../ocr.sock").is_err());
     }
 }

@@ -1,5 +1,4 @@
 #![allow(dead_code)]
-#[path = "../../src/lab/simulator.rs"]
 mod simulator;
 use anyhow::{Result, ensure};
 use fasynthes_core::PolicyGate;
@@ -13,7 +12,6 @@ use std::{
     io::{Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
-    process::Command,
     sync::atomic::Ordering,
 };
 use tempfile::TempDir;
@@ -136,10 +134,11 @@ impl Lab {
             gate,
         })
     }
-    pub fn binary(&self) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fasynthes"));
+    #[cfg(feature = "lab")]
+    pub fn binary(&self) -> std::process::Command {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_fasynthes-lab-harness"));
         cmd.env_clear()
-            .env("FS_LAB", self.tmp.path())
+            .env("FS_HARNESS_DIR", self.tmp.path())
             .env("FS_SOCKET", &self.socket)
             .env("FS_DB", &self.fs)
             .env("FS_READER_SHA", &self.worker.binary);
@@ -247,7 +246,7 @@ impl Lab {
 impl Lab {
     pub async fn build(&mut self, slot: bool, partial: bool) -> Result<Address> {
         let r = self.accept(slot).await?;
-        let snap = fasynthes_fasynthes::Runtime {
+        let snap = fasynthes_cli::Runtime {
             db: &mut self.db,
             files: &self.files,
             worker: &self.worker,

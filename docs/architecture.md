@@ -38,7 +38,7 @@ flowchart LR
 | `bins/` | Исполняемые цели: `fasynthes` (сервис и CLI), `reader-worker` (изолированный читатель) | Да |
 | `migrations/` | Миграции PostgreSQL 19 (`pg19/001..010`) и скрипты установки (`install/`) | Да |
 | `schemas/` | Поставляемые JSON Schema и опись `SHA256SUMS` | Да |
-| `adapters/` | Контракты обмена хоста, SQL получателя, адаптеры OCR/пакетов/провайдеров (разделение запланировано на этапе 19) | Частично (`adapters/host/*.json` из `schemas/SHA256SUMS`) |
+| `adapters/` | Контракты обмена хоста, клиент `host.read`, SQL получателя, автономные адаптеры OCR (`align`, `geometry`, `tess_profile`, `worker`, `local`, `page`, `grid`, `ruled`, `retry`), пакетного чтения и провайдеров; общие утилиты `adapters/wire.py` | Частично (`adapters/host/*.json` из `schemas/SHA256SUMS`) |
 | `deploy/`, `ops/` | Dockerfile, Compose, скрипты сборки, запуска, демонстрации, пакетного чтения и резервирования | Конфигурация сборки |
 | `docs/` | Актуальная документация пакета | Нет |
 | `tests/` | Модульные, интеграционные и проверочные сценарии | Нет |
@@ -51,5 +51,6 @@ flowchart LR
 
 - Продуктовый клиент работает с форматами Office (XLSX/XLS/DOCX/DOC/RTF) и GSFX в пределах учебного профиля D17 (вход до 12 МиБ, раскрытие до 16 МиБ, 256 элементов, 30 с).
 - Штатное включение PDF/OCR, внешних вызовов моделей и рабочего переключения хост-приложений закрыто до выполнения условий D00, D07, D09, D10, D11, D14, D15 и G13 (см. [действующие решения](../DECISIONS.md) и [план](../plan/README.md)).
-- Разделение экспериментального кода (`lab`, `ocr-trial`, `adapters/` ↔ `experiments/`) и Python-упаковка выделены в [этап 19](../plan/19-todo-refactor.md).
+- Продакшен-бинарник `fasynthes` (крейт `fasynthes-cli`) собирается без `lab`/`FS_LAB`, `ocr-trial` и команд инъекции сбоев (`lose`/`lose-read` закрыты feature-флагом `fault-injection`; тестовый раннер вынесен в `fasynthes-lab-harness` под `--features lab`). Межмодульные коды ошибок типизированы через `fasynthes_model::Error`.
+- Границы Python-пакетов закреплены в `tests/test_package_boundary.py` (без `sys.path.insert`, инвертированных импортов и ссылок на `experiments/`/`darkline` в `adapters/ocr/method.lock`).
 - Целевой конвейер чтения — **5-уровневый гибридный каскад с подключаемыми движками** (Редакция 8): `cpu-only`, `cpu-hybrid-agent` и `gpu-hybrid` (с опциональным GPU-профилем `DeepSeek-OCR-2` / локальными VLM и точечной эскалацией `EvidenceBundle` в AGY/Codex).

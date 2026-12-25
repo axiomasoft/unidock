@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
-import re
+
+from adapters.wire import parse_decimal as decimal
 
 
 @dataclass(frozen=True)
@@ -20,16 +21,6 @@ class StreamTable:
     header_row: int
     above_text: str
     rows: tuple[tuple[int, dict[int, Reading], str], ...]
-
-
-def decimal(text):
-    """Treat 1.234 and 1,234 as ambiguous without an explicit locale."""
-    text = " ".join(text.strip().split()).replace("−", "-")
-    if len(text) > 80 or not re.fullmatch(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[.,][0-9]+)?", text):
-        return None
-    if re.fullmatch(r"[+-]?[0-9]{1,3}[.,][0-9]{3}", text):
-        return None
-    return Decimal(text.replace(" ", "").replace(",", "."))
 
 
 def key(text):

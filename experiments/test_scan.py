@@ -2,7 +2,7 @@
 import unittest
 from PIL import Image, ImageDraw
 
-from benchmarks.scan18 import agreement, candidates
+from benchmarks.pdf_scan import agreement, candidates
 from experiments.scan import clockwise, decide, score, pt, inverse
 from experiments.scan_tables import cells, continuation, grid, skew
 

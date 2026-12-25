@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 
+from adapters.wire import require, unique
 
 BASELINE = Path(__file__).resolve().parents[1] / "benchmarks/baseline"
 CONTROL = {
@@ -25,11 +26,6 @@ COUNTERS = PEAKS | TIMES | {
     "orientation_errors", "digit_errors", "false_confirmations", "external_calls", "usd8", "tokens",
     "training_examples", "address_correct", "address_wrong", "conflicts",
 }
-
-
-def require(condition, reason):
-    if not condition:
-        raise ValueError(reason)
 
 
 def baseline():
@@ -222,12 +218,6 @@ def report(inputs):
         runs[result["run"]] = result
     return dict(protocol="progress/1", inventory_sha256=inventory, stage17=table(control, groups),
                 runs=runs)
-
-
-def unique(pairs):
-    result = dict(pairs)
-    require(len(result) == len(pairs), "duplicate JSON key")
-    return result
 
 
 if __name__ == "__main__":

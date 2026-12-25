@@ -1,5 +1,5 @@
 [package]
-name = "fasynthes-fasynthes"
+name = "fasynthes-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -7,6 +7,19 @@ publish.workspace = true
 [[bin]]
 name = "fasynthes"
 path = "src/main.rs"
+
+[[bin]]
+name = "fasynthes-lab-harness"
+path = "src/bin/lab_harness.rs"
+required-features = ["lab"]
+
+[[test]]
+name = "billing"
+required-features = ["lab"]
+
+[[test]]
+name = "restart"
+required-features = ["lab"]
 
 [dependencies]
 libc.workspace = true
@@ -33,4 +46,5 @@ fasynthes-pg = { workspace = true, features = ["lab"] }
 
 [features]
 ocr-trial = []
+fault-injection = []
 lab = ["fasynthes-pg/lab"]

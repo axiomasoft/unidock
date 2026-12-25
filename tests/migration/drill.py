@@ -32,7 +32,7 @@ def fixture(test, case, root):
             "--offline",
             "--locked",
             "-p",
-            "fasynthes-fasynthes",
+            "fasynthes-cli",
             "--features",
             "lab",
             "--test",

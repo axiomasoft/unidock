@@ -213,7 +213,7 @@ def main():
             path = RUNS/(PROJECT+"-hybrid.json")
             path.write_text(json.dumps(report, indent=2)+"\n")
             # Load labels only after both passes, fault injection and restart.
-            from experiments.check_hybrid import summarize
+            from experiments.verify_hybrid_report import summarize
             summarize(path)
             print("PASS", path)
         finally:

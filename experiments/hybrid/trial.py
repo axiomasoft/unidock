@@ -17,6 +17,9 @@ from adapters.wire import encode, require, sha, strict
 
 from .regions import Region, Visual, valid
 
+ROOT = Path(__file__).resolve().parents[2]
+DOUBLE = ROOT / "tests/integration/direct_double.py"
+
 
 @dataclass(frozen=True)
 class Approval:
@@ -255,7 +258,7 @@ class Trial:
                     if self.used() + permit.profile.cap > permit.budget:
                         raise Denied("budget")
                     permit.profile.prepare(decision.packet, ())
-                peer = (permit.peer(self.direct, permit.profile, decision.packet, self.journal, fault)
+                peer = (permit.peer(self.direct, permit.profile, decision.packet, self.journal, fault, double=DOUBLE)
                         if self.direct else Peer(self.journal, fault))
                 answer = execute(permit.profile, decision.packet, key, self.ledger, self.journal,
                                  permit, permit.pin, peer)

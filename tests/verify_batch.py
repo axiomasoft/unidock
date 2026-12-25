@@ -9,7 +9,7 @@ from ops.scratch import Scratch
 from benchmarks.corpus import ROOT, check, prepare
 from benchmarks.corpus_run import PROJECT, app, output, sql
 from ops.volumes import compose, fresh
-from tests.verify_host_read import LOCAL, read
+from adapters.host.client import LOCAL, read
 
 
 def rows(folder):
@@ -28,7 +28,7 @@ def scenario(source):
     os.mkfifo(source / "07.pipe")
     (source / "08").mkdir()
     (source / "08/copy.bin").write_bytes(book)
-    args = [sys.executable, "-Bu", ROOT / "ops/batch.py", "--project", PROJECT,
+    args = [sys.executable, "-Bum", "ops.batch", "--project", PROJECT,
             "--directory", source, "--out", source.parent / "results"]
 
     def run():

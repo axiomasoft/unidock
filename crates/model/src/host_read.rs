@@ -1,4 +1,5 @@
 use super::*;
+use crate::Error;
 
 // Only the immutable fields of an accepted receipt are lookup keys.
 // replica_alive is a historical observation, never an authorization.
@@ -59,11 +60,11 @@ impl HostRead {
         };
         ensure!(
             r.state == "accepted" && id(&r.doc) && id(&r.rev) && digest(&r.request_sha),
-            "BadSchema"
+            Error::BadSchema
         );
         match &self.query {
             ReadQuery::Page { limit, after } => {
-                ensure!((1..=128).contains(limit), "BadSchema");
+                ensure!((1..=128).contains(limit), Error::BadSchema);
                 if let Some(c) = after {
                     ensure!(
                         id(&c.snap)
@@ -71,7 +72,7 @@ impl HostRead {
                             && c.block >= 0
                             && c.index < 128
                             && digest(&c.checksum),
-                        "BadSchema"
+                        Error::BadSchema
                     );
                 }
             }
@@ -81,19 +82,19 @@ impl HostRead {
                         && [&a.space, &a.rev, &a.snap, &a.part, &a.anchor]
                             .iter()
                             .all(|s| id(s)),
-                    "BadSchema"
+                    Error::BadSchema
                 );
-                ensure!(a.rev == r.rev, "Denied");
+                ensure!(a.rev == r.rev, Error::Denied);
                 match &a.selector {
                     ReadSelector::Cell(s) => {
-                        coordinate(&s.cell).map_err(|_| anyhow::anyhow!("BadSchema"))?;
+                        coordinate(&s.cell).map_err(|_| anyhow::anyhow!(Error::BadSchema))?;
                     }
                     ReadSelector::Record(s) => {
-                        ensure!(s.kind == "record" && id(&s.path[0]), "BadSchema")
+                        ensure!(s.kind == "record" && id(&s.path[0]), Error::BadSchema)
                     }
                     ReadSelector::Segment(s) => ensure!(
                         s.kind == "segment" && s.path.iter().all(|v| id(v)),
-                        "BadSchema"
+                        Error::BadSchema
                     ),
                 }
             }

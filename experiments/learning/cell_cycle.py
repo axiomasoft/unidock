@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import ImageOps
 
 from adapters.wire import encode, require, sha
-from experiments.pdf.tess_profile import select
+from adapters.ocr.tess_profile import select
 from ops.scratch import Scratch
 from tests.migration.recovery import unavailable
 from tools.learning.registry import Registry
@@ -196,7 +196,7 @@ def run(root, work):
     ledger = CellLedger(root)
     registry = Registry(root / "models", ledger.authority, {})
     groups = {"legacy": list(render("probe", 0)), "cells": list(cells("probe", 0))}
-    legacy = json.loads((ROOT / "reports/18/learning.json").read_bytes())
+    legacy = json.loads((ROOT / "target/reports/learning.json").read_bytes())
     require(
         sha({r["address"]["crop_sha"]: r["truth"] for r in groups["legacy"]})
         == legacy["probe"],
@@ -207,7 +207,7 @@ def run(root, work):
             require(ledger.collect(r, None, None), "probe duplicate")
     costs = {}
     batch = uuid.uuid4().hex
-    previous = json.loads((ROOT / "reports/18/learning-cells.json").read_bytes())
+    previous = json.loads((ROOT / "target/reports/learning-cells.json").read_bytes())
     for name, rows in groups.items():
         require(
             sha({r["address"]["crop_sha"]: r["truth"] for r in rows})

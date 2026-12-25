@@ -4,6 +4,7 @@ use crate::{
     markup::{Token, walk},
 };
 use anyhow::{Context, Result, bail, ensure};
+use fasynthes_model::Error;
 use fasynthes_model::hash;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -27,7 +28,7 @@ impl TextPart {
         }
     }
     fn add(&mut self, mut record: Value) -> Result<()> {
-        ensure!(self.records.len() < 50000, "limit");
+        ensure!(self.records.len() < 50000, Error::Limit);
         record["row"] = json!(self.records.len() + 1);
         record["cells"] = json!({});
         record["strings"] = json!({});
@@ -41,7 +42,7 @@ fn text(
     mut parts: Vec<TextPart>,
     emit: Option<&mut Emit>,
 ) -> Result<Value> {
-    ensure!((1..=1024).contains(&parts.len()), "limit");
+    ensure!((1..=1024).contains(&parts.len()), Error::Limit);
     let mut loc = vec![];
     for (i, p) in parts.iter().enumerate() {
         loc.push(json!({"part":format!("part{}",i+1),"format":fmt,"path":p.path,"ordinal":i,"records":p.records.len(),"grouped":true}));
@@ -73,12 +74,12 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         #[cfg(feature = "pdf")]
         return pdf::read(&input[_pos..], inventory, emit);
         #[cfg(not(feature = "pdf"))]
-        bail!("unsupported");
+        bail!(Error::Unsupported);
     }
-    let s = std::str::from_utf8(input).map_err(|_| anyhow::anyhow!("unsupported"))?;
+    let s = std::str::from_utf8(input).map_err(|_| anyhow::anyhow!(Error::Unsupported))?;
     ensure!(
         !s.is_empty() && !s.chars().any(|c| c.is_control() && !c.is_whitespace()),
-        "unsupported"
+        Error::Unsupported
     );
     if s.trim_start_matches('\u{feff}')
         .trim_start()
@@ -121,7 +122,7 @@ fn xml(input: &[u8], path: &str, word: bool) -> Result<Vec<TextPart>> {
                     {
                         parts.push(TextPart::new(path));
                     }
-                    ensure!(parts.len() <= 1024, "limit");
+                    ensure!(parts.len() <= 1024, Error::Limit);
                     namespaces.push(ns.to_owned());
                     names.push(format!("{tag}[{count}]"));
                     counts.push(BTreeMap::new());
@@ -168,7 +169,7 @@ fn xml(input: &[u8], path: &str, word: bool) -> Result<Vec<TextPart>> {
                             + value.len()
                             + a.to_string().len()
                             + 400;
-                        ensure!(bytes < 24 << 20, "limit");
+                        ensure!(bytes < 24 << 20, Error::Limit);
                         parts.last_mut().unwrap().add(json!({"path":node,"namespaces":namespaces,"namespace":ns,"tag":tag,"range":[from,pos],"attributes":a,"text":value}))?;
                     }
                     if page {

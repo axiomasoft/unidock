@@ -13,13 +13,13 @@ import zipfile
 import olefile
 
 from benchmarks import biff_check, office_check
-from benchmarks.check_capacity import regression
+from benchmarks.verify_capacity_report import regression
 from benchmarks.corpus import ARCHIVE, ROOT, check, documents, encode, prepare, scan, sha
 from benchmarks.corpus_report import load
 from benchmarks.corpus_score import compare
 from ops.volumes import digest
 
-PUBLIC = ROOT / "reports/16"
+PUBLIC = ROOT / "target/reports/batch"
 COLUMNS = {"EST-XLSX-COM-002": "ABEFGH", "EST-XLSX-LSR-001": "ACHINP"}
 FIELDS = ("source_position_number", "name", "unit", "quantity", "unit_price_curr", "total_price_curr")
 
@@ -261,8 +261,9 @@ def check_files():
     check(totals == data["totals"] and groups == data["groups"], "inconsistent totals")
 
 
-def validate(data, runs):
-    reference = json.loads((ROOT/"reports/15/regression.json").read_bytes())[-1]
+def validate(data, runs, reference_path=ROOT / "benchmarks/baseline/regression.json"):
+    loaded = json.loads(Path(reference_path).read_bytes())
+    reference = loaded[-1] if isinstance(loaded, list) else loaded["regression"]
     pins = json.loads((PUBLIC/"tools.json").read_bytes())
     check(len(runs) == 2 and runs[0]["project"] != runs[1]["project"], "two installations")
     check([r["protocol"] for r in runs] == ["native-regression/2", "native-regression/3"]

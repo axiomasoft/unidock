@@ -3,6 +3,7 @@ use crate::{
     opc::{Workbook, field},
 };
 use anyhow::{Context, Result, ensure};
+use fasynthes_model::Error;
 use fasynthes_model::{anchor, column, coordinate};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -81,7 +82,7 @@ pub fn rows(
                 cols.push(a);
             }
             Token::Start("mergeCell", a) => {
-                ensure!(merges.len() < 100000, "limit");
+                ensure!(merges.len() < 100000, Error::Limit);
                 merges.push(Span::parse(field(&a, "ref")?)?);
             }
             Token::Start("c", a) => address = Some(a),
@@ -96,7 +97,7 @@ pub fn rows(
                         && masters
                             .insert(si, (name.to_owned(), anchor(part, y), span))
                             .is_none(),
-                    "master"
+                    Error::FormulaConflict
                 );
             }
             _ => {}
@@ -161,7 +162,10 @@ pub fn rows(
                 );
                 col = x;
                 let style = a["s"].as_str().map(str::parse::<usize>).transpose()?;
-                ensure!(style.is_none_or(|s| s < book.styles.max(1)), "style");
+                ensure!(
+                    style.is_none_or(|s| s < book.styles.max(1)),
+                    Error::InvalidStyle
+                );
                 let origin = active
                     .get(active.partition_point(|s| s.right < col))
                     .filter(|s| s.has(col, row))
@@ -189,8 +193,8 @@ pub fn rows(
                     if a["t"] == "shared" {
                         let (master, key, span) = masters
                             .get(&field(&a, "si")?.parse::<u32>()?)
-                            .context("missing master")?;
-                        ensure!(span.has(col, row), "shared range");
+                            .context(Error::FormulaConflict)?;
+                        ensure!(span.has(col, row), Error::FormulaConflict);
                         cell["master_cell"] = json!(master);
                         cell["master_anchor"] = json!(key);
                     }
@@ -203,7 +207,7 @@ pub fn rows(
                     if cell["formula"]["attributes"]["t"] == "shared" {
                         ensure!(
                             (cell["master_cell"] == cell["cell"]) != text.is_empty(),
-                            "master"
+                            Error::FormulaConflict
                         );
                     }
                     cell["formula"]["source"] = json!(text)
@@ -215,10 +219,13 @@ pub fn rows(
                 let addr = field(&cell, "cell")?.to_owned();
                 cost += pos - start + 400;
                 if cell["type"] == "s" {
-                    let idx = value.as_deref().context("sst")?.parse::<usize>()?;
-                    let s = book.strings.get(idx).context("sst")?;
+                    let idx = value
+                        .as_deref()
+                        .context(Error::MissingString)?
+                        .parse::<usize>()?;
+                    let s = book.strings.get(idx).context(Error::MissingString)?;
                     cost += s.len();
-                    ensure!(cost <= 12 << 20, "limit");
+                    ensure!(cost <= 12 << 20, Error::Limit);
                     block["strings"][&addr] = json!(s);
                     block["sst"][&addr] = json!(book.ranges[idx]);
                     cell["sst_index"] = json!(idx);

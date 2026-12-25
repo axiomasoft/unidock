@@ -1,10 +1,11 @@
 use crate::{archive::Package, markup::*};
 use anyhow::{Context, Result, ensure};
+use fasynthes_model::Error;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn field<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
-    a[k].as_str().context("ambiguous")
+    a[k].as_str().context(Error::Ambiguous)
 }
 
 fn relationships(data: &[u8]) -> Result<BTreeMap<String, (String, String)>> {
@@ -26,7 +27,7 @@ fn relationships(data: &[u8]) -> Result<BTreeMap<String, (String, String)>> {
                     a["TargetMode"].as_str().is_none_or(|m| m == "Internal")
                         && !path.contains([':', '%', '\\'])
                         && !path.split('/').any(|p| matches!(p, "." | "..")),
-                    "ambiguous"
+                    Error::Ambiguous
                 );
                 ensure!(
                     rels.insert(
@@ -34,7 +35,7 @@ fn relationships(data: &[u8]) -> Result<BTreeMap<String, (String, String)>> {
                         (kind.to_owned(), path.to_owned())
                     )
                     .is_none(),
-                    "ambiguous"
+                    Error::Ambiguous
                 );
             }
             Ok(())
@@ -45,7 +46,7 @@ fn relationships(data: &[u8]) -> Result<BTreeMap<String, (String, String)>> {
 pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
     ensure!(
         pkg.files.contains_key("[Content_Types].xml"),
-        "requires_expansion"
+        Error::RequiresExpansion
     );
     let mut types = BTreeMap::new();
     scan(
@@ -61,7 +62,7 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
                             field(&a, "ContentType")?.to_owned()
                         )
                         .is_none(),
-                    "ambiguous"
+                    Error::Ambiguous
                 );
             }
             Ok(())
@@ -72,10 +73,10 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
         .values()
         .filter(|(k, _)| k == "officeDocument")
         .map(|(_, v)| v.trim_start_matches('/'));
-    let path = paths.next().context("ambiguous")?;
-    ensure!(paths.next().is_none(), "ambiguous");
+    let path = paths.next().context(Error::Ambiguous)?;
+    ensure!(paths.next().is_none(), Error::Ambiguous);
     pkg.get(path)?;
-    let ty = types.get(&format!("/{path}")).context("ambiguous")?;
+    let ty = types.get(&format!("/{path}")).context(Error::Ambiguous)?;
     let fmt = match (path, ty.as_str()) {
         (
             "xl/workbook.xml",
@@ -86,7 +87,7 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
             "word/document.xml",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
         ) => "docx",
-        _ => anyhow::bail!("unsupported"),
+        _ => anyhow::bail!(Error::Unsupported),
     };
     Ok((fmt.into(), types))
 }
@@ -126,7 +127,7 @@ pub fn workbook<'a>(
                     checkpoint("xml", pos)?;
                 }
                 let id = field(&a, "r:id")?;
-                let (kind, target) = parts.get(id).context("ambiguous")?;
+                let (kind, target) = parts.get(id).context(Error::Ambiguous)?;
                 let path = path(target);
                 let name = field(&a, "name")?;
                 let visibility = a["state"].as_str().unwrap_or("visible");
@@ -137,10 +138,10 @@ pub fn workbook<'a>(
                         && names.insert(name.to_lowercase())
                         && used.insert(path.clone())
                         && matches!(visibility, "visible" | "hidden" | "veryHidden"),
-                    "ambiguous"
+                    Error::Ambiguous
                 );
                 if kind == "worksheet" {
-                    ensure!(types.get(&format!("/{path}")).is_some_and(|s|s=="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),"ambiguous");
+                    ensure!(types.get(&format!("/{path}")).is_some_and(|s|s=="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"), Error::Ambiguous);
                 }
                 book.sheets.push(json!({"path":path,"id":id,"sheetId":sheet_id,"name":name,"visibility":visibility,"kind":kind}));
             }
@@ -154,14 +155,17 @@ pub fn workbook<'a>(
                 .values()
                 .filter(|(k, _)| k == "worksheet")
                 .all(|(_, v)| used.contains(&path(v))),
-        "ambiguous"
+        Error::Ambiguous
     );
     for (kind, target) in parts.values() {
         let key = path(target);
         match kind.as_str() {
             "styles" => {
                 let mut active = false;
-                ensure!(book.style_path.replace(key.clone()).is_none(), "ambiguous");
+                ensure!(
+                    book.style_path.replace(key.clone()).is_none(),
+                    Error::Ambiguous
+                );
                 scan(pkg.get(&key)?, MAIN, "styleSheet", |t, _| {
                     match t {
                         Token::Start("cellXfs", _) => active = true,
@@ -173,7 +177,10 @@ pub fn workbook<'a>(
                 })?;
             }
             "sharedStrings" => {
-                ensure!(book.string_path.replace(key.clone()).is_none(), "ambiguous");
+                ensure!(
+                    book.string_path.replace(key.clone()).is_none(),
+                    Error::Ambiguous
+                );
                 let xml = pkg.get(&key)?;
                 let (mut item, mut text, mut phonetic) = (None, false, false);
                 let mut buf = String::new();
@@ -182,7 +189,7 @@ pub fn workbook<'a>(
                         Token::Start("si", _) => {
                             ensure!(
                                 item.replace(pos).is_none() && book.strings.len() < 500000,
-                                "limit"
+                                Error::Limit
                             );
                             buf.clear();
                         }
@@ -192,7 +199,7 @@ pub fn workbook<'a>(
                         Token::End("t") => text = false,
                         Token::Text(s) if text && !phonetic => buf.push_str(&s),
                         Token::End("si") => {
-                            let start = item.take().context("sst")?;
+                            let start = item.take().context(Error::MissingString)?;
                             if book.strings.is_empty() {
                                 checkpoint("sst", pos)?;
                             }

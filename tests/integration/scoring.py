@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from adapters.host.evaluation import align, score
+from tests.integration.evaluation import align, score
 from tools.eval.study import ROOT, collect, plan
 
 from .matrix import fixtures, routes

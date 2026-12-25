@@ -11,7 +11,7 @@ use std::{
 };
 
 pub fn peer(s: &UnixStream, uid: u32) -> Result<()> {
-    ensure!(credentials(s)?.0 == uid, "Denied");
+    ensure!(credentials(s)?.0 == uid, Error::Denied);
     Ok(())
 }
 pub fn credentials(s: &UnixStream) -> Result<(u32, u32)> {
@@ -33,7 +33,7 @@ pub fn credentials(s: &UnixStream) -> Result<(u32, u32)> {
             )
         } == 0
             && len as usize == size_of::<libc::ucred>(), // PID can be zero across namespaces.
-        "Denied"
+        Error::Denied
     );
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     s.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -54,7 +54,7 @@ pub fn frame(s: &mut UnixStream, expected: u8) -> Result<Vec<u8>> {
     let n = u32::from_be_bytes(head[1..].try_into()?);
     ensure!(
         head[0] == expected && (1..=1048576).contains(&n),
-        "BadSchema"
+        Error::BadSchema
     );
     let mut body = vec![0; n as usize];
     s.read_exact(&mut body)?;
@@ -74,7 +74,7 @@ struct Body<'a> {
 }
 impl Read for Body<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        let bad = || io::Error::other("Corrupt");
+        let bad = || io::Error::other(Error::Corrupt);
         if Instant::now() >= self.deadline {
             return Err(bad());
         }
@@ -116,7 +116,7 @@ pub async fn serve(
     let reading = incoming != serde_json::to_vec(&h)?;
     let h = if reading {
         let read = read::hello();
-        ensure!(incoming == serde_json::to_vec(&read)?, "BadSchema");
+        ensure!(incoming == serde_json::to_vec(&read)?, Error::BadSchema);
         read
     } else {
         h
@@ -136,8 +136,8 @@ pub async fn serve(
             return read::serve(&raw, &mut request_id, db, gate, &mut reply_guard).await;
         }
         let req: Envelope<HostCommand> =
-            serde_json::from_slice(&raw).map_err(|_| anyhow::anyhow!("BadSchema"))?;
-        ensure!(req.v == 1 && id(&req.id), "BadSchema");
+            serde_json::from_slice(&raw).map_err(|_| anyhow::anyhow!(Error::BadSchema))?;
+        ensure!(req.v == 1 && id(&req.id), Error::BadSchema);
         request_id = req.id;
         let c = req.payload;
         c.validate()?;
@@ -158,7 +158,7 @@ pub async fn serve(
                 .await?,
             ),
             "host.status" => db.status(gate.require(&c, "status")?, &c).await?,
-            _ => anyhow::bail!("BadSchema"),
+            _ => anyhow::bail!(Error::BadSchema),
         };
         reply_guard = Some(gate.require(&c, "reply")?);
         if let Some(r) = receipt {
@@ -182,18 +182,27 @@ pub async fn serve(
         }
         Ok(_) => answer(&request_id, response_epoch, Value::Null, Some("Denied")),
         Err(e) => {
-            let reason = e.to_string();
-            let code = match reason.as_str() {
-                _ if e
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|err| err.raw_os_error() == Some(libc::ENOSPC)) =>
-                {
-                    "Limit"
+            let code = if e
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|err| err.raw_os_error() == Some(libc::ENOSPC))
+            {
+                "Limit"
+            } else {
+                match Error::from_anyhow(&e) {
+                    Some(
+                        err @ (Error::BadSchema
+                        | Error::Denied
+                        | Error::Limit
+                        | Error::Conflict
+                        | Error::Corrupt
+                        | Error::Encrypted
+                        | Error::Ambiguous
+                        | Error::Unsupported
+                        | Error::RequiresExpansion
+                        | Error::UnknownCommit),
+                    ) => err.code(),
+                    _ => "Unavailable",
                 }
-                "BadSchema" | "Denied" | "Limit" | "Conflict" | "Corrupt" | "encrypted"
-                | "ambiguous" | "unsupported" | "requires_expansion" | "UnknownCommit" => &reason,
-                "limit" => "Limit",
-                _ => "Unavailable",
             };
             answer(&request_id, epoch, Value::Null, Some(code))
         }
@@ -202,7 +211,11 @@ pub async fn serve(
         eprintln!("ingress refused reason={reason}");
     }
     if reading && response["status"] == "ok" {
-        return read::write(&mut s, response, reply_guard.as_ref().context("Denied")?);
+        return read::write(
+            &mut s,
+            response,
+            reply_guard.as_ref().context(Error::Denied)?,
+        );
     }
     control(&mut s, 4, &response).context("response")
 }
@@ -249,7 +262,7 @@ pub fn exchange(
     bytes: Option<&[u8]>,
     lose_reply: bool,
 ) -> Result<Value> {
-    ensure!(credentials(&s)? == (33, 33), "Denied");
+    ensure!(credentials(&s)? == (33, 33), Error::Denied);
     let _stop = deadline_guard(&s)?;
     handshake(&mut s)?;
     send(&mut s, 1, &packet(c, bytes.is_none()))?;
@@ -269,16 +282,16 @@ pub fn exchange(
         // The server emits the result header only after finishing the request.
         let mut kind = [0];
         s.read_exact(&mut kind)?;
-        ensure!(kind == [4], "BadSchema");
+        ensure!(kind == [4], Error::BadSchema);
         return Ok(json!({"state":"unknown","retry":"lookup"}));
     }
     let reply: Value = serde_json::from_slice(&frame(&mut s, 4)?)?;
-    ensure!(reply["id"] == "send" && reply["v"] == 1, "BadSchema");
+    ensure!(reply["id"] == "send" && reply["v"] == 1, Error::BadSchema);
     if reply["data"]["state"] == "accepted" {
         ensure!(
             reply["data"]["request_sha"] == hex::encode(c.fingerprint_for(source))
                 && reply["data"]["replica_alive"] == true,
-            "Conflict"
+            Error::Conflict
         );
     }
     Ok(reply)

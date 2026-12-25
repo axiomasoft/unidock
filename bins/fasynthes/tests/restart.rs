@@ -157,7 +157,7 @@ async fn kill_during_inventory_and_shared_string() -> Result<()> {
         assert_eq!(l.count("SELECT count(*) FROM block").await?, 0);
         assert_eq!(std::fs::read_dir(&l.worker.work)?.count(), 0);
     }
-    let built = fasynthes_fasynthes::Runtime {
+    let built = fasynthes_cli::Runtime {
         db: &mut l.db,
         worker: &l.worker,
         files: &l.files,
@@ -182,7 +182,7 @@ async fn large_cell_segments() -> Result<()> {
         .exchange(packet(&c, false), Some(input), Cut::None, false)
         .await?;
     let r: fasynthes_model::Accepted = serde_json::from_value(response["data"].clone())?;
-    let snap = fasynthes_fasynthes::Runtime {
+    let snap = fasynthes_cli::Runtime {
         db: &mut l.db,
         worker: &l.worker,
         files: &l.files,

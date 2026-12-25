@@ -94,7 +94,7 @@ async fn shared_and_cache() -> Result<()> {
         .exchange(packet(&c, false), Some(input), Cut::None, false)
         .await?;
     let receipt: Accepted = serde_json::from_value(r["data"].clone())?;
-    let snap = fasynthes_fasynthes::Runtime {
+    let snap = fasynthes_cli::Runtime {
         db: &mut l.db,
         worker: &l.worker,
         files: &l.files,
@@ -197,7 +197,7 @@ async fn empty_gap_and_shifted_cells() -> Result<()> {
             .exchange(packet(&c, false), Some(input), Cut::None, false)
             .await?;
         let r = serde_json::from_value(response["data"].clone())?;
-        fasynthes_fasynthes::Runtime {
+        fasynthes_cli::Runtime {
             db: &mut l.db,
             worker: &l.worker,
             files: &l.files,
@@ -249,7 +249,7 @@ async fn nested_docx() -> Result<()> {
         .exchange(packet(&c, false), Some(input), Cut::None, false)
         .await?;
     let r = serde_json::from_value(response["data"].clone())?;
-    let snap = fasynthes_fasynthes::Runtime {
+    let snap = fasynthes_cli::Runtime {
         db: &mut l.db,
         worker: &l.worker,
         files: &l.files,
@@ -310,7 +310,7 @@ async fn typed_projection() -> Result<()> {
             .exchange(packet(&c, false), Some(data), Cut::None, false)
             .await?;
         let r = serde_json::from_value(reply["data"].clone())?;
-        fasynthes_fasynthes::Runtime {
+        fasynthes_cli::Runtime {
             db: &mut l.db,
             worker: &l.worker,
             files: &l.files,

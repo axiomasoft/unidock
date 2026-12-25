@@ -22,11 +22,14 @@ impl Policy {
         let proof = hash(req.to_string());
         if self.1.is_some() {
             let mut socket = std::os::unix::net::UnixStream::connect("/policy/grant.sock")?;
-            ensure!(crate::host::credentials(&socket)? == (34, 33), "Denied");
+            ensure!(
+                crate::host::credentials(&socket)? == (34, 33),
+                Error::Denied
+            );
             crate::host::control(&mut socket, 1, &req)?;
             ensure!(
                 crate::host::frame(&mut socket, 4)? == proof.as_bytes(),
-                "Denied"
+                Error::Denied
             );
         }
         Ok(proof)
@@ -34,7 +37,7 @@ impl Policy {
 
     pub fn entries(&self) -> Result<Vec<Denial>> {
         let data = std::fs::read_to_string(self.0.join("denials"))?;
-        ensure!(data.is_empty() || data.ends_with('\n'), "journal");
+        ensure!(data.is_empty() || data.ends_with('\n'), Error::Journal);
         data.lines()
             .map(|line| {
                 let entry = Denial(line.into());

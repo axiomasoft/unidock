@@ -31,13 +31,4 @@ target/
 /corpus/unpacked/
 /corpus/runs/
 /corpus/.tmp-*/
-
-# Внешние зависимости E05 загружаются в target/e05/.
-# Защита от случайной распаковки рядом с исходниками адаптера.
-/engines/darkline/models/
-/engines/darkline/extra/
-/engines/darkline/vendor/
-/engines/darkline/tess/
-/engines/darkline/repo.tar.gz
-/engines/darkline/*.deb
 /tmp/

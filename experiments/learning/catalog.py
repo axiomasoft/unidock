@@ -1,7 +1,7 @@
 """Build the closed trial catalog. Reading variants are distinct from training inputs."""
 
 from adapters.wire import sha
-from experiments.pdf.tess_profile import select, verify
+from adapters.ocr.tess_profile import select, verify
 
 from .isolate import E05, HERE, ROOT
 from .synthetic import PROCESSORS
@@ -74,7 +74,7 @@ def build(registry, runs, root):
             "tesseract-lstm",
             profile.revision,
         )
-    upstream = ROOT / "engines/darkline/upstream.lock"
+    upstream = ROOT / "engines/tesseract/control.lock"
     lock = {p: h for h, p in (s.split() for s in upstream.read_text().splitlines())}
     for task, mode, kind in [
         ("detection", "detect", "det"),

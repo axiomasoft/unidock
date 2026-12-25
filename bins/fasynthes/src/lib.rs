@@ -98,7 +98,7 @@ impl Runtime<'_> {
                         let raw = serde_json::to_vec(row)?;
                         ensure!(
                             msg["bytes"] == raw.len() && msg["sha"] == hash(&raw),
-                            "Corrupt"
+                            Error::Corrupt
                         );
                         let n = proofs.len() as i32;
                         ensure!(
@@ -130,7 +130,7 @@ impl Runtime<'_> {
                                 ensure!(
                                     fragments.len() <= 24 << 20
                                         && record["range"][1] == fragments.len(),
-                                    "limit"
+                                    Error::Limit
                                 );
                                 segment += 1;
                                 if record["last"] == true {
@@ -150,12 +150,12 @@ impl Runtime<'_> {
                         let span = bounds(row);
                         let addresses = refs(&part, row, &span)?;
                         let p = self.policy.require(c, "put")?;
-                        ensure!(p.epoch == epoch, "Denied");
+                        ensure!(p.epoch == epoch, Error::Denied);
                         let sha = hash(&raw);
                         if let Some((old, map)) = prefix.get(n as usize) {
-                            ensure!(*old == sha && *map == addresses, "CursorConflict");
+                            ensure!(*old == sha && *map == addresses, Error::CursorConflict);
                         } else {
-                            ensure!(!lease.done, "CursorConflict");
+                            ensure!(!lease.done, Error::CursorConflict);
                             put(self.db, &lease, n, row, &span, Cut::None).await?;
                         }
                         packets.push(hash(
@@ -188,7 +188,7 @@ impl Runtime<'_> {
             }
             ensure!(
                 segment == 0 && proofs.len() >= prefix.len(),
-                "CursorConflict"
+                Error::CursorConflict
             );
             parts.push(hash(json!([loc, proofs, gap]).to_string()));
             finish(self.db, &lease, &packets, loc, gap.as_deref()).await?;
@@ -215,7 +215,7 @@ impl Runtime<'_> {
                 "derived":layers,"remaining_pages":locators.len()-layers.len()})
         };
         let p = self.policy.require(c, "seal")?;
-        ensure!(p.epoch == epoch, "Denied");
+        ensure!(p.epoch == epoch, Error::Denied);
         seal(self.db, &snap, &r.rev, epoch, &end, partial).await?;
         Ok(snap)
     }
@@ -233,7 +233,3 @@ fn validate(row: &Value, validator: &jsonschema::Validator) -> Result<()> {
     }
     Ok(())
 }
-
-#[cfg(feature = "lab")]
-#[path = "lab/simulator.rs"]
-pub mod simulator;

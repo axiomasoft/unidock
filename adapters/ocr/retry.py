@@ -4,10 +4,10 @@ import subprocess
 
 from PIL import Image, ImageOps
 
-from adapters.ocr.page import worker, pt
+from adapters.ocr.geometry import bounds
+from adapters.ocr.page import pt, worker
 from adapters.ocr.ruled import ordered
-from geometry import bounds
-from worker import sha
+from adapters.wire import sha
 
 
 def mapped(matrix, quad):
@@ -38,12 +38,12 @@ def disputed(image, cells, budget):
 def local(image, cell, to_pdf, image_from_pdf, mode, words, *, dpi=300, offset=0):
     l, t, r, b = cell["box"]
     crop = image.crop((l+6, t+6, r-6, b-6))
-    ratio, pad = (1, 12) if mode == "local6" else (2, 20)
+    ratio, pad = (1, 12) if mode == "cell_block" else (2, 20)
     if ratio > 1:
         crop = crop.resize((crop.width*ratio, crop.height*ratio), Image.Resampling.LANCZOS)
         crop = ImageOps.autocontrast(crop)
     view = ImageOps.expand(crop, border=pad, fill=255)
-    psm = 7 if mode == "local7" and b-t < 75 else 6
+    psm = 7 if mode == "cell_line" and b-t < 75 else 6
     matrix = (1/ratio, 0, 0, 1/ratio, l+6-pad/ratio, t+6-pad/ratio)
     evidence = dict(psm=psm, dpi=dpi*ratio, crop_to_deskew=matrix, view_sha=sha(view.tobytes()))
     try:

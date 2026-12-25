@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 
 pub(crate) fn candidate(pkg: &Package) -> bool {
     !pkg.files.contains_key("[Content_Types].xml")
@@ -29,14 +30,14 @@ fn selected(names: &[&str]) -> bool {
 
 // Offsets in transcoded XML would not identify the original bytes. Use sibling paths.
 fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
-    ensure!(raw.len() <= 4 << 20, "limit");
+    ensure!(raw.len() <= 4 << 20, Error::Limit);
     ensure!(
         raw.starts_with(br#"<?xml version="1.0" encoding="windows-1251"?>"#),
-        "requires_expansion"
+        Error::RequiresExpansion
     );
     let xml = encoding_rs::WINDOWS_1251
         .decode_without_bom_handling_and_without_replacement(raw)
-        .context("ambiguous")?;
+        .context(Error::Ambiguous)?;
     let mut part = TextPart::new("Data.xml");
     let mut stack = Vec::<String>::new();
     let mut ordinals = vec![BTreeMap::<String, usize>::new()];
@@ -53,7 +54,7 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
                     if stack.is_empty() {
                         ensure!(
                             attrs["DocumentType"] == "{2B0470FD-477C-4359-9F34-EEBE36B7D340}",
-                            "requires_expansion"
+                            Error::RequiresExpansion
                         );
                     }
                     // Bound sibling counters even for hostile XML with many distinct names.
@@ -66,17 +67,19 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
                     let n = siblings.entry(name.to_owned()).or_default();
                     *n += 1;
                     path.push(format!("{name}[{n}]"));
-                    ensure!(siblings.len() <= 1024, "limit");
+                    ensure!(siblings.len() <= 1024, Error::Limit);
                     ordinals.push(BTreeMap::new());
                     stack.push(name.to_owned());
                     let names: Vec<_> = stack.iter().map(String::as_str).collect();
                     let field = || json!({"path":format!("/{}",path.join("/")),"attributes":attrs});
                     match names.as_slice() {
-                        ["Document", "Chapters"] => ensure!(path[1] == "Chapters[1]", "ambiguous"),
+                        ["Document", "Chapters"] => {
+                            ensure!(path[1] == "Chapters[1]", Error::Ambiguous)
+                        }
                         ["Document", "Chapters", "Chapter"] => chapter_attributes = attrs,
                         ["Document", "Chapters", "Chapter", "Position"] => {
                             repeated += serde_json::to_vec(&chapter_attributes)?.len();
-                            ensure!(repeated <= 4 << 20, "limit");
+                            ensure!(repeated <= 4 << 20, Error::Limit);
                             part.add(json!({"member":index,"tag":"Position","attributes":attrs,
                                 "chapter_attributes":chapter_attributes,"quantities":[],
                                 "path":format!("/{}",path.join("/")), "nodes_v1":[]}))?;
@@ -92,14 +95,14 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
                             let row = part.records.last_mut().context("position")?;
                             let entry = field();
                             expanded += serde_json::to_vec(&entry)?.len();
-                            ensure!(expanded <= 12 << 20, "limit");
+                            ensure!(expanded <= 12 << 20, Error::Limit);
                             row[key].as_array_mut().context("nodes")?.push(entry);
                         }
                         ["Document", "Indexes", "IndexesPos" | "IndexesRes", "Index"]
                         | ["Document", "Koefficients", "K"] => {
                             let entry = field();
                             expanded += serde_json::to_vec(&entry)?.len();
-                            ensure!(expanded <= 12 << 20, "limit");
+                            ensure!(expanded <= 12 << 20, Error::Limit);
                             catalog.push(entry);
                         }
                         _ => (),
@@ -117,7 +120,8 @@ fn positions(raw: &[u8], index: &Value) -> Result<TextPart> {
         Some(("", "Document")),
     )?;
     // One catalog per member, discoverable by record 1 even if it follows Chapters.
-    part.records.first_mut().context("requires_expansion")?["catalog_v1"] = Value::Array(catalog);
+    part.records.first_mut().context(Error::RequiresExpansion)?["catalog_v1"] =
+        Value::Array(catalog);
     part.gap = Some("gsfx_partial_structure");
     Ok(part)
 }

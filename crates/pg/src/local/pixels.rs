@@ -1,5 +1,6 @@
 use super::*;
 use fasynthes_core::check_scope;
+use fasynthes_model::Error;
 use std::io::Cursor;
 
 // Supplied by trusted policy, never deserialized from the task. Coordinates
@@ -33,9 +34,9 @@ fn rectangle(selector: &Value) -> Result<[i64; 4]> {
 pub(crate) fn observe(input: &Input, grants: &[PixelGrant], bytes: &[u8]) -> Result<Value> {
     let a = &input.address;
     let [l, t, r, b] = rectangle(&a.selector)?;
-    let crop = input.crop.context("Denied")?;
+    let crop = input.crop.context(Error::Denied)?;
     let mut allowed = grants.iter().filter(|g| json!(g.address) == json!(a));
-    let grant = allowed.next().context("Denied")?;
+    let grant = allowed.next().context(Error::Denied)?;
     ensure!(allowed.next().is_none(), "grant conflict");
     for limit in [grant.allowed, [l, t, r, b]] {
         check_scope("DerivedPixels", Some(crop), limit, false, false)?;
@@ -50,7 +51,7 @@ pub(crate) fn observe(input: &Input, grants: &[PixelGrant], bytes: &[u8]) -> Res
             && reader.info().bit_depth == png::BitDepth::Eight,
         "tile"
     );
-    let mut pixels = vec![0; reader.output_buffer_size().context("Limit")?];
+    let mut pixels = vec![0; reader.output_buffer_size().context(Error::Limit)?];
     reader.next_frame(&mut pixels)?;
     reader.finish()?;
     let [x, y, right, bottom] = crop;

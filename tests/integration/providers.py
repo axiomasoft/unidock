@@ -1,296 +1,27 @@
 """Synthetic E08/E13. No live key discovery, external model or provider URL."""
 
-import base64
-import hmac
 import secrets
 import sqlite3
 import ssl
-import struct
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
-import zlib
-from contextlib import contextmanager
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from adapters.providers.attempt import Ledger, Profile, execute
-from adapters.providers.protocol import CHANNELS, Hub, Packet, encode, sha, strict
+from adapters.providers.attempt import Ledger, execute
+from adapters.providers.protocol import CHANNELS, Hub, Packet, sha, strict
 from adapters.providers.transport import Loopback
 
-from .layers import false_layer, grid_result, inspect_pdf, inspect_wire, tail_packet
+from .layers import false_layer, grid_result, inspect_pdf, tail_packet
+from .provider_fixtures import Authority, cli, marker, profile
+from .provider_peer import Peer
 
 ROOT = Path(__file__).resolve().parents[2]
 
-
-def marker(n):
-    def chunk(name, data):
-        return (
-            struct.pack(">I", len(data))
-            + name
-            + data
-            + struct.pack(">I", zlib.crc32(name + data))
-        )
-
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(bytes([0, n, 0, 0])))
-        + chunk(b"IEND", b"")
-    )
-
-
-def profile(name):
-    return Profile(
-        name,
-        "trial-" + name.removeprefix("hub-"),
-        "synthetic",
-        "1",
-        True,
-        frozenset({"text", "pixels"}),
-        frozenset(Hub.checks),
-        int(time.time()) + 600,
-        synthetic=True,
-    )
-
-
-class Authority:
-    data = spend = live = True
-    epoch = 1
-    budget = 1000000
-    fail = None
-
-    def __init__(self, key):
-        self.key = key
-
-    def bind(self, p, packet, uploads):
-        public = dict(
-            route=p.route, model=p.model, account=p.account, revision=p.revision
-        )
-        self.scope = dict(
-            space="trial",
-            source="demo",
-            actor="operator",
-            purpose="transport",
-            paths=[["rev", "inventory", "ancestor"]],
-            watermark="w1",
-            layers=sorted(p.layers),
-            bundle=sha(
-                [
-                    public,
-                    packet.instruction(),
-                    sha(packet.png),
-                    sha(packet.pdf),
-                    list(map(sha, uploads)),
-                ]
-            ),
-        )
-
-    @contextmanager
-    def section(self, request):
-        token = dict(
-            request=request, nonce=secrets.token_hex(16), expires=time.time() + 3
-        )
-        if self.fail == "expired":
-            token["expires"] -= 6
-        signature = hmac.digest(self.key, encode(token), "sha256")
-        if self.fail == request["action"]:
-            signature = b"invalid"
-        if self.fail == "lost_arm" and request["action"] == "call.armed":
-            self.live = False
-        yield token, signature
-
-
-def cli(request, png, work):
-    with tempfile.TemporaryDirectory(dir=work) as folder:
-        root = Path(folder)
-        src, out = root / "input", root / "output"
-        src.mkdir()
-        out.mkdir()
-        (src / "001.png").write_bytes(png)
-        (src / "schema.json").write_bytes(encode(request["schema"]))
-        if "task" in request:
-            (src / "task.json").write_text(request["task"])
-        result = subprocess.run(
-            [
-                "bwrap",
-                "--unshare-all",
-                "--die-with-parent",
-                "--new-session",
-                "--ro-bind",
-                "/usr",
-                "/usr",
-                "--symlink",
-                "usr/lib",
-                "lib",
-                "--symlink",
-                "usr/lib64",
-                "lib64",
-                "--dev",
-                "/dev",
-                "--proc",
-                "/proc",
-                "--tmpfs",
-                "/home",
-                "--ro-bind",
-                src,
-                "/in",
-                "--bind",
-                out,
-                "/out",
-                "--ro-bind",
-                Path(__file__).with_name("cli_double.py"),
-                "/mock.py",
-                "--chdir",
-                "/home",
-                "/usr/bin/python3",
-                "-I",
-                "-B",
-                "/mock.py",
-                *request["argv"],
-            ],
-            input=request.get("stdin", ""),
-            text=True,
-            capture_output=True,
-            timeout=4,
-            env={"HOME": "/home", "PATH": "/usr/bin"},
-            check=True,
-        )
-        path = out / "result.json"
-        return dict(
-            stdout=result.stdout,
-            file=path.read_text() if path.exists() else None,
-            fresh_regular_file=path.is_file() and not path.is_symlink(),
-            exit=result.returncode,
-            tool="read_file",
-            range_ok=True,
-        )
-
-
-class Peer:
-    def __init__(self, p, packet, work, authority, fault=None):
-        self.p = p
-        self.packet = packet
-        self.work = work
-        self.authority = authority
-        self.fault = fault
-        self.files = {}
-        self.calls = 0
-
-    def upload(self, key, data):
-        assert key not in self.files
-        self.files[key] = data
-        if self.fault == "upload_lost":
-            raise ConnectionError
-        return {"sha": sha(data), "id": key}
-
-    def delete(self, key):
-        del self.files[key]
-        return key
-
-    def call(self, key, body):
-        self.calls += 1
-        if self.fault in ("lost", "timeout", "cancel"):
-            raise {
-                "lost": ConnectionError,
-                "timeout": TimeoutError,
-                "cancel": InterruptedError,
-            }[self.fault]
-        if self.fault == "revoked":
-            self.authority.live = False
-        route = self.p.route
-        if route == "responses":
-            assert body["store"] is False
-            parts = body["input"][0]["content"]
-            png = (
-                base64.b64decode(parts[1]["image_url"].split(",")[1])
-                if self.packet.png
-                else b""
-            )
-        elif route in ("anthropic", "compatible"):
-            item = body["messages"][0]["content"][1]
-            png = base64.b64decode(
-                item["source"]["data"]
-                if route == "anthropic"
-                else item["image_url"]["url"].split(",")[1]
-            )
-        elif route.startswith("hub-"):
-            assert (
-                body["target"]["failover_policy"] == "none"
-                and not body["allow_paid_fallback"]
-            )
-            assert body["max_repair_turns"] == 0 and "session_id" not in body
-            png = self.files[body["attachments"][0]["file_id"]]
-        else:
-            png = self.packet.png
-        payload = dict(
-            model=self.p.model,
-            account=self.p.account,
-            revision=self.p.revision,
-            physical=1,
-            usage=1,
-            unit=self.p.unit,
-            request_sha=sha(body),
-            image_sha=sha(png) if png else None,
-        )
-        value = str(zlib.decompress(png[41:-16])[1]) if png else None
-        if route == "responses" and not png:
-            value = inspect_wire(body)
-        text = encode({t: value for t in self.packet.targets}).decode()
-        if route == "responses":
-            payload.update(
-                status="completed",
-                output=[
-                    dict(type="message", content=[dict(type="output_text", text=text)])
-                ],
-            )
-        elif route == "compatible":
-            payload.update(
-                choices=[dict(finish_reason="stop", message=dict(content=text))]
-            )
-        elif route == "anthropic":
-            payload.update(
-                stop_reason="end_turn", content=[dict(type="text", text=text)]
-            )
-        elif route.startswith("hub-"):
-            payload.update(
-                status="succeeded",
-                attempts=1,
-                recovered=False,
-                result=text,
-                raw_sha=sha(text.encode()),
-            )
-        else:
-            payload.update(cli(body, png, self.work))
-        if self.fault == "early_error":
-            payload["stdout"] = (
-                '{"type":"item.completed","item":{"type":"error"}}\n'
-                + payload["stdout"]
-            )
-        if self.fault == "truncated":
-            return encode(payload)[:-5]
-        for field, bad in {
-            "model": "substitute",
-            "account": "other",
-            "revision": "changed",
-            "image_sha": None,
-            "usage": None,
-            "physical": 2,
-            "range_ok": False,
-            "recovered": True,
-            "fresh_regular_file": False,
-            "status": "incomplete",
-            "tool": "view_file",
-            "request_sha": "changed",
-        }.items():
-            if self.fault == field:
-                payload[field] = bad
-        if self.fault == "unreported":
-            payload["model"] = None
-        return encode(payload)
+__all__ = ["Authority", "Peer", "Probe", "cli", "marker", "profile"]
 
 
 class Probe(unittest.TestCase):
@@ -450,8 +181,6 @@ class Probe(unittest.TestCase):
         p = replace(
             p, layers=p.layers | {"whole", "hidden", "attachments", "inventory"}
         )
-        # The approved pixel is [16,16,17,17) in an unscaled 72 dpi page.
-        # Only the one-pixel PNG, with no text or page data, goes into the crop variant.
         for key, packet, expected in [
             ("native", replace(original, pdf=pdf), "204"),
             ("hidden", replace(original, text=hidden), "999"),

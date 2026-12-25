@@ -3,15 +3,12 @@ from contextlib import contextmanager
 import math
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
+from adapters.ocr.tess_profile import ROOT, TSV, TSV_SHA, WORK, select
 from adapters.wire import require, sha
 
-PDF = Path(__file__).resolve().parents[1] / "pdf"
-sys.path.insert(0, str(PDF))
-from tess_profile import ROOT, WORK, TSV, TSV_SHA, select
-
+OCR = ROOT / "adapters/ocr"
 LANG = "rus"
 LIMITS = dict(pixels=40000, regions=8, address_mib=256, file_bytes=1048576,
               wall_s=35, cpu_s=30, threads=1, gpu=False, usd8=0)
@@ -23,7 +20,7 @@ RUNTIME = {Path(path).name: (WORK/path, digest) for digest, path in
 
 def adapter_hash():
     return sha({p.name: sha(p.read_bytes()) for p in
-                (Path(__file__), PDF/"worker.py", PDF/"geometry.py", PDF/"tess_profile.py")})
+                (Path(__file__), OCR/"worker.py", OCR/"geometry.py", OCR/"tess_profile.py")})
 
 
 ADAPTER = adapter_hash()
@@ -83,7 +80,7 @@ def stage(spec):
 
 
 def target(page, cell, rect):
-    from geometry import corners, polygon
+    from adapters.ocr.geometry import corners, polygon
 
     x, y, r, b = rect
     require(all(type(i) is int for i in rect) and 0 <= x < r <= page.width
@@ -98,8 +95,8 @@ def target(page, cell, rect):
 
 
 def recognize(page, region, spec, folder):
-    from geometry import bounds, corners, polygon
-    from worker import STATS, tesseract
+    from adapters.ocr.geometry import bounds, corners, polygon
+    from adapters.ocr.worker import STATS, tesseract
 
     rect = region["transform"]["crop"]
     x, y = rect[:2]

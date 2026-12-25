@@ -161,9 +161,10 @@ def addresses(folder, row):
                       "record anchor")
 
 
-def native(before, after):
-    verify(before, json.loads((ROOT/"reports/10/xls.json").read_bytes())["regression"])
-    verify(after, json.loads((ROOT/"reports/17/regression.json").read_bytes())["regression"])
+def native(before, after, baseline_path=ROOT / "benchmarks/baseline/regression.json"):
+    reference = json.loads(Path(baseline_path).read_bytes())["regression"]
+    verify(before, reference)
+    verify(after, reference)
     control, current = load(before), load(after)
     check(current["protocol"] == "native-regression/4" and control["protocol"] == "native-regression/3"
           and current["runtime"] == dict(sender=12 << 20, local_capacity_bytes=32 << 20), "profiles")
@@ -202,7 +203,7 @@ def main(args):
     control = native(args.control, args.current)
     manifest, old = batch.read_run(args.old)
     check(manifest["client"] == load(args.control)["images"][0], "control build")
-    with (ROOT/"reports/16/files.csv").open() as stream:
+    with (ROOT/"benchmarks/baseline/corpus-files.csv").open() as stream:
         published = list(csv.DictReader(stream))
     a, first = batch.read_run(args.first)
     b, second = batch.read_run(args.second)
@@ -244,8 +245,8 @@ def main(args):
           "layer or reference loss")
     check(all(totals[k] == 510 for k in ("numbers", "names", "units")) and totals["headers"] == 19,
           "host diagnostic")
-    out = ROOT/"reports/17"
-    out.mkdir(exist_ok=True)
+    out = ROOT/"target/reports/readers"
+    out.mkdir(parents=True, exist_ok=True)
     with (out/"files.csv").open("w") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(dict.fromkeys(k for r in results for k in r)),
                                 lineterminator="\n")
@@ -254,11 +255,14 @@ def main(args):
     print("PASS", a["client"], totals)
 
 
-def public():
+def public(
+    old_csv=ROOT / "benchmarks/baseline/corpus-files.csv",
+    new_csv=ROOT / "target/reports/readers/files.csv",
+):
     """Check the published counters without any private run or document."""
-    with (ROOT/"reports/16/files.csv").open() as stream:
+    with Path(old_csv).open() as stream:
         old = list(csv.DictReader(stream))
-    with (ROOT/"reports/17/files.csv").open() as stream:
+    with Path(new_csv).open() as stream:
         rows = list(csv.DictReader(stream))
     counters = Counter()
     for before, row in zip(old, rows, strict=True):

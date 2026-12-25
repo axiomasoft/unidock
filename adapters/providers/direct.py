@@ -9,7 +9,6 @@ from ops.scratch import Scratch
 
 from .protocol import encode, require, sha, strict
 
-DOUBLE = Path(__file__).with_name("direct_double.py")
 LIMIT = 16384
 
 
@@ -41,8 +40,9 @@ class Direct:
     def mounts(self):
         return []
 
-    def __init__(self, settings, profile, packet, journal, fault=None):
+    def __init__(self, settings, profile, packet, journal, fault=None, *, double=None):
         settings.check(profile.route)
+        require(double is not None and Path(double).is_file(), "double")
         require(profile.synthetic is True and profile.account == "synthetic"
                 and profile.model == self.model and profile.revision == self.revision, "closed")
         require(fault in (None, "lost", "timeout", "address", "identity", "layer", "range",
@@ -51,6 +51,7 @@ class Direct:
         self.request = profile.prepare(packet, ()).prepare(profile.model, packet)
         self.settings, self.profile = settings, profile
         self.packet, self.journal, self.fault = packet, journal, fault or ""
+        self.double = Path(double)
 
     def call(self, key, request):
         require(request == self.request, "changed")
@@ -86,7 +87,7 @@ class Direct:
             "--ro-bind", "/usr/lib64", "/usr/lib64", "--symlink", "usr/lib", "/lib",
             "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", "--tmpfs", "/home",
             "--ro-bind", "/usr/bin/python3", "/usr/bin/python3",
-            "--ro-bind", DOUBLE, "/bin/"+self.profile.route,
+            "--ro-bind", self.double, "/bin/"+self.profile.route,
             "--ro-bind", src, "/in", "--bind", out, "/out", "--chdir", "/home",
             *self.mounts(), *request["argv"],
         ]

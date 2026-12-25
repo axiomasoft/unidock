@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::Context;
 use fasynthes_core::{Permit, PolicyGate};
+use fasynthes_model::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -58,7 +59,7 @@ impl Library<'_> {
                     && grant.watermark == p.watermark
                     && grant.source == p.source
                     && grant.denied_anchors == p.denied_anchors,
-                "Denied"
+                Error::Denied
             );
             grant.check()?;
 
@@ -113,7 +114,7 @@ impl Library<'_> {
             c.validate_bounded(MAX_ORIGINAL)?;
             ensure!(
                 approved_commands.contains(&c.fingerprint_for(&p.source)),
-                "Stale"
+                Error::Stale
             );
 
             let tagged: bool = row.try_get("tagged")?;
@@ -184,14 +185,14 @@ impl Library<'_> {
         key: &str,
         present: bool,
     ) -> Result<()> {
-        ensure!(tag.iter().all(|v| id(v)) && id(key), "BadSchema");
+        ensure!(tag.iter().all(|v| id(v)) && id(key), Error::BadSchema);
         let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
         query("SELECT epoch FROM gate FOR UPDATE")
             .execute(&mut *tx)
             .await?;
         let scope = self.scope(&mut tx, &approved, None).await?;
-        ensure!(scope.revisions.iter().any(|r| r == rev), "Denied");
+        ensure!(scope.revisions.iter().any(|r| r == rev), Error::Denied);
         query("SELECT tag_set($1,doc,rev,$3,$4,$5,$6,$7,$8) FROM revision WHERE rev=$2")
             .bind(self.permit.epoch)
             .bind(rev)

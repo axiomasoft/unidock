@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from adapters.host.learning import price
+from experiments.learning.pricing import price
 from adapters.wire import require, sha
 from tools.learning.selection import Authority, partition
 from tools.learning.store import publish, verified

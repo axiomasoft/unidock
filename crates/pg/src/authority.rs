@@ -3,6 +3,7 @@
 use super::*;
 use crate::search::Library;
 use fasynthes_core::Permit;
+use fasynthes_model::Error;
 use std::collections::BTreeMap;
 
 pub(crate) struct ReadSection(BTreeMap<Vec<u8>, Permit>);
@@ -17,14 +18,14 @@ impl Library<'_> {
         let p = self.permit;
         for rev in revisions {
             let (source, c, _) = binding(db, &rev).await?;
-            ensure!(source == p.source, "Denied");
+            ensure!(source == p.source, Error::Denied);
             let grant = self.policy.require(&c, "read")?;
             ensure!(
                 grant.epoch == p.epoch
                     && grant.watermark == p.watermark
                     && grant.source == source
                     && grant.denied_anchors == p.denied_anchors,
-                "Denied"
+                Error::Denied
             );
             grants.insert(c.fingerprint_for(&source), grant);
         }
@@ -39,7 +40,7 @@ impl ReadSection {
         let p = self
             .0
             .get(&c.fingerprint_for(source))
-            .ok_or_else(|| anyhow::anyhow!("Denied"))?;
+            .ok_or_else(|| anyhow::anyhow!(Error::Denied))?;
         p.check()?;
         Ok(p)
     }

@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 
 const HISTORY: &[(i32, &str)] = include!(concat!(env!("OUT_DIR"), "/history.rs"));
 
@@ -12,7 +13,7 @@ pub async fn migrations(db: &mut PgConnection) -> Result<()> {
             .iter()
             .map(|(version, sha)| (*version, sha.as_str()))
             .eq(HISTORY.iter().copied()),
-        "migration mismatch"
+        Error::Migrations
     );
     Ok(())
 }

@@ -18,7 +18,7 @@ impl Peer {
         let source = fields.next().context("source")?.to_owned();
         ensure!(
             fields.next().is_none() && uid >= 1000 && gid > 0 && id(&source),
-            "binding"
+            Error::Binding
         );
         Ok(Self { uid, gid, source })
     }
@@ -28,7 +28,7 @@ pub fn peers() -> Result<[Peer; 2]> {
     let host = Peer::parse("FS_HOST")?;
     ensure!(
         local.uid != host.uid && local.source != host.source,
-        "binding"
+        Error::Binding
     );
     Ok([local, host])
 }
@@ -37,7 +37,7 @@ pub fn identify(stream: &UnixStream) -> Result<Peer> {
     peers()?
         .into_iter()
         .find(|p| (p.uid, p.gid) == cred)
-        .context("Denied")
+        .context(Error::Denied)
 }
 
 // A short key is meaningful only for a standalone direct delivery.
@@ -62,17 +62,17 @@ pub(super) fn direct_command(key: &str, bytes: &[u8]) -> HostCommand {
 
 pub fn client(op: &str, args: &[String]) -> Result<Value> {
     let [path, key] = args else {
-        anyhow::bail!("BadSchema")
+        anyhow::bail!(Error::BadSchema)
     };
     let [local, remote] = peers()?;
     let slot = unsafe { libc::getuid() } == remote.uid;
     let source = if slot { remote.source } else { local.source };
     let manifest = key.strip_prefix('@');
-    ensure!(!slot || manifest.is_some(), "BadSchema");
+    ensure!(!slot || manifest.is_some(), Error::BadSchema);
     let mut bytes = Vec::new();
     if op != "status" || manifest.is_none() {
         File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
-        ensure!(bytes.len() as u64 <= MAX, "Limit");
+        ensure!(bytes.len() as u64 <= MAX, Error::Limit);
     }
     let c: HostCommand = match manifest {
         Some(file) => serde_json::from_reader(File::open(file)?.take(65537))?,
@@ -82,20 +82,21 @@ pub fn client(op: &str, args: &[String]) -> Result<Value> {
     if op != "status" {
         ensure!(
             c.bytes == bytes.len() as u64 && c.sha == hash(&bytes),
-            "Conflict"
+            Error::Conflict
         );
     }
+    let lose = cfg!(feature = "fault-injection") && op == "lose";
     let reply = host::exchange(
         UnixStream::connect(SOCKET)?,
         &source,
         &c,
         (op != "status").then_some(bytes.as_slice()),
-        op == "lose",
+        lose,
     )?;
-    if op != "lose" {
+    if !lose {
         let schema =
             serde_json::from_str(include_str!("../../../../adapters/host/host-response.json"))?;
-        ensure!(jsonschema::is_valid(&schema, &reply), "BadSchema");
+        ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
     }
     Ok(reply)
 }
@@ -105,7 +106,7 @@ fn authority() -> Policy {
     Policy::local("/authority".into())
 }
 fn authorize(mut socket: UnixStream, paths: &AllowedPaths) -> Result<()> {
-    ensure!(host::credentials(&socket)? == (33, 33), "Denied");
+    ensure!(host::credentials(&socket)? == (33, 33), Error::Denied);
     let req: Value = serde_json::from_slice(&host::frame(&mut socket, 1)?)?;
     let [local, remote] = peers()?;
     let allowed = allow(&req, &local, &remote, paths).is_ok();
@@ -117,21 +118,27 @@ fn authorize(mut socket: UnixStream, paths: &AllowedPaths) -> Result<()> {
     host::send(&mut socket, 4, proof.as_bytes())
 }
 fn allow(req: &Value, local: &Peer, remote: &Peer, paths: &AllowedPaths) -> Result<()> {
-    ensure!(req[0] == local.source || req[0] == remote.source, "Denied");
-    ensure!(req[3] == authority().barrier()?.0, "Denied");
+    ensure!(
+        req[0] == local.source || req[0] == remote.source,
+        Error::Denied
+    );
+    ensure!(req[3] == authority().barrier()?.0, Error::Denied);
     if req[1] == "ready" && req[2].is_null() {
         return Ok(());
     }
     let c: HostCommand = serde_json::from_value(req[2].clone())?;
     c.validate()?;
-    ensure!(c.acl == "acl" && c.external.kind == "document", "Denied");
+    ensure!(
+        c.acl == "acl" && c.external.kind == "document",
+        Error::Denied
+    );
     if req[0] == remote.source {
         ensure!(
             paths.get(&c.external.occurrence) == Some(&c.origin),
-            "Denied"
+            Error::Denied
         );
     } else {
-        ensure!(c.origin.is_empty(), "Denied");
+        ensure!(c.origin.is_empty(), Error::Denied);
     }
     let action = req[1].as_str().context("action")?;
     ensure!(
@@ -151,7 +158,7 @@ fn allow(req: &Value, local: &Peer, remote: &Peer, paths: &AllowedPaths) -> Resu
                 | "search"
                 | "can_apply"
         ),
-        "Denied"
+        Error::Denied
     );
     authority().check_path(req[0].as_str().context("source")?, &c)
 }
@@ -160,7 +167,7 @@ pub fn policy(op: &str, args: &[String]) -> Result<Value> {
     if op == "revoke" {
         match args {
             [path] => gate.revoke(&Denial(path.clone()))?,
-            _ => anyhow::bail!("BadSchema"),
+            _ => anyhow::bail!(Error::BadSchema),
         }
         return Ok(json!({"epoch":gate.barrier()?.0}));
     }
@@ -218,8 +225,8 @@ struct HostPath {
 fn allowed_paths() -> Result<AllowedPaths> {
     match env::var("FS_ALLOWED_PATHS") {
         Err(env::VarError::NotPresent) => Ok(AllowedPaths::new()),
-        Ok(raw) => parse_paths(&raw).context("configuration"),
-        Err(_) => anyhow::bail!("configuration"),
+        Ok(raw) => parse_paths(&raw).context(Error::Configuration),
+        Err(_) => anyhow::bail!(Error::Configuration),
     }
 }
 

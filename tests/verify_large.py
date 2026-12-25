@@ -11,7 +11,7 @@ from benchmarks.corpus_run import PROJECT, app, memory, output, sql
 from ops.scratch import Scratch
 from ops.volumes import compose, fresh
 from tests.verify_batch import rows
-from tests.verify_host_read import LOCAL, read
+from adapters.host.client import LOCAL, read
 
 
 def exercise(root, filename, size, fmt):
@@ -30,7 +30,7 @@ def exercise(root, filename, size, fmt):
             if turn:
                 output("stop", "app")
                 output("up", "-d", "--wait", "app")
-            proc = subprocess.run([sys.executable, "-Bu", ROOT/"ops/batch.py", "--project", PROJECT,
+            proc = subprocess.run([sys.executable, "-Bum", "ops.batch", "--project", PROJECT,
                                    "--directory", source, "--out", root/"results"],
                                   capture_output=True, text=True, timeout=180)
             check(proc.returncode == 2, "batch exit")

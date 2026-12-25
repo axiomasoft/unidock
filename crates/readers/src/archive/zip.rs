@@ -1,4 +1,5 @@
 use anyhow::{Result, bail, ensure};
+use fasynthes_model::Error;
 use fasynthes_model::{EXPANDED, hash};
 use serde_json::{Value, json};
 use std::{
@@ -37,7 +38,7 @@ impl Package<'_> {
         self.files
             .get(key)
             .copied()
-            .ok_or_else(|| anyhow::anyhow!("ambiguous"))
+            .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))
     }
 }
 pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>> {
@@ -47,17 +48,17 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             .flat_map(u16::to_le_bytes)
             .collect();
         if input.windows(marker.len()).any(|x| x == marker) {
-            bail!("encrypted")
+            bail!(Error::Encrypted)
         }
     }
-    ensure!(input.starts_with(b"PK\x03\x04"), "unsupported");
+    ensure!(input.starts_with(b"PK\x03\x04"), Error::Unsupported);
     let zip = zip::ZipArchive::new(Cursor::new(input))?;
-    ensure!(zip.len() <= 256, "limit");
-    ensure!(!zip.has_duplicate_names(), "ambiguous");
+    ensure!(zip.len() <= 256, Error::Limit);
+    ensure!(!zip.has_duplicate_names(), Error::Ambiguous);
     let mut dir = Vec::new();
     for i in 0..zip.len() {
         let f = zip.by_index_data(i)?;
-        ensure!(!f.encrypted(), "encrypted");
+        ensure!(!f.encrypted(), Error::Encrypted);
         dir.push((
             f.header_start(),
             f.name_raw().to_vec(),
@@ -84,13 +85,13 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
                 let header = input
                     .get(start..)
                     .and_then(|b| b.get(..30 + name.len()))
-                    .ok_or_else(|| anyhow::anyhow!("ambiguous"))?;
+                    .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
                 ensure!(
                     header.starts_with(b"PK\x03\x04")
                         && header[7] & 8 != 0
                         && u16::from_le_bytes([header[26], header[27]]) as usize == name.len()
                         && header[30..] == **name,
-                    "ambiguous"
+                    Error::Ambiguous
                 );
                 stream.to_mut()[start + 7] &= !8;
             }
@@ -107,22 +108,22 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             !a.0.is_null()
                 && archive_read_support_format_zip_streamable(a.0) == 0
                 && archive_read_open_memory(a.0, stream.as_ptr(), stream.len()) == 0,
-            "ambiguous"
+            Error::Ambiguous
         );
         let mut e = ptr::null_mut();
         for (offset, name, len, crc, i, packed, method) in dir {
-            ensure!(len <= remaining, "limit");
+            ensure!(len <= remaining, Error::Limit);
             remaining -= len;
             ensure!(
                 archive_read_next_header(a.0, &mut e) == 0 && !e.is_null(),
-                "ambiguous"
+                Error::Ambiguous
             );
             let path = archive_entry_pathname(e);
             ensure!(
                 !path.is_null()
                     && CStr::from_ptr(path).to_bytes() == name
                     && archive_read_header_position(a.0) == offset as i64,
-                "ambiguous"
+                Error::Ambiguous
             );
             let name = String::from_utf8(name)?;
             ensure!(
@@ -135,7 +136,7 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
                         .trim_end_matches('/')
                         .split('/')
                         .any(|p| matches!(p, "" | "." | "..")),
-                "ambiguous"
+                Error::Ambiguous
             );
             let (data, rest) = scratch.split_at_mut(len as usize);
             scratch = rest;
@@ -148,22 +149,22 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
                     &mut data[used..]
                 };
                 let n = archive_read_data(a.0, out.as_mut_ptr(), out.len());
-                ensure!(n >= 0, "ambiguous");
+                ensure!(n >= 0, Error::Ambiguous);
                 if n == 0 {
                     break;
                 }
                 used += n as usize;
-                ensure!(used <= len as usize, "limit");
+                ensure!(used <= len as usize, Error::Limit);
             }
 
             ensure!(
                 used == len as usize && crc32fast::hash(data) == crc,
-                "ambiguous"
+                Error::Ambiguous
             );
             inventory.push(json!({"index":i,"offset":offset,"name":name,"crc":crc,"bytes":len,"method":method,"packed":packed,"flags":u16::from_le_bytes(input[offset as usize+6..offset as usize+8].try_into()?),"sha":hash(&*data)}));
-            ensure!(files.insert(name, &*data).is_none(), "ambiguous");
+            ensure!(files.insert(name, &*data).is_none(), Error::Ambiguous);
         }
-        ensure!(archive_read_next_header(a.0, &mut e) == 1, "ambiguous");
+        ensure!(archive_read_next_header(a.0, &mut e) == 1, Error::Ambiguous);
     }
     Ok(Package { files, inventory })
 }

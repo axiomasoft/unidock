@@ -14,10 +14,10 @@ import time
 
 from PIL import Image, ImageFilter, ImageOps
 
-from adapters.ocr import grid, ruled, retry
+from adapters.ocr import grid, retry, ruled
+from adapters.ocr.align import align
+from adapters.ocr.geometry import bounds, corners, decimals, transform, turn
 from adapters.ocr.page import ROOT, chain, inverse, pt, read, worker
-from experiments.mixed_lines import align
-from geometry import bounds, corners, decimals, turn, transform
 from ops.scratch import Scratch
 
 LOCK = Path(__file__).with_name("method.lock")
@@ -73,7 +73,7 @@ def table(path, n, primary, readings, rows):
         for i in retry.disputed(fixed, revised, 8):
             cell = revised[i]
             cell["attempts"] = {}
-            for mode in ("local6", "local7"):
+            for mode in ("cell_block", "cell_line"):
                 words = []
                 meta = retry.local(fixed, cell, back, None, mode, words, dpi=dpi,
                                    offset=len(rows)+len(extra)+1)

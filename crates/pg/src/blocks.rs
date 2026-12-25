@@ -1,6 +1,7 @@
 use super::*;
 use anyhow::Context;
 use fasynthes_core::Permit;
+use fasynthes_model::Error;
 
 pub async fn start(
     db: &mut PgConnection,
@@ -9,7 +10,7 @@ pub async fn start(
     p: &Permit,
     spec: &Value,
 ) -> Result<(String, String)> {
-    ensure!(resolve(db, c, &r.rev, p).await? == r.doc, "Denied");
+    ensure!(resolve(db, c, &r.rev, p).await? == r.doc, Error::Denied);
     let mut tx = db.begin().await?;
     query("SELECT guard($1)")
         .bind(p.epoch)
@@ -45,7 +46,7 @@ pub async fn plan(db: &mut PgConnection, snap: &str, locators: &[Value], epoch: 
             .await?;
     ensure!(
         !locators.is_empty() && (saved.is_empty() || saved.len() == locators.len()),
-        "CursorConflict"
+        Error::CursorConflict
     );
     for (i, loc) in locators.iter().enumerate() {
         let part = loc["part"]
@@ -54,7 +55,10 @@ pub async fn plan(db: &mut PgConnection, snap: &str, locators: &[Value], epoch: 
             .unwrap_or_else(|| format!("sheet{}", i + 1));
         ensure!(id(&part), "part");
         if !saved.is_empty() {
-            ensure!(saved[i].0 == part && saved[i].1 == *loc, "CursorConflict");
+            ensure!(
+                saved[i].0 == part && saved[i].1 == *loc,
+                Error::CursorConflict
+            );
             continue;
         }
         query("INSERT INTO part(snap,part,ordinal,locator,acl,state) VALUES($1,$2,$3,$4,'acl','pending')").bind(snap).bind(&part).bind(i as i64).bind(loc).execute(&mut *tx).await?;
@@ -105,7 +109,7 @@ pub async fn prefix(db: &mut PgConnection, l: &Lease) -> Result<Vec<(String, Val
         .map(|(i, r)| {
             ensure!(
                 r.try_get::<i32, _>(0)? == i as i32 && r.try_get::<bool, _>(3)?,
-                "Corrupt"
+                Error::Corrupt
             );
             Ok((r.try_get(1)?, r.try_get(4)?))
         })
@@ -140,7 +144,7 @@ pub async fn put(
     cut: Cut,
 ) -> Result<String> {
     let data = serde_json::to_vec(row)?;
-    ensure!(data.len() <= 1048576, "Limit");
+    ensure!(data.len() <= 1048576, Error::Limit);
     let anchors = refs(&l.part, row, locator)?;
     let mut tx = db.begin().await?;
     let eid: String = query_scalar("SELECT put($1,$2,'worker',$3,$4,'json1',$5,$6,$7,$8,$9)::text")
@@ -157,14 +161,14 @@ pub async fn put(
         .await?;
     if cut == Cut::BeforeCommit {
         tx.rollback().await?;
-        anyhow::bail!("UnknownCommit")
+        anyhow::bail!(Error::UnknownCommit)
     }
     tx.commit().await?;
-    ensure!(cut != Cut::AfterCommit, "UnknownCommit");
+    ensure!(cut != Cut::AfterCommit, Error::UnknownCommit);
     let ok:bool=query_scalar("SELECT b.body=$3 AND b.raw_sha=sha256(b.body) AND b.packed_sha=b.raw_sha AND b.bounds=$4 AND (SELECT jsonb_object_agg(ref,locator) FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))=$5
  FROM job j JOIN block b USING(snap,part) WHERE j.job=$1 AND n=$2")
  .bind(&l.job).bind(n).bind(&data).bind(locator).bind(anchors).fetch_one(db).await?;
-    ensure!(ok, "Corrupt");
+    ensure!(ok, Error::Corrupt);
     Ok(eid)
 }
 pub async fn finish(
@@ -186,7 +190,7 @@ pub async fn finish(
     if l.done {
         let ok:bool=query_scalar("SELECT stage_proof=$2 AND stage_result=$3 AND reason IS NOT DISTINCT FROM $4 FROM job WHERE job=$1 AND state='done'")
             .bind(&l.job).bind(proof).bind(state).bind(reason).fetch_one(db).await?;
-        ensure!(ok, "CursorConflict");
+        ensure!(ok, Error::CursorConflict);
         return Ok(());
     }
     query("SELECT finish_part($1,$2,'worker',$3,$4,$5,$6,$7)")
@@ -253,8 +257,8 @@ pub async fn seal(
     Ok(())
 }
 async fn packet(db: &mut PgConnection, p: &Permit, c: &HostCommand, a: &Address) -> Result<Value> {
-    ensure!(a.v == 1, "BadSchema");
-    ensure!(!p.denied_anchors.contains(&a.anchor), "Denied");
+    ensure!(a.v == 1, Error::BadSchema);
+    ensure!(!p.denied_anchors.contains(&a.anchor), Error::Denied);
     resolve(db, c, &a.rev, p).await?;
     let data:Vec<u8>=query_scalar("SELECT b.body FROM snapshot s JOIN anchor a USING(snap) JOIN block b USING(snap,part,n)
  JOIN gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2
@@ -266,7 +270,7 @@ async fn packet(db: &mut PgConnection, p: &Permit, c: &HostCommand, a: &Address)
     let row = records(&body)
         .iter()
         .find(|r| ref_key(&a.part, r).is_ok_and(|key| key == a.anchor))
-        .context("Corrupt")?;
+        .context(Error::Corrupt)?;
     Ok(row.clone())
 }
 pub async fn row(db: &mut PgConnection, p: &Permit, c: &HostCommand, a: &Address) -> Result<Value> {
@@ -280,24 +284,24 @@ pub async fn row(db: &mut PgConnection, p: &Permit, c: &HostCommand, a: &Address
     for i in 0..64 {
         ensure!(
             data["segment"] == i && data["record"] == record && data["range"][0] == raw.len(),
-            "Corrupt"
+            Error::Corrupt
         );
-        raw.push_str(data["fragment"].as_str().context("Corrupt")?);
+        raw.push_str(data["fragment"].as_str().context(Error::Corrupt)?);
         ensure!(
             data["range"][1] == raw.len() && raw.len() <= 24 << 20,
-            "Corrupt"
+            Error::Corrupt
         );
         if data["last"] == true {
-            ensure!(hash(&raw) == record, "Corrupt");
+            ensure!(hash(&raw) == record, Error::Corrupt);
             let row = serde_json::from_str(&raw)?;
-            ensure!(ref_key(&a.part, &row)? == a.anchor, "Corrupt");
+            ensure!(ref_key(&a.part, &row)? == a.anchor, Error::Corrupt);
             p.check()?;
             return Ok(row);
         }
         key.anchor = format!("{}-s{}", a.anchor, i + 1);
         data = packet(db, p, c, &key).await?;
     }
-    anyhow::bail!("limit")
+    anyhow::bail!(Error::Limit)
 }
 pub async fn read(
     db: &mut PgConnection,
@@ -306,7 +310,7 @@ pub async fn read(
     a: &Address,
 ) -> Result<Value> {
     let (_, r) = coordinate(&a.selector.cell)?;
-    ensure!(a.anchor == anchor(&a.part, r), "Denied");
+    ensure!(a.anchor == anchor(&a.part, r), Error::Denied);
     let data = row(db, p, c, a).await?;
     let cell = &data["cells"][&a.selector.cell];
     ensure!(!cell.is_null(), "gap");
@@ -335,7 +339,7 @@ pub async fn search(
     base: &Address,
     term: &str,
 ) -> Result<Value> {
-    ensure!(!term.is_empty(), "BadSchema");
+    ensure!(!term.is_empty(), Error::BadSchema);
     row(db, p, c, base).await?;
     let refs: Vec<(String, String)> =
         sqlx::query_as("SELECT part::text,ref::text FROM anchor WHERE snap=$1 ORDER BY part,n")
@@ -356,7 +360,7 @@ pub async fn search(
         let data = row(db, p, c, &a).await?;
         for (key, cell) in data["cells"]
             .as_object()
-            .ok_or_else(|| anyhow::anyhow!("Corrupt"))?
+            .ok_or_else(|| anyhow::anyhow!(Error::Corrupt))?
         {
             if !cell["merge_origin"].is_null() && cell["merge_origin"] != *key {
                 continue;

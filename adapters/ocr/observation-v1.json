@@ -20,7 +20,7 @@
           "type": "array", "minItems": 4, "maxItems": 4,
           "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}}
         },
-        "profile": {"enum": ["prepared", "ocr", "local6", "local7"]},
+        "profile": {"enum": ["prepared", "ocr", "cell_block", "cell_line"]},
         "text": {"type": "string"},
         "words": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/row"}},
         "gaps": {"type": "array", "items": {"type": "string"}},

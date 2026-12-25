@@ -5,7 +5,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from adapters.host.learning import price
+from experiments.learning.pricing import price
 from adapters.wire import encode, require, sha
 from tests.migration.recovery import Witness, unavailable
 from tools.learning.registry import Registry

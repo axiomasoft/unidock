@@ -12,6 +12,8 @@ import stat
 import subprocess
 import tempfile
 
+from adapters.wire import encode, require as check, sha
+
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "corpus"
 ARCHIVE = CORPUS / "archive"
@@ -28,19 +30,6 @@ TOPICS = "acts archives contracts drawings mixed_packages schedules specificatio
 MIB = 1024**2
 PROFILE = {"name": "local-regression/1", "source": 16*MIB, "packed": 16*MIB,
            "expanded": 16*MIB, "entries": 256, "depth": 4, "sender": 2*MIB}
-
-
-def check(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
 def unpack(data):
@@ -317,11 +306,21 @@ def checkout():
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["inspect", "import", "prepare", "verify"])
-    action = parser.parse_args().action
+    parser.add_argument("action", choices=["inspect", "import", "prepare", "verify", "batch"])
+    parser.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME", "fasynthes-local"))
+    parser.add_argument("--out", type=Path, default=ROOT / "target/batch")
+    parser.add_argument("--defer-pdf", action="store_true", help="offer experimental PDFs last, smallest first")
+    args = parser.parse_args()
+    action = args.action
     if action == "prepare":
         print(prepare())
         return
+    if action == "batch":
+        from ops.batch import run_batch
+        index, _ = scan(ARCHIVE, True)
+        root = prepare()
+        corpus_map = {r["file"]: r for r in documents(index)}
+        raise SystemExit(run_batch(root, args.project, args.out, corpus=corpus_map, defer_pdf=args.defer_pdf))
     if action == "verify":
         from benchmarks.corpus_run import offline
         offline()

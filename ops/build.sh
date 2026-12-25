@@ -15,8 +15,13 @@ esac
 case ${FS_OCR_TRIAL:-0} in
     0) ;;
     1) [[ ${FS_PDF_STRUCTURE:-0} == 1 ]] || { echo "OCR requires PDF" >&2; exit 2; }
-       features+=(--features fasynthes-fasynthes/ocr-trial) ;;
+       features+=(--features fasynthes-cli/ocr-trial) ;;
     *) echo "Invalid FS_OCR_TRIAL" >&2; exit 2 ;;
+esac
+case ${FS_FAULT_INJECTION:-0} in
+    0) ;;
+    1) features+=(--features fasynthes-cli/fault-injection) ;;
+    *) echo "Invalid FS_FAULT_INJECTION" >&2; exit 2 ;;
 esac
 cargo build --target-dir target --release --workspace --locked --offline "${features[@]}"
 # The outer directory remains private (mktemp). Shipped files must also be

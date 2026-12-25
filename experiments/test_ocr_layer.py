@@ -100,8 +100,8 @@ class Layer(unittest.TestCase):
             return_value=[dict(text="-23", quad=[[20, 20], [30, 20], [30, 30], [20, 30]])],
         ):
             result = retry.local(
-                Image.new("L", (100, 100)), cell, (1, 0, 0, 1, 0, 0), None, "local7", [], offset=17
+                Image.new("L", (100, 100)), cell, (1, 0, 0, 1, 0, 0), None, "cell_line", [], offset=17
             )
         self.assertEqual(result["status"], "read")
-        self.assertEqual(cell["readings"]["local7"]["words"], [17])
+        self.assertEqual(cell["readings"]["cell_line"]["words"], [17])
         self.assertFalse(local.fits([dict(text="x" * 65537)]))

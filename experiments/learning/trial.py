@@ -7,7 +7,7 @@ from pathlib import Path
 
 from adapters.wire import encode, require, sha
 from tests.migration.recovery import Witness
-from experiments.pdf.tess_profile import select
+from adapters.ocr.tess_profile import select
 from tools.learning.registry import Registry
 from tools.learning.store import publish
 

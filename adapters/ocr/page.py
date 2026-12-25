@@ -1,15 +1,13 @@
 """Bounded regional orientation vote, rendering and inverse word transforms."""
 import math
 from pathlib import Path
-import sys
 
 from PIL import ImageOps
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT/"experiments/pdf"))
-import worker
-from geometry import chain, device, inverse, pt
+from adapters.ocr import worker
+from adapters.ocr.geometry import chain, device, inverse, pt
 
+ROOT = Path(__file__).resolve().parents[2]
 ANGLES = (0, 90, 180, 270)
 
 

@@ -14,13 +14,13 @@ pub struct Permit {
 }
 impl Permit {
     pub fn check(&self) -> Result<()> {
-        ensure!(std::time::Instant::now() < self.expires, "Denied");
+        ensure!(std::time::Instant::now() < self.expires, Error::Denied);
         Ok(())
     }
 }
 pub trait PolicyGate {
     fn library(&self) -> Result<Permit> {
-        anyhow::bail!("Denied")
+        anyhow::bail!(Error::Denied)
     }
     fn require(&self, command: &HostCommand, action: &str) -> Result<Permit>;
 }
@@ -70,18 +70,18 @@ pub async fn ingest(
             if n == 0 {
                 break;
             }
-            ensure!(bytes.len() + n <= c.bytes as usize, "Corrupt");
+            ensure!(bytes.len() + n <= c.bytes as usize, Error::Corrupt);
             bytes.extend_from_slice(&chunk[..n]);
         }
         ensure!(
             bytes.len() == c.bytes as usize && hash(&bytes) == c.sha,
-            "Corrupt"
+            Error::Corrupt
         );
         let receipt = db
             .status(gate.require(c, "status")?, c)
             .await?
-            .ok_or_else(|| anyhow::anyhow!("Conflict"))?;
-        ensure!(receipt.replica_alive, "Corrupt");
+            .ok_or_else(|| anyhow::anyhow!(Error::Conflict))?;
+        ensure!(receipt.replica_alive, Error::Corrupt);
         db.replay(&receipt).await?;
         return Ok(receipt);
     }
@@ -90,14 +90,21 @@ pub async fn ingest(
     let staged = (|| {
         let bytes = store.stage(&token, input, c)?;
         let probe = worker.probe(&bytes)?;
-        ensure!(
-            probe["result"] == "supported"
-                && probe["format"]
-                    .as_str()
-                    .is_some_and(|f| fasynthes_reader_api::ALL.contains(&f)),
-            "{}",
-            probe["result"].as_str().unwrap_or("Unavailable")
-        );
+        let supported = probe["result"] == "supported"
+            && probe["format"]
+                .as_str()
+                .is_some_and(|f| fasynthes_reader_api::ALL.contains(&f));
+        if !supported {
+            let err = match probe["result"].as_str() {
+                Some("limit") => Error::Limit,
+                Some("encrypted") => Error::Encrypted,
+                Some("ambiguous") => Error::Ambiguous,
+                Some("unsupported") => Error::Unsupported,
+                Some("requires_expansion") => Error::RequiresExpansion,
+                _ => Error::Unavailable,
+            };
+            anyhow::bail!(err);
+        }
         gate.require(c, "receive")
     })();
     match staged {
@@ -132,7 +139,7 @@ pub fn check_scope(
             ("DerivedGrid", None) => true,
             _ => false,
         },
-        "Denied"
+        Error::Denied
     );
     Ok(())
 }

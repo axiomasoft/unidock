@@ -1,3 +1,4 @@
+use fasynthes_model::Error;
 // Bounded physical PDF object inspection on lopdf 0.48.
 // Follows active catalog edges only; a recursion stack distinguishes cycles
 // from two legitimate references to the same embedded file.
@@ -76,7 +77,10 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn visit(&mut self, raw: &Object, path: String, depth: usize) -> Result<()> {
-        ensure!(depth <= 64 && self.left > 0 && path.len() <= 2048, "limit");
+        ensure!(
+            depth <= 64 && self.left > 0 && path.len() <= 2048,
+            Error::Limit
+        );
         self.left -= 1;
         let (id, obj) = self.d.dereference(raw)?;
         if let Some(i) = id {
@@ -102,7 +106,7 @@ impl Walk<'_> {
                         .as_stream()?
                         .get_plain_content_with_limit(ATTACHMENT_LIMIT)?;
                     self.bytes += body.len();
-                    ensure!(self.bytes <= LIMIT && self.files.len() < 256, "limit");
+                    ensure!(self.bytes <= LIMIT && self.files.len() < 256, Error::Limit);
                     let name = m.get(b"UF").or_else(|_| m.get(b"F"))?.as_str()?;
                     self.files.push(json!({
                         "path": path,
@@ -209,12 +213,12 @@ fn scan_ops(
     depth: usize,
     counts: &mut OpCounts,
 ) -> Result<()> {
-    ensure!(depth <= 16, "limit");
+    ensure!(depth <= 16, Error::Limit);
     let mut stack: Vec<i64> = vec![];
     let mut tr: i64 = 0;
     for op in Content::decode(bytes)?.operations {
         counts.total += 1;
-        ensure!(counts.total <= 60_000, "limit");
+        ensure!(counts.total <= 60_000, Error::Limit);
         match op.operator.as_str() {
             "q" => stack.push(tr),
             "Q" => {

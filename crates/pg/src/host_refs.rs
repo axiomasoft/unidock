@@ -1,6 +1,7 @@
 use super::*;
 use anyhow::Context;
 use fasynthes_core::{Catalog, Permit};
+use fasynthes_model::Error;
 use sqlx::postgres::PgRow;
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Cut {
@@ -17,7 +18,7 @@ pub struct Ingress {
 }
 fn receipt(source: &str, row: PgRow, c: &HostCommand) -> Result<Accepted> {
     let fp: Vec<u8> = row.try_get(2)?;
-    ensure!(fp == c.fingerprint_for(source), "Conflict");
+    ensure!(fp == c.fingerprint_for(source), Error::Conflict);
     Ok(Accepted {
         doc: row.try_get(0)?,
         rev: row.try_get(1)?,
@@ -29,13 +30,13 @@ fn classify(e: sqlx::Error) -> anyhow::Error {
     if let Some(db) = e.as_database_error() {
         let msg = db.message();
         if msg.contains("conflict") {
-            return anyhow::anyhow!("Conflict");
+            return anyhow::anyhow!(Error::Conflict);
         }
         if matches!(msg, "denied" | "stale policy") {
-            return anyhow::anyhow!("Denied");
+            return anyhow::anyhow!(Error::Denied);
         }
         if msg == "quota" {
-            return anyhow::anyhow!("Limit");
+            return anyhow::anyhow!(Error::Limit);
         }
     }
     e.into()
@@ -52,7 +53,7 @@ impl fasynthes_core::HostReader for Ingress {
         c: &HostCommand,
         request: &HostRead,
     ) -> Result<Value> {
-        ensure!(p.source == self.source, "Denied");
+        ensure!(p.source == self.source, Error::Denied);
         crate::host_read::read(&mut self.coordinator, p, c, request).await
     }
 }
@@ -85,7 +86,7 @@ impl Catalog for Ingress {
         Ok(token)
     }
     async fn receive_bound(&mut self, p: Permit, c: &HostCommand, token: &str) -> Result<Accepted> {
-        ensure!(p.source == self.source, "Denied");
+        ensure!(p.source == self.source, Error::Denied);
         p.check()?;
         let x = &c.external;
         let mut tx = self.ingress.begin().await?;
@@ -110,18 +111,18 @@ impl Catalog for Ingress {
         let answer = receipt(&self.source, row, c)?;
         if self.cut == Cut::BeforeCommit {
             tx.rollback().await?;
-            anyhow::bail!("UnknownCommit")
+            anyhow::bail!(Error::UnknownCommit)
         }
         p.check()?;
         tx.commit()
             .await
-            .map_err(|_| anyhow::anyhow!("UnknownCommit"))?;
-        ensure!(self.cut != Cut::AfterCommit, "UnknownCommit");
+            .map_err(|_| anyhow::anyhow!(Error::UnknownCommit))?;
+        ensure!(self.cut != Cut::AfterCommit, Error::UnknownCommit);
         p.check()?;
         Ok(answer)
     }
     async fn status(&mut self, p: Permit, c: &HostCommand) -> Result<Option<Accepted>> {
-        ensure!(p.source == self.source, "Denied");
+        ensure!(p.source == self.source, Error::Denied);
         p.check()?;
         let row = query("SELECT doc::text,rev::text,request_sha::bytea,replica_alive FROM host_status($1,$2,$3,$4)")
             .bind(p.epoch)
@@ -160,7 +161,7 @@ pub async fn resolve(
             && row.get::<i64, _>(4) == c.bytes as i64
             && row.get::<String, _>(5) == c.acl
             && row.get::<i64, _>(6) == c.version_no,
-        "Denied"
+        Error::Denied
     );
     let reverse: Value = query_scalar(
         "SELECT jsonb_build_array(kind,object_key,occurrence,version_key,origin)
@@ -172,7 +173,7 @@ pub async fn resolve(
     .await?;
     ensure!(
         reverse == json!([x.kind, x.object_key, x.occurrence, x.version_key, c.origin]),
-        "Denied"
+        Error::Denied
     );
     p.check()?;
     Ok(row.try_get(0)?)
@@ -193,7 +194,7 @@ async fn lookup(
         .bind(key.map(|(_, r)| hex::decode(&r.request_sha)).transpose()?)
         .fetch_optional(db)
         .await?
-        .context("Denied")?;
+        .context(Error::Denied)?;
     let source: String = row.get(0);
     let command: HostCommand = serde_json::from_value(row.get(3))?;
     command.validate()?;
@@ -205,7 +206,7 @@ async fn lookup(
     };
     ensure!(
         receipt.request_sha == hex::encode(command.fingerprint_for(&source)),
-        "Conflict"
+        Error::Conflict
     );
     Ok((source, command, receipt))
 }

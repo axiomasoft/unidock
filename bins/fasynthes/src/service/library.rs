@@ -21,7 +21,7 @@ pub async fn command(db: &mut PgConnection, policy: &Policy, args: &[String]) ->
         permit: &permit,
         policy,
     };
-    let (op, rest) = args.split_first().context("BadSchema")?;
+    let (op, rest) = args.split_first().context(Error::BadSchema)?;
     let result = match (op.as_str(), rest) {
         ("analyze", [key, plan]) => {
             let handler = fasynthes_core::local::Technical;
@@ -52,7 +52,7 @@ pub async fn command(db: &mut PgConnection, policy: &Policy, args: &[String]) ->
             .await?;
             json!(true)
         }
-        _ => anyhow::bail!("BadSchema"),
+        _ => anyhow::bail!(Error::BadSchema),
     };
     permit.check()?;
     let mut out = std::io::stdout().lock();

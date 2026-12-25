@@ -1,5 +1,6 @@
 use super::*;
 use encoding_rs::{Encoding, WINDOWS_1251, WINDOWS_1252};
+use fasynthes_model::Error;
 
 #[derive(Clone, Copy)]
 struct Group {
@@ -66,7 +67,7 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
         i += 1;
         match c {
             b'{' => {
-                ensure!(stack.len() < 64, "limit");
+                ensure!(stack.len() < 64, Error::Limit);
                 stack.push(g);
                 g.start = i - 1;
             }
@@ -135,12 +136,12 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                         g.encoding = match num {
                             Some(1251) => WINDOWS_1251,
                             Some(1252) => WINDOWS_1252,
-                            _ => bail!("unsupported"),
+                            _ => bail!(Error::Unsupported),
                         }
                     }
                     b"uc" => {
                         g.uc = usize::try_from(num.context("uc")?)?;
-                        ensure!(g.uc <= 32, "limit");
+                        ensure!(g.uc <= 32, Error::Limit);
                     }
                     b"u" => {
                         line.units.push(num.context("unicode")? as u16);
@@ -150,7 +151,7 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                     b"par" | b"line" | b"row" | b"page" => {
                         line.flush(&mut parts, i, &stack, g)?;
                         if cmd == b"page" {
-                            ensure!(parts.len() < 1024, "limit");
+                            ensure!(parts.len() < 1024, Error::Limit);
                             parts.push(TextPart::new("/"))
                         }
                     }

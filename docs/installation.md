@@ -77,8 +77,8 @@ docker compose -f deploy/host.yaml run --rm --no-deps sender status /input/book.
 
 ```bash
 backup="$HOME/fasynthes-copy-$(date +%Y%m%d-%H%M%S)"
-python3 -B ops/volumes.py save fasynthes-local "$backup"
-python3 -B ops/volumes.py restore fasynthes-check "$backup"
+python3 -B -m ops.volumes save fasynthes-local "$backup"
+python3 -B -m ops.volumes restore fasynthes-check "$backup"
 docker compose -p fasynthes-check -f deploy/compose.yaml exec -T app /fasynthes verify-store
 docker compose -p fasynthes-check -f deploy/compose.yaml stop
 ```

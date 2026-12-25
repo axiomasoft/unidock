@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 from adapters.host.tables import decimal
 from adapters.wire import require, sha
 from benchmarks.corpus import ARCHIVE, documents, scan, unpack
-from experiments.pdf.tess_profile import select
+from adapters.ocr.tess_profile import select
 from ops.scratch import Scratch
 from tools.learning.store import publish
 
@@ -313,7 +313,8 @@ def run_eval():
             "tuned_int_real_regressions": ti_ex["lost"] + ti_jn["lost"] + ti_jn["negative_fp"],
             "promotion": "keep_best_until_d15" if (real_gain <= 0 or real_lost > 0) else "candidate_needs_d15",
         }
-        out_path = ROOT / "reports/18/learning-real-eval.json"
+        out_path = ROOT / "target/reports/learning-real-eval.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
         print("PASS", out_path, sha(out_path.read_bytes()), flush=True)
         return summary

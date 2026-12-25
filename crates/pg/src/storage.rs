@@ -1,5 +1,6 @@
 //! Administrative storage accounting. No original bytes are opened here.
 use super::*;
+use fasynthes_model::Error;
 
 pub async fn usage(db: &mut PgConnection) -> Result<Value> {
     Ok(query_scalar(include_str!("../sql/storage.sql"))
@@ -27,7 +28,7 @@ pub async fn verify(db: &mut PgConnection, pools: &[Pool]) -> Result<()> {
             .bind(capacity)
             .fetch_one(&mut *db)
             .await?;
-            ensure!(matches, "configuration");
+            ensure!(matches, Error::Configuration);
         }
     }
     Ok(())
@@ -44,7 +45,7 @@ pub async fn resize(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, pools: &[Poo
             .bind(capacity)
             .execute(&mut **tx)
             .await?;
-            ensure!(changed.rows_affected() == 1, "Limit");
+            ensure!(changed.rows_affected() == 1, Error::Limit);
         }
     }
     Ok(())

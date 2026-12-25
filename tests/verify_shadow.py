@@ -33,7 +33,7 @@ from tests.shadow.evidence import (
 )
 from tests.shadow.ledger import apply, balance, deliveries, reconcile_catalog, setup, sql
 
-from tests.verify_host_read import HOST, read, page
+from adapters.host.client import HOST, page, read
 SECOND, NEXT, BACK = (PROJECT + suffix for suffix in ("compare", "next", "back"))
 PROJECTS = (PROJECT, SECOND, NEXT, BACK)
 

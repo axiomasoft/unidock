@@ -4,6 +4,7 @@ use super::*;
 use crate::authority::ReadSection;
 use crate::{local::PixelGrant, search::Library};
 use anyhow::Context;
+use fasynthes_model::Error;
 
 pub struct Review<'a> {
     pub library: Library<'a>,
@@ -44,7 +45,7 @@ impl Review<'_> {
                     &serde_json::from_str(include_str!("../../../adapters/host/feedback.json"))?,
                     cmd
                 ),
-            "BadSchema"
+            Error::BadSchema
         );
         let p = self.library.permit;
         let command = cmd["command"].as_str().context("command")?;
@@ -58,7 +59,7 @@ impl Review<'_> {
         .fetch_optional(&mut *db)
         .await?
         {
-            ensure!(old == proof, "Conflict");
+            ensure!(old == proof, Error::Conflict);
             let section = self.authorize(db, std::slice::from_ref(&issue)).await?;
             ensure!(
                 self.basis(db, &issue, grants, &[], &section).await?,
@@ -167,7 +168,7 @@ impl Review<'_> {
             ensure!(digest(input) == row.get::<Vec<u8>, _>(7), "observation");
             let a = &input["address"];
             let (source, c, _) = binding(db, row.get(3)).await?;
-            ensure!(source == p.source, "Denied");
+            ensure!(source == p.source, Error::Denied);
             let auth = section.require(&source, &c)?;
             ensure!(
                 auth.source == p.source
@@ -175,12 +176,12 @@ impl Review<'_> {
                     && auth.watermark == p.watermark
                     && !auth.denied_anchors.contains(&row.get(0))
                     && auth.check().is_ok(),
-                "Denied"
+                Error::Denied
             );
             if let Some(crop) = row.get::<Value, _>(1)["crop"].as_array() {
                 let area: [i64; 4] = serde_json::from_value(json!(crop))?;
                 let mut matching = grants.iter().filter(|g| json!(g.address) == *a);
-                let g = matching.next().context("Denied")?;
+                let g = matching.next().context(Error::Denied)?;
                 ensure!(matching.next().is_none(), "grant conflict");
                 fasynthes_core::check_scope("DerivedPixels", Some(area), g.allowed, false, false)?;
             }
@@ -250,7 +251,7 @@ impl Review<'_> {
             .bind(self.actor)
             .fetch_all(&mut *tx)
             .await?;
-        ensure!(rows.len() == d.issues.len(), "Denied");
+        ensure!(rows.len() == d.issues.len(), Error::Denied);
         let snap: &str = rows[0].get(1);
         let details = json!({"issues":d.issues,"head":d.expected_head,"replacement":d.replacement,
             "historical_superseded":snap!=d.expected_head,"proofs":d.evidence});
@@ -264,7 +265,7 @@ impl Review<'_> {
         if !prior.is_empty() {
             ensure!(
                 prior.len() == rows.len() && prior.iter().all(|v| *v == proof),
-                "Conflict"
+                Error::Conflict
             );
             return Ok(());
         }

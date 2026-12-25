@@ -9,7 +9,7 @@ import time
 from adapters.providers.direct import Settings
 from adapters.providers.hybrid import classify
 from adapters.wire import require, sha
-from experiments.check_hybrid import OUT, score, summarize
+from experiments.verify_hybrid_report import OUT, score, summarize
 from experiments.hybrid.trial import Approval, record, trial
 from ops.scratch import Scratch
 

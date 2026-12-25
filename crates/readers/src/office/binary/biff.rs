@@ -1,5 +1,6 @@
 //! BIFF record addresses are half-open offsets in the OLE stream, not the CFB file.
 use super::*;
+use fasynthes_model::Error;
 use std::collections::BTreeSet;
 
 struct Record<'a> {
@@ -87,7 +88,7 @@ pub(super) fn read(
         let r = record(raw, at)?;
         match r.id {
             0xa => break,
-            0x2f => bail!("encrypted"),
+            0x2f => bail!(Error::Encrypted),
             0x85 => offsets.push(number(r.body, 0)?),
             0x22 => date1904 = u16_at(r.body, 0)? == 1,
             0xe0 => {
@@ -103,7 +104,7 @@ pub(super) fn read(
     let metadata = xls.sheets_metadata();
     ensure!(
         !metadata.is_empty() && metadata.len() == offsets.len() && offsets.len() <= 1024,
-        "ambiguous"
+        Error::Ambiguous
     );
     let mut parts = vec![];
     let mut merges = vec![];
@@ -282,7 +283,7 @@ impl Sheet {
                     ensure!(last < 256, "BIFF column");
                     for x in col..=last {
                         let xf = 4 + stride * (x - col) as usize;
-                        ensure!(sheet.cells.len() < 300000, "limit");
+                        ensure!(sheet.cells.len() < 300000, Error::Limit);
                         ensure!(
                             sheet.cells.insert((row, x), (at, xf)).is_none(),
                             "duplicate cell"
@@ -325,7 +326,7 @@ impl Sheet {
         let mut budget = 300000;
         for &[top, bottom, left, right] in spans {
             let area = (bottom - top + 1) * (right - left + 1);
-            ensure!(area <= budget, "limit");
+            ensure!(area <= budget, Error::Limit);
             budget -= area;
             for y in top..=bottom {
                 for (&point, _) in sheet.cells.range((y, left)..=(y, right)) {

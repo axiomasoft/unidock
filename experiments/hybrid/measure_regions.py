@@ -11,7 +11,7 @@ from adapters.wire import require, sha
 from experiments.learning.benchmark import execute_batch
 from experiments.learning.cycle import render
 from experiments.learning.synthetic import png
-from experiments.pdf.tess_profile import ROOT, WORK, select, verify
+from adapters.ocr.tess_profile import ROOT, WORK, select, verify
 from experiments.verify_direct import cpu_us, guard
 from ops.scratch import Scratch
 
@@ -99,7 +99,7 @@ def score(rows, issued):
 
 
 def run(work, settings):
-    previous = json.loads((ROOT/"reports/18/learning.json").read_bytes())
+    previous = json.loads((ROOT/"target/reports/learning.json").read_bytes())
     rows = list(render("probe", 0))
     truth = {r["address"]["crop_sha"]: r["truth"] for r in rows}
     require(len(rows) == len(truth) == 48 and sha(truth) == previous["probe"], "control")

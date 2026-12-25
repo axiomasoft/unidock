@@ -1,5 +1,6 @@
 //! Explicit standalone adapter. Endpoint and trust root come only from the operator.
 use anyhow::{Context, Result, ensure};
+use fasynthes_model::Error;
 use fasynthes_model::{HostCommand, MAX, hash};
 use reqwest::{
     Url,
@@ -76,7 +77,7 @@ impl Direct {
             .read_to_end(&mut bytes)?;
         ensure!(
             bytes.len() as u64 == cmd.bytes && hash(&bytes) == cmd.sha,
-            "Corrupt"
+            Error::Corrupt
         );
         allowed()?;
         Ok(bytes)
@@ -99,13 +100,13 @@ impl Direct {
             .get(self.endpoint.clone())
             .header(IF_MATCH, etag)
             .send()
-            .map_err(|_| anyhow::anyhow!("Unavailable"))?;
+            .map_err(|_| anyhow::anyhow!(Error::Unavailable))?;
         ensure!(
             r.status() == 200 && r.headers().get(ETAG).is_some_and(|v| v == etag),
             "changed"
         );
         let n = r.content_length().context("missing length")?;
-        ensure!(n <= MAX, "Limit");
+        ensure!(n <= MAX, Error::Limit);
         let mut bytes = Vec::with_capacity(n as usize);
         let mut buf = vec![0; 65536];
         loop {
@@ -114,7 +115,7 @@ impl Direct {
             if got == 0 {
                 break;
             }
-            ensure!(bytes.len() + got <= n as usize, "Limit");
+            ensure!(bytes.len() + got <= n as usize, Error::Limit);
             bytes.extend_from_slice(&buf[..got]);
         }
         ensure!(bytes.len() == n as usize, "partial");
@@ -195,7 +196,7 @@ mod tests {
             adapter
                 .fetch("\"1\"", || {
                     checks += 1;
-                    ensure!(checks <= 2, "Denied");
+                    ensure!(checks <= 2, Error::Denied);
                     Ok(())
                 })
                 .is_err()

@@ -98,19 +98,19 @@ fn main() -> Result<()> {
         "protocol"
     );
     let size = cmd["bytes"].as_u64().context("bytes")?;
-    ensure!(size <= MAX, "Limit");
+    ensure!(size <= MAX, Error::Limit);
     let mut bytes = vec![0; size as usize];
     r.read_exact(&mut bytes)?;
-    ensure!(hash(&bytes) == cmd["input_sha"], "Corrupt");
+    ensure!(hash(&bytes) == cmd["input_sha"], Error::Corrupt);
     if cmd["op"] == "probe" {
         let outcome = reader.probe(&bytes);
         let result = match &outcome {
             Ok(_) => "supported",
-            Err(e) => match e.to_string().as_str() {
-                "encrypted" => "encrypted",
-                "limit" => "limit",
-                "requires_expansion" => "requires_expansion",
-                "unsupported" => "unsupported",
+            Err(e) => match Error::from_anyhow(e) {
+                Some(Error::Encrypted) => "encrypted",
+                Some(Error::Limit) => "limit",
+                Some(Error::RequiresExpansion) => "requires_expansion",
+                Some(Error::Unsupported) => "unsupported",
                 _ => "ambiguous",
             },
         };

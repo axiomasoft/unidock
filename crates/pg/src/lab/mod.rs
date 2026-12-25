@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 pub mod analysis;
 pub mod billing;
 pub fn profile() -> Value {
@@ -12,7 +13,7 @@ pub async fn setup(
     manifest: Value,
     barrier: (i64, String),
 ) -> Result<String> {
-    ensure!(barrier == (1, "w1".into()), "Denied");
+    ensure!(barrier == (1, "w1".into()), Error::Denied);
     let mut tx = db.begin().await?;
     let keep = json!({"policy":"keep","minimum_recovery":"recheck_layer"});
     let reader = if manifest["trial"] == true {

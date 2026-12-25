@@ -1,4 +1,5 @@
 use anyhow::{Result, bail, ensure};
+use fasynthes_model::Error;
 use quick_xml::{NsReader, XmlVersion, events::Event, name::ResolveResult};
 use serde_json::Value;
 pub const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -63,11 +64,11 @@ pub fn walk(
                     seen = true;
                 }
                 depth += 1;
-                ensure!(depth <= 64, "limit");
+                ensure!(depth <= 64, Error::Limit);
                 let mut attrs = serde_json::Map::new();
                 for attr in e.attributes() {
                     let a = attr?;
-                    ensure!(attrs.len() < 128, "limit");
+                    ensure!(attrs.len() < 128, Error::Limit);
                     let key = if a.key.0.starts_with("xmlns") {
                         a.key.0.to_owned()
                     } else {
@@ -116,13 +117,13 @@ pub fn walk(
                 let s = quick_xml::escape::unescape(&format!("&{};", t.into_inner()))?.into_owned();
                 visit("", Token::Text(s), offset)?;
             }
-            Event::DocType(_) | Event::PI(_) => bail!("ambiguous"),
+            Event::DocType(_) | Event::PI(_) => bail!(Error::Ambiguous),
             Event::Eof => break,
             _ => {}
         }
         ensure!(
             base + reader.buffer_position() as usize - offset <= 4 * 1048576,
-            "limit"
+            Error::Limit
         );
     }
     ensure!(depth == 0 && seen, "xml");

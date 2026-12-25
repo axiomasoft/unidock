@@ -1,3 +1,4 @@
+use fasynthes_model::Error;
 // Physical inventory only. A resource is not evidence that an image was painted.
 use super::*;
 use lopdf::{Dictionary, Document, ObjectId};
@@ -14,10 +15,10 @@ fn resources(doc: &Document, dict: &Dictionary) -> Result<Vec<Value>> {
             let stream = doc.get_object(id)?.as_stream()?;
             let d = &stream.dict;
             if d.get(b"Subtype")?.as_name()? == b"Image" {
-                ensure!(images.len() < 1024 && name.len() <= 256, "limit");
+                ensure!(images.len() < 1024 && name.len() <= 256, Error::Limit);
                 let w = d.get_deref(b"Width", doc)?.as_i64()?;
                 let h = d.get_deref(b"Height", doc)?.as_i64()?;
-                ensure!(w > 0 && h > 0, "ambiguous");
+                ensure!(w > 0 && h > 0, Error::Ambiguous);
                 images.push(json!({"resource_hex":hex::encode(name),"object":id,
                     "width":w,"height":h,"encoded_bytes":stream.content.len()}));
             }
@@ -42,15 +43,15 @@ impl<'a> Tree<'a> {
         mut rotate: i64,
         mut dict: Option<&'a Dictionary>,
     ) -> Result<()> {
-        ensure!(depth <= 64 && self.seen.len() < 4096, "limit");
-        ensure!(self.seen.insert(id), "ambiguous");
+        ensure!(depth <= 64 && self.seen.len() < 4096, Error::Limit);
+        ensure!(self.seen.insert(id), Error::Ambiguous);
         let d = self.doc.get_dictionary(id)?;
         if let Some(p) = parent {
-            ensure!(d.get(b"Parent")?.as_reference()? == p, "ambiguous");
+            ensure!(d.get(b"Parent")?.as_reference()? == p, Error::Ambiguous);
         }
         if d.has(b"Rotate") {
             rotate = d.get_deref(b"Rotate", self.doc)?.as_i64()?.rem_euclid(360);
-            ensure!(rotate % 90 == 0, "ambiguous");
+            ensure!(rotate % 90 == 0, Error::Ambiguous);
         }
         if d.has(b"Resources") {
             dict = Some(self.doc.get_dict_in_dict(d, b"Resources")?);
@@ -59,25 +60,25 @@ impl<'a> Tree<'a> {
             b"Pages" => {
                 let before = self.parts.len();
                 let kids = d.get_deref(b"Kids", self.doc)?.as_array()?;
-                ensure!(!kids.is_empty() && kids.len() <= 1024, "limit");
+                ensure!(!kids.is_empty() && kids.len() <= 1024, Error::Limit);
                 for kid in kids {
                     self.visit(kid.as_reference()?, Some(id), depth + 1, rotate, dict)?;
                 }
                 ensure!(
                     d.get_deref(b"Count", self.doc)?.as_i64()?
                         == (self.parts.len() - before) as i64,
-                    "ambiguous"
+                    Error::Ambiguous
                 );
             }
             b"Page" if parent.is_some() => {
-                ensure!(self.parts.len() < 1024 && !d.has(b"Kids"), "limit");
+                ensure!(self.parts.len() < 1024 && !d.has(b"Kids"), Error::Limit);
                 let page = self.parts.len() + 1;
                 let images = dict
                     .map(|r| resources(self.doc, r))
                     .transpose()?
                     .unwrap_or_default();
                 let contents = self.doc.get_page_contents(id);
-                ensure!(contents.len() <= 4096, "limit");
+                ensure!(contents.len() <= 4096, Error::Limit);
                 for stream in &contents {
                     self.doc.get_object(*stream)?.as_stream()?;
                 }
@@ -92,20 +93,20 @@ impl<'a> Tree<'a> {
                     Err(_) => row["operator_gap"] = json!("invalid_content_stream"),
                 }
                 self.bytes += serde_json::to_vec(&row)?.len();
-                ensure!(self.bytes <= 4 << 20, "limit");
+                ensure!(self.bytes <= 4 << 20, Error::Limit);
                 part.add(row)?;
                 part.gap = Some("pdf_structure_only");
                 self.parts.push(part);
             }
-            _ => bail!("ambiguous"),
+            _ => bail!(Error::Ambiguous),
         }
         Ok(())
     }
 }
 
 pub(super) fn read(input: &[u8], mut inventory: Value, emit: Option<&mut Emit>) -> Result<Value> {
-    let doc = Document::load_mem(input).map_err(|_| anyhow::anyhow!("unsupported"))?;
-    ensure!(!doc.trailer.has(b"Encrypt"), "unsupported");
+    let doc = Document::load_mem(input).map_err(|_| anyhow::anyhow!(Error::Unsupported))?;
+    ensure!(!doc.trailer.has(b"Encrypt"), Error::Unsupported);
     if let Ok(pdf_meta) = objects::inventory(&doc)
         && let Some(first) = inventory.get_mut(0)
         && let Some(obj) = first.as_object_mut()

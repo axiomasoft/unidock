@@ -32,7 +32,7 @@ fn barrier() -> Result<(i64, String)> {
     for p in peer::peers()? {
         let gate = Policy::remote(&p.source);
         gate.probe("ready", None)?;
-        ensure!(gate.barrier()? == epoch, "Denied");
+        ensure!(gate.barrier()? == epoch, Error::Denied);
     }
     Ok(epoch)
 }
@@ -46,15 +46,15 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     setup.try_lock()?;
     let mut db = settings.connection("coordinator").await?;
     install::migrations(&mut db).await?;
-    let manifest = fasynthes_fasynthes::reader_spec(&worker()?).context("worker")?;
-    let current = barrier().context("policy")?;
+    let manifest = fasynthes_cli::reader_spec(&worker()?).context(Error::Worker)?;
+    let current = barrier().context(Error::Policy)?;
     let fresh: bool = query_scalar("SELECT NOT EXISTS(SELECT FROM gate)")
         .fetch_one(&mut db)
         .await?;
     if fresh {
-        ensure!(current.0 == 1, "journal");
+        ensure!(current.0 == 1, Error::Journal);
         for dir in ["/journal", "/originals"] {
-            ensure!(fs::read_dir(dir)?.next().is_none(), "journal");
+            ensure!(fs::read_dir(dir)?.next().is_none(), Error::Journal);
         }
         let space = pg::initialize(&mut db, manifest, &config()?, &settings.pools()?).await?;
         for dir in ["/journal", "/originals"] {
@@ -66,15 +66,15 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     } else if register {
         // Explicit offline activation. Do not waive a previous administrative ban
         // or silently attach unfinished work to a different binary.
-        lock.try_lock().context("writer")?;
-        ensure!(journal().barrier()? == current, "journal");
+        lock.try_lock().context(Error::Writer)?;
+        ensure!(journal().barrier()? == current, Error::Journal);
         let mut tx = sqlx::Connection::begin(&mut db).await?;
         let space:String=query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3 FOR UPDATE")
             .bind(digest(&config()?)).bind(current.0).bind(&current.1).fetch_one(&mut *tx).await?;
         ensure!(
             space == fs::read_to_string("/journal/space")?
                 && space == fs::read_to_string("/originals/space")?,
-            "binding"
+            Error::Binding
         );
         verify_originals(&mut tx, true).await?;
         let spec = digest(&manifest);
@@ -84,7 +84,7 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
         .bind(&spec)
         .fetch_one(&mut *tx)
         .await?;
-        ensure!(free, "incomplete");
+        ensure!(free, Error::Incomplete);
         pg::storage::resize(&mut tx, &settings.pools()?).await?;
         sqlx::query("INSERT INTO handler VALUES($1,'office',$2,'reader',$3,'staged') ON CONFLICT(spec) DO NOTHING")
             .bind(&spec).bind(hex::encode(&spec)).bind(&manifest).execute(&mut *tx).await?;
@@ -100,17 +100,22 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
 }
 pub async fn check(db: &mut PgConnection) -> Result<String> {
     install::migrations(db).await?;
-    let remote = barrier().context("policy")?;
-    ensure!(journal().barrier().context("journal")? == remote, "journal");
+    let remote = barrier().context(Error::Policy)?;
+    ensure!(
+        journal().barrier().context(Error::Journal)? == remote,
+        Error::Journal
+    );
     let space: String = query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1")
         .bind(digest(&config()?))
         .fetch_optional(&mut *db)
         .await?
-        .context("binding")?;
-    for (dir, reason) in [("/journal", "journal"), ("/originals", "originals")] {
+        .context(Error::Binding)?;
+    for (dir, reason) in [
+        ("/journal", Error::Journal),
+        ("/originals", Error::Originals),
+    ] {
         ensure!(
             fs::read_to_string(Path::new(dir).join("space")).context(reason)? == space,
-            "{}",
             reason
         );
         let probe = Path::new(dir).join(nonce()?);
@@ -121,8 +126,8 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
     File::options()
         .append(true)
         .open("/journal/opens")
-        .context("journal")?;
-    let manifest = fasynthes_fasynthes::reader_spec(&worker()?).context("worker")?;
+        .context(Error::Journal)?;
+    let manifest = fasynthes_cli::reader_spec(&worker()?).context(Error::Worker)?;
     pg::ready(db, remote, &manifest).await?;
     Ok(space)
 }
@@ -131,7 +136,7 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
     // Replay checks run on explicit restore only; ordinary reads never reopen originals.
     let replicas:Vec<(String,i64,String)>=sqlx::query_as("SELECT object_id::text,bytes,encode(sha,'hex') FROM replica JOIN blob USING(sha) WHERE state='held'").fetch_all(&mut *db).await?;
     for (name, size, expected) in replicas {
-        ensure!(id(&name), "originals");
+        ensure!(id(&name), Error::Originals);
         let path = files().root.join(&name);
         let valid = match fs::symlink_metadata(&path) {
             Ok(m) if m.is_file() && m.len() == size as u64 => {
@@ -156,7 +161,7 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
                 .bind(&name)
                 .execute(&mut *db)
                 .await?;
-            anyhow::bail!("originals")
+            anyhow::bail!(Error::Originals)
         }
     }
     if full {
@@ -164,7 +169,7 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
             query_scalar("SELECT NOT EXISTS(SELECT FROM replica WHERE state='lost')")
                 .fetch_one(db)
                 .await?;
-        ensure!(intact, "originals");
+        ensure!(intact, Error::Originals);
     }
     Ok(())
 }
@@ -174,14 +179,17 @@ pub async fn reconcile(settings: Settings) -> Result<Value> {
     install::migrations(&mut db).await?;
     let current = barrier()?;
     let entries = Policy::local("/authority".into()).entries()?;
-    ensure!(checkpoint(&entries) == current, "policy");
+    ensure!(checkpoint(&entries) == current, Error::Policy);
     let space: String = query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1")
         .bind(digest(&config()?))
         .fetch_one(&mut db)
         .await?;
-    ensure!(space == fs::read_to_string("/journal/space")?, "journal");
+    ensure!(
+        space == fs::read_to_string("/journal/space")?,
+        Error::Journal
+    );
     let saved = journal().entries()?;
-    ensure!(entries.starts_with(&saved), "journal");
+    ensure!(entries.starts_with(&saved), Error::Journal);
     for entry in &entries[saved.len()..] {
         journal().revoke(entry)?;
     }
@@ -208,9 +216,9 @@ pub async fn inspect(
             (op, args.len()),
             ("snapshot", 1 | 3) | ("read", 1) | ("record", 4) | ("search", 2)
         ),
-        "BadSchema"
+        Error::BadSchema
     );
-    let key = args.first().context("BadSchema")?;
+    let key = args.first().context(Error::BadSchema)?;
     let mut record_row = None;
     let address: Option<Address> = if matches!(op, "snapshot" | "record") {
         None
@@ -225,7 +233,7 @@ pub async fn inspect(
                         && row > 0
                         && a.selector.path[0] == row.to_string()
                         && a.anchor == anchor(&a.part, row),
-                    "BadSchema"
+                    Error::BadSchema
                 );
                 record_row = Some(row);
                 Some(Address {
@@ -251,7 +259,7 @@ pub async fn inspect(
         let snap = args.get(1).context("snap")?;
         let part = args.get(2).context("part")?;
         let row = args.get(3).context("row")?.parse::<u32>()?;
-        ensure!(id(snap) && id(part) && row > 0, "BadSchema");
+        ensure!(id(snap) && id(part) && row > 0, Error::BadSchema);
         let a = Address {
             v: 1,
             space: space.into(),
@@ -264,19 +272,19 @@ pub async fn inspect(
             },
         };
         let data = pg::blocks::row(db, &permit, &c, &a).await?;
-        ensure!(data["row"] == row, "Corrupt");
+        ensure!(data["row"] == row, Error::Corrupt);
         let mut address = json!(a);
         address["selector"] = json!({"kind":"record","path":[row.to_string()]});
         json!({"address":address,"record":data})
     } else if let Some(a) = &address {
         if let Some(row) = record_row {
             let data = pg::blocks::row(db, &permit, &c, a).await?;
-            ensure!(data["row"] == row, "Corrupt");
+            ensure!(data["row"] == row, Error::Corrupt);
             data
         } else if op == "read" {
             pg::blocks::read(db, &permit, &c, a).await?
         } else {
-            pg::blocks::search(db, &permit, &c, a, args.get(1).context("BadSchema")?).await?
+            pg::blocks::search(db, &permit, &c, a, args.get(1).context(Error::BadSchema)?).await?
         }
     } else {
         let mut state:Value=query_scalar("SELECT jsonb_build_object('state',state,'snap',snap,'reason',reason,
@@ -286,11 +294,11 @@ pub async fn inspect(
         state["rev"] = json!(rev);
         state["doc"] = json!(r.doc);
         if state["state"] == "sealed" {
-            ensure!(permit.denied_anchors.is_empty(), "Denied");
+            ensure!(permit.denied_anchors.is_empty(), Error::Denied);
             state["parts"]=query_scalar("SELECT jsonb_agg(jsonb_build_object('id',part,'state',state,'reason',reason,'blocks',blocks,'locator',locator-'package'-'style_xml') ORDER BY ordinal) FROM part WHERE snap=$1 AND readable(snap)")
                 .bind(state["snap"].as_str().context("snap")?).fetch_one(&mut *db).await?;
             if let [_, cell, part] = args {
-                ensure!(id(part), "BadSchema");
+                ensure!(id(part), Error::BadSchema);
                 let (_, row) = coordinate(cell)?;
                 let a = Address {
                     v: 1,
@@ -309,7 +317,7 @@ pub async fn inspect(
         state
     };
     pg::resolve(db, &c, rev, &permit).await?;
-    ensure!(barrier()? == journal().barrier()?, "journal");
+    ensure!(barrier()? == journal().barrier()?, Error::Journal);
     permit.check()?;
     serde_json::to_writer(std::io::stdout().lock(), &result)?;
     writeln!(std::io::stdout())?;

@@ -41,10 +41,10 @@ impl Worker {
         let reply = read(&mut s.output)?;
         ensure!(
             reply != json!({"op":"unavailable","reason":"scratch"}),
-            "Limit"
+            Error::Limit
         );
         sent?;
-        ensure!(reply == s.hello, "Unavailable");
+        ensure!(reply == s.hello, Error::Unavailable);
         Ok(s)
     }
     pub fn ready(&self) -> Result<Value> {
@@ -80,7 +80,7 @@ fn validate_stream(value: &Value) -> Result<()> {
 }
 impl Session {
     pub fn begin(&mut self, b: &[u8], snapshot: Option<&str>) -> Result<()> {
-        ensure!(b.len() <= MAX as usize, "Limit");
+        ensure!(b.len() <= MAX as usize, Error::Limit);
         let mut cmd = json!({"protocol":"reader/1","nonce":self.hello["nonce"],"spec":self.hello["spec"],"limits":limits(),"bytes":b.len(),"input_sha":hash(b),"op":"probe"});
         if let Some(snap) = snapshot {
             cmd["op"] = json!("inventory");
@@ -117,7 +117,7 @@ impl Session {
     pub fn finish(&mut self) -> Result<()> {
         ensure!(
             self.output.read(&mut [0])? == 0 && self.child.wait()?.success(),
-            "Unavailable"
+            Error::Unavailable
         );
         Ok(())
     }
@@ -134,7 +134,7 @@ impl Probe for Worker {
                 && result["nonce"] == s.hello["nonce"]
                 && result["spec"] == s.hello["spec"]
                 && result["evidence"].as_str().is_some_and(|s| s.len() == 64),
-            "Unavailable"
+            Error::Unavailable
         );
         s.finish()?;
         Ok(result)

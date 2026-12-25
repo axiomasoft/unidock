@@ -30,7 +30,7 @@ pub struct Files {
 }
 impl OriginalStore for Files {
     fn discard_staged(&self, token: &str) -> Result<()> {
-        ensure!(id(token), "Denied");
+        ensure!(id(token), Error::Denied);
         let p = self.root.join(token);
         if p.try_exists()? {
             std::fs::remove_file(p)?;
@@ -53,8 +53,8 @@ impl Files {
         c: &HostCommand,
         limit: u64,
     ) -> Result<Vec<u8>> {
-        ensure!(c.bytes <= limit.min(MAX_ORIGINAL), "Limit");
-        ensure!(id(token), "Denied");
+        ensure!(c.bytes <= limit.min(MAX_ORIGINAL), Error::Limit);
+        ensure!(id(token), Error::Denied);
         let p = self.root.join(token);
         let mut f = OpenOptions::new()
             .create_new(true)
@@ -69,18 +69,18 @@ impl Files {
                 break;
             }
             len += n as u64;
-            ensure!(len <= c.bytes, "Corrupt");
+            ensure!(len <= c.bytes, Error::Corrupt);
             f.write_all(&buf[..n])?;
         }
-        ensure!(len == c.bytes, "Corrupt");
+        ensure!(len == c.bytes, Error::Corrupt);
         f.sync_all()?;
         drop(f);
         File::open(&self.root)?.sync_all()?;
         self.open_bounded(token, c, limit)
     }
     pub fn open_bounded(&self, token: &str, c: &HostCommand, limit: u64) -> Result<Vec<u8>> {
-        ensure!(c.bytes <= limit.min(MAX_ORIGINAL), "Limit");
-        ensure!(id(token), "Denied");
+        ensure!(c.bytes <= limit.min(MAX_ORIGINAL), Error::Limit);
+        ensure!(id(token), Error::Denied);
         if let Some(path) = &self.counter {
             let mut f = OpenOptions::new().append(true).open(path)?;
             f.write_all(b"1")?;
@@ -96,7 +96,7 @@ impl Files {
             .read_to_end(&mut buf)?;
         ensure!(
             buf.len() as u64 == c.bytes && hash(&buf) == c.sha,
-            "Corrupt"
+            Error::Corrupt
         );
         Ok(buf)
     }

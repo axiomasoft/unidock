@@ -1,4 +1,6 @@
 use anyhow::{Result, bail};
+#[cfg(not(feature = "xlsx"))]
+use fasynthes_model::Error;
 use fasynthes_reader_api::Reader;
 use serde_json::Value;
 pub struct Office<'a>(pub std::cell::RefCell<&'a mut [u8]>);
@@ -6,10 +8,10 @@ pub struct Office<'a>(pub std::cell::RefCell<&'a mut [u8]>);
 #[cfg(not(feature = "xlsx"))]
 impl Reader for Office<'_> {
     fn probe(&self, _: &[u8]) -> Result<Value> {
-        bail!("unsupported")
+        bail!(Error::Unsupported)
     }
     fn visit(&self, _: &[u8], _: &mut dyn FnMut(Value) -> Result<()>) -> Result<Value> {
-        bail!("unsupported")
+        bail!(Error::Unsupported)
     }
 }
 #[cfg(not(feature = "xlsx"))]

@@ -74,7 +74,7 @@ def region(original, address, readings, method):
 
 
 def checked_binaries():
-    from experiments.pdf.tess_profile import WORK, ROOT, TESS
+    from adapters.ocr.tess_profile import ROOT, TESS, WORK
 
     lock = (ROOT / "engines/tesseract/control.lock").read_text().splitlines()
     checksums = {WORK / path: digest for digest, path in (line.split() for line in lock)}
@@ -91,12 +91,12 @@ class Visual(Direct):
 
     @property
     def revision(self):
-        from experiments.pdf.tess_profile import select
+        from adapters.ocr.tess_profile import select
         return select("best").model("rus").sha
 
     @staticmethod
     def ready(revision):
-        from experiments.pdf.tess_profile import select, verify
+        from adapters.ocr.tess_profile import select, verify
 
         binary, *libraries = checked_binaries()
         rus = select("best").model("rus")

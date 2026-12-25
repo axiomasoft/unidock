@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 use projection::Task;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -15,7 +16,7 @@ impl Library<'_> {
                 && q.term.len() <= 4096
                 && !q.term.contains('\0')
                 && q.tag.iter().flatten().all(|v| id(v)),
-            "BadSchema"
+            Error::BadSchema
         );
         let p = self.permit;
         let approved = self.authorize_search(db).await?;
@@ -61,16 +62,16 @@ impl Library<'_> {
         .bind(p.epoch)
         .fetch_optional(&mut *db)
         .await?
-        .context("Stale")?;
+        .context(Error::Stale)?;
         ensure!(
             digest(&criteria) == fp && criteria["rule"] == "literal/1",
-            "Corrupt"
+            Error::Corrupt
         );
         let q: Question = serde_json::from_value(criteria["question"].clone())?;
         let scope = self.scope(db, approved, q.tag.as_ref()).await?;
         ensure!(
             criteria["scope"] == hex::encode(&scope.fingerprint),
-            "Stale"
+            Error::Stale
         );
         Ok((scope, q, closed))
     }
@@ -78,7 +79,7 @@ impl Library<'_> {
     // Private checkpoint before acknowledgment. A crash here leaves pending
     // positions with reusable evidence. It never advances the public summary.
     pub async fn prepare(&self, db: &mut PgConnection, id: &str, limit: i32) -> Result<()> {
-        ensure!((1..=128).contains(&limit), "Limit");
+        ensure!((1..=128).contains(&limit), Error::Limit);
         let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
         let (scope, q, closed) = self.resume(&mut tx, id, &approved).await?;
@@ -119,7 +120,7 @@ impl Library<'_> {
                     ensure!(
                         out.advance(&mut tx, &scope, p, &snap, &part, Task::Scan(&q.term))
                             .await?,
-                        "incomplete"
+                        Error::Incomplete
                     );
                     if out.incomplete && reason.is_none() {
                         reason = Some("unprojected_layer".into())
@@ -167,7 +168,7 @@ impl Library<'_> {
             .fetch_all(&mut *tx)
             .await?;
             for (pos, result, proof) in pending {
-                ensure!(digest(&json!([id, pos, result])) == proof, "Corrupt");
+                ensure!(digest(&json!([id, pos, result])) == proof, Error::Corrupt);
                 query("SELECT accept_item($1,$2,$3,$4,$5)")
                     .bind(self.permit.epoch)
                     .bind(id)
@@ -213,7 +214,7 @@ impl Library<'_> {
             let proof: Option<Vec<u8>> = row.try_get(5)?;
             ensure!(
                 result.as_ref().map(|v| digest(&json!([id, pos, v]))) == proof,
-                "Corrupt"
+                Error::Corrupt
             );
             items.push(json!({"pos":pos,"status":row.try_get::<String,_>(1)?,
                 "reason":row.try_get::<Option<String>,_>(2)?,"rev":row.try_get::<String,_>(3)?,

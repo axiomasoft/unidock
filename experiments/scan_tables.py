@@ -7,9 +7,9 @@ import time
 
 from PIL import Image, ImageFilter, ImageOps
 
+from adapters.ocr.geometry import bounds, corners, turn
+from benchmarks.pdf_scan import RUS, DECIMAL, agreement
 from experiments.scan import Scratch, cpu, prepare, pt, chain, inverse, track_workers, worker
-from geometry import turn, bounds, corners
-from benchmarks.scan18 import RUS, DECIMAL, agreement
 
 
 from adapters.ocr.grid import cells, continuation, grid, skew, rules, projection, boundary  # noqa: F401

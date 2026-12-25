@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 
 pub fn version(number: i32, encoding: &str) -> Result<()> {
     ensure!(
@@ -32,7 +33,7 @@ impl Timeouts {
         ensure!(
             (1..=60_000).contains(&self.statement_ms)
                 && (1..self.statement_ms).contains(&self.lock_ms),
-            "configuration"
+            Error::Configuration
         );
         Ok(())
     }
@@ -83,6 +84,6 @@ pub async fn ready(db: &mut PgConnection, barrier: (i64, String), spec: &Value) 
     .bind(spec)
     .fetch_one(db)
     .await?;
-    ensure!(ok, "Denied");
+    ensure!(ok, Error::Denied);
     Ok(())
 }

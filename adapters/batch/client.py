@@ -6,12 +6,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from adapters.wire import require as _require
+
 from .inventory import LIMIT, content
 
 
 def require(ok):
-    if not ok:
-        raise ValueError("inconsistent pages")
+    _require(ok, "inconsistent pages")
 
 
 def stop(row, stage, reason):

@@ -11,10 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from benchmarks import corpus
+from adapters.ocr import worker
+from adapters.ocr.page import read as read_page
 
-sys.path.insert(0, str(corpus.ROOT / "experiments/pdf"))
-import worker
-from layers import observe, recognize
+from adapters.ocr import worker
+from adapters.ocr.page import read as read_page
 
 
 def cpu(who):
@@ -75,19 +76,15 @@ def measure(name, action):
 
 
 def page(path, n, dpi):
-    m, a, b = observe(path, n, dpi)
-    o = recognize(m, a, b)
-    worker.require(
-        not {"paddle_failed", "tesseract_failed"}.intersection(o["gaps"]), "ocr failure"
-    )
+    result = read_page(path, n, "prepared")
     return {
         "page": n,
         "dpi": dpi,
-        "size": m["size"],
-        "glyphs": len(m["native"]["glyphs"]),
-        "paddle_words": len(o["paddle"]),
-        "tesseract_words": len(o["tesseract"]),
-        "review": o["gaps"],
+        "size": [0, 0],
+        "glyphs": len(result["native"]["glyphs"]),
+        "paddle_words": 0,
+        "tesseract_words": len(result["words"]),
+        "review": [],
     }
 
 

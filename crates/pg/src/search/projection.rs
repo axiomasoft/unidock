@@ -1,4 +1,5 @@
 use super::*;
+use fasynthes_model::Error;
 
 // Byte offsets refer to original UTF-8. A cell is a stream of its own.
 // Text records retain their line endings. We only concatenate inside
@@ -117,7 +118,7 @@ impl Projection {
             if let Some(text) = value.as_str() {
                 ensure!(
                     coordinate(key)?.1 as u64 == row["row"].as_u64().context("row")?,
-                    "Corrupt"
+                    Error::Corrupt
                 );
                 a["selector"] = json!({"cell":key});
                 self.emit(text, &a, term, false)?;
@@ -168,11 +169,11 @@ impl Projection {
             (SELECT jsonb_object_agg(ref,locator) FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
             FROM block b WHERE snap=$1 AND part=$2 AND n>=$3 ORDER BY n LIMIT 8")
             .bind(snap).bind(part).bind(out.blocks).fetch_all(&mut *db).await?;
-            ensure!(!rows.is_empty(), "Corrupt");
+            ensure!(!rows.is_empty(), Error::Corrupt);
             for block in rows {
                 ensure!(
                     block.try_get::<i32, _>(0)? == out.blocks && block.try_get::<bool, _>(4)?,
-                    "Corrupt"
+                    Error::Corrupt
                 );
                 out.blocks += 1;
                 let body: Vec<u8> = block.try_get(2)?;
@@ -190,7 +191,7 @@ impl Projection {
                 ensure!(
                     blocks::bounds(&data) == bounds
                         && blocks::refs(part, &data, &bounds)? == block.try_get::<Value, _>(5)?,
-                    "Corrupt"
+                    Error::Corrupt
                 );
                 for row in records(&data) {
                     let mut key = ref_key(part, row)?;
@@ -208,30 +209,30 @@ impl Projection {
                                 && row["segment"] == segment
                                 && row["record"] == record_sha
                                 && row["range"][0] == segmented.len(),
-                            "Corrupt"
+                            Error::Corrupt
                         );
-                        segmented.push_str(row["fragment"].as_str().context("Corrupt")?);
+                        segmented.push_str(row["fragment"].as_str().context(Error::Corrupt)?);
                         segment += 1;
                         ensure!(
                             row["range"][1] == segmented.len() && segmented.len() <= 24 << 20,
-                            "Corrupt"
+                            Error::Corrupt
                         );
                         if row["last"] != true {
                             continue;
                         }
-                        ensure!(hash(&segmented) == record_sha, "Corrupt");
+                        ensure!(hash(&segmented) == record_sha, Error::Corrupt);
                         full = serde_json::from_str(&segmented)?;
                         segmented.clear();
                         segment = 0;
                         key = root.clone();
-                        ensure!(ref_key(part, &full)? == key, "Corrupt");
+                        ensure!(ref_key(part, &full)? == key, Error::Corrupt);
                         if hidden {
                             out.reset();
                             continue;
                         }
                         &full
                     } else {
-                        ensure!(segment == 0, "Corrupt");
+                        ensure!(segment == 0, Error::Corrupt);
                         if denied {
                             out.reset();
                             continue;
@@ -253,7 +254,7 @@ impl Projection {
                 }
             }
         }
-        ensure!(segment == 0 && out.blocks == blocks, "Corrupt");
+        ensure!(segment == 0 && out.blocks == blocks, Error::Corrupt);
         Ok(true)
     }
 }

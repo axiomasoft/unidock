@@ -6,7 +6,7 @@ from pathlib import Path
 from benchmarks.corpus import check
 from tests.verify_batch import rows
 from tests.verify_batch_points import verify
-from tests.verify_host_read import LOCAL, read
+from adapters.host.client import LOCAL, read
 
 
 def extended(folder, project):

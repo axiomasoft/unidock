@@ -13,7 +13,7 @@ from adapters.wire import sha
 from experiments.ocr import method
 from experiments.ocr.synthetic import REGIONS, fixture
 from experiments.ocr.trial import Trial
-from worker import STATS
+from adapters.ocr.worker import STATS
 
 
 class Controls(unittest.TestCase):
@@ -141,7 +141,7 @@ class Controls(unittest.TestCase):
 
 class Evidence(unittest.TestCase):
     def test_tampered_scores(self):
-        from experiments import check_ocr as checker
+        from experiments import verify_ocr_report as checker
         record = json.loads((checker.OUT / "ocr.json").read_bytes())
         checker.verify(record)
         for key in ("confirmed", "rev", "value", "matrix", "missing", "epoch"):

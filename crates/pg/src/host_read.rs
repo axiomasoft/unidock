@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::Context;
 use fasynthes_core::Permit;
+use fasynthes_model::Error;
 
 pub(super) async fn read(
     db: &mut PgConnection,
@@ -13,14 +14,17 @@ pub(super) async fn read(
     let r = &req.receipt;
     ensure!(
         p.denied_anchors.is_empty() && r.request_sha == hex::encode(c.fingerprint_for(&p.source)),
-        "Denied"
+        Error::Denied
     );
     let mut tx = db.begin().await?;
     query("SELECT guard($1)")
         .bind(p.epoch)
         .execute(&mut *tx)
         .await?;
-    ensure!(resolve(&mut tx, c, &r.rev, p).await? == r.doc, "Denied");
+    ensure!(
+        resolve(&mut tx, c, &r.rev, p).await? == r.doc,
+        Error::Denied
+    );
     let pinned = match &req.query {
         ReadQuery::Page { after, .. } => after.as_ref().map(|pos| pos.snap.as_str()),
         ReadQuery::Address(a) => Some(a.snap.as_str()),
@@ -41,7 +45,7 @@ pub(super) async fn read(
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
-        ensure!(pinned.is_none(), "Denied");
+        ensure!(pinned.is_none(), Error::Denied);
         return Ok(json!({"state":"pending"}));
     };
     let space: String = row.try_get(0)?;
@@ -49,13 +53,13 @@ pub(super) async fn read(
     let state: String = row.try_get(2)?;
     ensure!(
         row.try_get::<bool, _>(5)? && (pinned.is_none() || state == "sealed"),
-        "Denied"
+        Error::Denied
     );
     match state.as_str() {
         "building" => return Ok(json!({"state":"pending"})),
         "failed" => return Ok(json!({"state":"failed","reason":row.try_get::<String,_>(3)?})),
         "sealed" => (),
-        _ => anyhow::bail!("Corrupt"),
+        _ => anyhow::bail!(Error::Corrupt),
     }
     let mut data: Value = row.try_get(4)?;
     data["snap"] = json!(snap);
@@ -72,14 +76,14 @@ pub(super) async fn read(
                 .await?;
         }
         ReadQuery::Address(a) => {
-            ensure!(a.space == space && a.rev == r.rev, "Denied");
+            ensure!(a.space == space && a.rev == r.rev, Error::Denied);
             let n: i32 = query_scalar("SELECT n FROM anchor WHERE snap=$1 AND part=$2 AND ref=$3")
                 .bind(&snap)
                 .bind(&a.part)
                 .bind(&a.anchor)
                 .fetch_optional(&mut *tx)
                 .await?
-                .context("Denied")?;
+                .context(Error::Denied)?;
             let address = json!(a);
             data["state"] = json!("item");
             data["item"] = if let ReadSelector::Cell(selector) = &a.selector {
@@ -94,14 +98,14 @@ pub(super) async fn read(
                 };
                 let cell = blocks::read(&mut tx, p, c, &key)
                     .await
-                    .map_err(|_| anyhow::anyhow!("Denied"))?;
+                    .map_err(|_| anyhow::anyhow!(Error::Denied))?;
                 json!({"address":address,"value":cell})
             } else {
                 view.block(&mut tx, &a.part, n)
                     .await?
                     .into_iter()
                     .find(|item| item["address"] == address)
-                    .context("Denied")?
+                    .context(Error::Denied)?
             };
         }
     }
@@ -147,7 +151,7 @@ impl View<'_> {
         let (ordinal, n, index) = if let Some(pos) = after {
             ensure!(
                 pos.checksum == self.checksum(pos.ordinal, pos.block, pos.index),
-                "Denied"
+                Error::Denied
             );
             (pos.ordinal, pos.block, pos.index)
         } else {
@@ -163,17 +167,17 @@ impl View<'_> {
         .bind(ordinal)
         .fetch_optional(&mut *db)
         .await?
-        .context("Denied")?;
-        let blocks = part["blocks"].as_i64().context("Corrupt")?;
+        .context(Error::Denied)?;
+        let blocks = part["blocks"].as_i64().context(Error::Corrupt)?;
         let mut items = if blocks == 0 {
-            ensure!(n == 0 && index == 0, "Denied");
+            ensure!(n == 0 && index == 0, Error::Denied);
             vec![]
         } else {
-            ensure!(i64::from(n) < blocks, "Denied");
+            ensure!(i64::from(n) < blocks, Error::Denied);
             let items = self
-                .block(db, part["id"].as_str().context("Corrupt")?, n)
+                .block(db, part["id"].as_str().context(Error::Corrupt)?, n)
                 .await?;
-            ensure!(index < items.len(), "Denied");
+            ensure!(index < items.len(), Error::Denied);
             items
         };
         let next = if index + limit < items.len() {
@@ -214,14 +218,14 @@ impl View<'_> {
         .bind(n)
         .fetch_optional(db)
         .await?
-        .context("Corrupt")?;
-        ensure!(b.try_get::<bool, _>(2)?, "Corrupt");
+        .context(Error::Corrupt)?;
+        ensure!(b.try_get::<bool, _>(2)?, Error::Corrupt);
         let body: Value = serde_json::from_slice(b.try_get::<&[u8], _>(0)?)?;
         let bounds: Value = b.try_get(1)?;
         ensure!(
             blocks::bounds(&body) == bounds
                 && blocks::refs(part, &body, &bounds)? == b.try_get::<Value, _>(3)?,
-            "Corrupt"
+            Error::Corrupt
         );
         records(&body)
             .iter()

@@ -11,14 +11,14 @@ import time
 
 from PIL import Image, ImageFilter, ImageOps
 
-from adapters.ocr.retry import local
+from adapters.ocr.geometry import bounds, chain, corners, device, inverse, pt, transform, turn
 from adapters.ocr.grid import continuation, skew
+from adapters.ocr.retry import local
 from adapters.ocr.ruled import assign, compare, detect, number, products, structure
-from benchmarks.scan18 import RUS, DECIMAL, agreement
+from adapters.ocr.worker import encode, require, sha
+from benchmarks.pdf_scan import RUS, DECIMAL, agreement
 from experiments.scan import Scratch, anchors, clockwise, cpu, prepare, track_workers, worker
 from experiments.scan_angles import choose
-from geometry import bounds, chain, corners, device, inverse, pt, transform, turn
-from worker import encode, require, sha
 
 
 def read(path):
@@ -121,10 +121,10 @@ def analyze(path, n, layers, angle, prior):
         c["image_px"] = mapped(image_from_pdf, c["pdf_pt"])
         c["attempts"] = {}
         compare(c)
-    words.update(local6=[], local7=[])
+    words.update(cell_block=[], cell_line=[])
     for i in select(fixed, cells, 24):
         c = cells[i]
-        for mode in ("local6", "local7"):
+        for mode in ("cell_block", "cell_line"):
             c["attempts"][mode] = local(fixed, c, to_pdf, image_from_pdf, mode, words[mode])
         compare(c)
     layout = structure(cells, len(xs)-1)
@@ -152,7 +152,7 @@ def run(out, export, base, repeat, deskew, independent):
     out.mkdir(mode=0o700, parents=True)
     track_workers()
     start, before = time.monotonic(), cpu()
-    historical = read(Path("reports/18/tables.json"))["pages"]
+    historical = read(Path("target/reports/tables.json"))["pages"]
     prior, hashes = None, {}
     for n, (item, vote, check) in enumerate(zip(refs, votes["pages"], historical, strict=True), 1):
         counts = Counter()

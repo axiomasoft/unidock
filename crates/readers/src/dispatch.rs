@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::{Context, ensure};
+use fasynthes_model::Error;
 use fasynthes_model::hash;
 use serde_json::json;
 
@@ -35,7 +36,7 @@ impl Blocks<'_> {
         let raw = serde_json::to_string(&row)?;
         if raw.len() > 1048576 {
             self.flush()?;
-            ensure!(raw.len() <= 24 << 20, "limit");
+            ensure!(raw.len() <= 24 << 20, Error::Limit);
             let mut start = 0;
             let mut segment = 0;
             let sha = hash(&raw);
@@ -67,7 +68,7 @@ pub(crate) fn deliver(
     emit: Option<&mut Emit>,
     mut render: impl FnMut(usize, &Value, &mut Blocks) -> Result<Option<&'static str>>,
 ) -> Result<Value> {
-    ensure!(serde_json::to_vec(&catalog)?.len() < 1048000, "limit");
+    ensure!(serde_json::to_vec(&catalog)?.len() < 1048000, Error::Limit);
     let Some(emit) = emit else { return Ok(catalog) };
     emit(json!({"op":"Inventory","data":catalog}))?;
     let locators = catalog["sheets"].as_array().context("parts")?;
@@ -112,7 +113,7 @@ impl Office<'_> {
             return office::word(&pkg, emit);
         }
         if fmt == "docx" {
-            bail!("unsupported")
+            bail!(Error::Unsupported)
         }
         let mut emit = emit;
         let book = opc::workbook(&pkg, &types, |layer, pos| {
@@ -181,11 +182,11 @@ impl Office<'_> {
             if let Some(e) = emit_error {
                 return Err(e);
             }
-            Ok(result.err().map(|e| match e.to_string().as_str() {
-                "limit" => "limit",
-                "sst" => "missing_string",
-                "master" | "shared range" | "missing master" => "formula_conflict",
-                "style" => "invalid_style",
+            Ok(result.err().map(|e| match Error::from_anyhow(&e) {
+                Some(Error::Limit) => "limit",
+                Some(Error::MissingString) => "missing_string",
+                Some(Error::FormulaConflict) => "formula_conflict",
+                Some(Error::InvalidStyle) => "invalid_style",
                 _ => "invalid_sheet",
             }))
         })

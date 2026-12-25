@@ -3,16 +3,16 @@ from dataclasses import dataclass
 from fractions import Fraction
 import re
 
+from adapters.wire import NUMERIC, parse_numeric as numeric, require as _require
+
 
 CELL = re.compile(r"(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,6})")
-NUMERIC = re.compile(r"[+-]?(?:[0-9]{1,32}(?:\.[0-9]{1,32})?|\.[0-9]{1,32})(?:[Ee][+-]?[0-9]{1,2})?")
 TOKEN = re.compile(r"ROUND|SUM|\$?[A-Z]{1,3}\$?[1-9][0-9]{0,6}|[0-9]+(?:\.[0-9]+)?|[-+*/(),:]")
 PRIORITY = {"+": 1, "-": 1, "*": 2, "/": 2}
 
 
 def require(ok, reason="unsupported"):
-    if not ok:
-        raise ValueError(reason)
+    _require(ok, reason)
 
 
 def coords(ref, dx=0, dy=0):
@@ -33,11 +33,6 @@ def name(x, y):
         x, r = divmod(x - 1, 26)
         result = chr(65+r) + result
     return result + str(y)
-
-
-def numeric(value):
-    require(value is not None and NUMERIC.fullmatch(value), "non_numeric")
-    return Fraction(value)
 
 
 @dataclass(frozen=True)

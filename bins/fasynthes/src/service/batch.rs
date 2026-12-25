@@ -15,7 +15,7 @@ fn deliver(command: &HostCommand, bytes: &[u8]) -> Result<Value> {
             body,
             false,
         )?;
-        ensure!(jsonschema::is_valid(&schema, &reply), "BadSchema");
+        ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
         Ok(reply)
     };
     // Never retry a possibly committed write without looking it up.
@@ -26,7 +26,7 @@ fn deliver(command: &HostCommand, bytes: &[u8]) -> Result<Value> {
     if status["data"]["state"] == "accepted" {
         return Ok(json!({"receipt":status["data"],"replay":true}));
     }
-    ensure!(status["data"]["state"] == "absent", "BadSchema");
+    ensure!(status["data"]["state"] == "absent", Error::BadSchema);
     let sent = exchange(Some(bytes));
     if let Ok(reply) = &sent
         && reply["status"] == "error"
@@ -43,7 +43,7 @@ fn deliver(command: &HostCommand, bytes: &[u8]) -> Result<Value> {
     if let Ok(reply) = sent
         && reply["status"] == "ok"
     {
-        ensure!(confirmed["data"] == reply["data"], "Conflict");
+        ensure!(confirmed["data"] == reply["data"], Error::Conflict);
     }
     Ok(json!({"receipt":confirmed["data"],"replay":false}))
 }
@@ -89,7 +89,7 @@ pub fn run(key: &str) -> Result<Value> {
                     return Ok(Value::Null);
                 }
             }
-            _ => anyhow::bail!("BadSchema"),
+            _ => anyhow::bail!(Error::BadSchema),
         }
     }
 }

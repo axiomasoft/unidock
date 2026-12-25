@@ -1,5 +1,7 @@
+mod error;
 mod host_read;
 use anyhow::{Context, Result, ensure};
+pub use error::Error;
 pub use host_read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -77,7 +79,7 @@ impl HostCommand {
                     .sha
                     .bytes()
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
-            "BadSchema"
+            Error::BadSchema
         );
         ensure!(
             [
@@ -92,16 +94,16 @@ impl HostCommand {
             .all(|k| id(k))
                 && self.origin.len() <= 32
                 && (x.occurrence == "direct") == self.origin.is_empty(),
-            "BadSchema"
+            Error::BadSchema
         );
         let mut seen = HashSet::from([(&x.kind, &x.object_key, &x.version_key)]);
         for p in &self.origin {
             ensure!(
                 p.valid() && seen.insert((&p.kind, &p.id, &p.version)),
-                "BadSchema"
+                Error::BadSchema
             );
         }
-        ensure!(self.bytes <= limit.min(MAX_ORIGINAL), "Limit");
+        ensure!(self.bytes <= limit.min(MAX_ORIGINAL), Error::Limit);
         Ok(())
     }
     pub fn fingerprint(&self) -> Vec<u8> {
@@ -206,11 +208,11 @@ pub struct Denial(pub String);
 impl Denial {
     pub fn fields(&self) -> Result<(Option<&str>, &str, &str, &str)> {
         let fields = self.0.split('/').collect::<Vec<_>>();
-        ensure!(fields.iter().all(|v| id(v)), "Denied");
+        ensure!(fields.iter().all(|v| id(v)), Error::Denied);
         match fields.as_slice() {
             [source, kind, key, version] => Ok((Some(source), kind, key, version)),
             [kind, key, version] => Ok((None, kind, key, version)),
-            _ => anyhow::bail!("Denied"),
+            _ => anyhow::bail!(Error::Denied),
         }
     }
 
@@ -224,7 +226,7 @@ impl Denial {
                         .origin
                         .iter()
                         .any(|a| a.kind == k && a.id == x && a.version == v),
-                "Denied"
+                Error::Denied
             );
         }
         Ok(())

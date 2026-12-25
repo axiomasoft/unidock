@@ -32,12 +32,12 @@ impl Settings {
         match env::var("FS_RUNTIME") {
             Err(env::VarError::NotPresent) => Ok(Self::default()),
             Ok(raw) => Self::parse(&raw),
-            Err(_) => anyhow::bail!("configuration"),
+            Err(_) => anyhow::bail!(Error::Configuration),
         }
     }
 
     fn parse(raw: &str) -> Result<Self> {
-        let config: Self = serde_json::from_str(raw).context("configuration")?;
+        let config: Self = serde_json::from_str(raw).context(Error::Configuration)?;
         config.postgres.validate()?;
         ensure!(
             config.local_capacity_bytes.is_none_or(|n| n > 0)
@@ -45,7 +45,7 @@ impl Settings {
                 && (1..=5).contains(&config.reader_attempts)
                 && (25..=10_000).contains(&config.queue_poll_ms)
                 && (25..=10_000).contains(&config.error_backoff_ms),
-            "configuration"
+            Error::Configuration
         );
         Ok(config)
     }
@@ -68,7 +68,7 @@ impl Settings {
         self.postgres
             .connect(Path::new("/pg"), "fs", user)
             .await
-            .context("database")
+            .context(Error::Database)
     }
 }
 

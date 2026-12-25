@@ -16,9 +16,8 @@ from ops.volumes import compose, fresh, images, restore, save
 from adapters.wire import encode, sha
 from experiments.ocr.synthetic import REGIONS, fixture
 from experiments.ocr.trial import Trial
-from worker import STATS
-
-from tests import verify_host_read as bridge
+from adapters.host import client as bridge
+from adapters.ocr.worker import STATS
 
 CLONE = PROJECT + "copy"
 USERS = {"local": bridge.LOCAL, "host": bridge.HOST}
@@ -168,7 +167,7 @@ if __name__ == "__main__":
             report = exercise(root, data, png)
             path = RUNS/(PROJECT+"-ocr.json")
             path.write_text(json.dumps(report, indent=2)+"\n")
-            from experiments.check_ocr import summarize
+            from experiments.verify_ocr_report import summarize
             summarize(path)
             print("PASS", path)
         finally:

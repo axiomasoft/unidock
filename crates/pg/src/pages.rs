@@ -2,6 +2,7 @@
 use super::*;
 use anyhow::Context;
 use fasynthes_core::Permit;
+use fasynthes_model::Error;
 
 pub async fn add_ocr(db: &mut PgConnection, snap: &str, epoch: i64) -> Result<()> {
     let mut tx = db.begin().await?;
@@ -98,7 +99,7 @@ pub async fn store(
         let data = hex::decode(item["hex"].as_str().context("payload")?)?;
         ensure!(
             !data.is_empty() && data.len() <= 1048576 && hash(&data) == item["sha"],
-            "Corrupt"
+            Error::Corrupt
         );
         let codec = item["codec"].as_str().context("codec")?;
         match codec {
@@ -194,7 +195,7 @@ pub async fn remaining(
          AND EXISTS(SELECT FROM event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n) AND e.proof=b.raw_sha AND e.kind='block.stored')
          AND EXISTS(SELECT FROM job j WHERE j.snap=b.snap AND j.part=b.part AND j.work_sha=b.input_sha AND j.state='done')))")
          .bind(snap).fetch_one(&mut *tx).await?;
-    ensure!(valid, "Corrupt");
+    ensure!(valid, Error::Corrupt);
     let rows = sqlx::query_as(
         "SELECT j.part::text,j.stage FROM job j JOIN part p USING(snap,part)
       WHERE j.snap=$1 AND j.run IS NULL AND j.state<>'done' ORDER BY p.ordinal,j.stage DESC",
@@ -212,7 +213,10 @@ pub async fn read(
     c: &HostCommand,
     a: &Address<Value>,
 ) -> Result<Vec<u8>> {
-    ensure!(a.v == 1 && !p.denied_anchors.contains(&a.anchor), "Denied");
+    ensure!(
+        a.v == 1 && !p.denied_anchors.contains(&a.anchor),
+        Error::Denied
+    );
     resolve(db, c, &a.rev, p).await?;
     let body=query_scalar("SELECT b.body FROM snapshot s JOIN anchor a USING(snap) JOIN block b USING(snap,part,n)
         JOIN gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2 WHERE s.rev=$3 AND s.snap=$4 AND a.part=$5 AND a.ref=$6

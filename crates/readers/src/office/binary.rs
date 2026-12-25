@@ -1,5 +1,6 @@
 use super::*;
 use calamine::{Data, Reader, SheetVisible, Xls};
+use fasynthes_model::Error;
 use fasynthes_model::{EXPANDED, column};
 use std::io::{Cursor, Read};
 
@@ -16,7 +17,7 @@ fn stream(file: &mut cfb::CompoundFile<Cursor<&[u8]>>, path: &str) -> Result<Vec
     file.open_stream(path)?
         .take(EXPANDED + 1)
         .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= EXPANDED, "limit");
+    ensure!(bytes.len() as u64 <= EXPANDED, Error::Limit);
     Ok(bytes)
 }
 pub(super) fn compound(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
@@ -25,7 +26,7 @@ pub(super) fn compound(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         .flat_map(u16::to_le_bytes)
         .collect();
     if input.windows(marker.len()).any(|x| x == marker) {
-        bail!("encrypted")
+        bail!(Error::Encrypted)
     }
     let mut file = cfb::CompoundFile::open(Cursor::new(input))?;
     let inventory: Vec<_> = file
@@ -33,14 +34,14 @@ pub(super) fn compound(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         .filter(|e| e.is_stream())
         .map(|e| json!({"path":e.path().to_string_lossy(),"bytes":e.len()}))
         .collect();
-    ensure!(inventory.len() <= 256, "limit");
+    ensure!(inventory.len() <= 256, Error::Limit);
     let book = ["Workbook", "Book"].into_iter().find(|p| file.is_stream(p));
     if file.is_stream("WordDocument") {
-        ensure!(book.is_none(), "ambiguous");
+        ensure!(book.is_none(), Error::Ambiguous);
         let doc = stream(&mut file, "WordDocument")?;
         ensure!(u16_at(&doc, 0)? == 0xa5ec, "doc");
         let flags = u16_at(&doc, 10)?;
-        ensure!(flags & 0x8100 == 0, "encrypted");
+        ensure!(flags & 0x8100 == 0, Error::Encrypted);
         let table = stream(
             &mut file,
             if flags & 0x200 != 0 {
@@ -60,7 +61,7 @@ pub(super) fn compound(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         }
         return text("doc", json!(inventory), parts, emit);
     }
-    let path = book.context("unsupported")?;
+    let path = book.context(Error::Unsupported)?;
     let raw = stream(&mut file, path)?;
     biff::read(input, &raw, path, inventory, emit)
 }
@@ -96,7 +97,7 @@ fn pieces(doc: &[u8], table: &[u8]) -> Result<TextPart> {
         };
         let end = start + (b - a) * if compressed { 1 } else { 2 };
         size += end - start;
-        ensure!(size <= EXPANDED as usize, "limit");
+        ensure!(size <= EXPANDED as usize, Error::Limit);
         let data = doc.get(start..end).context("piece")?;
         let value = if compressed {
             encoding_rs::WINDOWS_1252
