@@ -1,5 +1,6 @@
 """Offline stages. Only the trusted Compose driver gets the local Docker socket."""
 from collections import Counter
+import contextlib
 import io
 import hashlib
 import zlib
@@ -176,13 +177,13 @@ def send(row, raw):
 
 # Administrative observation export on the fresh, single-epoch lab only. No labels here.
 BLOCKS = """
-SELECT json_build_array(encode(r.sha,'hex'),b.part,convert_from(b.body,'utf8')::json)
+SELECT json_build_array(encode(r.sha,'hex'),b.part,b.codec,b.raw_size,encode(b.raw_sha,'hex'),encode(b.body,'hex'))
 FROM lib_block b JOIN lib_head h USING(snap)
 JOIN lib_revision r USING(rev) JOIN lib_gate g ON g.ready AND g.epoch=1
 WHERE path_ok(r.rev) AND (SELECT bool_and(readable(h.snap,a.ref) AND a.locator=b.bounds)
  FROM lib_anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
- AND b.codec='json1' AND b.raw_sha=b.packed_sha AND b.raw_sha=sha256(b.body)
- AND b.raw_size=octet_length(b.body)
+ AND b.codec IN ('json1','zstd1') AND b.packed_sha=sha256(b.body)
+ AND (b.codec='zstd1' OR (b.raw_sha=b.packed_sha AND b.raw_size=octet_length(b.body)))
 ORDER BY r.sha,b.part,b.n
 """
 CATALOG = """
@@ -195,27 +196,61 @@ WHERE path_ok(r.rev) ORDER BY r.sha
 """
 
 
+def _decode_block(codec, raw_size, raw_sha, body_hex, zstd_dctx):
+    packed = bytes.fromhex(body_hex)
+    if codec == "json1":
+        raw = packed
+    elif codec == "zstd1":
+        if zstd_dctx is not None:
+            raw = zstd_dctx.decompress(packed, max_output_size=raw_size)
+        else:
+            raw = subprocess.run(["zstd", "-dc"], input=packed, capture_output=True, check=True).stdout
+    else:
+        raise ValueError(f"unsupported block codec {codec}")
+    check(len(raw) == raw_size and sha(raw) == raw_sha, "block integrity")
+    return raw
+
+
 def export(turn):
     # Bound memory independently of the size of the aggregate JSON export.
-    path = WORK / "blocks"
-    with path.open("wb") as target:
-        compose(PROJECT, "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-                "-U", "postgres", "-d", "fs", "-c",
-                "BEGIN READ ONLY; SET search_path=fs,pg_catalog;" + BLOCKS,
-                stdout=target, timeout=180)
-    digest = hashlib.sha256()
-    count = 0
-    with path.open("rb") as stream:
-        for line in stream:
-            if count:
-                digest.update(b"\n")
-            digest.update(line.rstrip(b"\n"))
-            count += 1
-    if turn == 1:
-        path.rename(WORK / "observations")
-    else:
-        path.unlink()
-    return count, digest.hexdigest()
+    try:
+        import zstandard
+        zstd_dctx = zstandard.ZstdDecompressor()
+    except ImportError:
+        zstd_dctx = None
+    raw_path = WORK / "blocks.raw"
+    try:
+        with raw_path.open("wb") as target:
+            compose(PROJECT, "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+                    "-U", "postgres", "-d", "fs", "-c",
+                    "BEGIN READ ONLY; SET search_path=fs,pg_catalog;" + BLOCKS,
+                    stdout=target, timeout=180)
+        digest = hashlib.sha256()
+        count = 0
+        with contextlib.ExitStack() as stack:
+            stream = stack.enter_context(raw_path.open("rb"))
+            obs_file = stack.enter_context((WORK / "observations").open("wb")) if turn == 1 else None
+            for line in stream:
+                rev_sha, part, codec, raw_size, raw_sha, body_hex = json.loads(line)
+                raw = _decode_block(codec, raw_size, raw_sha, body_hex, zstd_dctx)
+                out_line = (
+                    b"["
+                    + json.dumps(rev_sha).encode("utf-8")
+                    + b","
+                    + json.dumps(part, ensure_ascii=False).encode("utf-8")
+                    + b","
+                    + raw
+                    + b"]"
+                )
+                if count:
+                    digest.update(b"\n")
+                digest.update(out_line)
+                if obs_file is not None:
+                    obs_file.write(out_line + b"\n")
+                count += 1
+        return count, digest.hexdigest()
+    finally:
+        raw_path.unlink(missing_ok=True)
 
 
 def capture(rows, turn):

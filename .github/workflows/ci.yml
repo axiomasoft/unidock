@@ -480,7 +480,7 @@ jobs:
       - uses: ./.github/actions/setup-unidock
         with:
           cache-key: release
-          apt: libarchive-dev bubblewrap python3-olefile
+          apt: libarchive-dev bubblewrap python3-olefile python3-zstandard
           python-deps: "true"
           sandbox: "true"
       - name: ./ops/build.sh (production image, rustc 1.99.1, docker build --network none)
