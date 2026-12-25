@@ -1,7 +1,7 @@
 """Direct configurable CLI adapters for Antigravity CLI (AGY) and Codex CLI.
 
 No broker/AgentHub. Disabled by default; requires explicit opt-in config and feeds
-only a bounded EvidenceBundle inside an isolated local Scratch() directory.
+only a Blind-First EvidenceBundle inside an isolated local Scratch() directory.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from adapters.providers.protocol import validate_observation_first_response
 from adapters.providers.transports.cli_base import (
     DirectCliAdapter,
     DirectCliConfig,
@@ -24,8 +25,20 @@ __all__ = [
 ]
 
 
+def _validate_parsed(parsed: Any, targets: tuple[str, ...], response_mode: str) -> dict[str, Any]:
+    if response_mode == "observation_first":
+        slots = validate_observation_first_response(parsed, targets)
+        return {"slots": slots}
+    if not isinstance(parsed, dict) or set(parsed.keys()) != set(targets):
+        raise ValueError("cli_schema_mismatch")
+    for val in parsed.values():
+        if val is not None and not isinstance(val, str):
+            raise ValueError("cli_value_type")
+    return parsed
+
+
 class AgyDirectAdapter(DirectCliAdapter):
-    """Direct Antigravity CLI (AGY) adapter without AgentHub."""
+    """Direct Antigravity CLI (AGY) adapter without AgentHub (strictly Blind-First)."""
 
     route = "agy"
 
@@ -39,15 +52,23 @@ class AgyDirectAdapter(DirectCliAdapter):
         out_path: Path,
         work_dir: Path,
         targets: tuple[str, ...] = ("value",),
+        extra_image_paths: tuple[Path, ...] = (),
+        response_mode: str = "targets",
     ) -> tuple[list[str], bytes]:
         timeout_arg = f"{max(1, int(self.config.timeout_s))}s"
         fields = ", ".join(targets)
+        img_list = ", ".join(str(p) for p in (image_path, *extra_image_paths))
+        prompt = (
+            f"Inspect image(s) {img_list} strictly from visible pixels only. "
+            f"Do not guess, infer, or adjust arithmetic values. "
+            f"Return verbatim observations matching {schema_path} for slot/field(s) {fields}."
+        )
+        if response_mode == "targets":
+            prompt += " Put ONLY the raw visible text string in each field value, never a JSON object or metadata."
         argv = [
             binary,
             "-p",
-            f"Read image {image_path} (optional OCR hints in {task_path}). "
-            f"Return the verbatim text visible in the image for schema field(s) {fields} matching {schema_path}. "
-            "Put ONLY the raw visible text string in each field value, never a JSON object or metadata.",
+            prompt,
             "--model",
             self.config.model,
             "--mode",
@@ -68,19 +89,19 @@ class AgyDirectAdapter(DirectCliAdapter):
         return argv, b""
 
     def _parse_output(
-        self, stdout: bytes, out_path: Path, targets: tuple[str, ...]
+        self,
+        stdout: bytes,
+        out_path: Path,
+        targets: tuple[str, ...],
+        *,
+        response_mode: str = "targets",
     ) -> tuple[dict[str, Any], str | None]:
         event = json.loads(stdout.decode("utf-8"))
         if not isinstance(event, dict) or event.get("status") != "SUCCESS":
             raise ValueError("agy_status_not_success")
         if event.get("error") or event.get("timeout"):
             raise ValueError("agy_error_or_timeout")
-        structured = event.get("structured_output")
-        if not isinstance(structured, dict) or set(structured.keys()) != set(targets):
-            raise ValueError("agy_schema_mismatch")
-        for val in structured.values():
-            if val is not None and not isinstance(val, str):
-                raise ValueError("agy_value_type")
+        structured = _validate_parsed(event.get("structured_output"), targets, response_mode)
         usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
         raw_model = event.get("model") or event.get("model_id") or usage.get("model")
         reported = raw_model if isinstance(raw_model, str) and raw_model.strip() else None
@@ -88,7 +109,7 @@ class AgyDirectAdapter(DirectCliAdapter):
 
 
 class CodexDirectAdapter(DirectCliAdapter):
-    """Direct Codex CLI adapter without AgentHub."""
+    """Direct Codex CLI adapter without AgentHub (strictly Blind-First)."""
 
     route = "codex"
 
@@ -102,6 +123,8 @@ class CodexDirectAdapter(DirectCliAdapter):
         out_path: Path,
         work_dir: Path,
         targets: tuple[str, ...] = ("value",),
+        extra_image_paths: tuple[Path, ...] = (),
+        response_mode: str = "targets",
     ) -> tuple[list[str], bytes]:
         argv = [
             binary,
@@ -122,15 +145,19 @@ class CodexDirectAdapter(DirectCliAdapter):
             str(schema_path),
             "-o",
             str(out_path),
-            "--image",
-            str(image_path),
-            *self.config.extra_args,
-            "-",
         ]
+        for img_path in (image_path, *extra_image_paths):
+            argv.extend(["--image", str(img_path)])
+        argv.extend([*self.config.extra_args, "-"])
         return argv, task_path.read_bytes()
 
     def _parse_output(
-        self, stdout: bytes, out_path: Path, targets: tuple[str, ...]
+        self,
+        stdout: bytes,
+        out_path: Path,
+        targets: tuple[str, ...],
+        *,
+        response_mode: str = "targets",
     ) -> tuple[dict[str, Any], str | None]:
         reported: str | None = None
         events = [json.loads(ln) for ln in stdout.decode("utf-8").splitlines() if ln.strip()]
@@ -145,10 +172,5 @@ class CodexDirectAdapter(DirectCliAdapter):
                     if reported is None and isinstance(raw_model, str) and raw_model.strip():
                         reported = raw_model
         raw_file = _read_bounded(out_path, self.config.max_output_bytes)
-        parsed = json.loads(raw_file.decode("utf-8"))
-        if not isinstance(parsed, dict) or set(parsed.keys()) != set(targets):
-            raise ValueError("codex_schema_mismatch")
-        for val in parsed.values():
-            if val is not None and not isinstance(val, str):
-                raise ValueError("codex_value_type")
+        parsed = _validate_parsed(json.loads(raw_file.decode("utf-8")), targets, response_mode)
         return parsed, reported

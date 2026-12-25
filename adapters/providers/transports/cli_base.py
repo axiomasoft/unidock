@@ -13,9 +13,9 @@ import subprocess
 import time
 from typing import Any
 
-from adapters.ocr.cascade.evidence import EvidenceBundle
+from adapters.ocr.cascade.evidence import EvidenceBundle, assert_no_forbidden_keys
 from adapters.ocr.engines.registry import EngineRequest, EngineResult, EngineSpec, EngineTier
-from adapters.providers.protocol import schema as target_schema
+from adapters.providers.protocol import observation_first_batch_schema, schema as target_schema
 from ops.scratch import Scratch
 
 _UNSAFE_EXTRA = ("--sandbox", "--dangerously", "--yolo", "--full-auto", "--add-dir", "--web-search", "--mode")
@@ -117,11 +117,18 @@ class DirectCliAdapter:
         out_path: Path,
         work_dir: Path,
         targets: tuple[str, ...] = ("value",),
+        extra_image_paths: tuple[Path, ...] = (),
+        response_mode: str = "targets",
     ) -> tuple[list[str], bytes]:
         raise NotImplementedError
 
     def _parse_output(
-        self, stdout: bytes, out_path: Path, targets: tuple[str, ...]
+        self,
+        stdout: bytes,
+        out_path: Path,
+        targets: tuple[str, ...],
+        *,
+        response_mode: str = "targets",
     ) -> tuple[dict[str, Any], str | None]:
         raise NotImplementedError
 
@@ -181,6 +188,7 @@ class DirectCliAdapter:
         bundle: EvidenceBundle,
         *,
         targets: tuple[str, ...] = ("value",),
+        response_mode: str = "targets",
     ) -> EngineResult:
         start = time.monotonic_ns()
         disabled_reason = self.config.validate_for(self.route)
@@ -208,15 +216,24 @@ class DirectCliAdapter:
             )
 
         self.calls_used += 1
-        packet = bundle.to_provider_packet(targets)
-        schema_doc = target_schema(targets)
+        packet = bundle.to_provider_packet(targets, response_mode=response_mode)
+        schema_doc = (
+            observation_first_batch_schema(targets)
+            if response_mode == "observation_first"
+            else target_schema(targets)
+        )
         task_payload = {
             "instruction": packet.instruction(),
             "image_path": "evidence.png",
+            "extra_images": [f"evidence_{i}.png" for i in range(1, len(bundle.extra_pngs) + 1)],
             "bundle_id": bundle.bundle_id,
             "address": bundle.address,
             "dpi": bundle.dpi,
+            "packing_mode": bundle.packing_mode,
+            "blind_pixels_only": True,
+            "max_retries": 0,
         }
+        assert_no_forbidden_keys(task_payload)
 
         try:
             with Scratch() as folder:
@@ -227,6 +244,11 @@ class DirectCliAdapter:
                 out_dir.mkdir(mode=0o700)
                 image_path = in_dir / "evidence.png"
                 image_path.write_bytes(bundle.png_bytes)
+                extra_paths: list[Path] = []
+                for idx, raw_extra in enumerate(bundle.extra_pngs, 1):
+                    ep = in_dir / f"evidence_{idx}.png"
+                    ep.write_bytes(raw_extra)
+                    extra_paths.append(ep)
                 schema_path = in_dir / "schema.json"
                 schema_path.write_text(json.dumps(schema_doc, ensure_ascii=False), encoding="utf-8")
                 task_path = in_dir / "task.json"
@@ -241,6 +263,8 @@ class DirectCliAdapter:
                     out_path=out_path,
                     work_dir=root,
                     targets=targets,
+                    extra_image_paths=tuple(extra_paths),
+                    response_mode=response_mode,
                 )
                 rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, self._prepare_env(root, binary))
                 elapsed = (time.monotonic_ns() - start) // 1_000_000
@@ -257,7 +281,7 @@ class DirectCliAdapter:
                         },),
                         elapsed_ms=elapsed,
                     )
-                parsed, reported_model = self._parse_output(stdout, out_path, targets)
+                parsed, reported_model = self._parse_output(stdout, out_path, targets, response_mode=response_mode)
         except subprocess.TimeoutExpired:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
