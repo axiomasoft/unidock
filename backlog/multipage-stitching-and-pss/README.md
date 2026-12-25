@@ -54,11 +54,40 @@
 
 ## Чеклист
 
-- [ ] Провести офлайн-пиннинг и аудит SHA-256 / `.pth` / лицензий для `python-crfsuite 0.9.12`, `datasketch 2.1.0`, `ImageHash 4.3.2`, `RapidFuzz`.
-- [ ] Реализовать `adapters/ocr/pipeline/summary.py`, `dedup.py` (`Decimal`-Jaccard `1.00`) и `headers.py` (`tokenize_num_slots`, `Lin Window`, `Misra–Gries`, `schema_epoch`, модификаторы).
-- [ ] Реализовать `adapters/ocr/pipeline/page_order.py` (`HodgeRank`, `order_conflict_gap`, `MWFAS`, `Open-Path MILP`, барьер `missing_page_gap`).
-- [ ] Реализовать 3-уровневый PSS в `adapters/ocr/pipeline/pss.py` (Tier 1 + Tier 2 `Dual-Tower ONNX`/CRF/Beta/`HG-CRC` + Tier 3 `RICoT` / `boundary_ambiguous_gap`).
-- [ ] Реализовать `adapters/ocr/layout/column_align.py` (`MSAC-RANSAC` + `Huber IRLS` + `Semi-Markov NW`) и `horizontal_stitch.py` (`15–25` колонок, `source_addresses[]`).
-- [ ] Подключить персистентный `lib_page_summary` (`early cutoff`) и запись рёбер строго в `fs.lib_link(src, a, dst, b, relation, method, certainty)` с `lib_anchor`.
-- [ ] Перевести `extensions/estimates/engine/stitcher.py` на `CRF + 18-state FSM + Decimal TableVision Gate` (без `re`); обновить `engines/ocr/method.lock`.
-- [ ] Пройти регрессию 13 краевых случаев (`500–2000` стр., `Continuation F1 ≥ 0.95`, `Horizontal Precision ≥ 0.98`, `0` склеек через дыру, `0` пересчётов `lib_link`).
+- [x] Провести офлайн-пиннинг и аудит SHA-256 / `.pth` / лицензий для `python-crfsuite 0.9.12`, `datasketch 2.1.0`, `ImageHash 4.3.2`, `RapidFuzz`.
+- [x] Реализовать `adapters/ocr/pipeline/summary.py`, `dedup.py` (`Decimal`-Jaccard `1.00`) и `headers.py` (`tokenize_num_slots`, `Lin Window`, `Misra–Gries`, `schema_epoch`, модификаторы).
+- [x] Реализовать `adapters/ocr/pipeline/page_order.py` (`HodgeRank`, `order_conflict_gap`, `MWFAS`, `Open-Path MILP`, барьер `missing_page_gap`).
+- [x] Реализовать 3-уровневый PSS в `adapters/ocr/pipeline/pss.py` (Tier 1 + Tier 2 `Dual-Tower ONNX`/CRF/Beta/`HG-CRC` + Tier 3 `RICoT` / `boundary_ambiguous_gap`).
+- [x] Реализовать `adapters/ocr/layout/column_align.py` (`MSAC-RANSAC` + `Huber IRLS` + `Semi-Markov NW`) и `horizontal_stitch.py` (`15–25` колонок, `source_addresses[]`).
+- [x] Подключить персистентный `lib_page_summary` (`early cutoff`) и запись рёбер строго в `fs.lib_link(src, a, dst, b, relation, method, certainty)` с `lib_anchor`.
+- [x] Перевести `extensions/estimates/engine/stitcher.py` на `CRF + 18-state FSM + Decimal TableVision Gate` (без `re`); обновить `engines/ocr/method.lock`.
+- [x] Пройти регрессию 13 краевых случаев (`500–2000` стр., `Continuation F1 ≥ 0.95`, `Horizontal Precision ≥ 0.98`, `0` склеек через дыру, `0` пересчётов `lib_link`).
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/multipage-stitching-and-pss` (база `0253fdb239fc7729c0e1e4afcab80e6f401e297c`)
+- **Коммиты реализации (9 атомарных коммитов до фиксации карточки):**
+  - `1bf3506` — `feat(engines,tools): pin stitching/PSS offline manifests and add wheel SHA-256/.pth/license auditor` (`engines/stitching/`, `engines/README.md`, `tools/audit_stitching_deps.py`).
+  - `986811d` — `feat(ocr): implement PageStructuralSummary, O(N) Decimal dedup, streaming headers/epochs, and drift features` (`adapters/ocr/pipeline/{summary,dedup,headers,document,incremental}.py`).
+  - `96c1aff` — `feat(ocr): implement HodgeRank/MWFAS/MILP page ordering, missing_page_gap barrier, and 3-tier PSS` (`adapters/ocr/pipeline/{page_order,pss}.py`).
+  - `caccda9` — `feat(ocr): implement MSAC/Huber/Semi-Markov vertical column alignment and 15-25 col horizontal stitching` (`adapters/ocr/layout/{column_align,horizontal_stitch,grid}.py`).
+  - `ceb102f` — `feat(ocr,pg): wire persistent lib_page_summary early cutoff and strict fs.lib_link/lib_anchor batch commits` (`crates/pg/src/storage/ir.rs`, `bins/unidock/tests/ir_evolution.rs`).
+  - `a21b55c` — `feat(estimates,ocr): upgrade stitcher to 18-state CRF+FSM with Decimal TableVision Gate and update method.lock` (`extensions/estimates/model.json`, `extensions/estimates/engine/{stitch_crf,tablevision_gate,stitcher,extractor}.py`, `engines/ocr/method.lock` — 27 записей).
+  - `56725c7` — `test(stitching,pss): add 13 edge-case regression suite for 500-2000p multipage stitching and PSS` (`tests/unit/test_multipage_stitching_and_pss.py` — `MP-01..MP-13`).
+  - `cbcdce3` — `style(pg-tests): format ir_evolution multipage link test`.
+  - `7199ff2` — `fix(pg): skip existing lib_anchor before trigger and register anchors prior to part close` (пропуск уже зарегистрированных `lib_anchor` до срабатывания триггера `open` из `007_library_tx.sql` и регистрация якорей страниц до `blocks::finish`).
+- **Пройденные проверки:**
+  - `python3 -B -m tests.check_repo` — OK (`backlog: 16 tasks`, `hygiene: OK`, `baseline: 4`, `migrations: 12`, `schemas: 31 (core: 19)`, `markdown: 50`, `local links: 342`, `errors: []`).
+  - `python3 -B -m unittest tests.unit.test_package_boundary` — `12/12 OK`.
+  - `python3 -B -m unittest tests.unit.test_multipage_stitching_and_pss tests.unit.test_ocr_learning_and_doc tests.unit.test_estimates_stitching tests.unit.test_estimates_domain tests.unit.test_estimates_pipeline tests.unit.test_domain_modules tests.unit.test_tsr_hybrid_suite tests.unit.test_ocr_cascade tests.unit.test_ocr_fields` — `63/63 OK` (включая `MP-01..MP-13`: `N = 2000` стр. `<= 16 МиБ`, `Continuation F1 >= 0.95`, `Horizontal Precision >= 0.98`, `0` склеек через `missing_page_gap`, `0` пересчётов `lib_link` при внутренней правке ячейки).
+  - `cargo fmt --all --check` — OK.
+  - `cargo clippy --locked --offline -p unidock-pg --all-targets -- -D warnings` — OK.
+  - `cargo clippy --locked --offline -p unidock-cli --features lab --test ir_evolution -- -D warnings` — OK.
+  - `cargo test --locked --offline -p unidock-pg` — `1 passed; 0 failed`.
+  - Живой PostgreSQL 19.0 (`tests/cluster.sh cargo test --locked --offline -p unidock-cli --features lab --test ir_evolution`) — `3 passed; 0 failed` (`multipage_summary_early_cutoff_links_and_gap_barrier`, `ir_graph_overlays_raster_refs_summaries_and_pg19_features`, `benchmarks_b1_b2_b3_b5`).
+  - `./tests/verify-database.sh` — OK (`12` миграций, идемпотентные сиды ядра и `estimates`/`tz`, `5000` ревизий, `6.114 ms`).
+  - `python3 -B ops/scratch.py status` — без `stale`/`unmanaged` каталогов (exit `0`).
+- **Честные внешние ограничения офлайн-хоста:**
+  - Бинарные колёса `.whl` (`onnxruntime 1.32.0`, `python-crfsuite 0.9.12`, `datasketch 2.1.0`, `ImageHash 4.3.2`, `rapidfuzz 3.14.1`, `highspy 1.10.0`), внешние веса ONNX (`pss_dual_tower.onnx`) и GPU не установлены на этом офлайн-хосте (`in_git: false`). Реализованы полные детерминированные чисто-питоновские алгоритмы, fail-closed контракты/манифесты и `engines/stitching/SHA256SUMS`, аудитор цепочки поставок `tools/audit_stitching_deps.py` (сверка SHA-256, запрет `.pth`, лицензионный фильтр против AGPL/GPL/SSPL/BSL) и проверены mock-интеграции ORT/HiGHS (`MP-04`, `MP-06`, `MP-12`).
+  - Вне области задачи зафиксировано предсуществующее замечание `clippy` на `bins/unidock/tests/dst_failpoints.rs:4` (неиспользуемый импорт `std::process::Command`) — файл не менялся.
+  - Предсуществующий активный каталог супервизора в `tmp/` (`active`) не удалялся в соответствии с `AGENTS.md` §5.
