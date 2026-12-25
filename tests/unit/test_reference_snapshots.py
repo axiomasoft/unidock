@@ -208,6 +208,36 @@ class ReferenceSnapshotsTests(unittest.TestCase):
         self.assertIn("missed_reference_region", issue_types)
         self.assertIn("missing_page", issue_types)
 
+    def test_cross_family_poll_and_swap_ab_escalation(self) -> None:
+        from tools.eval.comparator import CrossFamilyArbiter, PollArbiter
+
+        with self.assertRaisesRegex(ValueError, "cross_family_judge_violation"):
+            CrossFamilyArbiter("fam-a", "fam-a", lambda _: "layout_equivalent")
+        with self.assertRaisesRegex(ValueError, "judge_temperature_must_be_zero"):
+            CrossFamilyArbiter("fam-a", "fam-b", lambda _: "layout_equivalent", temperature=0.3)
+
+        j1 = CrossFamilyArbiter("fam-x", "cand", lambda _: "layout_equivalent")
+        j2 = CrossFamilyArbiter("fam-y", "cand", lambda _: "layout_equivalent")
+        j3 = CrossFamilyArbiter("fam-z", "cand", lambda _: "semantic_loss")
+        poll = PollArbiter((j1, j2, j3))
+        expected = _sample_snapshot()
+        actual = copy.deepcopy(expected)
+        actual["pages"][0]["blocks"][1]["text"] = "Alt sidebar wording"
+        rep = TwoLevelComparator(arbiter=poll).compare(expected, actual)
+        self.assertTrue(rep.passed)
+        self.assertEqual(rep.swap_ab_checks, 1)
+        self.assertEqual(rep.arbiter_raw_invocations, 2)
+
+        # Position-flipping judge must escalate to human_escalation (fail-closed).
+        flipper = CrossFamilyArbiter(
+            "fam-flip",
+            "cand",
+            lambda item: "layout_equivalent" if item.get("pair_order") == "AB" else "semantic_loss",
+        )
+        rep_flip = TwoLevelComparator(arbiter=flipper).compare(expected, actual)
+        self.assertFalse(rep_flip.passed)
+        self.assertEqual(len(rep_flip.human_escalations), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

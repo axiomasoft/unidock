@@ -123,6 +123,28 @@ class D15CliTests(unittest.TestCase):
             self.assertTrue(any("critical_false_confirmations" in s for s in verdict_bad["stops"]))
             self.assertTrue(any("unverified_identity" in s for s in verdict_bad["stops"]))
 
+    def test_nw_f1_is_diagnostic_not_blocking(self) -> None:
+        with Scratch() as tmp:
+            root = Path(tmp)
+            a = [f"c{i % 5}" for i in range(60)]
+            b = list(a)
+            b[9] = "c4"
+            r_path = root / "ratings.json"
+            r_path.write_text(json.dumps({"matrix": [a, b]}), encoding="utf-8")
+
+            recs = _make_records(diff=0.05, status="ok")
+            for r in recs:
+                r["gold_seq"] = ["a", "b", "c", "d"]
+                r["pred_seq"] = ["z"]  # Deliberately very low NW F1
+            p_path = root / "records_low_nw.json"
+            p_path.write_text(json.dumps(recs), encoding="utf-8")
+            verdict = acceptance.cmd_evaluate_gates(p_path, r_path, run_mutations=True, run_meta_eval=True)
+            self.assertTrue(verdict["admitted"], verdict)
+            self.assertFalse(verdict["diagnostics"]["nw_f1_blocking"])
+            self.assertFalse(any("aligned_f1" in s for s in verdict["stops"]))
+            self.assertEqual(verdict["mutation_gate"]["score_label"], "10/10")
+            self.assertTrue(verdict["comparator_meta_eval"]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()
