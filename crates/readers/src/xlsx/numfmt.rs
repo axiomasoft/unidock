@@ -336,7 +336,10 @@ fn split_sections(code: &str) -> Result<Vec<&str>> {
 
 /// Parses an OOXML format code string into a structured `NumFmtSpec`.
 pub fn parse_numfmt(id: u32, code: &str) -> Result<NumFmtSpec> {
-    ensure!(!code.is_empty() && code.len() <= MAX_NUMFMT_LEN, Error::Limit);
+    ensure!(
+        !code.is_empty() && code.len() <= MAX_NUMFMT_LEN,
+        Error::Limit
+    );
     let sections = split_sections(code)?;
     let first = scan_section(sections[0])?;
     let kind = if first.has_general && !first.has_digit_slot {

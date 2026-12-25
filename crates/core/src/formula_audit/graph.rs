@@ -168,10 +168,8 @@ pub fn analyze_graph(deps: &BTreeMap<String, BTreeSet<String>>) -> DependencyPla
                     break;
                 }
             }
-            let self_loop = scc.len() == 1
-                && deps
-                    .get(&scc[0])
-                    .is_some_and(|ds| ds.contains(&scc[0]));
+            let self_loop =
+                scc.len() == 1 && deps.get(&scc[0]).is_some_and(|ds| ds.contains(&scc[0]));
             if scc.len() > 1 || self_loop {
                 for n in &scc {
                     in_cycle.insert(n.clone());

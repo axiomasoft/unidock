@@ -132,11 +132,9 @@ mod tests {
             }),
         )?;
         assert_eq!(out["op"], "End");
-        assert!(
-            xml_recs
-                .iter()
-                .any(|r| r["tag"] == "Item" && r["text"] == "Текст" && r["encoding"] == "windows-1251")
-        );
+        assert!(xml_recs.iter().any(|r| r["tag"] == "Item"
+            && r["text"] == "Текст"
+            && r["encoding"] == "windows-1251"));
         assert_eq!(txt_recs.len(), 2);
         assert_eq!(txt_recs[0]["text"], "key=Значение\n");
         assert_eq!(gaps.len(), 1);

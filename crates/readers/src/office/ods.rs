@@ -40,8 +40,8 @@ impl OdsStyles {
             |_, tok, _| {
                 match tok {
                     Token::Start(
-                        "number-style" | "currency-style" | "percentage-style"
-                        | "date-style" | "time-style",
+                        "number-style" | "currency-style" | "percentage-style" | "date-style"
+                        | "time-style",
                         a,
                     ) => {
                         if let Some(name) = attr_local(&a, "name") {
@@ -120,9 +120,7 @@ fn attr_local<'a>(attrs: &'a Value, local: &str) -> Option<&'a str> {
     let suffix = format!("}}{local}");
     let obj = attrs.as_object()?;
     for (k, v) in obj {
-        if k.ends_with(&suffix)
-            || k.rsplit_once(':').is_some_and(|(_, r)| r == local)
-        {
+        if k.ends_with(&suffix) || k.rsplit_once(':').is_some_and(|(_, r)| r == local) {
             return v.as_str();
         }
     }
@@ -247,9 +245,7 @@ impl PendingCell {
                 Some(v) if is_valid_decimal_lexeme(v) => {
                     ("n", json!({"state": "present", "lexeme": v}), None)
                 }
-                Some(v) if !v.is_empty() => {
-                    ("n", json!({"state": "invalid", "lexeme": v}), None)
-                }
+                Some(v) if !v.is_empty() => ("n", json!({"state": "invalid", "lexeme": v}), None),
                 _ => ("n", json!({"state": "absent"}), None),
             },
             Some("date" | "time") => match &self.raw_value {
@@ -259,9 +255,7 @@ impl PendingCell {
             Some("boolean") => match self.raw_value.as_deref() {
                 Some("true" | "1") => ("b", json!({"state": "present", "lexeme": "1"}), None),
                 Some("false" | "0") => ("b", json!({"state": "present", "lexeme": "0"}), None),
-                Some(v) if !v.is_empty() => {
-                    ("b", json!({"state": "invalid", "lexeme": v}), None)
-                }
+                Some(v) if !v.is_empty() => ("b", json!({"state": "invalid", "lexeme": v}), None),
                 _ => ("b", json!({"state": "absent"}), None),
             },
             Some("string") => {
@@ -353,7 +347,11 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                 Token::Start("table", a) if cur_sheet.is_none() => {
                     let name = attr_local(&a, "name").unwrap_or("Sheet").to_owned();
                     let style_name = attr_local(&a, "style-name").unwrap_or("");
-                    let hidden = styles.hidden_tables.get(style_name).copied().unwrap_or(false);
+                    let hidden = styles
+                        .hidden_tables
+                        .get(style_name)
+                        .copied()
+                        .unwrap_or(false);
                     cur_sheet = Some(OdsSheet {
                         name,
                         visibility: if hidden { "hidden" } else { "visible" },
@@ -377,9 +375,11 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                         .transpose()?
                         .unwrap_or(1);
                     let style_name = attr_local(&a, "style-name").unwrap_or("");
-                    let hidden = matches!(attr_local(&a, "visibility"), Some("collapse" | "filter"))
-                        || styles.hidden_cols.get(style_name).copied().unwrap_or(false);
-                    let take = (rep as usize).min(MAX_COLS as usize - col_hidden.len().min(MAX_COLS as usize));
+                    let hidden =
+                        matches!(attr_local(&a, "visibility"), Some("collapse" | "filter"))
+                            || styles.hidden_cols.get(style_name).copied().unwrap_or(false);
+                    let take = (rep as usize)
+                        .min(MAX_COLS as usize - col_hidden.len().min(MAX_COLS as usize));
                     if hidden {
                         col_hidden.resize(col_hidden.len() + take, true);
                     } else if col_hidden.len() + take <= MAX_COLS as usize {
@@ -476,11 +476,19 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                                 if pc.col_span > 1 || pc.row_span > 1 {
                                     total_merges += 1;
                                     ensure!(total_merges <= MAX_MERGES, Error::Limit);
-                                    let r_end = cur_row_idx.saturating_add(pc.row_span - 1).min(MAX_ROWS);
-                                    let c_end = col_idx.saturating_add(pc.col_span - 1).min(MAX_COLS);
+                                    let r_end =
+                                        cur_row_idx.saturating_add(pc.row_span - 1).min(MAX_ROWS);
+                                    let c_end =
+                                        col_idx.saturating_add(pc.col_span - 1).min(MAX_COLS);
                                     let end_addr = format!("{}{}", column(c_end)?, r_end);
                                     merges_started.push(format!("{addr}:{end_addr}"));
-                                    active_merges.push((cur_row_idx, r_end, col_idx, c_end, addr.clone()));
+                                    active_merges.push((
+                                        cur_row_idx,
+                                        r_end,
+                                        col_idx,
+                                        c_end,
+                                        addr.clone(),
+                                    ));
                                 }
                                 let origin = if pc.covered || pc.col_span > 1 || pc.row_span > 1 {
                                     active_merges

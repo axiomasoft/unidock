@@ -69,8 +69,7 @@ fn add_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(n + 1);
     let mut carry = 0u64;
     for i in 0..n {
-        let sum =
-            u64::from(*a.get(i).unwrap_or(&0)) + u64::from(*b.get(i).unwrap_or(&0)) + carry;
+        let sum = u64::from(*a.get(i).unwrap_or(&0)) + u64::from(*b.get(i).unwrap_or(&0)) + carry;
         out.push((sum % BASE_U64) as u32);
         carry = sum / BASE_U64;
     }
@@ -85,8 +84,8 @@ fn add_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
 fn sub_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(a.len());
     let mut borrow = 0i64;
-    for i in 0..a.len() {
-        let diff = i64::from(a[i]) - i64::from(*b.get(i).unwrap_or(&0)) - borrow;
+    for (i, &ai) in a.iter().enumerate() {
+        let diff = i64::from(ai) - i64::from(*b.get(i).unwrap_or(&0)) - borrow;
         if diff < 0 {
             out.push((diff + BASE_U64 as i64) as u32);
             borrow = 1;
@@ -243,7 +242,7 @@ fn round_digits_half_up(digits: &str, drop_count: usize) -> (String, bool) {
     }
     let split = digits.len() - drop_count;
     let round_up = digits.as_bytes()[split] >= b'5';
-    let mut kept = digits[..split].as_bytes().to_vec();
+    let mut kept = digits.as_bytes()[..split].to_vec();
     let mut carry = round_up;
     for ch in kept.iter_mut().rev() {
         if !carry {
@@ -290,11 +289,7 @@ impl Decimal256 {
             mag.push((rem % BASE_U64) as u32);
             rem /= BASE_U64;
         }
-        Self {
-            neg,
-            mag,
-            scale: 0,
-        }
+        Self { neg, mag, scale: 0 }
     }
 
     pub fn is_zero(&self) -> bool {

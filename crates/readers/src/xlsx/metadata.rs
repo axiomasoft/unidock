@@ -94,14 +94,14 @@ pub fn parse_metadata(bytes: &[u8]) -> Result<CellMetadataIndex> {
                 }
             }
             // Support namespaced `xda:dynamicArrayProperties` forwarded by `scan`.
-            Token::Start("", a) if in_future_xldapr => {
-                if a["local"].as_str() == Some("dynamicArrayProperties") {
-                    let attrs = &a["attributes"];
-                    xldapr_props.push(DynamicArrayProp {
-                        dynamic: attr_flag(&attrs["fDynamic"]),
-                        collapsed: attr_flag(&attrs["fCollapsed"]),
-                    });
-                }
+            Token::Start("", a)
+                if in_future_xldapr && a["local"].as_str() == Some("dynamicArrayProperties") =>
+            {
+                let attrs = &a["attributes"];
+                xldapr_props.push(DynamicArrayProp {
+                    dynamic: attr_flag(&attrs["fDynamic"]),
+                    collapsed: attr_flag(&attrs["fCollapsed"]),
+                });
             }
             _ => {}
         }
@@ -129,7 +129,7 @@ mod tests {
         );
         let idx = parse_metadata(xml.as_bytes())?;
         assert!(idx.is_dynamic_array(1));
-        assert_eq!(idx.properties(1).unwrap().collapsed, false);
+        assert!(!idx.properties(1).unwrap().collapsed);
         assert!(!idx.is_dynamic_array(2));
         assert!(!idx.is_dynamic_array(3));
         Ok(())

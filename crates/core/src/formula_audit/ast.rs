@@ -18,7 +18,11 @@ pub struct CellRef {
 
 impl CellRef {
     pub fn a1(&self) -> String {
-        format!("{}{}", unidock_model::column(self.col).unwrap_or_default(), self.row)
+        format!(
+            "{}{}",
+            unidock_model::column(self.col).unwrap_or_default(),
+            self.row
+        )
     }
 }
 
@@ -118,7 +122,10 @@ fn split_external_sheet(prefix: &str) -> (Option<String>, Option<String>) {
     if let Some(rest) = clean.strip_prefix('[')
         && let Some((book, sheet)) = rest.split_once(']')
     {
-        return (Some(book.to_owned()), (!sheet.is_empty()).then(|| sheet.to_owned()));
+        return (
+            Some(book.to_owned()),
+            (!sheet.is_empty()).then(|| sheet.to_owned()),
+        );
     }
     (None, (!clean.is_empty()).then(|| clean.to_owned()))
 }
@@ -220,12 +227,13 @@ fn tokenize(formula: &str) -> Result<Vec<Tok>> {
                         i += 1;
                     }
                 }
-                ensure!(chars.get(i) == Some(&'!'), "expected '!' after quoted sheet");
+                ensure!(
+                    chars.get(i) == Some(&'!'),
+                    "expected '!' after quoted sheet"
+                );
                 i += 1;
                 let cell_start = i;
-                while i < chars.len()
-                    && (chars[i].is_ascii_alphanumeric() || chars[i] == '$')
-                {
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
                     i += 1;
                 }
                 let cell_str: String = chars[cell_start..i].iter().collect();
@@ -336,7 +344,10 @@ fn tokenize(formula: &str) -> Result<Vec<Tok>> {
                 while i < chars.len() && chars[i] != '!' {
                     i += 1;
                 }
-                ensure!(chars.get(i) == Some(&'!'), "expected '!' after external ref");
+                ensure!(
+                    chars.get(i) == Some(&'!'),
+                    "expected '!' after external ref"
+                );
                 let prefix: String = chars[start..i].iter().collect();
                 i += 1;
                 let cell_start = i;
@@ -384,9 +395,7 @@ fn tokenize(formula: &str) -> Result<Vec<Tok>> {
                 if chars.get(i) == Some(&'!') {
                     i += 1;
                     let cell_start = i;
-                    while i < chars.len()
-                        && (chars[i].is_ascii_alphanumeric() || chars[i] == '$')
-                    {
+                    while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
                         i += 1;
                     }
                     let cell_str: String = chars[cell_start..i].iter().collect();

@@ -132,7 +132,10 @@ pub(crate) fn read_xl_wide_string(b: &[u8], off: usize) -> Result<(String, usize
 }
 
 /// Reads an `XLNullableWideString` (`0xFFFFFFFF` -> `None`).
-pub(crate) fn read_xl_nullable_wide_string(b: &[u8], off: usize) -> Result<(Option<String>, usize)> {
+pub(crate) fn read_xl_nullable_wide_string(
+    b: &[u8],
+    off: usize,
+) -> Result<(Option<String>, usize)> {
     let cch = read_u32(b, off)?;
     if cch == 0xFFFF_FFFF {
         return Ok((None, off + 4));

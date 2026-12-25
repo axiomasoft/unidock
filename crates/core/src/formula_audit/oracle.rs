@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 pub const PRECISION_TAG_IEEE754: &str = "ieee754_only";
 
 /// Excel 365 functions routed to Level-2 shadow oracle when not supported in Level-1 Decimal256.
-pub const LEVEL2_FUNCTIONS: &[&str] = &[
-    "XLOOKUP", "FILTER", "SORT", "LET", "LAMBDA", "NPV", "IRR",
-];
+pub const LEVEL2_FUNCTIONS: &[&str] = &["XLOOKUP", "FILTER", "SORT", "LET", "LAMBDA", "NPV", "IRR"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExternalLinkPolicy {

@@ -245,7 +245,13 @@ fn ods_native_streaming_exact_decimal_rle_bomb_and_covered_cells() -> Result<()>
         "openformula"
     );
     assert_eq!(rows[1]["cells"]["B2"]["cache"]["state"], "empty_string");
-    assert_eq!(gaps, vec![(serde_json::json!("sheet2"), serde_json::json!("ods_rle_limit"))]);
+    assert_eq!(
+        gaps,
+        vec![(
+            serde_json::json!("sheet2"),
+            serde_json::json!("ods_rle_limit")
+        )]
+    );
     if let Some(rss) = current_rss_bytes() {
         assert!(rss <= unidock_model::RSS, "RSS exceeded 256 MiB: {rss}");
     }
@@ -352,7 +358,8 @@ fn xlsb_native_biff12_rk_decimal_visibility_and_bigname() -> Result<()> {
     let root_rels = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.bin"/>
 </Relationships>"#;
-    let wb_rels = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+    let wb_rels =
+        br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.bin"/>
 <Relationship Id="rId2" Type="worksheet" Target="worksheets/sheet2.bin"/>
 </Relationships>"#;
@@ -404,7 +411,10 @@ fn xlsb_native_biff12_rk_decimal_visibility_and_bigname() -> Result<()> {
     assert_eq!(r["strings"]["C1"], "SharedItem");
     assert_eq!(r["cells"]["C1"]["visibility"]["col"], true);
     assert_eq!(r["numeric_source"]["D1"], "binary_f64");
-    assert_eq!(r["cells"]["D1"]["formula"]["attributes"]["syntax"], "biff12");
+    assert_eq!(
+        r["cells"]["D1"]["formula"]["attributes"]["syntax"],
+        "biff12"
+    );
     if let Some(rss) = current_rss_bytes() {
         assert!(rss <= unidock_model::RSS, "RSS exceeded 256 MiB: {rss}");
     }

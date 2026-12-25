@@ -165,7 +165,12 @@ fn parse_criteria_match(val: &CellVal, crit: &CellVal) -> bool {
     }
 }
 
-fn flatten_numbers(ctx: &EvalCtx<'_>, args: &[Expr], ignore_hidden: bool, skip_subtotal: bool) -> Result<Vec<Decimal256>, CellVal> {
+fn flatten_numbers(
+    ctx: &EvalCtx<'_>,
+    args: &[Expr],
+    ignore_hidden: bool,
+    skip_subtotal: bool,
+) -> Result<Vec<Decimal256>, CellVal> {
     let mut out = Vec::new();
     for arg in args {
         match arg {
@@ -176,8 +181,7 @@ fn flatten_numbers(ctx: &EvalCtx<'_>, args: &[Expr], ignore_hidden: bool, skip_s
                         if ignore_hidden && cell.row_hidden {
                             continue;
                         }
-                        if skip_subtotal
-                            && ctx.parsed.get(&key).is_some_and(contains_subtotal_call)
+                        if skip_subtotal && ctx.parsed.get(&key).is_some_and(contains_subtotal_call)
                         {
                             continue;
                         }
@@ -196,9 +200,7 @@ fn flatten_numbers(ctx: &EvalCtx<'_>, args: &[Expr], ignore_hidden: bool, skip_s
                     if ignore_hidden && cell.row_hidden {
                         continue;
                     }
-                    if skip_subtotal
-                        && ctx.parsed.get(&key).is_some_and(contains_subtotal_call)
-                    {
+                    if skip_subtotal && ctx.parsed.get(&key).is_some_and(contains_subtotal_call) {
                         continue;
                     }
                 }
@@ -259,9 +261,7 @@ fn eval_subtotal(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
             if nums.is_empty() {
                 return CellVal::Error("#DIV/0!".into());
             }
-            let sum = nums
-                .iter()
-                .fold(Decimal256::zero(), |a, b| a.add(b));
+            let sum = nums.iter().fold(Decimal256::zero(), |a, b| a.add(b));
             sum.div(&Decimal256::from_i64(nums.len() as i64))
                 .map(CellVal::Number)
                 .unwrap_or_else(|e| CellVal::Error(e.to_string()))
@@ -298,8 +298,7 @@ fn eval_subtotal(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
             let p = if nums.is_empty() {
                 Decimal256::zero()
             } else {
-                nums.iter()
-                    .fold(Decimal256::from_i64(1), |a, b| a.mul(b))
+                nums.iter().fold(Decimal256::from_i64(1), |a, b| a.mul(b))
             };
             CellVal::Number(p)
         }
@@ -316,10 +315,7 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
         },
         "PRODUCT" => match flatten_numbers(ctx, args, false, false) {
             Ok(nums) if nums.is_empty() => CellVal::Number(Decimal256::zero()),
-            Ok(nums) => CellVal::Number(
-                nums.iter()
-                    .fold(Decimal256::from_i64(1), |a, b| a.mul(b)),
-            ),
+            Ok(nums) => CellVal::Number(nums.iter().fold(Decimal256::from_i64(1), |a, b| a.mul(b))),
             Err(stop) => stop,
         },
         "AVERAGE" => match flatten_numbers(ctx, args, false, false) {
@@ -399,8 +395,14 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
                 return CellVal::Error("#VALUE!".into());
             };
             match eval_expr(ctx, cond).is_truthy() {
-                Ok(true) => args.get(1).map(|e| eval_expr(ctx, e)).unwrap_or(CellVal::Bool(true)),
-                Ok(false) => args.get(2).map(|e| eval_expr(ctx, e)).unwrap_or(CellVal::Bool(false)),
+                Ok(true) => args
+                    .get(1)
+                    .map(|e| eval_expr(ctx, e))
+                    .unwrap_or(CellVal::Bool(true)),
+                Ok(false) => args
+                    .get(2)
+                    .map(|e| eval_expr(ctx, e))
+                    .unwrap_or(CellVal::Bool(false)),
                 Err(e) => CellVal::Error(e),
             }
         }
@@ -410,7 +412,9 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
             };
             let v = eval_expr(ctx, first);
             if matches!(v, CellVal::Error(_)) {
-                args.get(1).map(|e| eval_expr(ctx, e)).unwrap_or(CellVal::EmptyString)
+                args.get(1)
+                    .map(|e| eval_expr(ctx, e))
+                    .unwrap_or(CellVal::EmptyString)
             } else {
                 v
             }
@@ -476,7 +480,7 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
             CellVal::Number(sum)
         }
         "SUMIFS" => {
-            if args.len() < 3 || (args.len() - 1) % 2 != 0 {
+            if args.len() < 3 || !(args.len() - 1).is_multiple_of(2) {
                 return CellVal::Error("#VALUE!".into());
             }
             let Expr::Range(sa, sb) = &args[0] else {
@@ -504,9 +508,7 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
                         .get(idx)
                         .is_some_and(|ck| parse_criteria_match(&ctx.get_cell(ck), crit))
                 });
-                if matched
-                    && let CellVal::Number(d) = ctx.get_cell(sk)
-                {
+                if matched && let CellVal::Number(d) = ctx.get_cell(sk) {
                     sum = sum.add(&d);
                 }
             }

@@ -66,9 +66,9 @@ fn parse_styles(bytes: &[u8]) -> Result<Vec<NumFmtSpec>> {
     while let Some(rec) = reader.next_record()? {
         match rec.id {
             BRT_FMT => {
-                let id = u16::from_le_bytes(
-                    rec.body.get(0..2).context(Error::Ambiguous)?.try_into()?,
-                ) as u32;
+                let id =
+                    u16::from_le_bytes(rec.body.get(0..2).context(Error::Ambiguous)?.try_into()?)
+                        as u32;
                 let (code, _) = read_xl_wide_string(rec.body, 2)?;
                 if let Ok(spec) = parse_numfmt(id, &code) {
                     fmts.insert(id, spec);
@@ -77,9 +77,9 @@ fn parse_styles(bytes: &[u8]) -> Result<Vec<NumFmtSpec>> {
             BRT_BEGIN_CELL_XFS => in_cell_xfs = true,
             BRT_END_CELL_XFS => in_cell_xfs = false,
             BRT_XF if in_cell_xfs => {
-                let nf_id = u16::from_le_bytes(
-                    rec.body.get(2..4).context(Error::Ambiguous)?.try_into()?,
-                ) as u32;
+                let nf_id =
+                    u16::from_le_bytes(rec.body.get(2..4).context(Error::Ambiguous)?.try_into()?)
+                        as u32;
                 let spec = fmts
                     .get(&nf_id)
                     .cloned()
@@ -102,6 +102,7 @@ fn is_date_style(styles: &[NumFmtSpec], xf: usize) -> bool {
     styles.get(xf).is_some_and(NumFmtSpec::is_date_or_time)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_cell(
     addr: &str,
     kind: &str,
@@ -298,7 +299,10 @@ fn stream_sheet(
                         }
                         BRT_CELL_ERROR => {
                             let code = *rec.body.get(8).context(Error::Ambiguous)?;
-                            ("e", json!({"state": "error", "lexeme": error_code_name(code)?}))
+                            (
+                                "e",
+                                json!({"state": "error", "lexeme": error_code_name(code)?}),
+                            )
                         }
                         BRT_CELL_ST => {
                             let (s, _) = read_xl_wide_string(rec.body, 8)?;
@@ -359,7 +363,10 @@ fn stream_sheet(
                             let code = *rec.body.get(8).context(Error::Ambiguous)?;
                             let tokens = rec.body.get(15..).unwrap_or(&[]);
                             formula = json!({"source": "", "attributes": {"syntax": "biff12", "tokens": hex::encode(tokens)}});
-                            ("e", json!({"state": "error", "lexeme": error_code_name(code)?}))
+                            (
+                                "e",
+                                json!({"state": "error", "lexeme": error_code_name(code)?}),
+                            )
                         }
                         _ => unreachable!(),
                     };
@@ -386,11 +393,7 @@ fn stream_sheet(
     Ok(None)
 }
 
-pub(crate) fn read(
-    pkg: &Package,
-    mut sst: SstArena<'_>,
-    emit: Option<&mut Emit>,
-) -> Result<Value> {
+pub(crate) fn read(pkg: &Package, mut sst: SstArena<'_>, emit: Option<&mut Emit>) -> Result<Value> {
     let wb_bytes = pkg.get("xl/workbook.bin")?;
     let rels = parse_wb_rels(pkg)?;
     let mut sheets = Vec::new();
