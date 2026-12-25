@@ -60,7 +60,7 @@ jobs:
           - id: eval
             cmd: tests/verify-eval.sh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -98,7 +98,7 @@ jobs:
               python3 -B -m tools.eval.table_audit --report target/reports/performance/table-audit.json
               python3 -B -m tools.eval.stats --report target/reports/performance/d15-stats.json
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -150,7 +150,7 @@ jobs:
               ./ops/build.sh
               python3 -Bu -m benchmarks.corpus batch
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -189,7 +189,7 @@ jobs:
               ./ops/build.sh
               python3 -Bu -m tests.verify.verify_host_sdk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
@@ -218,7 +218,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: reports
       - run: |
