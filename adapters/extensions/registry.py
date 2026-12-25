@@ -19,9 +19,16 @@ class DomainOrchestrator:
         self._modules: dict[str, DomainModule] = {}
 
     def register(self, module: DomainModule, *, replace: bool = False) -> None:
-        family = module.descriptor.family
-        if not module.descriptor.narrowing_only:
+        desc = module.descriptor
+        family = desc.family
+        if not desc.narrowing_only:
             raise ValueError(f"D12 requires narrowing_only=True for {family}")
+        if desc.allow_corpus_scan:
+            raise ValueError(f"DomainModule v2 forbids allow_corpus_scan for {family}")
+        if desc.max_input_scope != "explicit_rev_list_only":
+            raise ValueError(f"DomainModule v2 requires explicit_rev_list_only for {family}")
+        if desc.rss_limit_mib > 256:
+            raise ValueError(f"DomainModule v2 requires rss_limit_mib <= 256 for {family}")
         if family in self._modules and not replace:
             raise ValueError(f"domain module already registered: {family}")
         self._modules[family] = module

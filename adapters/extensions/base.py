@@ -181,6 +181,26 @@ class DomainModelArtifact:
         target.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return target
 
+    def model_bundle_manifest(
+        self,
+        *,
+        feature_schema: Sequence[str] = (),
+        label_space: Sequence[str] = (),
+        rss_limit_mib: int = 256,
+        runtime_profile: str = "offline_cpu_fallback",
+    ) -> dict[str, Any]:
+        """Builds the DomainModule v2 `model_bundle` descriptor with SHA-256 hashes."""
+        feat_raw = json.dumps(sorted(str(x) for x in feature_schema), ensure_ascii=False).encode("utf-8")
+        lbl_raw = json.dumps(sorted(str(x) for x in label_space), ensure_ascii=False).encode("utf-8")
+        return {
+            "weights_sha256": self.sha256,
+            "feature_schema_hash": hashlib.sha256(feat_raw).hexdigest(),
+            "label_space_hash": hashlib.sha256(lbl_raw).hexdigest(),
+            "rss_limit_mib": int(rss_limit_mib),
+            "max_retries": 0,
+            "runtime_profile": runtime_profile,
+        }
+
 
 @dataclass(frozen=True)
 class DomainEscalationRequest:
@@ -216,6 +236,20 @@ class DomainModuleDescriptor:
     rules_version: str
     result_schema: str
     narrowing_only: bool = True
+    contract_version: str = "domain-module/2"
+    allow_corpus_scan: bool = False
+    max_input_scope: str = "explicit_rev_list_only"
+    rss_limit_mib: int = 256
+
+    def __post_init__(self) -> None:
+        if not self.narrowing_only:
+            raise ValueError(f"narrowing_only_required:{self.family}")
+        if self.allow_corpus_scan:
+            raise ValueError(f"corpus_scan_forbidden:{self.family}")
+        if self.max_input_scope != "explicit_rev_list_only":
+            raise ValueError(f"invalid_input_scope:{self.family}:{self.max_input_scope}")
+        if self.rss_limit_mib < 1 or self.rss_limit_mib > 256:
+            raise ValueError(f"invalid_rss_limit_mib:{self.family}:{self.rss_limit_mib}")
 
 
 @dataclass(frozen=True)
@@ -228,15 +262,24 @@ class DomainAnalysisResult:
     gaps: tuple[dict[str, Any], ...] = ()
     escalations: tuple[DomainEscalationRequest, ...] = ()
     stats: dict[str, Any] = field(default_factory=dict)
+    provenance_dag: dict[str, Any] | None = None
+    coverage_accounting: dict[str, Any] | None = None
+    calibration_certificate: dict[str, Any] | None = None
+    schema_cache_hits: int = 0
+    invalidated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "module": {
                 "family": self.module.family,
                 "version": self.module.version,
                 "rules_version": self.module.rules_version,
                 "result_schema": self.module.result_schema,
                 "narrowing_only": self.module.narrowing_only,
+                "contract_version": self.module.contract_version,
+                "allow_corpus_scan": self.module.allow_corpus_scan,
+                "max_input_scope": self.module.max_input_scope,
+                "rss_limit_mib": self.module.rss_limit_mib,
             },
             "model_sha": self.model_sha,
             "doc_id": self.doc_id,
@@ -245,7 +288,16 @@ class DomainAnalysisResult:
             "gaps": list(self.gaps),
             "escalations": [e.to_dict() for e in self.escalations],
             "stats": dict(self.stats),
+            "schema_cache_hits": self.schema_cache_hits,
+            "invalidated": self.invalidated,
         }
+        if self.provenance_dag is not None:
+            out["provenance_dag"] = dict(self.provenance_dag)
+        if self.coverage_accounting is not None:
+            out["coverage_accounting"] = dict(self.coverage_accounting)
+        if self.calibration_certificate is not None:
+            out["calibration_certificate"] = dict(self.calibration_certificate)
+        return out
 
 
 def guard_family_cohorts(

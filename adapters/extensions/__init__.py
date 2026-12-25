@@ -12,7 +12,28 @@ from adapters.extensions.base import (
     NumericObservation,
     guard_domain_training_cohort,
 )
+from adapters.extensions.calibration import calibrate_domain_module_crc
+from adapters.extensions.coverage import CoverageAccountant, compress_ignored_intervals
+from adapters.extensions.provenance import (
+    DECIMAL_PREC,
+    DECIMAL_ROUNDING,
+    PROV_ROLES,
+    DecimalPair,
+    ProvDagBuilder,
+    ProvEdge,
+    classify_discrepancy,
+    compute_dag_merkle_sha256,
+    decimal_context_256,
+    ensure_acyclic,
+)
 from adapters.extensions.registry import DomainOrchestrator
+from adapters.extensions.schema_cache import (
+    SCHEMA_INDUCTION_MAX_RETRIES,
+    SchemaCacheEntry,
+    SchemaInductionCache,
+    compute_k_schema,
+    delexicalize_tokens,
+)
 from adapters.extensions.structural import (
     column_type_signature,
     discover_arithmetic_triples,
@@ -24,6 +45,10 @@ from adapters.extensions.structural import (
 
 __all__ = [
     "AgentResolver",
+    "CoverageAccountant",
+    "DECIMAL_PREC",
+    "DECIMAL_ROUNDING",
+    "DecimalPair",
     "DomainAnalysisResult",
     "DomainBlock",
     "DomainDocument",
@@ -33,8 +58,22 @@ __all__ = [
     "DomainModuleDescriptor",
     "DomainOrchestrator",
     "NumericObservation",
+    "PROV_ROLES",
+    "ProvDagBuilder",
+    "ProvEdge",
+    "SCHEMA_INDUCTION_MAX_RETRIES",
+    "SchemaCacheEntry",
+    "SchemaInductionCache",
+    "calibrate_domain_module_crc",
+    "classify_discrepancy",
     "column_type_signature",
+    "compress_ignored_intervals",
+    "compute_dag_merkle_sha256",
+    "compute_k_schema",
+    "decimal_context_256",
+    "delexicalize_tokens",
     "discover_arithmetic_triples",
+    "ensure_acyclic",
     "guard_domain_training_cohort",
     "order_pages_structurally",
     "parse_decimal_exact",
