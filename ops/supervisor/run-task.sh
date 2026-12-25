@@ -166,7 +166,6 @@ if rnd == 2:
 extra_block = f"\n## Дополнительный контекст\n{extra_note.strip()}\n" if extra_note.strip() else ""
 
 prompt = f"""Ты автономный исполнитель задачи **`{task}`** (`{order}/{total}`, Волна {wave}, `round={rnd}`).
-Режим: **Orchestrator (Neon)** — планировщик `Gemini Neon (High)` полностью исследует живой код и составляет план, исполнитель `Gemini Helium (High)` аккуратно реализует всё без хвостов.
 
 ## Контекст запуска
 - **Worktree (единственный рабочий каталог):** `{wt}`
