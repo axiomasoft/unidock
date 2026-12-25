@@ -6,7 +6,8 @@ publish.workspace = true
 
 [dependencies]
 hex.workspace=true
-lopdf = { version = "=0.48.0", default-features = false, optional = true }
+hayro-syntax = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
 cfb = {version="0.17", optional=true}
 encoding_rs = {version="0.8",optional=true}
 calamine = {version="0.40",optional=true}
@@ -18,12 +19,15 @@ quick-xml = { workspace = true, optional = true }
 zip = { workspace = true, optional = true }
 crc32fast = {version="1",optional=true}
 
+[dev-dependencies]
+lopdf = { version = "=0.48.0", default-features = false }
+
 [features]
 archive = ["dep:zip","dep:crc32fast"]
 markup = ["dep:quick-xml"]
 opc = ["archive", "markup"]
 xlsx = ["opc"]
-pdf = ["dep:lopdf", "unidock-reader-api/pdf"]
+pdf = ["dep:hayro-syntax", "dep:flate2", "unidock-reader-api/pdf"]
 office = ["xlsx", "dep:cfb", "dep:calamine", "dep:encoding_rs"]
 
 [lints.rust.unexpected_cfgs]

@@ -1,143 +1,137 @@
+//! Document-level PDF catalog inventory: 4-channel attachments, security flags, OCG, /Sig, XFA.
 use super::*;
 
-struct Walk<'a> {
-    d: &'a Pdf,
-    stack: Vec<ObjectId>,
-    left: usize,
-    bytes: usize,
-    files: Vec<Value>,
-    gaps: Vec<String>,
-    flags: Vec<String>,
-}
-
-impl Walk<'_> {
-    fn visit(&mut self, raw: &Object, path: String, depth: usize) -> Result<()> {
-        ensure!(
-            depth <= 64 && self.left > 0 && path.len() <= 2048,
-            Error::Limit
-        );
-        self.left -= 1;
-        let (id, obj) = self.d.dereference(raw)?;
-        if let Some(i) = id {
-            if self.stack.contains(&i) {
-                self.gaps.push(format!("cycle:{path}"));
-                return Ok(());
-            }
-            self.stack.push(i);
-        }
-        if let Object::Array(items) = obj {
-            for (i, v) in items.iter().enumerate() {
-                self.visit(v, format!("{path}[{i}]"), depth + 1)?;
-            }
-        } else if let Ok(m) = dict(obj) {
-            if m.has(b"EF") {
-                let ef = get(self.d, m, b"EF")?.as_dict()?;
-                if ef.is_empty() {
-                    self.gaps.push(format!("missing EF:{path}"));
-                }
-                for (key, r) in ef.iter() {
-                    let (stream, s) = self.d.dereference(r)?;
-                    let body = s
-                        .as_stream()?
-                        .get_plain_content_with_limit(ATTACHMENT_LIMIT)?;
-                    self.bytes += body.len();
-                    ensure!(self.bytes <= LIMIT && self.files.len() < 256, Error::Limit);
-                    let name = m.get(b"UF").or_else(|_| m.get(b"F"))?.as_str()?;
-                    self.files.push(json!({
-                        "path": path,
-                        "spec": id,
-                        "stream": stream,
-                        "key_hex": hex::encode(key),
-                        "name_hex": hex::encode(name),
-                        "sha": hash(&body),
-                        "bytes": body.len(),
-                        "gap": body.starts_with(b"PK").then_some("requires_expansion"),
-                    }));
-                }
-            } else if path.contains("/AF[")
-                && (path.ends_with(']') || m.has(b"AFRelationship"))
-                && !m.has(b"Kids")
-            {
-                self.gaps.push(format!("unresolved:{path}"));
-            }
-            for (k, v) in m.iter() {
-                if matches!(
-                    k.as_slice(),
-                    b"Parent" | b"P" | b"Pg" | b"Prev" | b"EF" | b"Length"
-                ) {
-                    continue;
-                }
-                let name = String::from_utf8_lossy(k);
-                if matches!(
-                    k.as_slice(),
-                    b"JS"
-                        | b"JavaScript"
-                        | b"AcroForm"
-                        | b"3DD"
-                        | b"SigFlags"
-                        | b"OpenAction"
-                        | b"AA"
-                ) {
-                    self.flags.push(format!("{path}/{name}"));
-                }
-                if k == b"AF" && self.d.dereference(v)?.1.as_array().is_err() {
-                    self.gaps.push(format!("bad AF:{path}"));
-                }
-                if k == b"Names"
-                    && path.contains("/EmbeddedFiles")
-                    && self.d.dereference(v)?.1.as_array()?.len() % 2 != 0
-                {
-                    self.gaps.push(format!("odd names:{path}"));
-                }
-                if matches!(
-                    v,
-                    Object::Reference(_)
-                        | Object::Dictionary(_)
-                        | Object::Stream(_)
-                        | Object::Array(_)
-                ) {
-                    self.visit(v, format!("{path}/{name}"), depth + 1)?;
-                }
-            }
-        }
-        if id.is_some() {
-            self.stack.pop();
-        }
-        Ok(())
+#[allow(clippy::too_many_arguments)]
+fn scan_flags(
+    xref: &XRef,
+    dict: &Dict<'_>,
+    path: &str,
+    depth: usize,
+    left: &mut usize,
+    visited: &mut BTreeSet<ObjId>,
+    flags: &mut Vec<String>,
+    gaps: &mut Vec<String>,
+) {
+    if depth > 16 || *left == 0 || path.len() > 1024 {
+        return;
     }
-}
-
-pub(crate) fn inventory(doc: &Pdf) -> Result<Value> {
-    let mut walk = Walk {
-        d: doc,
-        stack: vec![],
-        left: 100_000,
-        bytes: 0,
-        files: vec![],
-        gaps: vec![],
-        flags: vec![],
-    };
-    if walk
-        .visit(doc.trailer.get(b"Root")?, "Catalog".into(), 0)
-        .is_err()
+    *left -= 1;
+    if let Some(oid) = dict.obj_id()
+        && !visited.insert(id_of(oid))
     {
-        walk.gaps.push("incomplete_branch".into());
+        push_gap(gaps, &format!("cycle:{path}"));
+        return;
     }
-    let mut out = json!({
-        "files": walk.files,
-        "flags": walk.flags,
-        "gaps": walk.gaps,
-    });
-    match oc::oc_config(doc) {
-        Ok(cfg) => {
-            if cfg.total > 0 {
-                out["ocg"] = json!({
-                    "total": cfg.total,
-                    "hidden": cfg.hidden_count(),
-                    "base_state": if cfg.base_off { "OFF" } else { "ON" },
-                });
+    for (k, raw_v) in dict.entries() {
+        let kb = k.as_ref();
+        if matches!(
+            kb,
+            b"Parent" | b"P" | b"Pg" | b"Prev" | b"EF" | b"Length" | b"Kids"
+        ) {
+            continue;
+        }
+        let name = String::from_utf8_lossy(kb);
+        if matches!(
+            kb,
+            b"JS" | b"JavaScript" | b"AcroForm" | b"3DD" | b"SigFlags" | b"OpenAction" | b"AA"
+        ) {
+            let marker = format!("{path}/{name}");
+            if !flags.contains(&marker) {
+                flags.push(marker);
             }
         }
+        if kb == b"AF"
+            && let Some((_, obj)) = resolve_maybe(xref, &raw_v)
+            && !matches!(obj, Object::Array(_))
+        {
+            push_gap(gaps, &format!("bad AF:{path}"));
+        }
+        if let Some((_, obj)) = resolve_maybe(xref, &raw_v) {
+            match obj {
+                Object::Dict(d) => {
+                    scan_flags(
+                        xref,
+                        &d,
+                        &format!("{path}/{name}"),
+                        depth + 1,
+                        left,
+                        visited,
+                        flags,
+                        gaps,
+                    );
+                }
+                Object::Array(arr) if depth < 6 => {
+                    for (i, item) in arr.raw_iter().enumerate() {
+                        if let Some((_, Object::Dict(d))) = resolve_maybe(xref, &item) {
+                            scan_flags(
+                                xref,
+                                &d,
+                                &format!("{path}/{name}[{i}]"),
+                                depth + 1,
+                                left,
+                                visited,
+                                flags,
+                                gaps,
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub(crate) fn inventory(doc: &CosDoc<'_>) -> Result<Value> {
+    let xref = doc.xref();
+    let mut attachments = attachments::AttachmentCollector::new();
+    let mut flags = Vec::new();
+    let mut gaps = Vec::new();
+
+    let mut form_sig_audit = Value::Null;
+    if let Some(catalog) = doc.catalog() {
+        let mut left = 25_000usize;
+        let mut visited = BTreeSet::new();
+        scan_flags(
+            xref,
+            &catalog,
+            "Catalog",
+            0,
+            &mut left,
+            &mut visited,
+            &mut flags,
+            &mut gaps,
+        );
+        if let Err(e) = attachments.collect_all(xref, &catalog) {
+            if Error::from_anyhow(&e) == Some(Error::Limit) {
+                push_gap(&mut gaps, "attachment_limit");
+            } else {
+                push_gap(&mut gaps, "incomplete_branch");
+            }
+        }
+        form_sig_audit = sig::audit_forms_and_sigs(doc, &catalog, &mut gaps);
+    } else {
+        push_gap(&mut gaps, "incomplete_branch");
+    }
+    for g in attachments.gaps {
+        push_gap(&mut gaps, &g);
+    }
+
+    let mut out = json!({
+        "files": attachments.files,
+        "flags": flags,
+        "gaps": gaps,
+        "forms_and_sigs": form_sig_audit,
+    });
+    match oc::oc_config(xref) {
+        Ok(cfg) if cfg.total > 0 => {
+            out["ocg"] = json!({
+                "total": cfg.total,
+                "hidden": cfg.hidden_count(),
+                "base_state": if cfg.base_off { "OFF" } else { "ON" },
+            });
+        }
+        Ok(_) => {}
         Err(_) => {
             out["gaps"]
                 .as_array_mut()

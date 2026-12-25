@@ -1,223 +1,152 @@
+//! Coordinator for page operator summaries, Channel A vectors, annotations, and SHX comments.
 use super::*;
-use lopdf::content::Content;
-use oc::{OcConfig, is_oc_hidden};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
-struct OpCounts {
-    total: usize,
-    inflated: usize,
-    budget: usize,
-    text: usize,
-    invisible_text: usize,
-    images: usize,
-    forms: usize,
-    vectors: usize,
-    clips: usize,
-    hidden_oc_ops: usize,
-    hidden_oc_text_ops: usize,
-    gaps: Vec<String>,
-}
-
-fn push_gap(gaps: &mut Vec<String>, marker: &str) {
-    if !gaps.iter().any(|g| g == marker) {
-        gaps.push(marker.into());
-    }
-}
-
-fn scan_ops(
-    d: &Pdf,
-    res: Option<&Dictionary>,
-    bytes: &[u8],
-    depth: usize,
-    oc: &OcConfig,
-    hidden_depth: usize,
-    counts: &mut OpCounts,
-) -> Result<()> {
-    ensure!(depth <= 16, Error::Limit);
-    let mut stack: Vec<i64> = vec![];
-    let mut oc_stack: Vec<bool> = vec![];
-    let mut cur_hidden = hidden_depth;
-    let mut tr: i64 = 0;
-    for op in Content::decode(bytes)?.operations {
-        counts.total += 1;
-        ensure!(counts.total <= 60_000, Error::Limit);
-        match op.operator.as_str() {
-            "q" => stack.push(tr),
-            "Q" => {
-                tr = stack.pop().ok_or_else(|| anyhow::anyhow!("unbalanced Q"))?;
-            }
-            "BMC" => oc_stack.push(false),
-            "BDC" => {
-                let mut entered_hidden = false;
-                if op.operands.first().and_then(|o| o.as_name().ok()) == Some(b"OC")
-                    && let Some(prop) = op.operands.get(1)
-                {
-                    let target = match prop {
-                        Object::Name(name) => res
-                            .and_then(|r| get(d, r, b"Properties").ok())
-                            .and_then(|p| p.as_dict().ok())
-                            .and_then(|dict| dict.get(name).ok()),
-                        Object::Dictionary(_) | Object::Reference(_) => Some(prop),
-                        _ => None,
-                    };
-                    if let Some(oc_obj) = target {
-                        if is_oc_hidden(d, oc_obj, oc, &mut counts.gaps)? {
-                            entered_hidden = true;
-                            cur_hidden += 1;
-                        }
-                    } else if matches!(prop, Object::Name(_)) {
-                        push_gap(&mut counts.gaps, "oc_property_unresolved");
-                    }
-                }
-                oc_stack.push(entered_hidden);
-            }
-            "EMC" => {
-                if oc_stack.pop() == Some(true) {
-                    cur_hidden = cur_hidden.saturating_sub(1);
-                }
-            }
-            "Tr" => {
-                tr = op
-                    .operands
-                    .first()
-                    .ok_or_else(|| anyhow::anyhow!("Tr"))?
-                    .as_i64()?;
-            }
-            "Tj" | "TJ" | "'" | "\"" => {
-                if cur_hidden > 0 {
-                    counts.hidden_oc_ops += 1;
-                    counts.hidden_oc_text_ops += 1;
-                } else {
-                    counts.text += 1;
-                    if tr == 3 {
-                        counts.invisible_text += 1;
-                    }
-                }
-            }
-            "Do" => {
-                let x = get(
-                    d,
-                    res.ok_or_else(|| anyhow::anyhow!("resources"))?,
-                    b"XObject",
-                )?
-                .as_dict()?;
-                let name = op
-                    .operands
-                    .first()
-                    .ok_or_else(|| anyhow::anyhow!("Do"))?
-                    .as_name()?;
-                let (_, obj) = d.dereference(x.get(name)?)?;
-                let stream = obj.as_stream()?;
-                let m = &stream.dict;
-                let oc_is_hidden = match m.get(b"OC") {
-                    Ok(oc_ref) => is_oc_hidden(d, oc_ref, oc, &mut counts.gaps)?,
-                    Err(_) => false,
-                };
-                let xobj_hidden = cur_hidden > 0 || oc_is_hidden;
-                match m.get(b"Subtype")?.as_name()? {
-                    b"Form" => {
-                        if xobj_hidden {
-                            counts.hidden_oc_ops += 1;
-                        } else {
-                            counts.forms += 1;
-                        }
-                        let nested_res = if m.has(b"Resources") {
-                            Some(get(d, m, b"Resources")?.as_dict()?)
-                        } else {
-                            res
-                        };
-                        let left = counts.budget.saturating_sub(counts.inflated);
-                        ensure!(left > 0, Error::Limit);
-                        let data = stream
-                            .get_plain_content_with_limit(left)
-                            .map_err(|_| anyhow::anyhow!(Error::Limit))?;
-                        counts.inflated += data.len();
-                        ensure!(counts.inflated <= counts.budget, Error::Limit);
-                        let next_hidden = if xobj_hidden { cur_hidden.max(1) } else { 0 };
-                        scan_ops(d, nested_res, &data, depth + 1, oc, next_hidden, counts)?;
-                    }
-                    b"Image" => {
-                        if xobj_hidden {
-                            counts.hidden_oc_ops += 1;
-                        } else {
-                            counts.images += 1;
-                        }
-                    }
-                    _ => bail!("unknown XObject"),
-                }
-            }
-            "W" | "W*" => counts.clips += 1,
-            "m" | "l" | "c" | "v" | "y" | "re" | "S" | "s" | "f" | "f*" | "B" | "B*" | "h" => {
-                if cur_hidden > 0 {
-                    counts.hidden_oc_ops += 1;
-                } else {
-                    counts.vectors += 1;
-                }
-            }
-            _ => (),
+fn read_page_contents_bounded(
+    xref: &XRef,
+    page: &Dict<'_>,
+    budget: &mut dos::DocInflateBudget,
+) -> Result<Option<Vec<u8>>> {
+    let Some((_, obj)) = resolve_entry(xref, page, b"Contents") else {
+        return Ok(None);
+    };
+    let mut out = Vec::new();
+    match obj {
+        Object::Stream(s) => {
+            let chunk = dos::decode_stream_bounded(&s, budget, false)?;
+            out.extend_from_slice(&chunk);
         }
+        Object::Array(arr) => {
+            let mut count = 0usize;
+            for item in arr.raw_iter() {
+                count += 1;
+                ensure!(count <= 4_096, Error::Limit);
+                if let Some((_, Object::Stream(s))) = resolve_maybe(xref, &item) {
+                    let chunk = dos::decode_stream_bounded(&s, budget, false)?;
+                    ensure!(out.len() + chunk.len() < LIMIT, Error::Limit);
+                    out.extend_from_slice(&chunk);
+                    out.push(b' ');
+                }
+            }
+        }
+        _ => bail!(Error::Ambiguous),
     }
-    ensure!(stack.is_empty(), "unbalanced q");
-    Ok(())
+    Ok(Some(out))
 }
 
 pub(crate) fn operator_summary_with_budget(
-    doc: &Pdf,
-    id: ObjectId,
+    xref: &XRef,
+    page: &Dict<'_>,
     oc: &OcConfig,
     doc_budget: &mut usize,
+    shx_comment_count: usize,
 ) -> Result<Option<Value>> {
-    if doc.get_page_contents(id).is_empty() {
+    if !page.contains_key(b"Contents") {
         return Ok(None);
     }
     ensure!(*doc_budget > 0, Error::Limit);
     let page_budget = LIMIT.min(*doc_budget);
-    let page = doc.get_object(id)?.as_dict()?;
-    let data = doc
-        .get_page_content_with_limit(id, page_budget)
-        .map_err(|_| anyhow::anyhow!(Error::Limit))?;
-    let res = inherited(doc, page, b"Resources")?
-        .map(|o| o.as_dict())
-        .transpose()?;
-    let mut counts = OpCounts {
-        inflated: data.len(),
-        budget: page_budget,
-        ..OpCounts::default()
+    let mut state = gstate::ScanState::new(page_budget, shx_comment_count);
+    let Some(data) = read_page_contents_bounded(xref, page, &mut state.inflate_budget)? else {
+        return Ok(None);
     };
-    scan_ops(doc, res, &data, 0, oc, 0, &mut counts)?;
-    *doc_budget = doc_budget.saturating_sub(counts.inflated);
+    let res = match get_inherited(xref, page, b"Resources")? {
+        Some((_, Object::Dict(d))) => Some(d),
+        _ => None,
+    };
+    let mut active_forms = BTreeSet::new();
+    if let Some(pid) = page.obj_id() {
+        active_forms.insert(id_of(pid));
+    }
+    gstate::scan_ops(
+        xref,
+        res.as_ref(),
+        &data,
+        0,
+        oc,
+        false,
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        &mut active_forms,
+        &mut state,
+    )?;
+    let consumed = page_budget.saturating_sub(state.inflate_budget.remaining());
+    *doc_budget = doc_budget.saturating_sub(consumed);
+
+    let crop = geometry::geometry(xref, page)?
+        .and_then(|g| g.get("crop").cloned())
+        .and_then(|v| {
+            let a = v.as_array()?;
+            Some(vec![
+                a.first()?.as_f64()?,
+                a.get(1)?.as_f64()?,
+                a.get(2)?.as_f64()?,
+                a.get(3)?.as_f64()?,
+            ])
+        });
+    let unit = geometry::geometry(xref, page)?
+        .and_then(|g| g.get("unit").and_then(Value::as_f64))
+        .unwrap_or(1.0);
+    let frame = crop
+        .as_deref()
+        .and_then(|c| gstate::detect_drawing_frame(&state.segments, c));
+    let smart_dpi_plan = crop
+        .as_deref()
+        .map(|c| geometry::plan_smart_dpi_and_tiling(c, unit, state.min_cap_height_pt));
+    let seg_json: Vec<Value> = state
+        .segments
+        .iter()
+        .map(gstate::HvSegment::to_json)
+        .collect();
+
     let mut summary = json!({
-        "text_ops": counts.text,
-        "invisible_text_ops": counts.invisible_text,
-        "image_ops": counts.images,
-        "form_ops": counts.forms,
-        "vector_ops": counts.vectors,
-        "clip_ops": counts.clips,
-        "hidden_oc_ops": counts.hidden_oc_ops,
-        "hidden_oc_text_ops": counts.hidden_oc_text_ops,
-        "vector_only": counts.images == 0 && counts.vectors >= 8,
+        "text_ops": state.text_ops,
+        "invisible_text_ops": state.invisible_text_ops,
+        "clip_text_ops": state.clip_text_ops,
+        "low_contrast_text_ops": state.low_contrast_text_ops,
+        "clipped_text_ops": state.clipped_text_ops,
+        "image_ops": state.image_ops,
+        "form_ops": state.form_ops,
+        "vector_ops": state.vector_ops,
+        "clip_ops": state.clip_ops,
+        "hidden_oc_ops": state.hidden_oc_ops,
+        "hidden_oc_text_ops": state.hidden_oc_text_ops,
+        "xobj_invocations": state.xobj_invocations,
+        "vector_only": state.image_ops == 0 && state.vector_ops >= 8,
+        "channel_a_status": if state.channel_a_overflow { "unobserved" } else { "ok" },
+        "channel_a_segments": seg_json,
     });
-    if !counts.gaps.is_empty() {
-        summary["gaps"] = json!(counts.gaps);
+    if let Some(cls) = state.tr3_class() {
+        summary["tr3_class"] = json!(cls);
+    }
+    if let Some(f) = frame {
+        summary["drawing_frame"] = f;
+    }
+    if let Some(plan) = smart_dpi_plan {
+        summary["smart_dpi_plan"] = plan;
+    }
+    if !state.gaps.is_empty() {
+        summary["gaps"] = json!(state.gaps);
     }
     Ok(Some(summary))
 }
 
 #[cfg(test)]
-pub(crate) fn operator_summary(doc: &Pdf, id: ObjectId) -> Result<Option<Value>> {
-    let oc = oc::oc_config(doc).unwrap_or_default();
+pub(crate) fn operator_summary(doc: &CosDoc<'_>, page: &Dict<'_>) -> Result<Option<Value>> {
+    let oc = oc::oc_config(doc.xref()).unwrap_or_default();
     let mut budget = LIMIT;
-    operator_summary_with_budget(doc, id, &oc, &mut budget)
+    operator_summary_with_budget(doc.xref(), page, &oc, &mut budget, 0)
 }
 
-pub(crate) fn annotations_with_oc(doc: &Pdf, id: ObjectId, oc: &OcConfig) -> Result<Option<Value>> {
-    let page = doc.get_object(id)?.as_dict()?;
-    if !page.has(b"Annots") {
+pub(crate) fn annotations_with_oc(
+    xref: &XRef,
+    page: &Dict<'_>,
+    oc: &OcConfig,
+) -> Result<Option<Value>> {
+    let Some((_, Object::Array(list))) = resolve_entry(xref, page, b"Annots") else {
         return Ok(None);
-    }
-    let list = get(doc, page, b"Annots")?.as_array()?;
-    ensure!(list.len() <= MAX_ANNOTS, Error::Limit);
+    };
+    let items: Vec<MaybeRef<Object<'_>>> = list.raw_iter().collect();
+    ensure!(items.len() <= MAX_ANNOTS, Error::Limit);
     let mut total = 0usize;
     let mut visible = 0usize;
     let mut hidden = 0usize;
@@ -226,39 +155,39 @@ pub(crate) fn annotations_with_oc(doc: &Pdf, id: ObjectId, oc: &OcConfig) -> Res
     let mut file_attachments = 0usize;
     let mut subtypes = BTreeMap::<String, usize>::new();
     let mut gaps = Vec::<String>::new();
-    for item in list {
-        let (_, obj) = doc.dereference(item)?;
-        let m = obj.as_dict()?;
+    for item in &items {
+        let Some((_, obj)) = resolve_maybe(xref, item) else {
+            continue;
+        };
+        let Some(m) = dict_of_obj(&obj) else {
+            continue;
+        };
         total += 1;
         let subtype = m
-            .get(b"Subtype")
-            .and_then(Object::as_name)
-            .map(|n| String::from_utf8_lossy(n).into_owned())
-            .unwrap_or_else(|_| "Unknown".into());
+            .get::<Name<'_>>(b"Subtype")
+            .map(|n| String::from_utf8_lossy(n.as_ref()).into_owned())
+            .unwrap_or_else(|| "Unknown".into());
         *subtypes.entry(subtype.clone()).or_default() += 1;
-        let flags = m.get(b"F").and_then(Object::as_i64).unwrap_or(0);
-        let oc_hidden = match m.get(b"OC") {
-            Ok(oc_ref) => is_oc_hidden(doc, oc_ref, oc, &mut gaps)?,
-            Err(_) => false,
-        };
+        let flags = m.get::<i32>(b"F").unwrap_or(0);
+        let oc_hidden = oc::is_oc_hidden_dict(xref, m, b"OC", oc, &mut gaps)?;
         if (flags & (0x02 | 0x20)) != 0 || oc_hidden {
             hidden += 1;
         } else {
             visible += 1;
         }
-        if let Ok(contents) = m.get(b"Contents")
-            && let Ok(bytes) = doc.dereference(contents)?.1.as_str()
-            && !bytes.is_empty()
+        if let Some(contents) = m.get::<PdfString<'_>>(b"Contents")
+            && !contents.as_bytes().is_empty()
         {
             with_text += 1;
         }
-        if m.has(b"AP") {
+        if m.contains_key(b"AP") {
             with_appearance += 1;
         }
-        if subtype == "FileAttachment" && m.has(b"FS") {
+        if subtype == "FileAttachment" && m.contains_key(b"FS") {
             file_attachments += 1;
         }
     }
+    let (shx_comments, pdfshx_mode) = shx::collect_shx_comments(xref, &items, oc, &mut gaps)?;
     let mut out = json!({
         "total": total,
         "visible": visible,
@@ -267,7 +196,11 @@ pub(crate) fn annotations_with_oc(doc: &Pdf, id: ObjectId, oc: &OcConfig) -> Res
         "with_appearance": with_appearance,
         "file_attachments": file_attachments,
         "subtypes": subtypes,
+        "pdfshx_mode": pdfshx_mode,
     });
+    if !shx_comments.is_empty() {
+        out["shx_comments"] = json!(shx_comments);
+    }
     if !gaps.is_empty() {
         out["gaps"] = json!(gaps);
     }
@@ -275,7 +208,7 @@ pub(crate) fn annotations_with_oc(doc: &Pdf, id: ObjectId, oc: &OcConfig) -> Res
 }
 
 #[cfg(test)]
-pub(crate) fn annotations(doc: &Pdf, id: ObjectId) -> Result<Option<Value>> {
-    let oc = oc::oc_config(doc).unwrap_or_default();
-    annotations_with_oc(doc, id, &oc)
+pub(crate) fn annotations(doc: &CosDoc<'_>, page: &Dict<'_>) -> Result<Option<Value>> {
+    let oc = oc::oc_config(doc.xref()).unwrap_or_default();
+    annotations_with_oc(doc.xref(), page, &oc)
 }

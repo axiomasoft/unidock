@@ -22,6 +22,8 @@ jsonschema = { version = "0.29", default-features = false }
 quick-xml = "0.42"
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 tempfile = "3"
+hayro-syntax = { version = "=0.7.2", default-features = false, features = ["std", "images"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 unidock-model = { path = "crates/model" }
 unidock-reader-api = { path = "crates/reader-api" }
