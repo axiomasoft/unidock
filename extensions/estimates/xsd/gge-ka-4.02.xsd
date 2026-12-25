@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation>
+    <xs:documentation>Offline structural contract for federal GGE KA 4.02.</xs:documentation>
+  </xs:annotation>
+  <xs:element name="MarketAnalysis" type="xs:anyType"/>
+</xs:schema>

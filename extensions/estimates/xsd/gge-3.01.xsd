@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation>
+    <xs:documentation>Offline structural contract for federal GGE XML 3.01 (LSR RIM/BIM, OS, SSR, CostSummary, VOR). No federal 3.02 exists.</xs:documentation>
+  </xs:annotation>
+  <xs:element name="LocalEstimateResourceIndexMethod" type="xs:anyType"/>
+  <xs:element name="LocalEstimateBaseIndexMethod" type="xs:anyType"/>
+  <xs:element name="ObjectEstimate" type="xs:anyType"/>
+  <xs:element name="SummaryEstimate" type="xs:anyType"/>
+  <xs:element name="CostSummary" type="xs:anyType"/>
+  <xs:element name="BillOfQuantities" type="xs:anyType"/>
+</xs:schema>

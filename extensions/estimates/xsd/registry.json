@@ -1,0 +1,64 @@
+{
+  "registry_version": "1.0.0",
+  "offline_only": true,
+  "note": "Offline structural XSD contracts for pinned federal/regional schemas. Full official MinStroy/FNS XSD distributions remain external artifacts; no federal 3.02 or official SVOR XSD exists.",
+  "profiles": [
+    {
+      "id": "gge_federal_3_01",
+      "version": "3.01",
+      "authority": "MinStroy RF",
+      "kinds": ["lsr_rim", "lsr_bim", "os", "ssr", "svodka_zatrat", "vor"],
+      "xsd_file": "gge-3.01.xsd",
+      "official_xsd_available": true
+    },
+    {
+      "id": "gge_ka_4_02",
+      "version": "4.02",
+      "authority": "MinStroy RF",
+      "kinds": ["ka"],
+      "xsd_file": "gge-ka-4.02.xsd",
+      "official_xsd_available": true
+    },
+    {
+      "id": "gge_pz_4_01",
+      "version": "4.01",
+      "authority": "MinStroy RF",
+      "kinds": ["pz"],
+      "xsd_file": "gge-pz-4.01.xsd",
+      "official_xsd_available": true
+    },
+    {
+      "id": "mge_regional_1_09_13",
+      "version": "1.09.13",
+      "authority": "MGE (regional .mge)",
+      "kinds": ["lsr", "os", "ssr"],
+      "xsd_file": "mge-1.09.13.xsd",
+      "official_xsd_available": true
+    },
+    {
+      "id": "fns_ks2_ks3_1_00",
+      "version": "1.00",
+      "authority": "FNS ED-7-26/691@",
+      "kinds": ["fns_ks2_1_00", "fns_ks3_1_00"],
+      "xsd_file": "fns-ks-1.00.xsd",
+      "official_xsd_available": true
+    },
+    {
+      "id": "fns_upd_5_03",
+      "version": "5.03",
+      "authority": "FNS",
+      "kinds": ["fns_upd_5_03"],
+      "xsd_file": "fns-upd-5.03.xsd",
+      "official_xsd_available": true
+    },
+    {
+      "id": "gge_svor",
+      "version": "none",
+      "authority": "MinStroy RF",
+      "kinds": ["svor"],
+      "xsd_file": null,
+      "official_xsd_available": false,
+      "gap": "gge_svor_no_official_xsd"
+    }
+  ]
+}

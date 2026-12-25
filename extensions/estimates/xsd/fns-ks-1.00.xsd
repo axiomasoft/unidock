@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation>
+    <xs:documentation>Offline structural contract for FNS KS-2 / KS-3 1.00 (Order No. ED-7-26/691@).</xs:documentation>
+  </xs:annotation>
+  <xs:element name="Файл" type="xs:anyType"/>
+</xs:schema>

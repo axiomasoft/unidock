@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation>
+    <xs:documentation>Offline structural contract for federal GGE PZ 4.01.</xs:documentation>
+  </xs:annotation>
+  <xs:element name="ExplanatoryNote" type="xs:anyType"/>
+</xs:schema>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation>
+    <xs:documentation>Offline structural contract for regional MGE 1.09.13 (.mge).</xs:documentation>
+  </xs:annotation>
+  <xs:element name="LocalEstimate" type="xs:anyType"/>
+</xs:schema>
