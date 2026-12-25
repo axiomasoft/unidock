@@ -199,17 +199,20 @@ where
                     let addresses = refs(&part, &row, &span)?;
                     let p = policy.require(c, "put")?;
                     ensure!(p.epoch == epoch, Error::Denied);
+                    let effective_codec = codec.select_for_write(raw.len());
                     let raw_sha = hash(&raw);
-                    let packed_sha = compressor.packed_sha(codec, &raw)?;
+                    let packed_sha = compressor.packed_sha(effective_codec, &raw)?;
                     if let Some((old, map)) = prefix.get(n as usize) {
                         ensure!(*old == raw_sha && *map == addresses, Error::CursorConflict);
                     } else {
                         ensure!(!lease.done, Error::CursorConflict);
-                        store.put_block(&lease, n, &row, &span, codec).await?;
+                        store
+                            .put_block(&lease, n, &row, &span, effective_codec)
+                            .await?;
                     }
                     packets.push(packet_proof(
                         n,
-                        codec,
+                        effective_codec,
                         &snap,
                         &part,
                         loc,

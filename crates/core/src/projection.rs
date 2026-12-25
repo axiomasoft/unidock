@@ -1,6 +1,9 @@
-//! Pure windowing, Russian number extraction, and overlapping search chunk projector.
+//! Pure windowing, Russian number extraction, overlapping search chunk projector,
+//! and `active-projection/1` multi-layer resolver.
 //! Zero SQL or I/O — testable directly in unit tests.
-use crate::numbers;
+mod active;
+use crate::search_tech;
+pub use active::*;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use unidock_model::{Error, coordinate};
@@ -15,7 +18,9 @@ pub struct TextProjector {
     tail: String,
     ranges: Vec<Value>,
     entries: Vec<Value>,
+    tech_entries: Vec<Value>,
     numbers: Vec<Value>,
+    si_numbers: Vec<Value>,
     chunks: Vec<Value>,
     chunk_no: i32,
     chunk_prev_tail: String,
@@ -47,8 +52,16 @@ impl TextProjector {
         std::mem::take(&mut self.entries)
     }
 
+    pub fn take_tech_entries(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.tech_entries)
+    }
+
     pub fn take_numbers(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.numbers)
+    }
+
+    pub fn take_si_numbers(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.si_numbers)
     }
 
     pub fn take_chunks(&mut self) -> Vec<Value> {
@@ -103,17 +116,36 @@ impl TextProjector {
                         "layer": if join { "text" } else { "cell" },
                     }
                 }));
-                for (ord, num) in numbers::extract_numbers(&self.tail).into_iter().enumerate() {
+                self.tech_entries.push(json!({
+                    "anchor": anchor_str,
+                    "fragment": frag,
+                    "confusable_key": search_tech::confusable_key(&self.tail),
+                    "code_tokens": search_tech::extract_code_tokens(&self.tail),
+                }));
+                let mut ord = 0i32;
+                for (num, si) in search_tech::extract_numbers_with_si(&self.tail) {
                     if num.raw_lexeme.chars().count() <= 128 {
                         self.numbers.push(json!({
                             "anchor": anchor_str,
                             "fragment": frag,
-                            "ordinal": ord as i32,
+                            "ordinal": ord,
                             "raw_lexeme": num.raw_lexeme,
                             "value": num.value,
                             "unit": num.unit,
                             "dimension_group": num.dimension_group,
                         }));
+                        self.si_numbers.push(json!({
+                            "anchor": anchor_str,
+                            "fragment": frag,
+                            "ordinal": ord,
+                            "si_dimension": si.si_dimension,
+                            "si_value": si.si_value,
+                            "si_range_low": si.si_range_low,
+                            "si_range_high": si.si_range_high,
+                            "si_scale_factor": si.si_scale_factor,
+                            "dim_tuple_si": si.dim_tuple_si,
+                        }));
+                        ord += 1;
                     }
                 }
                 let mut chunk_body = String::new();

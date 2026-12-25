@@ -116,8 +116,13 @@ fn prop_segment_assembler_handles_random_chunking() {
                 "last": last,
                 "fragment": &payload[start..end],
             });
+            let seg_key = if seg == 0 {
+                root_key.clone()
+            } else {
+                format!("{root_key}-s{seg}")
+            };
             assembled = asm
-                .push("p1", &root_key, &chunk, false)
+                .push("p1", &seg_key, &chunk, false)
                 .expect("random chunking must assemble");
             seg += 1;
             start = end;

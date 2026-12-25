@@ -157,6 +157,7 @@ pub mod numbers;
 pub mod ocr_plan;
 pub mod projection;
 pub mod routing;
+pub mod search_tech;
 pub mod shredding;
 pub mod sim;
 

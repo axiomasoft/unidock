@@ -1,4 +1,5 @@
-//! Pure block framing, addressing, proof hashing, and segment reassembly (D03).
+//! Pure block framing, addressing, proof hashing, inline blob descriptors,
+//! and hardened segment reassembly (D03).
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -6,6 +7,12 @@ use unidock_model::{Error, hash, records, ref_key};
 
 pub const MAX_RAW_BLOCK_BYTES: usize = 1_048_576;
 pub const MAX_PACKED_BLOCK_BYTES: usize = 1_100_000;
+/// Maximum payload size permitted for newly written `json1` inline blocks.
+pub const MAX_INLINE_JSON1_BYTES: usize = 2_000;
+/// Maximum serialized JSON byte size for an inline `blob_ref` descriptor in `lib_block`.
+pub const MAX_INLINE_DESCRIPTOR_BYTES: usize = 512;
+/// Maximum allowed affine registration error in milli-points.
+pub const MAX_AFFINE_ERR_MPT: i32 = 510;
 pub const MAX_SEGMENTS: usize = 64;
 pub const MAX_SEGMENTED_BYTES: usize = 24 << 20;
 
@@ -24,6 +31,84 @@ impl BlockCodec {
             Self::Zstd1 => "zstd1",
         }
     }
+
+    /// Select codec for newly written payloads: enforce `zstd1` whenever `raw_len > 2 000 B`.
+    pub const fn select_for_write(self, raw_len: usize) -> Self {
+        if raw_len > MAX_INLINE_JSON1_BYTES {
+            Self::Zstd1
+        } else {
+            self
+        }
+    }
+
+    /// Enforce write-time policy prohibiting new `json1` blocks above `2 000 B`.
+    pub fn validate_write(self, raw_len: usize) -> Result<()> {
+        ensure!(raw_len > 0 && raw_len <= MAX_RAW_BLOCK_BYTES, Error::Limit);
+        ensure!(
+            self != Self::Json1 || raw_len <= MAX_INLINE_JSON1_BYTES,
+            Error::Limit
+        );
+        Ok(())
+    }
+}
+
+/// Lightweight inline descriptor stored in `lib_block` when a raster or oversized
+/// payload (`> 1 MiB`) is placed out-of-line in `lib_blob` + `lib_ir_raster_ref`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineBlobDescriptor {
+    pub v: u8,
+    pub kind: String,
+    pub blob_sha: String,
+    pub media_type: String,
+    pub raw_bytes: u64,
+    pub storage_volume: String,
+    pub affine_err_mpt: i32,
+}
+
+/// Build and validate a compact `< 512 B` inline `blob_ref` record for `lib_block`.
+pub fn build_blob_descriptor(
+    blob_sha: &str,
+    media_type: &str,
+    raw_bytes: u64,
+    storage_volume: &str,
+    affine_err_mpt: i32,
+) -> Result<Value> {
+    ensure!(
+        blob_sha.len() == 64
+            && blob_sha
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        Error::BadSchema
+    );
+    ensure!(raw_bytes > 0, Error::BadSchema);
+    ensure!(
+        (0..=MAX_AFFINE_ERR_MPT).contains(&affine_err_mpt),
+        Error::BadSchema
+    );
+    let desc = InlineBlobDescriptor {
+        v: 1,
+        kind: "blob_ref".to_owned(),
+        blob_sha: blob_sha.to_owned(),
+        media_type: media_type.to_owned(),
+        raw_bytes,
+        storage_volume: storage_volume.to_owned(),
+        affine_err_mpt,
+    };
+    let val = serde_json::to_value(desc)?;
+    ensure!(
+        serde_json::to_vec(&val)?.len() <= MAX_INLINE_DESCRIPTOR_BYTES,
+        Error::Limit
+    );
+    Ok(val)
+}
+
+/// Returns true if a decoded `lib_block` payload is an inline `blob_ref` descriptor.
+pub fn is_blob_descriptor(val: &Value) -> bool {
+    val["kind"] == "blob_ref"
+        && val["v"] == 1
+        && val["blob_sha"].is_string()
+        && val["raw_bytes"].is_u64()
 }
 
 pub fn bounds(data: &Value) -> Value {
@@ -77,6 +162,8 @@ pub fn packet_proof(
 }
 
 /// Pure state machine reassembling segmented JSON records across contiguous block entries.
+/// Supports archival 400 KB segments while enforcing atomic `anchor_ref`-level denials
+/// and post-JSON-escaping packet size bounds.
 #[derive(Default)]
 pub struct SegmentAssembler {
     buffer: String,
@@ -92,6 +179,23 @@ impl SegmentAssembler {
         self.next_segment > 0
     }
 
+    /// Atomic `pol_*` denial check at the `anchor_ref` level: if either the root
+    /// anchor, the current segment key, or any `<root>-s<n>` sibling is denied,
+    /// the entire logical record is denied.
+    pub fn is_anchor_denied(root_key: &str, seg_key: &str, denied: &[String]) -> bool {
+        if denied.is_empty() {
+            return false;
+        }
+        let prefix = format!("{root_key}-s");
+        denied.iter().any(|d| {
+            d == root_key
+                || d == seg_key
+                || d.strip_prefix(&prefix).is_some_and(|tail| {
+                    !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+    }
+
     pub fn push(
         &mut self,
         part: &str,
@@ -105,6 +209,16 @@ impl SegmentAssembler {
             self.record_sha = record["record"].clone();
             self.hidden = false;
         }
+        let expected_key = if self.next_segment == 0 {
+            self.root_key.clone()
+        } else {
+            format!("{}-s{}", self.root_key, self.next_segment)
+        };
+        ensure!(key == expected_key, Error::Corrupt);
+        ensure!(
+            serde_json::to_vec(record)?.len() <= MAX_RAW_BLOCK_BYTES,
+            Error::Limit
+        );
         self.hidden |= denied;
         ensure!(
             record["row"] == self.row
@@ -180,6 +294,34 @@ mod tests {
         let mut bad_asm = SegmentAssembler::default();
         assert!(bad_asm.push("sheet1", "row1", &s0, false).is_ok());
         assert!(bad_asm.push("sheet1", "row1-s1", &s0, false).is_err());
+
+        let mut bad_key = SegmentAssembler::default();
+        assert!(bad_key.push("sheet1", "row1", &s0, false).is_ok());
+        assert!(bad_key.push("sheet1", "row9-s1", &s1, false).is_err());
+    }
+
+    #[test]
+    fn enforces_atomic_anchor_denial_and_inline_codec_policy() {
+        let denied = vec!["row5-s2".to_owned()];
+        assert!(SegmentAssembler::is_anchor_denied("row5", "row5", &denied));
+        assert!(SegmentAssembler::is_anchor_denied(
+            "row5", "row5-s1", &denied
+        ));
+        assert!(!SegmentAssembler::is_anchor_denied("row6", "row6", &denied));
+
+        assert_eq!(BlockCodec::Json1.select_for_write(2000), BlockCodec::Json1);
+        assert_eq!(BlockCodec::Json1.select_for_write(2001), BlockCodec::Zstd1);
+        assert!(BlockCodec::Json1.validate_write(2000).is_ok());
+        assert!(BlockCodec::Json1.validate_write(2001).is_err());
+        assert!(BlockCodec::Zstd1.validate_write(10_000).is_ok());
+
+        let desc =
+            build_blob_descriptor(&"a".repeat(64), "image/png", 123_456, "lib_blob", 120).unwrap();
+        assert!(is_blob_descriptor(&desc));
+        assert!(serde_json::to_vec(&desc).unwrap().len() <= MAX_INLINE_DESCRIPTOR_BYTES);
+        assert!(
+            build_blob_descriptor(&"a".repeat(64), "image/png", 123_456, "lib_blob", 511).is_err()
+        );
     }
 }
 

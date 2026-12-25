@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use unidock_model::Error;
 
 pub const DEFAULT_MAX_OCR_PAGES: usize = 32;
-pub const HARD_MAX_OCR_PAGES: usize = 1024;
+pub const HARD_MAX_OCR_PAGES: usize = 100_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrPageOutcome {
@@ -127,8 +127,9 @@ mod tests {
         assert_eq!(planned[0]["part"], "ocr1");
         assert_eq!(planned[1]["base"], "page2");
         assert_eq!(parse_max_ocr_pages(None).unwrap(), DEFAULT_MAX_OCR_PAGES);
+        assert_eq!(parse_max_ocr_pages(Some("2048")).unwrap(), 2048);
         assert!(parse_max_ocr_pages(Some("0")).is_err());
-        assert!(parse_max_ocr_pages(Some("1025")).is_err());
+        assert!(parse_max_ocr_pages(Some("100001")).is_err());
         assert!(validate_channel_path("/run/ocr.sock").is_ok());
         assert!(validate_channel_path("rel.sock").is_err());
         assert!(validate_channel_path("/run/../bad.sock").is_err());
