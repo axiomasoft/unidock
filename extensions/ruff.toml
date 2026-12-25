@@ -1,0 +1,13 @@
+extend = "../pyproject.toml"
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"re".msg = "Regex engines are forbidden in D12 extensions; use Aho-Corasick, Unicode-DFA, or structured parsing."
+"regex".msg = "Regex engines are forbidden in D12 extensions; use Aho-Corasick, Unicode-DFA, or structured parsing."
+"sre_compile".msg = "Hidden regex backend sre_compile is forbidden in D12 extensions."
+"sre_parse".msg = "Hidden regex backend sre_parse is forbidden in D12 extensions."
+"fnmatch".msg = "fnmatch compiles regexes internally and is forbidden in D12 extensions."
+"lark".msg = "lark uses regex lexers internally and is forbidden in D12 extensions."
+"spacy".msg = "spacy pulls regex/NLP runtimes and is forbidden in D12 extensions."

@@ -221,23 +221,132 @@ class PackageBoundary(unittest.TestCase):
         self.assertNotIn("if k == 8:", tables_py, "SSR layout magic offset must not live in core Table")
 
     def test_extensions_no_regex(self):
+        banned = {"re", "regex", "sre_compile", "sre_parse", "fnmatch", "lark", "spacy"}
         for base_name in ("extensions", "adapters/extensions"):
             base = ROOT / base_name
             if not base.exists():
                 continue
             for path in base.rglob("*.py"):
+                rel = path.relative_to(ROOT)
                 tree = ast.parse(path.read_bytes(), filename=str(path))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
                         for alias in node.names:
                             self.assertNotIn(
                                 alias.name.split(".")[0],
-                                ("re", "regex"),
-                                f"regex import forbidden in {path.relative_to(ROOT)}",
+                                banned,
+                                f"forbidden regex/parser import {alias.name!r} in {rel}",
                             )
                     elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                         self.assertNotIn(
                             node.module.split(".")[0],
-                            ("re", "regex"),
-                            f"regex import forbidden in {path.relative_to(ROOT)}",
+                            banned,
+                            f"forbidden regex/parser import {node.module!r} in {rel}",
                         )
+                    elif isinstance(node, ast.Call) and node.args:
+                        is_dyn_import = (
+                            (isinstance(node.func, ast.Name) and node.func.id == "__import__")
+                            or (
+                                isinstance(node.func, ast.Attribute)
+                                and node.func.attr == "import_module"
+                            )
+                        )
+                        if is_dyn_import and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                            top = node.args[0].value.split(".")[0]
+                            self.assertNotIn(
+                                top,
+                                banned,
+                                f"dynamic forbidden import {node.args[0].value!r} in {rel}",
+                            )
+
+    def test_extensions_runtime_audithook_blocks_hidden_regex(self):
+        import subprocess
+        import sys
+
+        probe = r'''
+import importlib, pathlib, sys
+root = pathlib.Path(".").resolve()
+ext_roots = (str(root / "extensions") + "/", str(root / "adapters" / "extensions") + "/")
+banned = {"re", "regex", "sre_compile", "sre_parse", "fnmatch", "lark", "spacy"}
+violations = []
+
+def _hook(event, args):
+    if event != "import" or not args:
+        return
+    mod = str(args[0]).split(".")[0]
+    if mod not in banned:
+        return
+    frame = sys._getframe(1)
+    # Skip Python import machinery frames so we inspect the actual importer frame.
+    while frame is not None and (
+        frame.f_code.co_filename.startswith("<frozen importlib")
+        or frame.f_code.co_filename.endswith("/importlib/__init__.py")
+    ):
+        frame = frame.f_back
+    if frame is not None and frame.f_code.co_filename.startswith(ext_roots):
+        violations.append((mod, frame.f_code.co_filename))
+        raise PermissionError(f"blocked_hidden_regex:{mod}:{frame.f_code.co_filename}")
+
+sys.addaudithook(_hook)
+
+# Adversarial check: direct imports of hidden regex backends from extensions/ MUST be blocked.
+for target_mod in ("fnmatch", "sre_compile", "re"):
+    sys.modules.pop(target_mod, None)
+    fake_code = compile(
+        f"import {target_mod}",
+        str(root / "extensions" / "_probe.py"),
+        "exec",
+    )
+    try:
+        exec(fake_code, {})
+        raise AssertionError(f"audithook failed to block {target_mod} inside extensions/")
+    except PermissionError as exc:
+        assert f"blocked_hidden_regex:{target_mod}" in str(exc), exc
+violations.clear()
+
+# Run real extensions end-to-end under the active audithook.
+from decimal import Decimal
+from adapters.extensions import DomainBlock, DomainDocument, NumericObservation
+from extensions.estimates import EstimateExtension
+from extensions.tz import TechnicalSpecExtension
+
+est_doc = DomainDocument(
+    doc_id="ah_est",
+    family_id="fam_ah",
+    cohort="validation",
+    blocks=(DomainBlock("t1", page=1, role="table", text="", table={
+        "rows": 2, "cols": 3,
+        "cells": [
+            {"row": 0, "col": 0, "text": "Наименование"},
+            {"row": 0, "col": 1, "text": "Кол-во"},
+            {"row": 0, "col": 2, "text": "Стоимость"},
+            {"row": 1, "col": 0, "text": "Монтаж"},
+            {"row": 1, "col": 1, "text": "2"},
+            {"row": 1, "col": 2, "text": "100,00"},
+        ],
+    }),),
+)
+EstimateExtension().analyze(est_doc)
+tz_doc = DomainDocument(
+    doc_id="ah_tz",
+    family_id="fam_ah",
+    cohort="validation",
+    blocks=(DomainBlock("p1", page=1, role="paragraph", text="Шкаф IP54 ГОСТ 12345",
+                        numbers=(NumericObservation("10", Decimal("10"), "кВт"),)),),
+)
+TechnicalSpecExtension().analyze(tz_doc)
+if (root / "extensions" / "procurement_reconcile" / "__init__.py").is_file():
+    from extensions.procurement_reconcile import ProcurementReconcileExtension
+    ProcurementReconcileExtension().analyze(tz_doc)
+assert not violations, violations
+print("AUDITHOOK_OK")
+'''
+        res = subprocess.run(
+            [sys.executable, "-B", "-c", probe],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(res.returncode, 0, f"stdout={res.stdout}\nstderr={res.stderr}")
+        self.assertIn("AUDITHOOK_OK", res.stdout)

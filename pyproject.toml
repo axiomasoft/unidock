@@ -17,3 +17,27 @@ exclude = [
     "tmp",
     ".checkpoints",
 ]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "TID251"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Core tests and neutral infra may use standard-library regexes for hygiene/format checks.
+"tests/**" = ["TID251"]
+"tools/**" = ["TID251"]
+"ops/**" = ["TID251"]
+"benchmarks/**" = ["TID251"]
+"adapters/host/**" = ["TID251"]
+"adapters/ocr/**" = ["TID251"]
+"adapters/batch/**" = ["TID251"]
+"adapters/providers/**" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"re".msg = "Regex engines are forbidden in extensions/ and adapters/extensions/."
+"regex".msg = "Regex engines are forbidden in extensions/ and adapters/extensions/."
+"sre_compile".msg = "Hidden regex backend sre_compile is forbidden in extensions/ and adapters/extensions/."
+"sre_parse".msg = "Hidden regex backend sre_parse is forbidden in extensions/ and adapters/extensions/."
+"fnmatch".msg = "fnmatch compiles regexes internally and is forbidden in extensions/ and adapters/extensions/."
+"lark".msg = "lark is forbidden in extensions/ and adapters/extensions/."
+"spacy".msg = "spacy is forbidden in extensions/ and adapters/extensions/."

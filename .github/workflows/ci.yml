@@ -297,6 +297,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: ruff TID251 ban on hidden regexes in extensions (enforced)
+        run: >-
+          pipx run "ruff==${RUFF_VERSION}" check
+          --config extensions/ruff.toml
+          --select TID251
+          --output-format=github
+          extensions adapters/extensions
       - name: ruff check
         env:
           ENFORCED: ${{ vars.UNIDOCK_RUFF_ENFORCED == 'true' }}
