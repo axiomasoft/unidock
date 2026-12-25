@@ -65,11 +65,41 @@
 
 ## Чеклист
 
-- [ ] Удалить `detect_gge_profile` из `crates/readers/src/office/ods.rs` и вынести сметный парсер из `crates/readers/src/office/gsfx.rs` в `extensions/estimates/`.
-- [ ] Убрать зашитые русские `UNIT` / `_DEFAULT_UNIT_RE` из `adapters/ocr/layout/ruled.py` и `adapters/ocr/pipeline/document.py` (передавать снаружи).
-- [ ] Дооснастить потоковый `crates/readers/src/xlsx/` (`metadata.xml`, `externalLinks`, `comments`, `pivotCache`, `charts`, `vbaProject.bin`, `HashMap` shared formulas, ABNF `numFmt`).
-- [ ] Реализовать нативный потоковый `crates/readers/src/office/ods.rs` (ODF 1.2–1.4, сырой `office:value`, RLE-защита, `<table:covered-table-cell>`).
-- [ ] Реализовать нативный потоковый `crates/readers/src/office/xlsb.rs` (`BIFF12` поверх `SstArena`, `RecordSize ≤ 16 МиБ`, `RkNumber → Decimal`, `hsState`, `BrtRowHdr`).
-- [ ] Реализовать 2-уровневый аудитор формул (`formualizer-parse` + `Decimal(prec=256)` + DAG циклов + `SUBTOTAL`, опциональный `Formualizer 0.18.0` за `ShadowFormulaOracle`).
-- [ ] Перенести/оформить в `extensions/estimates/` парсеры ГГЭ XML (`3.01`, КА `4.02`, ПЗ `4.01`, `.mge` `1.09.13`), ФНС КС-2/КС-3 `1.00`, `GSFX`, `АРПС 1.10` (без `re`) и офлайн-реестр XSD с `SHA256SUMS`.
-- [ ] Добавить тесты потоковых лимитов (`RSS ≤ 256 МиБ`), `SUBTOTAL 109`, RLE-бомб, расхождения кэша/формулы и `arps_empty_coerced_zero`.
+- [x] Удалить `detect_gge_profile` из `crates/readers/src/office/ods.rs` и вынести сметный парсер из `crates/readers/src/office/gsfx.rs` в `extensions/estimates/`.
+- [x] Убрать зашитые русские `UNIT` / `_DEFAULT_UNIT_RE` из `adapters/ocr/layout/ruled.py` и `adapters/ocr/pipeline/document.py` (передавать снаружи).
+- [x] Дооснастить потоковый `crates/readers/src/xlsx/` (`metadata.xml`, `externalLinks`, `comments`, `pivotCache`, `charts`, `vbaProject.bin`, `HashMap` shared formulas, ABNF `numFmt`).
+- [x] Реализовать нативный потоковый `crates/readers/src/office/ods.rs` (ODF 1.2–1.4, сырой `office:value`, RLE-защита, `<table:covered-table-cell>`).
+- [x] Реализовать нативный потоковый `crates/readers/src/office/xlsb.rs` (`BIFF12` поверх `SstArena`, `RecordSize ≤ 16 МиБ`, `RkNumber → Decimal`, `hsState`, `BrtRowHdr`).
+- [x] Реализовать 2-уровневый аудитор формул (`formualizer-parse` + `Decimal(prec=256)` + DAG циклов + `SUBTOTAL`, опциональный `Formualizer 0.18.0` за `ShadowFormulaOracle`).
+- [x] Перенести/оформить в `extensions/estimates/` парсеры ГГЭ XML (`3.01`, КА `4.02`, ПЗ `4.01`, `.mge` `1.09.13`), ФНС КС-2/КС-3 `1.00`, `GSFX`, `АРПС 1.10` (без `re`) и офлайн-реестр XSD с `SHA256SUMS`.
+- [x] Добавить тесты потоковых лимитов (`RSS ≤ 256 МиБ`), `SUBTOTAL 109`, RLE-бомб, расхождения кэша/формулы и `arps_empty_coerced_zero`.
+
+## Фактический итог выполнения
+
+- **Ветка:** `supervisor/spreadsheets-formulas-core-neutrality` (база `e3abf5528a6c42ebb26267752c67cc3acab0bc59`)
+- **Атомарные коммиты:**
+  - `a74a0c5` — `refactor(core): remove domain leaks from ods, gsfx, and ocr adapters` (удалены `detect_gge_profile`, доменный парсер `gsfx.rs`, русские `UNIT`/`_DEFAULT_UNIT_RE`; обновлён `engines/ocr/method.lock`; усилен `tests/unit/test_package_boundary.py`)
+  - `ba4d3e1` — `feat(readers): harden streaming xlsx with metadata, supplementary parts, hashmap shared formulas, and abnf numfmt` (`numfmt.rs`, `metadata.rs`, `parts.rs`, `HashMap` shared formulas `≤ 65 536`, `spill_anchors` на уровне блока строки без поломки `schemas/v1/cell.json`, флаг `macro_present_unexecuted`)
+  - `c131706` — `feat(readers): implement native streaming ods and biff12 xlsb readers` (нативные потоковые `ods.rs`, `xlsb_biff12.rs`, `xlsb.rs` поверх `SstArena`, интеграция в `unidock-reader-api`, `dispatch.rs`, `crates/pg/sql/storage.sql`, `tests/check-readers.sh`, тесты `crates/readers/tests/spreadsheet_streaming.rs`)
+  - `fbd1035` — `feat(core): add two-tier decimal256 formula auditor and shadow oracle contract` (`crates/core/src/formula_audit/` — `decimal.rs`, `ast.rs`, `graph.rs`, `eval.rs`, `oracle.rs`, `mod.rs`, тесты `crates/core/tests/formula_audit.rs`)
+  - `abb0f78` — `feat(estimates): add gge/mge xml, fns ks2/ks3, gsfx, arps 1.10 parsers and offline xsd registry` (`extensions/estimates/parsers/`, `extensions/estimates/xsd/` + `SHA256SUMS`, `tests/unit/test_estimates_parsers.py`; без `re`/`regex`)
+  - `b73c723` — `style(rust): apply rustfmt and clippy cleanups`
+- **Пройденные гейты:**
+  - `python3 -B -m tests.check_repo` — OK (`backlog: 16 tasks`, `hygiene: OK`, `baseline: 4`, `migrations: 12`, `schemas: 29 (core: 19)`, `markdown: 50`, `local links: 339`, `errors: []`)
+  - `python3 -B -m unittest tests.unit.test_package_boundary tests.unit.test_domain_modules tests.unit.test_estimates_domain tests.unit.test_estimates_parsers tests.unit.test_ocr_learning_and_doc tests.unit.test_xlsx_workbook` — OK (`40 tests`)
+  - `cargo fmt --all --check` — OK
+  - `cargo clippy --locked --offline -p unidock-reader-api -p unidock-core -p unidock-reader-worker --all-targets -- -D warnings` — OK
+  - `cargo clippy --locked --offline -p unidock-readers --features office,pdf --all-targets -- -D warnings` — OK
+  - `cargo test --locked --offline -p unidock-reader-api` — OK (`0 tests`)
+  - `cargo test --locked --offline -p unidock-readers --features office,pdf` — OK (`34 lib` + `physical` + `spreadsheet_streaming` + `fuzz_surfaces` + `combat_limits` + `pdf_traps_acceptance`)
+  - `cargo test --locked --offline -p unidock-readers --no-default-features --features xlsx --lib` — OK (`8 tests`)
+  - `cargo test --locked --offline -p unidock-core` — OK (`30 lib` + `4 formula_audit` + `3 routing` + `3 snapshots`)
+  - `cargo test --locked --offline -p unidock-reader-worker` — OK (`9 sandbox_audit` + `1 sandbox_sst`)
+  - `cargo tree --locked --offline -p unidock-reader-worker -e normal --prefix none` — OK (запрещённых зависимостей `sqlx`/`tokio`/`reqwest`/`hyper`/`unidock-(io|pg|core|process)` нет)
+  - `python3 -B ops/scratch.py status` — OK (только активный `fs-mb_yxieo` супервизора, `stale`/`unmanaged` нет)
+- **Неизменяемые контракты:** `schemas/v1/cell.json`, `schemas/v1/address.json`, `schemas/host/v1/*`, `migrations/pg19/001..010` и `Cargo.lock` не изменены.
+- **Честные внешние ограничения офлайн-хоста:**
+  - Крейты `formualizer-parse 4.4.1/4.5.0` и `formualizer 0.18.0` отсутствуют в офлайн `Cargo.lock` и локальном кэше cargo registry; вместо правки `Cargo.lock` реализованы собственный чистый Rust-парсер AST (Excel + OpenFormula), точный `Decimal256` (`prec=256`, `ROUND_HALF_UP`), DAG циклов (Кан/Тарьян), ядро функций включая `SUBTOTAL 1..11/101..111` и полноценный контракт `ShadowFormulaOracle` с `OfflineFormualizerOracle` и безусловным тегированием `ieee754_only`.
+  - Полные официальные дистрибутивы XSD Минстроя/ФНС являются внешними артефактами (федеральной схемы `3.02` и официальной XSD для СВОР не существует); в `extensions/estimates/xsd/` зафиксированы офлайн-контракты `3.01`/`4.02`/`4.01`/`1.09.13`/`1.00`/`5.03`, `registry.json` и `SHA256SUMS` с fail-closed проверкой целостности.
+  - Внешний движок `IfcOpenShell >= 0.8.5` / `ifc-lite-core` не установлен на офлайн-хосте; реализован офлайн-контракт `extensions/estimates/parsers/ifc_contract.py` с дедупликацией составных стен (`IfcWall` + `IfcCovering`) и честным статусом недоступности движка.
+  - `artifacts/research/25.12.2026/outputs/06.md` отсутствует в данном worktree (работа выполнена по живому `HEAD`, `AGENTS.md` и контракту данной карточки).
