@@ -1,6 +1,4 @@
 use anyhow::{Result, bail, ensure};
-use fasynthes_model::Error;
-use fasynthes_model::{EXPANDED, hash};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -8,6 +6,8 @@ use std::{
     io::Cursor,
     ptr,
 };
+use unidock_model::Error;
+use unidock_model::{EXPANDED, hash};
 
 type Handle = *mut c_void;
 #[link(name = "libarchive.so.13", kind = "dylib", modifiers = "+verbatim")]

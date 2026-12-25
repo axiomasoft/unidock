@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:host:telemetry:1",
+  "$id": "urn:unidock:host:telemetry:1",
   "title": "Host Efficiency Telemetry v1",
-  "description": "Aggregate privacy-safe efficiency metrics exported by fasynthes so an external host can compute its own break-even repeat rate r* and cost per accepted document (CPA).",
+  "description": "Aggregate privacy-safe efficiency metrics exported by unidock so an external host can compute its own break-even repeat rate r* and cost per accepted document (CPA).",
   "type": "object",
   "additionalProperties": false,
   "required": [

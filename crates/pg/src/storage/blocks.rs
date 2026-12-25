@@ -1,10 +1,10 @@
 use crate::*;
 use anyhow::Context;
-use fasynthes_core::Permit;
-pub use fasynthes_core::blocks::{
+use unidock_core::Permit;
+pub use unidock_core::blocks::{
     BlockCodec, MAX_PACKED_BLOCK_BYTES, MAX_RAW_BLOCK_BYTES, bounds, refs,
 };
-use fasynthes_model::Error;
+use unidock_model::Error;
 const ZSTD_LEVEL: i32 = 3;
 
 pub fn encode_block(codec: BlockCodec, raw: &[u8]) -> Result<Vec<u8>> {

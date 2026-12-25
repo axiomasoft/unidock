@@ -1,12 +1,12 @@
 #![cfg(feature = "xlsx")]
 use anyhow::{Result, ensure};
-use fasynthes_reader_api::Reader;
-use fasynthes_readers::Office;
+use unidock_reader_api::Reader;
+use unidock_readers::Office;
 
 #[test]
 #[ignore = "run with FS_INPUTS from benchmarks/corpus.py prepare"]
 fn physical() -> Result<()> {
-    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let mut scratch = vec![0; unidock_model::EXPANDED as usize];
     let reader = Office(std::cell::RefCell::new(&mut scratch));
     let mut bad = 0;
     for dir in ["common", "estimates"] {
@@ -29,7 +29,7 @@ fn physical() -> Result<()> {
                 match event["op"].as_str() {
                     Some("Part") => parts += 1,
                     Some("Block") => {
-                        for row in fasynthes_model::records(&event["data"]) {
+                        for row in unidock_model::records(&event["data"]) {
                             rows += 1;
                             cells += row["cells"].as_object().unwrap().len();
                         }
@@ -59,7 +59,7 @@ fn physical() -> Result<()> {
 #[test]
 fn legacy_and_text() -> Result<()> {
     use std::io::{Cursor, Write};
-    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let mut scratch = vec![0; unidock_model::EXPANDED as usize];
     let reader = Office(std::cell::RefCell::new(&mut scratch));
     let mut cfb = cfb::CompoundFile::create(Cursor::new(vec![]))?;
     let mut doc = vec![0; 1024];
@@ -88,7 +88,7 @@ fn legacy_and_text() -> Result<()> {
         let mut found = false;
         reader.visit(input, &mut |event| {
             if event["op"] == "Block" {
-                found |= fasynthes_model::records(&event["data"])
+                found |= unidock_model::records(&event["data"])
                     .iter()
                     .any(|r| r["text"] == value);
             }
@@ -166,7 +166,7 @@ fn biff_records() -> Result<()> {
         Ok(cfb.into_inner().into_inner())
     }
     let bytes = workbook(&b)?;
-    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let mut scratch = vec![0; unidock_model::EXPANDED as usize];
     let reader = Office(std::cell::RefCell::new(&mut scratch));
     let loc = reader.probe(&bytes)?;
     assert_eq!(loc["sheets"][0]["date1904"], true);
@@ -174,7 +174,7 @@ fn biff_records() -> Result<()> {
     let mut gap = None;
     reader.visit(&bytes, &mut |event| {
         if event["op"] == "Block" {
-            rows.extend_from_slice(fasynthes_model::records(&event["data"]));
+            rows.extend_from_slice(unidock_model::records(&event["data"]));
         }
         if event["op"] == "Gap" {
             gap = Some(event["reason"].clone());
@@ -217,7 +217,7 @@ fn biff_records() -> Result<()> {
 #[test]
 #[ignore = "run with FS_INPUTS from benchmarks/corpus.py prepare"]
 fn gsfx() -> Result<()> {
-    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let mut scratch = vec![0; unidock_model::EXPANDED as usize];
     let reader = Office(std::cell::RefCell::new(&mut scratch));
     for (suffix, expected) in [("002", 400), ("001", 110)] {
         let file = std::path::Path::new(&std::env::var("FS_INPUTS")?)
@@ -235,7 +235,7 @@ fn gsfx() -> Result<()> {
 #[test]
 fn gsfx_member_identity() -> Result<()> {
     use std::io::{Cursor, Write};
-    let mut scratch = vec![0; fasynthes_model::EXPANDED as usize];
+    let mut scratch = vec![0; unidock_model::EXPANDED as usize];
     let reader = Office(std::cell::RefCell::new(&mut scratch));
     let xml = r#"<?xml version="1.0" encoding="windows-1251"?><Document DocumentType="{2B0470FD-477C-4359-9F34-EEBE36B7D340}"><Chapters><Chapter><Position Caption="A"/></Chapter></Chapters></Document>"#;
     let mut zip = zip::ZipWriter::new(Cursor::new(vec![]));

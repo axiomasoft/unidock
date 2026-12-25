@@ -2,11 +2,11 @@
 
 [Документация](../README.md) · [Схема `telemetry.json`](../../schemas/host/v1/telemetry.json) · [Подключение хоста](host-integration.md) · [Сводка готовности](../reference/readiness.md)
 
-Пакет `fasynthes` выгружает только **агрегированные показатели без ПДн и исходного текста**, чтобы любой подключаемый хост мог на своей стороне рассчитать экономику повторной обработки, реальный порог окупаемости `r*` и стоимость принятого документа (`CPA`).
+Пакет `unidock` выгружает только **агрегированные показатели без ПДн и исходного текста**, чтобы любой подключаемый хост мог на своей стороне рассчитать экономику повторной обработки, реальный порог окупаемости `r*` и стоимость принятого документа (`CPA`).
 
 ## Формат выгрузки
 
-Контракт описан JSON Schema Draft 2020-12: [schemas/host/v1/telemetry.json](../../schemas/host/v1/telemetry.json) (`$id: urn:fasynthes:host:telemetry:1`). Расчёт и валидация реализованы в [tools/eval/telemetry.py](../../tools/eval/telemetry.py).
+Контракт описан JSON Schema Draft 2020-12: [schemas/host/v1/telemetry.json](../../schemas/host/v1/telemetry.json) (`$id: urn:unidock:host:telemetry:1`). Расчёт и валидация реализованы в [tools/eval/telemetry.py](../../tools/eval/telemetry.py).
 
 | Поле | Тип | Формула / смысл |
 |---|---|---|

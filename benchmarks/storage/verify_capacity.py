@@ -88,7 +88,7 @@ def replay(saved, error=None):
 
 def revoke(key, project=PROJECT):
     def command(service, *args):
-        return json.loads(compose(project, "exec", "-T", service, "/fasynthes", *args,
+        return json.loads(compose(project, "exec", "-T", service, "/unidock", *args,
                                   capture_output=True, timeout=30).stdout)
     epoch = command("policy", "revoke", f"host/bundle/{key}-0/a")["epoch"]
     if project == PROJECT:
@@ -201,7 +201,7 @@ def recovery(root, local, host):
     epoch = revoke("h0-0", CLONE)
     replay(local, "offline")
     replay(host, "offline")
-    result = compose(CLONE, "exec", "-T", "app", "/fasynthes", "reconcile", capture_output=True)
+    result = compose(CLONE, "exec", "-T", "app", "/unidock", "reconcile", capture_output=True)
     check(json.loads(result.stdout)["epoch"] == epoch, "clone reconcile")
     replay(host, "Denied")
     replay(local)

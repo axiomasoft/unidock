@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:v1:candidate",
+  "$id": "urn:unidock:v1:candidate",
   "type": "object",
   "additionalProperties": false,
   "properties": {

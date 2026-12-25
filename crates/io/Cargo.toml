@@ -1,15 +1,15 @@
 [package]
-name = "fasynthes-io"
+name = "unidock-io"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
 jsonschema.workspace=true
-fasynthes-model.workspace = true
-fasynthes-core.workspace = true
-fasynthes-process.workspace = true
-fasynthes-reader-api.workspace = true
+unidock-model.workspace = true
+unidock-core.workspace = true
+unidock-process.workspace = true
+unidock-reader-api.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 libc.workspace = true

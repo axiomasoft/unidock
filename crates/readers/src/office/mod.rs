@@ -4,10 +4,10 @@ use crate::{
     markup::{Token, walk},
 };
 use anyhow::{Context, Result, bail, ensure};
-use fasynthes_model::Error;
-use fasynthes_model::hash;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use unidock_model::Error;
+use unidock_model::hash;
 mod binary;
 mod encoding;
 pub(crate) mod gsfx;
@@ -379,7 +379,7 @@ fn embedded_parts(embed_path: &str, raw: &[u8], depth: usize) -> Result<Option<V
             }
             Some("Block") => {
                 if let Some(part) = collected.last_mut() {
-                    for rec in fasynthes_model::records(&event["data"]) {
+                    for rec in unidock_model::records(&event["data"]) {
                         let mut r = rec.clone();
                         r["embedded_in"] = json!(embed_path);
                         part.records.push(r);
@@ -603,7 +603,7 @@ fn docx_alternate_content_vanish_and_embeddings() -> Result<()> {
         &pkg,
         Some(&mut |ev| {
             if ev["op"] == "Block" {
-                for r in fasynthes_model::records(&ev["data"]) {
+                for r in unidock_model::records(&ev["data"]) {
                     if r["text"] == "inside_embed" {
                         saw_embed = true;
                     }

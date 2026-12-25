@@ -1,8 +1,8 @@
 //! Trial PDF/image operations. The two stages share one contiguous part and one seal.
 use crate::*;
 use anyhow::Context;
-use fasynthes_core::Permit;
-use fasynthes_model::Error;
+use unidock_core::Permit;
+use unidock_model::Error;
 
 pub async fn add_ocr(db: &mut PgConnection, snap: &str, epoch: i64) -> Result<()> {
     let mut tx = db.begin().await?;

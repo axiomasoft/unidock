@@ -1,4 +1,4 @@
-use fasynthes_model::Error;
+use unidock_model::Error;
 // Physical inventory only. A resource is not evidence that an image was painted.
 use super::*;
 use lopdf::{Dictionary, Document, ObjectId};

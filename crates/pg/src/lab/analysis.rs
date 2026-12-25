@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::Context;
-use fasynthes_core::{Permit, PolicyGate};
-use fasynthes_model::Error;
+use unidock_core::{Permit, PolicyGate};
+use unidock_model::Error;
 
 pub struct Task {
     pub run: String,
@@ -146,7 +146,7 @@ impl Task {
         ensure!(p.epoch == self.lease.epoch, Error::Denied);
         for input in self.plan["inputs"].as_array().context("inputs")? {
             let crop: Option<[i64; 4]> = serde_json::from_value(input["crop_box"].clone())?;
-            fasynthes_core::check_scope(
+            unidock_core::check_scope(
                 input["payload_kind"].as_str().context("kind")?,
                 crop,
                 [0, 0, 100, 100],

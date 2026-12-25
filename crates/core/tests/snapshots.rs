@@ -1,9 +1,9 @@
-//! Golden snapshot tests for `fasynthes-core` (insta-style; update via `FS_UPDATE_SNAPSHOTS=1`).
-use fasynthes_core::hardening::PackageQuota;
-use fasynthes_core::numbers::extract_numbers;
-use fasynthes_core::ocr_plan::plan_ocr_layers;
+//! Golden snapshot tests for `unidock-core` (insta-style; update via `FS_UPDATE_SNAPSHOTS=1`).
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use unidock_core::hardening::PackageQuota;
+use unidock_core::numbers::extract_numbers;
+use unidock_core::ocr_plan::plan_ocr_layers;
 
 fn assert_snapshot(name: &str, value: &Value) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");

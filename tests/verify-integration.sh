@@ -7,9 +7,9 @@ mkdir -p target
 export CARGO_TARGET_DIR="$PWD/target"
 inputs=$(python3 -B -m benchmarks.corpus prepare)
 export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
-HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY='' cargo test --offline --locked -p fasynthes-io --features portal
+HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY='' cargo test --offline --locked -p unidock-io --features portal
 cargo build --offline --locked --workspace
 FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
 tests/cluster.sh bash -ec 'export FS_SINK_SOCKET="$FS_SOCKET"; exec tests/cluster.sh "$@"' -- \
-  cargo test --offline --locked -p fasynthes-cli --features lab --test review --test delivery --test host_ingest --test billing -- --nocapture --test-threads=1
+  cargo test --offline --locked -p unidock-cli --features lab --test review --test delivery --test host_ingest --test billing -- --nocapture --test-threads=1

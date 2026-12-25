@@ -1,6 +1,6 @@
 use super::*;
-use fasynthes_model::Error;
 use projection::{MAX_QUERY, Task};
+use unidock_model::Error;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -252,7 +252,7 @@ impl Library<'_> {
             (rows, false)
         } else {
             let trgm_thr = q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0);
-            let numeric_term = fasynthes_core::numbers::extract_numbers(&q.term)
+            let numeric_term = unidock_core::numbers::extract_numbers(&q.term)
                 .into_iter()
                 .next()
                 .map(|n| n.value);

@@ -1,4 +1,4 @@
-"""Overridable host-agnostic client SDK for connecting any host app to fasynthes over D18."""
+"""Overridable host-agnostic client SDK for connecting any host app to unidock over D18."""
 
 from __future__ import annotations
 
@@ -57,11 +57,11 @@ class ReceiptConflictError(HostClientError):
 
 
 class SourceDeniedError(HostClientError):
-    """Raised when fasynthes denies access to a document, path, or revoked revision."""
+    """Raised when unidock denies access to a document, path, or revoked revision."""
 
 
 class AuthorityUnavailableError(HostClientError):
-    """Raised when policy authority or the fasynthes service is unavailable or lagging."""
+    """Raised when policy authority or the unidock service is unavailable or lagging."""
 
 
 class TransportLostError(HostClientError):
@@ -124,7 +124,7 @@ def validate_address(address: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class HostTransport(Protocol):
-    """Transport boundary connecting HostClient to fasynthes (no SQL, no volume access)."""
+    """Transport boundary connecting HostClient to unidock (no SQL, no volume access)."""
 
     def ingest(self, manifest: dict[str, Any], data: bytes) -> dict[str, Any]: ...
     def status(self, manifest: dict[str, Any]) -> dict[str, Any]: ...
@@ -133,14 +133,14 @@ class HostTransport(Protocol):
 
 
 class DockerClientTransport:
-    """Default IPC transport invoking only the isolated fasynthes client container over Unix socket."""
+    """Default IPC transport invoking only the isolated unidock client container over Unix socket."""
 
     def __init__(
         self,
         *,
-        project: str = "fasynthes-local",
+        project: str = "unidock-local",
         user: str = HOST,
-        image: str = "fasynthes/application:current",
+        image: str = "unidock/application:current",
         compose_file: Path | str | None = None,
         timeout_s: float = 60.0,
         local_binding: str | None = None,

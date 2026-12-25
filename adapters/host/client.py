@@ -13,7 +13,7 @@ WIRE = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas/host/v1/host-
 ADDRESS = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas/v1/address.json").read_bytes()))
 
 
-def read(user, receipt, query, *, error=None, lose=False, change=None, project="fasynthes-local"):
+def read(user, receipt, query, *, error=None, lose=False, change=None, project="unidock-local"):
     request = dict(v=1, op="host.read", id="read", payload=dict(receipt=receipt, query=query))
     raw = encode(request)
     if change:

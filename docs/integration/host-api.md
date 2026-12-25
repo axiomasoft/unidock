@@ -6,7 +6,7 @@
 
 ## Первый запрос
 
-Установленный у клиента бинарник `/fasynthes` принимает один JSON через stdin и пишет один ответ в stdout. В примере `accepted.json` содержит весь ответ на приём или статус. Выполняйте от имени той же привязки UID/GID с доступом к `/ipc/library.sock`.
+Установленный у клиента бинарник `/unidock` принимает один JSON через stdin и пишет один ответ в stdout. В примере `accepted.json` содержит весь ответ на приём или статус. Выполняйте от имени той же привязки UID/GID с доступом к `/ipc/library.sock`.
 
 ```bash
 python3 -c '
@@ -15,7 +15,7 @@ receipt = json.load(open("accepted.json"))["data"]
 assert receipt["state"] == "accepted"
 print(json.dumps(dict(v=1, id="p1", op="host.read",
                       payload=dict(receipt=receipt, query=dict(page=dict(limit=32))))))
-' | /fasynthes host-read
+' | /unidock host-read
 ```
 
 При `status=ok` проверьте `data.state`. При ошибке клиент завершится с кодом 2 и вернёт `data=null`. Не используйте неполный ответ при обрыве, таймауте или ошибке клиента.

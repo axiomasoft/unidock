@@ -1,6 +1,6 @@
 use super::*;
 use encoding_rs::{Encoding, WINDOWS_1251, WINDOWS_1252};
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 #[derive(Clone, Copy)]
 struct Group {

@@ -17,7 +17,7 @@ pub struct CgroupLimits {
 impl Default for CgroupLimits {
     fn default() -> Self {
         Self {
-            memory_max: fasynthes_model::RSS,
+            memory_max: unidock_model::RSS,
             pids_max: 32,
             cpu_max_us: Some((30_000_000, 100_000)),
         }
@@ -104,7 +104,7 @@ fn detect_cgroup_v2_root() -> Option<PathBuf> {
 
 fn try_create_and_attach(root: &Path, pid: u32, limits: CgroupLimits) -> std::io::Result<PathBuf> {
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let leaf = root.join(format!("fasynthes-{}-{seq}", std::process::id()));
+    let leaf = root.join(format!("unidock-{}-{seq}", std::process::id()));
     fs::create_dir(&leaf)?;
     let write_all = || -> std::io::Result<()> {
         fs::write(leaf.join("memory.max"), limits.memory_max.to_string())?;

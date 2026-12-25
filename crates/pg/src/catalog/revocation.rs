@@ -1,5 +1,5 @@
 use crate::*;
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 /// A stale backup may only advance from a verified prefix of the authority log.
 pub async fn reconcile(db: &mut PgConnection, entries: &[Denial]) -> Result<()> {

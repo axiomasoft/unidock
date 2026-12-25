@@ -1,5 +1,5 @@
 use super::*;
-use fasynthes_core::Permit;
+use unidock_core::Permit;
 
 const SCHEMA: &str = include_str!("../../../../schemas/host/v1/host-read.json");
 const MAX_RESULT: usize = 25 << 20;

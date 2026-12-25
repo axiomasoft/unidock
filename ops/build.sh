@@ -9,18 +9,18 @@ sha256sum --quiet -c schemas/SHA256SUMS
 features=()
 case ${FS_PDF_STRUCTURE:-0} in
     0) ;;
-    1) features=(--features fasynthes-reader-worker/pdf) ;;
+    1) features=(--features unidock-reader-worker/pdf) ;;
     *) echo "Invalid FS_PDF_STRUCTURE" >&2; exit 2 ;;
 esac
 case ${FS_OCR_TRIAL:-0} in
     0) ;;
     1) [[ ${FS_PDF_STRUCTURE:-0} == 1 ]] || { echo "OCR requires PDF" >&2; exit 2; }
-       features+=(--features fasynthes-cli/ocr-trial) ;;
+       features+=(--features unidock-cli/ocr-trial) ;;
     *) echo "Invalid FS_OCR_TRIAL" >&2; exit 2 ;;
 esac
 case ${FS_FAULT_INJECTION:-0} in
     0) ;;
-    1) features+=(--features fasynthes-cli/fault-injection) ;;
+    1) features+=(--features unidock-cli/fault-injection) ;;
     *) echo "Invalid FS_FAULT_INJECTION" >&2; exit 2 ;;
 esac
 cargo build --target-dir target --release --workspace --locked --offline "${features[@]}"
@@ -35,7 +35,7 @@ chmod 750 "$stage/shared"
 cp deploy/Dockerfile "$stage/"
 install -m644 deploy/start.sh migrations/install/database.sql "$stage/pg/"
 target/release/migration-plan >"$stage/pg/install.sql"
-for bin in fasynthes reader-worker; do
+for bin in unidock reader-worker; do
     install -m755 "target/release/$bin" "$stage/runtime/"
     ldd "target/release/$bin" | awk '/=> not found/{exit 1} {for(i=1;i<=NF;i++) if($i ~ /^\//) print $i}' |
         while read -r lib; do install -D -m755 "$lib" "$stage/runtime/$lib"; done
@@ -48,6 +48,6 @@ done <schemas/SHA256SUMS
 tag=${FS_IMAGE_TAG:-current}
 [[ $tag =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
 for target in database application; do
-    docker build --network none --pull=false --target "$target" -t "fasynthes/$target:$tag" "$stage"
-    docker image inspect "fasynthes/$target:$tag" --format '{{.Id}}'
+    docker build --network none --pull=false --target "$target" -t "unidock/$target:$tag" "$stage"
+    docker image inspect "unidock/$target:$tag" --format '{{.Id}}'
 done

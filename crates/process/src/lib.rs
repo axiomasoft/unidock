@@ -1,5 +1,4 @@
 use anyhow::{Result, ensure};
-use fasynthes_model::{RSS, hash};
 use std::{
     fs::File,
     io::Read,
@@ -7,6 +6,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
 };
+use unidock_model::{RSS, hash};
 
 pub mod cgroup;
 pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode};
@@ -32,7 +32,7 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
                 (libc::RLIMIT_AS, RSS),
                 (libc::RLIMIT_CPU, 30),
                 (libc::RLIMIT_CORE, 0),
-                (libc::RLIMIT_FSIZE, fasynthes_model::EXPANDED),
+                (libc::RLIMIT_FSIZE, unidock_model::EXPANDED),
             ] {
                 if libc::setrlimit(
                     resource,

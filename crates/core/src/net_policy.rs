@@ -1,8 +1,8 @@
 //! Pure SSRF and direct HTTP endpoint policy (D00, NT-01..NT-02). No network or filesystem I/O.
 use anyhow::{Result, ensure};
-use fasynthes_model::{Error, MAX};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
+use unidock_model::{Error, MAX};
 
 /// Operator opt-in policy for direct HTTP acquisition (D00).
 #[derive(Debug, Clone)]

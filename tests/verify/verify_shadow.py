@@ -47,7 +47,7 @@ def run(project, *args):
 
 
 def service(project, *args, name="app"):
-    return json.loads(run(project, "exec", "-T", name, "/fasynthes", *args))
+    return json.loads(run(project, "exec", "-T", name, "/unidock", *args))
 
 
 def publish(folder, key):

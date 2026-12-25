@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 
 declare const process: { env: Record<string, string | undefined> }
 
-const base = process.env.VITEPRESS_BASE || '/fasynthes/'
+const base = process.env.VITEPRESS_BASE || '/unidock/'
 
 const sidebar = [
   {
@@ -56,14 +56,14 @@ const sidebar = [
 
 export default defineConfig({
   lang: 'ru-RU',
-  title: 'fasynthes',
+  title: 'unidock',
   description: 'Автономный пакет приёма, универсального синтеза и адресуемого хранения документов в PostgreSQL 19.',
   base,
   // Existing repo docs link to files outside docs/ (backlog/, tests/, schemas/).
   // Internal links inside docs/ remain strictly validated by both VitePress and tests/check_repo.py.
   ignoreDeadLinks: [/^(\.\/)?\.\.\//],
   themeConfig: {
-    siteTitle: 'fasynthes',
+    siteTitle: 'unidock',
     nav: [
       { text: 'Начало', link: '/getting-started/introduction', activeMatch: '/getting-started/' },
       { text: 'Архитектура', link: '/architecture/overview', activeMatch: '/architecture/' },

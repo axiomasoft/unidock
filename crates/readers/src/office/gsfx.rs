@@ -1,5 +1,5 @@
 use super::*;
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 pub(crate) fn candidate(pkg: &Package) -> bool {
     !pkg.files.contains_key("[Content_Types].xml")

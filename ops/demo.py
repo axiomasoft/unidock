@@ -26,16 +26,16 @@ def write_fixture(target):
 
 
 def client(*args):
-    return json.loads(compose("fasynthes-local", *args, stdout=-1).stdout)
+    return json.loads(compose("unidock-local", *args, stdout=-1).stdout)
 
 
 def control(*args):
-    return client("exec", "-T", "app", "/fasynthes", *args)
+    return client("exec", "-T", "app", "/unidock", *args)
 
 
 def main():
     os.chdir(ROOT)
-    compose("fasynthes-local", "up", "-d", "--wait", "--wait-timeout", "50")
+    compose("unidock-local", "up", "-d", "--wait", "--wait-timeout", "50")
     with Scratch() as work:
         directory = Path(work) / "input"
         directory.mkdir()

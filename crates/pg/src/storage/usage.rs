@@ -1,6 +1,6 @@
 //! Administrative storage accounting. No original bytes are opened here.
 use crate::*;
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 pub async fn usage(db: &mut PgConnection) -> Result<Value> {
     Ok(query_scalar(include_str!("../../sql/storage.sql"))

@@ -1,5 +1,5 @@
 use super::*;
-use fasynthes_model::Error;
+use unidock_model::Error;
 pub mod analysis;
 pub mod billing;
 pub fn profile() -> Value {

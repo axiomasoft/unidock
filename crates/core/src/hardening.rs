@@ -1,6 +1,6 @@
 //! Pure operational hardening policies: combat D17 `PackageQuota` and P0-P3 `LoadShedder`.
-use fasynthes_model::{EXPANDED, Error, MAX, MAX_ORIGINAL, RSS};
 use serde::{Deserialize, Serialize};
+use unidock_model::{EXPANDED, Error, MAX, MAX_ORIGINAL, RSS};
 
 /// Bounded resource profile governing intake, decompression, SST spilling, and PDF scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

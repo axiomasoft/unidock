@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:ocr:observation:1",
+  "$id": "urn:unidock:ocr:observation:1",
   "type": "object",
   "additionalProperties": false,
   "required": ["v", "page", "row", "cells", "strings", "source_sha", "method", "observation"],

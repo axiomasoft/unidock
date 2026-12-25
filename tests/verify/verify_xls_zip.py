@@ -73,7 +73,7 @@ def send(slot, denied=False):
 
 def read(addr, denied=False):
     if denied:
-        p = refusal("exec", "-T", "app", "/fasynthes", "read", addr)
+        p = refusal("exec", "-T", "app", "/unidock", "read", addr)
         check(p.returncode and b"Denied" in p.stderr, "revoked address")
         return
     return app("read", addr)
@@ -153,7 +153,7 @@ def run(directory):
         send("slot1", denied=True)
         (directory / "slot1").write_bytes(original)
         parent = allowed[0]["origin"][1]
-        output("exec", "-T", "policy", "/fasynthes", "revoke",
+        output("exec", "-T", "policy", "/unidock", "revoke",
                f"host/bundle/{parent['id']}/{parent['version']}")
         check(app("reconcile")["epoch"] == 2, "barrier")
         read(first, denied=True)

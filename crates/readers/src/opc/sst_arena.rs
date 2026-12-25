@@ -3,11 +3,11 @@
 //! Keeps only `(offset: u64, len: u32)` slots in RAM when backed by a file, avoiding
 //! full in-memory duplication of huge XLSX sharedStrings.xml tables.
 use anyhow::{Result, ensure};
-use fasynthes_model::Error;
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom, Write},
 };
+use unidock_model::Error;
 
 enum Backing {
     Memory(Vec<u8>),

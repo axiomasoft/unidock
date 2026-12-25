@@ -10,7 +10,7 @@ from tests.migration.recovery import durable
 
 def freeze(project, path):
     path.mkdir(mode=0o700)
-    compose(project, "exec", "-T", "app", "/fasynthes", "ready")
+    compose(project, "exec", "-T", "app", "/unidock", "ready")
     ids = images()
     for service, image in zip(("app", "db"), ids, strict=True):
         cid = compose(project, "ps", "-q", service, capture_output=True, text=True).stdout.strip()

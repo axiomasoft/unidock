@@ -1,5 +1,5 @@
 use crate::*;
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 const HISTORY: &[(i32, &str)] = include!(concat!(env!("OUT_DIR"), "/history.rs"));
 

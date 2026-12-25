@@ -1,6 +1,6 @@
 use crate::storage::Pool;
 use crate::*;
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 pub(crate) async fn seed(
     db: &mut PgConnection,

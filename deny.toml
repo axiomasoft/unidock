@@ -1,4 +1,4 @@
-# Supply-chain & license policy for fasynthes (Stage 21.5).
+# Supply-chain & license policy for unidock (Stage 21.5).
 
 [advisories]
 db-path = "~/.cargo/advisory-dbs/advisory-db-3157b0e258782691"

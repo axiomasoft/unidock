@@ -1,4 +1,4 @@
-# Бэклог задач fasynthes
+# Бэклог задач unidock
 
 [Документация](../docs/README.md) · [Сводка готовности](../docs/reference/readiness.md) · [Стандарт структуры](../docs/architecture/repo-standard.md)
 

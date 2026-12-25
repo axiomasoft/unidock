@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 BASE = Path(__file__).resolve().parents[1] / "tmp"
-MARK = ".fasynthes-scratch-v1"
+MARK = ".unidock-scratch-v1"
 
 
 @contextmanager

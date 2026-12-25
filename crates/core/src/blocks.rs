@@ -1,8 +1,8 @@
 //! Pure block framing, addressing, proof hashing, and segment reassembly (D03).
 use anyhow::{Context, Result, ensure};
-use fasynthes_model::{Error, hash, records, ref_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use unidock_model::{Error, hash, records, ref_key};
 
 pub const MAX_RAW_BLOCK_BYTES: usize = 1_048_576;
 pub const MAX_PACKED_BLOCK_BYTES: usize = 1_100_000;

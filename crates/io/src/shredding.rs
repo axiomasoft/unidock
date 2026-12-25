@@ -1,13 +1,13 @@
 //! Separate per-object DEK keystore for legal erasure without rewriting WORM backups.
 use anyhow::{Result, ensure};
-use fasynthes_core::shredding::{Dek, ShredEnvelope, open, seal};
-use fasynthes_model::{Error, id};
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
 };
+use unidock_core::shredding::{Dek, ShredEnvelope, open, seal};
+use unidock_model::{Error, id};
 
 pub struct DekKeyStore {
     pub root: PathBuf,

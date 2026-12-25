@@ -4,8 +4,8 @@ use crate::{
     blocks::{BlockCodec, SegmentAssembler, bounds, packet_proof, refs},
 };
 use anyhow::{Context, Result, ensure};
-use fasynthes_model::{Accepted, Error, HostCommand, hash, id, records};
 use serde_json::{Value, json};
+use unidock_model::{Accepted, Error, HostCommand, hash, id, records};
 
 pub trait ReaderStream {
     fn begin(&mut self, bytes: &[u8], snap: Option<&str>) -> Result<()>;
@@ -184,7 +184,7 @@ where
                             collected_pages.push(record.clone());
                         }
                         if record["segment"].is_number() {
-                            let key = fasynthes_model::ref_key(&part, record)?;
+                            let key = unidock_model::ref_key(&part, record)?;
                             if let Some((_, decoded, _)) =
                                 assembler.push(&part, &key, record, false)?
                             {

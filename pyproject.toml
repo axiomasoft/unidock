@@ -1,5 +1,5 @@
 [project]
-name = "fasynthes"
+name = "unidock"
 version = "0.1.0"
 description = "Host-agnostic document ingestion, parsing, synthesis, and addressed storage package (Python tooling and adapters)."
 readme = "README.md"

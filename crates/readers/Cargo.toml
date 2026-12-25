@@ -1,5 +1,5 @@
 [package]
-name = "fasynthes-readers"
+name = "unidock-readers"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,8 +10,8 @@ lopdf = { version = "=0.48.0", default-features = false, optional = true }
 cfb = {version="0.17", optional=true}
 encoding_rs = {version="0.8",optional=true}
 calamine = {version="0.40",optional=true}
-fasynthes-model.workspace = true
-fasynthes-reader-api.workspace = true
+unidock-model.workspace = true
+unidock-reader-api.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 quick-xml = { workspace = true, optional = true }
@@ -23,5 +23,5 @@ archive = ["dep:zip","dep:crc32fast"]
 markup = ["dep:quick-xml"]
 opc = ["archive", "markup"]
 xlsx = ["opc"]
-pdf = ["dep:lopdf", "fasynthes-reader-api/pdf"]
+pdf = ["dep:lopdf", "unidock-reader-api/pdf"]
 office = ["xlsx", "dep:cfb", "dep:calamine", "dep:encoding_rs"]

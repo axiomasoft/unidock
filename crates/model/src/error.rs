@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Typed error codes shared across fasynthes crates, worker protocols, and CLI surfaces.
+/// Typed error codes shared across unidock crates, worker protocols, and CLI surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     BadSchema,

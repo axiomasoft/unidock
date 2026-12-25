@@ -3,7 +3,7 @@
 //! and Russian 8-bit encodings (Windows-1251, CP866/IBM866, KOI8-R).
 
 use anyhow::{Result, bail, ensure};
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 pub(super) struct DecodedText {
     pub encoding: &'static str,

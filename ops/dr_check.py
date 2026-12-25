@@ -1,11 +1,11 @@
-"""DR integrity checklist for a running fasynthes Docker Compose project (21.3).
+"""DR integrity checklist for a running unidock Docker Compose project (21.3).
 
 Checks:
   - pg_stat_database.checksum_failures == 0 (explicitly records data_checksums setting)
   - pg_amcheck --heapallindexed -d fs (0 heap/B-tree corruptions)
-  - /fasynthes verify-store
-  - /fasynthes ready
-  - /fasynthes metrics (observability/1)
+  - /unidock verify-store
+  - /unidock ready
+  - /unidock metrics (observability/1)
 """
 
 from __future__ import annotations
@@ -59,14 +59,14 @@ def run_dr_check(project: str, *, report_path: Path | None = None) -> dict:
         amcheck_ok = True
         amcheck_detail = "sql_bt_index_check_ok"
 
-    vs = _compose(project, "exec", "-T", "app", "/fasynthes", "verify-store")
+    vs = _compose(project, "exec", "-T", "app", "/unidock", "verify-store")
     verify_store_ok = vs.returncode == 0 and vs.stdout.strip() == "true"
 
-    rd = _compose(project, "exec", "-T", "app", "/fasynthes", "ready")
+    rd = _compose(project, "exec", "-T", "app", "/unidock", "ready")
     ready_ok = rd.returncode == 0
     ready_payload = json.loads(rd.stdout) if ready_ok else {"error": rd.stderr.strip()}
 
-    mt = _compose(project, "exec", "-T", "app", "/fasynthes", "metrics")
+    mt = _compose(project, "exec", "-T", "app", "/unidock", "metrics")
     metrics_ok = mt.returncode == 0
     metrics_payload = json.loads(mt.stdout) if metrics_ok else {"error": mt.stderr.strip()}
 
@@ -97,7 +97,7 @@ def run_dr_check(project: str, *, report_path: Path | None = None) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run fasynthes PostgreSQL 19 DR checklist.")
+    parser = argparse.ArgumentParser(description="Run unidock PostgreSQL 19 DR checklist.")
     parser.add_argument("--project", default=None, help="Existing compose project; omit for disposable check.")
     parser.add_argument("--report", default="target/reports/stage21-3-dr.json")
     args = parser.parse_args(argv)

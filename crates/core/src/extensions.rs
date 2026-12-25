@@ -1,8 +1,8 @@
 //! Pure D12 extension descriptor, digest, and fail-closed narrowing evaluation.
 use anyhow::{Result, ensure};
-use fasynthes_model::{Error, digest, id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use unidock_model::{Error, digest, id};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtensionSpec {

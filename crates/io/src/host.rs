@@ -1,14 +1,14 @@
 pub mod read;
 use crate::{Files, Worker, policy_client::Policy};
 use anyhow::{Context, Result, ensure};
-use fasynthes_core::{Catalog, HostReader, PolicyGate, ingest};
-use fasynthes_model::*;
 use serde_json::{Value, json};
 use std::{
     io::{self, Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
     time::{Duration, Instant},
 };
+use unidock_core::{Catalog, HostReader, PolicyGate, ingest};
+use unidock_model::*;
 
 pub fn peer(s: &UnixStream, uid: u32) -> Result<()> {
     ensure!(credentials(s)?.0 == uid, Error::Denied);

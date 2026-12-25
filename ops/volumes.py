@@ -13,7 +13,7 @@ OWNERS = {"data": "999:999", "journal": "33:33", "originals": "33:33", "authorit
 IMAGE_TAG = os.environ.get("FS_IMAGE_TAG", "current")
 if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", IMAGE_TAG):
     raise ValueError("invalid FS_IMAGE_TAG")
-IMAGES = [f"fasynthes/{name}:{IMAGE_TAG}" for name in ("application", "database")]
+IMAGES = [f"unidock/{name}:{IMAGE_TAG}" for name in ("application", "database")]
 
 
 def docker(*args, **kwargs):
@@ -51,7 +51,7 @@ def images():
 
 def save(project, path):
     path.mkdir(mode=0o700)
-    compose(project, "exec", "-T", "app", "/fasynthes", "ready")
+    compose(project, "exec", "-T", "app", "/unidock", "ready")
     ids = images()
     for service, image in zip(["app", "db"], ids):
         cid = compose(project, "ps", "-q", service, capture_output=True).stdout.decode().strip()
@@ -81,7 +81,7 @@ def restore(project, path):
     # Require the independent authority from the original installation.
     # A consistent but entirely old set of volumes is insufficient.
     source = manifest["source"]
-    compose(source, "exec", "-T", "app", "/fasynthes", "ready")
+    compose(source, "exec", "-T", "app", "/unidock", "ready")
     compose(project, "create")
     for name in OWNERS:
         with (path / (name + ".tar")).open("rb") as stream:

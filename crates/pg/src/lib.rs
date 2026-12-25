@@ -1,5 +1,4 @@
 use anyhow::{Result, ensure};
-use fasynthes_model::*;
 use serde_json::{Value, json};
 use sqlx::{
     Connection, PgConnection, Row,
@@ -7,6 +6,7 @@ use sqlx::{
     query, query_scalar,
 };
 use std::path::Path;
+use unidock_model::*;
 
 mod catalog;
 mod connection;

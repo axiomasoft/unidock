@@ -1,10 +1,10 @@
 [package]
-name = "fasynthes-process"
+name = "unidock-process"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-fasynthes-model.workspace = true
+unidock-model.workspace = true
 libc.workspace = true
 anyhow.workspace = true

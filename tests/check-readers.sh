@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ ${TMPDIR:-} == "$PWD"/tmp/fs-*/work ]] || exec python3 -B ops/scratch.py run bash tests/check-readers.sh "$@"
 mkdir -p target
 for features in '' xlsx pdf office office,pdf; do
-    cargo build --locked --offline --target-dir target -p fasynthes-reader-worker --no-default-features --features "$features"
+    cargo build --locked --offline --target-dir target -p unidock-reader-worker --no-default-features --features "$features"
     (cd target && ./debug/reader-worker describe) | python3 -B -c '
 import hashlib,json,sys
 m=json.load(sys.stdin)

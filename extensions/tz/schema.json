@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:ext:tz:1",
+  "$id": "urn:unidock:ext:tz:1",
   "title": "Technical Specification Extension Result Schema",
   "type": "object",
   "additionalProperties": false,

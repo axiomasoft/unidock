@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:host-read:1",
+  "$id": "urn:unidock:host-read:1",
   "oneOf": [{"$ref":"#/$defs/request"}, {"$ref":"#/$defs/response"}],
   "$defs": {
     "id": {

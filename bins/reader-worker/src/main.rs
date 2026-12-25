@@ -1,11 +1,11 @@
 use anyhow::{Context, Result, ensure};
-use fasynthes_model::*;
-use fasynthes_reader_api::*;
-use fasynthes_readers::Office;
 use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
 use serde_json::json;
 use std::io::{Read, stdin, stdout};
 use std::os::fd::AsRawFd;
+use unidock_model::*;
+use unidock_reader_api::*;
+use unidock_readers::Office;
 
 fn isolate() -> Result<()> {
     use libc::*;
@@ -65,7 +65,7 @@ fn main() -> Result<()> {
     drop(scratch);
     let reader = Office(std::cell::RefCell::new(&mut mapped));
     isolate()?;
-    fasynthes_readers::node_test()?;
+    unidock_readers::node_test()?;
     let formats: &[&str] = if cfg!(feature = "office") {
         ALL
     } else if cfg!(feature = "xlsx") {

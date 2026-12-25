@@ -1,6 +1,6 @@
 use super::*;
-use fasynthes_model::Error;
 use projection::Task;
+use unidock_model::Error;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]

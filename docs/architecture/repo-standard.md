@@ -8,7 +8,7 @@
 
 | Каталог | Назначение | Что запрещено |
 |---|---|---|
-| `crates/`, `bins/` | Rust workspace (`fasynthes`, `reader-worker` и библиотеки ядра) | Ссылки на `extensions/`, `integrations/`, `plan/`, `experiments/` |
+| `crates/`, `bins/` | Rust workspace (`unidock`, `reader-worker` и библиотеки ядра) | Ссылки на `extensions/`, `integrations/`, `plan/`, `experiments/` |
 | `migrations/` | DDL-миграции PostgreSQL 19 (`pg19/`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Предметные сиды и хардкод доменов |
 | `schemas/` | **Единственный источник истины** для JSON Schema и протокольных JSON (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) + `SHA256SUMS` | Исполняемый код |
 | `adapters/` | Чистые Python-пакеты адаптеров (`host/`, `batch/`, `extensions/`, `ocr/`, `providers/`, `wire.py`) | Файлы `.json`, `.sql`, `.lock`, импорты из `benchmarks/`, `tests/`, `extensions/` |

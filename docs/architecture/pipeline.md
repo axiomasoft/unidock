@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    H["Хост / Агент"] -->|"host.ingest (D18)"| C["Координатор fasynthes"]
+    H["Хост / Агент"] -->|"host.ingest (D18)"| C["Координатор unidock"]
     C --> B["Неизменяемый blob (SHA-256)"]
     C --> W["Изолированный reader-worker"]
     W -->|"stream/1"| P["Слепок snapshot → part → block"]
@@ -23,7 +23,7 @@ flowchart LR
 
 ## Песочница `reader-worker`
 
-Бинарник `reader-worker` (`bins/reader-worker/src/main.rs`) **не зависит** от `sqlx`, `tokio`, `reqwest`, `hyper`, `fasynthes-io`, `fasynthes-pg`, `fasynthes-core` и `fasynthes-process`:
+Бинарник `reader-worker` (`bins/reader-worker/src/main.rs`) **не зависит** от `sqlx`, `tokio`, `reqwest`, `hyper`, `unidock-io`, `unidock-pg`, `unidock-core` и `unidock-process`:
 
 - **Фильтр seccomp (`seccompiler`):** разрешён минимальный белый список системных вызовов (`read`, `write`, `mmap`, `brk`, `futex`, `clock_gettime`, `getrandom`, `exit_group` и др.); все остальные возвращают `EPERM`.
 - **Нет ФС и сети:** до входа в цикл `reader/1` проверяется, что `open("/")` завершается ошибкой и `socket(AF_INET, ...)` запрещён.

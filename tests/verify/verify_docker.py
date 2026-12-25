@@ -39,7 +39,7 @@ def run(*args, fail=False, target=project):
 
 
 def app(*args, **kw):
-    return run("exec", "-T", "app", "/fasynthes", *args, **kw)
+    return run("exec", "-T", "app", "/unidock", *args, **kw)
 
 
 def sql(statement):
@@ -237,10 +237,10 @@ def test(root):
     assert sql("SELECT sha FROM install.history ORDER BY version").splitlines() == [
         line.split()[0] for line in manifest]
     assert json.loads(app("settings"))["postgres"]["statement_ms"] == 5000
-    custom = run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":1}', "app", "/fasynthes", "settings")
+    custom = run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":1}', "app", "/unidock", "settings")
     assert json.loads(custom)["reader_attempts"] == 1
     assert "configuration" in run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":0}',
-                                  "app", "/fasynthes", "ready", fail=True)
+                                  "app", "/unidock", "ready", fail=True)
     assert sql("SELECT current_setting('listen_addresses')='' AND current_setting('server_encoding')='UTF8'") == "t"
     assert "writer" in run("run", "--rm", "--no-deps", "init", "serve", fail=True)
     sql("UPDATE install.history SET sha='broken' WHERE version=1")
@@ -367,8 +367,8 @@ def test(root):
     print("large scan", done)
     old = utility(project, "journal", "cat", "/store/denials", capture_output=True).stdout
     assert old == b""
-    run("exec", "-T", "policy", "/fasynthes", "revoke", fail=True)
-    run("exec", "-T", "policy", "/fasynthes", "revoke", "host/document/17/51")
+    run("exec", "-T", "policy", "/unidock", "revoke", fail=True)
+    run("exec", "-T", "policy", "/unidock", "revoke", "host/document/17/51")
     assert "journal" in app("read", slot, fail=True)
     assert json.loads(app("reconcile"))["epoch"] == 2
     assert "Denied" in app("read", slot, fail=True)

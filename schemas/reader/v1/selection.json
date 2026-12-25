@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:reader:1:selection",
+  "$id": "urn:unidock:reader:1:selection",
   "type": "object",
   "additionalProperties": false,
   "required": [

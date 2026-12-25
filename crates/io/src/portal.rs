@@ -1,12 +1,6 @@
 //! Explicit standalone SSRF-hardened HTTP adapter (D00, NT-01..NT-02).
-//! All IP/host/ETag rules live in `fasynthes_core::net_policy`.
+//! All IP/host/ETag rules live in `unidock_core::net_policy`.
 use anyhow::{Context, Result, ensure};
-pub use fasynthes_core::net_policy::{DirectPolicy, is_forbidden_ip};
-use fasynthes_core::net_policy::{
-    normalize_host, validate_endpoint_parts, validate_etag, validate_resolved_addrs,
-};
-use fasynthes_model::Error;
-use fasynthes_model::{HostCommand, MAX, hash};
 use reqwest::{
     Url,
     blocking::Client,
@@ -17,6 +11,12 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
+pub use unidock_core::net_policy::{DirectPolicy, is_forbidden_ip};
+use unidock_core::net_policy::{
+    normalize_host, validate_endpoint_parts, validate_etag, validate_resolved_addrs,
+};
+use unidock_model::Error;
+use unidock_model::{HostCommand, MAX, hash};
 
 fn resolve_and_validate(
     endpoint: &Url,

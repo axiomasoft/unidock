@@ -2,8 +2,8 @@
 //! original file, worker or analysis queue participates in a read.
 use crate::*;
 use anyhow::Context;
-use fasynthes_core::Permit;
-use fasynthes_model::Error;
+use unidock_core::Permit;
+use unidock_model::Error;
 
 pub(crate) async fn read(
     db: &mut PgConnection,

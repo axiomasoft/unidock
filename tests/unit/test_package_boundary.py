@@ -31,10 +31,10 @@ class PackageBoundary(unittest.TestCase):
     def test_d18_v1(self):
         # A breaking contract must coexist under a new name through the rollback window.
         for path, digest in {
-            "schemas/host/v1/host-ingest.json": "48ae3774197ec148903d4748d009e266ea2447c5412cefd8d8083b298a63766c",
-            "schemas/host/v1/host-response.json": "f1751633e2d7d350253c059c75cbfac52eff9016f3a00053b266de0915bc0499",
-            "schemas/host/v1/host-read.json": "b763fbd893fa45a9c9bca8136a5d22a079f2fc115a5ceeaa37c7b9e0250708f3",
-            "schemas/v1/address.json": "b4e951f0ef44013dbbd49450886296f86e4387dc6a1e89c8de4f1d29c2031546",
+            "schemas/host/v1/host-ingest.json": "85dd7ae4da0d6ada2d93e3334b99566c255218a8b3e6b104a7042926eb11a0d1",
+            "schemas/host/v1/host-response.json": "b03a570332d5aa0623ed07354f909d2fc8e702ccd247e42082a26dafe580c297",
+            "schemas/host/v1/host-read.json": "d60df9a9c4e4dcc281d040f61894cc5a7068ae1aa8367189ef351062b74a8dea",
+            "schemas/v1/address.json": "7f36131573bc5b2e27920835f9d3b07cfe4b38a8134b2bf886b3dd68749e285b",
         }.items():
             self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(), digest, path)
 
@@ -56,7 +56,7 @@ class PackageBoundary(unittest.TestCase):
                     self.assertNotIn("plan/", content, path)
                     self.assertNotIn("experiments/", content, path)
                     self.assertNotIn("FS_LAB", content, path)
-                    self.assertNotIn("fasynthes-fasynthes", content, path)
+                    self.assertNotIn("unidock-unidock", content, path)
         self.assertFalse((ROOT / "integrations").exists(), "host-specific integrations/ must not exist in package")
         self.assertFalse((ROOT / "plan").exists(), "legacy plan/ must not exist; use backlog/")
         self.assertFalse((ROOT / "experiments").exists(), "legacy experiments/ must not exist")

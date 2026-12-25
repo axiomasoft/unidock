@@ -1,8 +1,8 @@
 use crate::{archive::Package, markup::*};
 use anyhow::{Context, Result, ensure};
-use fasynthes_model::Error;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use unidock_model::Error;
 
 pub fn field<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
     a[k].as_str().context(Error::Ambiguous)

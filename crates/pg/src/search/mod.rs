@@ -2,17 +2,17 @@
 //! The actor is the authenticated source in this offline installation.
 use super::*;
 use anyhow::Context;
-use fasynthes_core::{Permit, PolicyGate};
-use fasynthes_model::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use unidock_core::{Permit, PolicyGate};
+use unidock_model::Error;
 
 mod index;
 mod projection;
 mod scan;
-pub use fasynthes_core::numbers::{ExtractedNumber, extract_numbers};
 pub use index::{Lookup, Mode, stage};
 pub use scan::Question;
+pub use unidock_core::numbers::{ExtractedNumber, extract_numbers};
 
 pub struct Library<'a> {
     pub permit: &'a Permit,

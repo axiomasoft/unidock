@@ -64,7 +64,7 @@ def scenario(source):
                   and y["replay"] == bool(x["receipt"]), "unstable replay")
         check(sql("SELECT count(*) FROM lib_acquisition") == sql("SELECT count(*) FROM lib_revision") == "2",
               "second write")
-        output("exec", "-T", "policy", "/fasynthes", "revoke", f'local/document/{a["id"]}/1')
+        output("exec", "-T", "policy", "/unidock", "revoke", f'local/document/{a["id"]}/1')
         app("reconcile")
         denied = run()
         check(denied[0]["reason"] == "Denied" and not denied[0].get("details")

@@ -1,7 +1,7 @@
 """G13 rehearsal on separated containers (21.4).
 
 Exercises an independent host client (deploy/host.yaml / HostClient) against a separate
-fasynthes project (deploy/compose.yaml):
+unidock project (deploy/compose.yaml):
   1. Ingest 2 documents, walk pages, persist consumer inbox and ACK.
   2. Lost inbox after ACK -> full resync from saved receipt with zero duplicate effects.
   3. Gap in history -> gap detection + deterministic resync.
@@ -70,7 +70,7 @@ def _wait_ready(client: HostClient, receipt: dict, limit: int = 16) -> dict:
 
 
 def _app(project: str, *args: str) -> str:
-    p = compose(project, "exec", "-T", "app", "/fasynthes", *args, capture_output=True, text=True, timeout=60)
+    p = compose(project, "exec", "-T", "app", "/unidock", *args, capture_output=True, text=True, timeout=60)
     if p.returncode != 0:
         raise RuntimeError(f"app {args} failed: {p.stderr.strip()}")
     return p.stdout.strip()
@@ -149,7 +149,7 @@ def run_g13(directory: Path) -> dict:
         # 5. Revoke between pages -> page 1 allowed, revoke + reconcile, page 2 IMMEDIATELY denied!
         p1 = host_client.read_page(r_host, limit=4)
         check(p1["state"] == "page" and p1.get("next") is not None, "expected page 1 before revoke")
-        rev_p = compose(project, "exec", "-T", "policy", "/fasynthes", "revoke", "host/bundle/g13root/v1", capture_output=True, text=True)
+        rev_p = compose(project, "exec", "-T", "policy", "/unidock", "revoke", "host/bundle/g13root/v1", capture_output=True, text=True)
         check(rev_p.returncode == 0, f"revoke failed: {rev_p.stderr}")
         rec = json.loads(_app(project, "reconcile"))
         check(rec["epoch"] == 2, f"expected epoch 2, got {rec}")

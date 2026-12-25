@@ -1,4 +1,4 @@
-# Автономная установка fasynthes
+# Автономная установка unidock
 
 [Документация](../README.md) · [Быстрый запуск](../../README.md) · [Compose](../../deploy/compose.yaml) · [Мост хоста](../../deploy/host.yaml) · [API хоста](../integration/host-api.md) · [Схемы и миграции](../reference/schemas.md) · [Карта команд](../reference/commands.md)
 
@@ -9,13 +9,13 @@
 ```bash
 ./ops/build.sh
 docker compose -f deploy/compose.yaml up -d --wait
-docker compose -f deploy/compose.yaml exec -T app /fasynthes settings
-docker compose -f deploy/compose.yaml exec -T app /fasynthes ready
+docker compose -f deploy/compose.yaml exec -T app /unidock settings
+docker compose -f deploy/compose.yaml exec -T app /unidock ready
 ```
 
-По умолчанию проект называется `fasynthes-local`. Для встроенной установки задайте собственное имя проекта через `-p` и то же имя в `FS_PROJECT` у отправителя. Не используйте имя старой установки для пробы новой сборки. Остановка через `stop` сохраняет тома. Старый проект `fasynthes` исключён из запуска.
+По умолчанию проект называется `unidock-local`. Для встроенной установки задайте собственное имя проекта через `-p` и то же имя в `FS_PROJECT` у отправителя. Не используйте имя старой установки для пробы новой сборки. Остановка через `stop` сохраняет тома. Старый проект `unidock` исключён из запуска.
 
-[Сборка](../../ops/build.sh) по умолчанию формирует `fasynthes/application:current` и `fasynthes/database:current`. Для отдельной пары задайте `FS_IMAGE_TAG` до сборки и сохраните его на время запуска. Тег изменяемый. Перед пересборкой сохраняйте пару образов, ID, Compose и конфигурацию, если нужен откат. Для поставки без реестра используйте `docker image save` и `docker image load`, после загрузки сверьте ID обоих образов. На целевой машине достаточно Docker и Compose. Для сценариев ops нужен Python 3.11+. Выбор сохранённой пары для отдельного опыта выполняется через `FS_IMAGE_TAG`. Установка не скачивает образы.
+[Сборка](../../ops/build.sh) по умолчанию формирует `unidock/application:current` и `unidock/database:current`. Для отдельной пары задайте `FS_IMAGE_TAG` до сборки и сохраните его на время запуска. Тег изменяемый. Перед пересборкой сохраняйте пару образов, ID, Compose и конфигурацию, если нужен откат. Для поставки без реестра используйте `docker image save` и `docker image load`, после загрузки сверьте ID обоих образов. На целевой машине достаточно Docker и Compose. Для сценариев ops нужен Python 3.11+. Выбор сохранённой пары для отдельного опыта выполняется через `FS_IMAGE_TAG`. Установка не скачивает образы.
 
 Сервисы работают с отключённой сетью. База и сокет PostgreSQL приватны. Отдельные тома хранят оригиналы, данные БД, журнал и состояние источника прав. Внешнему клиенту доступен только том IPC и его собственный каталог входов. Веса OCR и тренировочные наборы в образы не включены.
 
@@ -44,7 +44,7 @@ docker compose -f deploy/compose.yaml stop app
 docker compose -f deploy/compose.yaml up -d --wait db policy
 docker compose -f deploy/compose.yaml run --rm --no-deps init register
 docker compose -f deploy/compose.yaml up -d --wait
-docker compose -f deploy/compose.yaml exec -T app /fasynthes storage
+docker compose -f deploy/compose.yaml exec -T app /unidock storage
 ```
 
 При ошибке регистрации остановитесь. Обе квоты меняются одной транзакцией под блокировкой писателя. При значении меньше уже выделенного обе сохраняются. Верните прежнюю конфигурацию перед возобновлением.
@@ -63,7 +63,7 @@ docker compose -f deploy/host.yaml run --rm --no-deps sender send /input/book.xl
 docker compose -f deploy/host.yaml run --rm --no-deps sender status /input/book.xlsx @/input/host.json
 ```
 
-Перед отправкой хост сохраняет у себя `host.json` по [схеме](../../schemas/host/v1/host-ingest.json) и [D18](../integration/host-api.md#передача-d18-и-wire-v1). Указываются ключ поставки, внешняя версия, точный путь вхождения, ACL, размер и SHA-256 файла. Пример составления и потери ответа есть в [проверке](../../tests/verify/verify_docker.py). Сохраняйте файл до сверки квитанции. После потери ответа сначала запросите статус по прежней команде. Сохранённой команды достаточно и после удаления входного файла. Короткий ключ разрешён только прямому клиенту. Отзыв требует явного идентификатора предка, например `/fasynthes revoke host/document/17/51` в контейнере policy.
+Перед отправкой хост сохраняет у себя `host.json` по [схеме](../../schemas/host/v1/host-ingest.json) и [D18](../integration/host-api.md#передача-d18-и-wire-v1). Указываются ключ поставки, внешняя версия, точный путь вхождения, ACL, размер и SHA-256 файла. Пример составления и потери ответа есть в [проверке](../../tests/verify/verify_docker.py). Сохраняйте файл до сверки квитанции. После потери ответа сначала запросите статус по прежней команде. Сохранённой команды достаточно и после удаления входного файла. Короткий ключ разрешён только прямому клиенту. Отзыв требует явного идентификатора предка, например `/unidock revoke host/document/17/51` в контейнере policy.
 
 Хост читает [страницы и адреса через host.read](../integration/host-api.md) по принятой квитанции. Для проверки снаружи контейнера оператор может передать полный JSON запроса в `docker compose -f deploy/host.yaml run --rm -T --no-deps sender host-read <request.json>`. Клиент внутри контейнера обращается только к Unix-сокету. Не передавайте хосту Docker-сокет, доступ к SQL, томам установки или ключи политики.
 
@@ -76,11 +76,11 @@ docker compose -f deploy/host.yaml run --rm --no-deps sender status /input/book.
 Для холодной копии остановите внешних отправителей. Сценарий останавливает сервисы, сохраняет четыре тома с описью SHA и снова запускает источник. Храните копию как оригиналы. Для восстановления нужны прежние образы, параметры и свободное имя проекта.
 
 ```bash
-backup="$HOME/fasynthes-copy-$(date +%Y%m%d-%H%M%S)"
-python3 -B -m ops.volumes save fasynthes-local "$backup"
-python3 -B -m ops.volumes restore fasynthes-check "$backup"
-docker compose -p fasynthes-check -f deploy/compose.yaml exec -T app /fasynthes verify-store
-docker compose -p fasynthes-check -f deploy/compose.yaml stop
+backup="$HOME/unidock-copy-$(date +%Y%m%d-%H%M%S)"
+python3 -B -m ops.volumes save unidock-local "$backup"
+python3 -B -m ops.volumes restore unidock-check "$backup"
+docker compose -p unidock-check -f deploy/compose.yaml exec -T app /unidock verify-store
+docker compose -p unidock-check -f deploy/compose.yaml stop
 ```
 
 Репетируйте обновление на копии. С новой парой образов выполните порядок остановки и регистрации из раздела настроек, сверьте старые адреса, запреты и индекс. При откате восстановите отдельную копию до обновления на прежней паре образов. До выдачи сверяйте журналы, дельту операций и актуальные запреты. Обратных SQL-миграций нет. Локальная проверка требует доступного источника.

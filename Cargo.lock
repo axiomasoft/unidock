@@ -643,139 +643,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
-name = "fasynthes-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "calamine",
- "fasynthes-core",
- "fasynthes-io",
- "fasynthes-model",
- "fasynthes-pg",
- "fasynthes-process",
- "fasynthes-reader-api",
- "hex",
- "jsonschema",
- "libc",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "zip",
- "zstd",
-]
-
-[[package]]
-name = "fasynthes-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fasynthes-model",
- "fasynthes-reader-api",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "fasynthes-io"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fasynthes-core",
- "fasynthes-model",
- "fasynthes-process",
- "fasynthes-reader-api",
- "hex",
- "jsonschema",
- "libc",
- "rcgen",
- "reqwest",
- "rustls",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "fasynthes-model"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "hex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "fasynthes-pg"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fasynthes-core",
- "fasynthes-model",
- "hex",
- "jsonschema",
- "png",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "zstd",
-]
-
-[[package]]
-name = "fasynthes-process"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fasynthes-model",
- "libc",
-]
-
-[[package]]
-name = "fasynthes-reader-api"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fasynthes-model",
- "serde_json",
-]
-
-[[package]]
-name = "fasynthes-reader-worker"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fasynthes-model",
- "fasynthes-reader-api",
- "fasynthes-readers",
- "libc",
- "memmap2",
- "seccompiler",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "fasynthes-readers"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "calamine",
- "cfb",
- "crc32fast",
- "encoding_rs",
- "fasynthes-model",
- "fasynthes-reader-api",
- "hex",
- "lopdf",
- "quick-xml",
- "serde_json",
- "zip",
-]
-
-[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2835,6 +2702,139 @@ name = "unicode-properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
+name = "unidock-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calamine",
+ "hex",
+ "jsonschema",
+ "libc",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "unidock-core",
+ "unidock-io",
+ "unidock-model",
+ "unidock-pg",
+ "unidock-process",
+ "unidock-reader-api",
+ "zip",
+ "zstd",
+]
+
+[[package]]
+name = "unidock-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "unidock-model",
+ "unidock-reader-api",
+]
+
+[[package]]
+name = "unidock-io"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "jsonschema",
+ "libc",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "tempfile",
+ "unidock-core",
+ "unidock-model",
+ "unidock-process",
+ "unidock-reader-api",
+]
+
+[[package]]
+name = "unidock-model"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "unidock-pg"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "jsonschema",
+ "png",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "unidock-core",
+ "unidock-model",
+ "zstd",
+]
+
+[[package]]
+name = "unidock-process"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "unidock-model",
+]
+
+[[package]]
+name = "unidock-reader-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "unidock-model",
+]
+
+[[package]]
+name = "unidock-reader-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "memmap2",
+ "seccompiler",
+ "serde_json",
+ "tempfile",
+ "unidock-model",
+ "unidock-reader-api",
+ "unidock-readers",
+]
+
+[[package]]
+name = "unidock-readers"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calamine",
+ "cfb",
+ "crc32fast",
+ "encoding_rs",
+ "hex",
+ "lopdf",
+ "quick-xml",
+ "serde_json",
+ "unidock-model",
+ "unidock-reader-api",
+ "zip",
+]
 
 [[package]]
 name = "untrusted"

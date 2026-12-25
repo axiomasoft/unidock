@@ -1,13 +1,13 @@
 use anyhow::{Context, Result, ensure};
-use fasynthes_core::Probe;
-use fasynthes_model::*;
-use fasynthes_reader_api::*;
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     path::PathBuf,
     process::{Child, ChildStdin, ChildStdout},
 };
+use unidock_core::Probe;
+use unidock_model::*;
+use unidock_reader_api::*;
 #[derive(Clone)]
 pub struct Worker {
     pub path: PathBuf,
@@ -16,7 +16,7 @@ pub struct Worker {
 }
 pub struct Session {
     child: Child,
-    cgroup: fasynthes_process::CgroupGuard,
+    cgroup: unidock_process::CgroupGuard,
     input: ChildStdin,
     output: ChildStdout,
     hello: Value,
@@ -30,11 +30,11 @@ impl Drop for Session {
 }
 impl Worker {
     pub fn start(&self) -> Result<Session> {
-        let (mut c, cgroup) = fasynthes_process::spawn_guarded(
+        let (mut c, cgroup) = unidock_process::spawn_guarded(
             &self.path,
             &self.binary,
             &self.work,
-            fasynthes_process::CgroupLimits::default(),
+            unidock_process::CgroupLimits::default(),
         )?;
         let h = hello(&self.binary, &crate::nonce()?);
         let mut s = Session {

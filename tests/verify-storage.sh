@@ -11,5 +11,5 @@ cargo build --release --locked --offline --workspace
 FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
 getconf CLK_TCK
-tests/cluster.sh cargo test --release --offline --locked -p fasynthes-cli --test storage -- --ignored --nocapture
+tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --test storage -- --ignored --nocapture
 pdfinfo target/e04.pdf | grep -E '^Pages:[[:space:]]+500$'

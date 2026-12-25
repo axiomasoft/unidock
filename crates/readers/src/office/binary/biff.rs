@@ -1,7 +1,7 @@
 //! BIFF record addresses are half-open offsets in the OLE stream, not the CFB file.
 use super::*;
-use fasynthes_model::Error;
 use std::collections::BTreeSet;
+use unidock_model::Error;
 
 struct Record<'a> {
     id: u16,

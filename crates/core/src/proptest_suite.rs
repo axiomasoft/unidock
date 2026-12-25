@@ -4,9 +4,9 @@ use crate::hardening::{LoadShedder, Pressure, Priority};
 use crate::net_policy::is_forbidden_ipv4;
 use crate::numbers::extract_numbers;
 use crate::shredding::{Dek, open, seal};
-use fasynthes_model::{Error, hash};
 use serde_json::json;
 use std::net::Ipv4Addr;
+use unidock_model::{Error, hash};
 
 struct Rng(u64);
 impl Rng {

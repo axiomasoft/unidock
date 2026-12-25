@@ -1,4 +1,4 @@
-name: fasynthes-local
+name: unidock-local
 x-safe: &safe
   network_mode: none
   pull_policy: never
@@ -11,7 +11,7 @@ x-safe: &safe
   stop_grace_period: 75s
 x-app: &app
   <<: *safe
-  image: fasynthes/application:${FS_IMAGE_TAG:-current}
+  image: unidock/application:${FS_IMAGE_TAG:-current}
   group_add: ["999"]
   environment:
     FS_RUNTIME:
@@ -31,7 +31,7 @@ services:
   db:
     <<: *safe
     restart: unless-stopped
-    image: fasynthes/database:${FS_IMAGE_TAG:-current}
+    image: unidock/database:${FS_IMAGE_TAG:-current}
     tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
     volumes:
       - data:/var/lib/postgresql
@@ -44,7 +44,7 @@ services:
   policy:
     <<: *safe
     restart: unless-stopped
-    image: fasynthes/application:${FS_IMAGE_TAG:-current}
+    image: unidock/application:${FS_IMAGE_TAG:-current}
     user: "34:33"
     command: [policy]
     environment:
@@ -54,7 +54,7 @@ services:
       - policy:/policy
       - authority:/authority
     healthcheck:
-      test: ["CMD", "/fasynthes", "policy-live"]
+      test: ["CMD", "/unidock", "policy-live"]
       interval: 2s
       timeout: 4s
       retries: 10
@@ -73,13 +73,13 @@ services:
       policy: {condition: service_healthy}
       db: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "/fasynthes", "ready"]
+      test: ["CMD", "/unidock", "ready"]
       interval: 5s
       timeout: 8s
       retries: 4
   client:
     <<: *safe
-    image: fasynthes/application:${FS_IMAGE_TAG:-current}
+    image: unidock/application:${FS_IMAGE_TAG:-current}
     profiles: [client]
     user: "${FS_CLIENT_USER:-11001:33}"
     group_add: ["33"]

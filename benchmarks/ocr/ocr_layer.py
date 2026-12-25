@@ -33,8 +33,8 @@ def trial(folder):
     override.write_text(json.dumps({
         "services": {
             "app": {
-                "environment": {"FS_OCR_SOCKET": "/run/fasynthes/ocr.sock"},
-                "volumes": [f"{sock}:/run/fasynthes/ocr.sock:ro"],
+                "environment": {"FS_OCR_SOCKET": "/run/unidock/ocr.sock"},
+                "volumes": [f"{sock}:/run/unidock/ocr.sock:ro"],
             }
         }
     }))
@@ -82,7 +82,7 @@ def trial(folder):
                     for previous, current in zip(first, rows, strict=True):
                         check(current == dict(previous, seconds=current["seconds"], replay=True), "restart")
                 first = rows
-            output("exec", "-T", "policy", "/fasynthes", "revoke", "local/document/"+row["id"]+"/1")
+            output("exec", "-T", "policy", "/unidock", "revoke", "local/document/"+row["id"]+"/1")
             read(LOCAL, row["receipt"], query, error="offline")
             check(app("reconcile")["epoch"] == 2, "reconciliation")
             read(LOCAL, row["receipt"], query, error="Denied")

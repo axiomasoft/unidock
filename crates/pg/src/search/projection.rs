@@ -1,10 +1,10 @@
-//! PostgreSQL adapter around pure `fasynthes_core::projection::TextProjector`
-//! and `fasynthes_core::blocks::SegmentAssembler`.
+//! PostgreSQL adapter around pure `unidock_core::projection::TextProjector`
+//! and `unidock_core::blocks::SegmentAssembler`.
 use super::*;
-use fasynthes_core::{blocks::SegmentAssembler, projection::TextProjector};
-use fasynthes_model::Error;
+use unidock_core::{blocks::SegmentAssembler, projection::TextProjector};
+use unidock_model::Error;
 
-pub use fasynthes_core::projection::MAX_QUERY;
+pub use unidock_core::projection::MAX_QUERY;
 
 #[derive(Default)]
 pub(super) struct Projection {

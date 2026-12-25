@@ -2,14 +2,14 @@
 
 [Обзор архитектуры](../architecture/overview.md) · [Хранение сложных структур](document-representation.md) · [Переходы G0–G17](state-machine.md) · [Контуры обучения](learning-pipeline.md)
 
-Документ описывает живые рабочие циклы `fasynthes` от приёма файла от хоста до чтения, доставки событий, удержания, резервного копирования и пост-коррекции.
+Документ описывает живые рабочие циклы `unidock` от приёма файла от хоста до чтения, доставки событий, удержания, резервного копирования и пост-коррекции.
 
 ## 1. Сквозная схема процессов
 
 ```mermaid
 sequenceDiagram
     participant H as Хост (D18)
-    participant C as Координатор fasynthes
+    participant C as Координатор unidock
     participant W as reader-worker (seccomp)
     participant DB as PostgreSQL 19 (fs)
     participant S as Получатель (sink)
@@ -53,7 +53,7 @@ sequenceDiagram
 
 - **Heartbeat и `reap_expired()`:** периодически освобождает только просроченные аренды заданий, которые **ещё не дошли** до внешней отправки (`not_sent`, `D07`). Воркер со старым `fence` получает отказ.
 - **Приоритетный `LoadShedder`:** разделяет нагрузку по классам `P0–P3`, сохраняя доступность критичных проверок и чтений под пиковой нагрузкой.
-- **Метрики (`observability/1`, `/fasynthes metrics`):** `expired_leases`, `unlinked_open_fds`, `originals_du_bytes`, `df_minus_du_bytes`, `n_dead_tup`, `max_backend_xmin_age`, `goodput/attempts`, `consumer lag`.
+- **Метрики (`observability/1`, `/unidock metrics`):** `expired_leases`, `unlinked_open_fds`, `originals_du_bytes`, `df_minus_du_bytes`, `n_dead_tup`, `max_backend_xmin_age`, `goodput/attempts`, `consumer lag`.
 
 ## 5. Построение поискового индекса и полный обход (`D05`)
 

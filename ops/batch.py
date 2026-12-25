@@ -114,7 +114,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME", "fasynthes-local"))
+    parser.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME", "unidock-local"))
     parser.add_argument("--out", type=Path, default=ROOT / "target/batch")
     parser.add_argument("--defer-pdf", action="store_true", help="offer experimental PDFs last, smallest first")
     args = parser.parse_args()

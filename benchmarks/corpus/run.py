@@ -148,7 +148,7 @@ def sql(statement):
 
 
 def app(*args):
-    return json.loads(output("exec", "-T", "app", "/fasynthes", *args))
+    return json.loads(output("exec", "-T", "app", "/unidock", *args))
 
 
 def send(row, raw):

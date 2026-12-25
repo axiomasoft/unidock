@@ -172,7 +172,7 @@ def exercise(directory):
         check(read(HOST, host, continuation) == recovered and read(HOST, host, point)["item"] == item,
               "restart changed snapshot")
         check(before == counts() and before[-1] == 0, "new work")
-        output("exec", "-T", "policy", "/fasynthes", "revoke", "host/bundle/root/a")
+        output("exec", "-T", "policy", "/unidock", "revoke", "host/bundle/root/a")
         # Before the independent logs agree, even a new handshake must fail.
         read(HOST, host, continuation, error="offline")
         check(app("reconcile")["epoch"] == 2, "reconciliation")

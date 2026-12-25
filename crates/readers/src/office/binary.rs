@@ -1,8 +1,8 @@
 use super::*;
 use calamine::{Data, Reader, SheetVisible, Xls};
-use fasynthes_model::Error;
-use fasynthes_model::{EXPANDED, column};
 use std::io::{Cursor, Read};
+use unidock_model::Error;
+use unidock_model::{EXPANDED, column};
 
 fn u16_at(data: &[u8], i: usize) -> Result<u16> {
     Ok(u16::from_le_bytes(

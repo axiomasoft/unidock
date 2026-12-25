@@ -12,7 +12,7 @@ def main():
     if not isolated(socket):
         raise RuntimeError("expected isolated test cluster")
     plan = subprocess.check_output(
-        ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "fasynthes-pg",
+        ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "unidock-pg",
          "--bin", "migration-plan"], text=True)
     entries = Path("migrations/pg19/SHA256SUMS").read_text().splitlines()
     history = "\n".join(f"{i}|{row.split()[0]}" for i, row in enumerate(entries, 1))

@@ -1,7 +1,7 @@
 use anyhow::{Result, bail, ensure};
-use fasynthes_model::Error;
 use quick_xml::{NsReader, XmlVersion, events::Event, name::ResolveResult};
 use serde_json::Value;
+use unidock_model::Error;
 pub const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 pub enum Token<'a> {
     Start(&'a str, Value),

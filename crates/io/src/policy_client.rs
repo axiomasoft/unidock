@@ -1,12 +1,12 @@
 // Local independent authority for the offline profile.
 use anyhow::{Result, ensure};
-use fasynthes_core::{Permit, PolicyGate};
-use fasynthes_model::*;
 use serde_json::json;
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+use unidock_core::{Permit, PolicyGate};
+use unidock_model::*;
 #[derive(Clone)]
 pub struct Policy(pub PathBuf, Option<String>);
 impl Policy {

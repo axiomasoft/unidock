@@ -8,7 +8,7 @@
 
 | Команда | Назначение |
 |---|---|
-| `./ops/build.sh` | Сборка образов `fasynthes/application:current` и `fasynthes/database:current` (другой тег задаётся через `FS_IMAGE_TAG`) |
+| `./ops/build.sh` | Сборка образов `unidock/application:current` и `unidock/database:current` (другой тег задаётся через `FS_IMAGE_TAG`) |
 | `python3 -B -m ops.demo` | Локальная демонстрация: запуск стенда, отправка `MIX-XLSX-001` и проверка F3 |
 | `python3 -Bu -m ops.batch --directory /abs/path` | Пакетное чтение разрешённого каталога через D18 |
 | `python3 -Bu -m benchmarks.corpus batch` | Пакетное чтение встроенного корпуса (71 вход) |

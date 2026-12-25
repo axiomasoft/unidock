@@ -1,4 +1,4 @@
-# fasynthes — законы работы агента (L0)
+# unidock — законы работы агента (L0)
 
 > **Приоритет и живой код:** живой код на `HEAD` главнее устаревших заметок (расхождения фиксировать явно). Архитектурные решения (`D00–D18`) ведутся в тематических разделах [docs/](docs/README.md) — централизованного `DECISIONS.md` больше нет.
 
@@ -6,7 +6,7 @@
    - `0` хост- и доменного хардкода (смет, ТЗ, Agelto, предметных регулярных выражений) в `crates/`, `bins/`, `adapters/`, `ops/`, `migrations/`.
    - В расчётах только точный `Decimal` (без `float`); строгое различение `0`, `""`, `absent` и `gap`; каждый вывод ссылается на `address/1`.
 2. **Архитектура, изоляция и PostgreSQL 19:**
-   - Rust 1.99.1 (`fasynthes` + песочница `reader-worker` под `seccomp` без `sqlx`/`tokio`/`reqwest`/`fasynthes-core`, сети и ФС).
+   - Rust 1.99.1 (`unidock` + песочница `reader-worker` под `seccomp` без `sqlx`/`tokio`/`reqwest`/`unidock-core`, сети и ФС).
    - PostgreSQL 19 UTF8 через закрытый Unix-сокет (без TCP-портов); префиксы таблиц `lib_`/`wrk_`/`pol_`/`hst_`/`srch_`/`rev_`; неизменяемые миграции `migrations/pg19/001..010` + `SHA256SUMS`.
    - Единственный межпроектный контракт — `D18` через Unix-сокет с закреплёнными SHA-256 схем `v1`.
    - Предметные модули `D12` — только в `extensions/<name>/` (`narrowing_only`, импорт `extensions` из ядра запрещён).
@@ -24,4 +24,4 @@
    - В начале и конце работы выполнять `python3 -B ops/scratch.py status`. После прерывания убрать оставшиеся каталоги через `python3 -B ops/scratch.py clean` и повторить проверку. Не удалять активные, неизвестные и чужие файлы, общие кэши или рабочие тома. Сообщать о неустранённых остатках. Карта команд: [docs/reference/commands.md](docs/reference/commands.md).
 6. **Проверки и скиллы (`.agents/skills/`):**
    - Быстрые офлайн-проверки после правок: `python3 -B -m tests.check_repo`, `python3 -B -m unittest tests.unit.test_package_boundary`, точечные `unittest` / `cargo fmt --all --check` / `cargo clippy --locked --offline -p <crate> --all-targets -- -D warnings` / `cargo test --locked --offline -p <crate>`; полный офлайн-прогон — `./tests/verify.sh`.
-   - Скиллы подключать по задаче: `fasynthes-core-dev` (Rust/PG19/адаптеры ядра), `fasynthes-extension-dev` (модули `D12` в `extensions/`), `fasynthes-reviewer` (read-only ревью).
+   - Скиллы подключать по задаче: `unidock-core-dev` (Rust/PG19/адаптеры ядра), `unidock-extension-dev` (модули `D12` в `extensions/`), `unidock-reviewer` (read-only ревью).

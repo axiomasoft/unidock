@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
-use fasynthes_model::*;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
+use unidock_model::*;
 
 pub fn limits() -> Value {
     json!({"read_bytes":MAX,"expanded":EXPANDED,"entries":256,"rss":RSS,"cpu_ms":30000,"wall_ms":30000})

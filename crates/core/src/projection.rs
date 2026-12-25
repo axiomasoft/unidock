@@ -2,8 +2,8 @@
 //! Zero SQL or I/O — testable directly in unit tests.
 use crate::numbers;
 use anyhow::{Context, Result, ensure};
-use fasynthes_model::{Error, coordinate};
 use serde_json::{Value, json};
+use unidock_model::{Error, coordinate};
 
 pub const WIDTH: usize = 4096;
 pub const MAX_QUERY: usize = 256;

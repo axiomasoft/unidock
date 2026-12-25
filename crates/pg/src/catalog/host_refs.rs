@@ -1,8 +1,8 @@
 use crate::*;
 use anyhow::Context;
-use fasynthes_core::{Catalog, Permit};
-use fasynthes_model::Error;
 use sqlx::postgres::PgRow;
+use unidock_core::{Catalog, Permit};
+use unidock_model::Error;
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Cut {
     #[default]
@@ -41,7 +41,7 @@ fn classify(e: sqlx::Error) -> anyhow::Error {
     }
     e.into()
 }
-impl fasynthes_core::HostReader for Ingress {
+impl unidock_core::HostReader for Ingress {
     async fn read_binding(&mut self, r: &ReadReceipt) -> Result<HostCommand> {
         let (_, command, _) =
             lookup(&mut self.coordinator, &r.rev, Some((&self.source, r))).await?;

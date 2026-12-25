@@ -1,9 +1,9 @@
 //! Optional per-object DEK crypto-shredding primitives (Encrypt-then-MAC over SHA-256).
 //!
-//! Uses only `fasynthes_model::sha` (already in `Cargo.lock`) with RFC 2104 HMAC-SHA256
+//! Uses only `unidock_model::sha` (already in `Cargo.lock`) with RFC 2104 HMAC-SHA256
 //! and SHA-256 CTR stream encryption so offline locked builds add zero external crates.
-use fasynthes_model::{Error, sha};
 use serde::{Deserialize, Serialize};
+use unidock_model::{Error, sha};
 
 pub const ENVELOPE_VERSION: u8 = 1;
 const BLOCK_SIZE: usize = 64;

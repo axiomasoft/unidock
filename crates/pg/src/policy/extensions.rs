@@ -1,8 +1,8 @@
 //! PostgreSQL adapter for D12 extension registration and policy rollback.
-//! Pure spec/digest/narrowing logic lives in `fasynthes_core::extensions`.
+//! Pure spec/digest/narrowing logic lives in `unidock_core::extensions`.
 use crate::*;
-pub use fasynthes_core::extensions::{ExtensionSpec, evaluate_narrowing};
-use fasynthes_model::Error;
+pub use unidock_core::extensions::{ExtensionSpec, evaluate_narrowing};
+use unidock_model::Error;
 
 /// Registers a versioned, narrowing-only D12 extension under the current policy epoch.
 pub async fn register_extension(

@@ -2,9 +2,9 @@
 //! binding, epoch, watermark and live permit inside the protected operation.
 use crate::search::Library;
 use crate::*;
-use fasynthes_core::Permit;
-use fasynthes_model::Error;
 use std::collections::BTreeMap;
+use unidock_core::Permit;
+use unidock_model::Error;
 
 pub(crate) struct ReadSection(BTreeMap<Vec<u8>, Permit>);
 

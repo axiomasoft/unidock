@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
-use fasynthes_model::*;
 use serde_json::{Value, json};
 use std::io::Read;
+use unidock_model::*;
 
 pub struct Permit {
     pub source: String,
@@ -93,7 +93,7 @@ pub async fn ingest(
         let supported = probe["result"] == "supported"
             && probe["format"]
                 .as_str()
-                .is_some_and(|f| fasynthes_reader_api::ALL.contains(&f));
+                .is_some_and(|f| unidock_reader_api::ALL.contains(&f));
         if !supported {
             let err = match probe["result"].as_str() {
                 Some("limit") => Error::Limit,

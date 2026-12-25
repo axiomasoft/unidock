@@ -22,13 +22,13 @@ quick-xml = "0.42"
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 tempfile = "3"
 
-fasynthes-model = { path = "crates/model" }
-fasynthes-reader-api = { path = "crates/reader-api" }
-fasynthes-core = { path = "crates/core" }
-fasynthes-pg = { path = "crates/pg" }
-fasynthes-process = { path = "crates/process" }
-fasynthes-io = { path = "crates/io" }
-fasynthes-readers = { path = "crates/readers" }
+unidock-model = { path = "crates/model" }
+unidock-reader-api = { path = "crates/reader-api" }
+unidock-core = { path = "crates/core" }
+unidock-pg = { path = "crates/pg" }
+unidock-process = { path = "crates/process" }
+unidock-io = { path = "crates/io" }
+unidock-readers = { path = "crates/readers" }
 
 [profile.dev]
 debug = 0

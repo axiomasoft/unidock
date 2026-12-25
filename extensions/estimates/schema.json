@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:ext:estimates:1",
+  "$id": "urn:unidock:ext:estimates:1",
   "title": "Universal Estimate Extension Result Schema",
   "description": "Flexible domain schema aligned with Agelto estimate DB tables (prc_estimates, prc_estimate_sections, prc_estimate_items, prc_estimate_resources, prc_estimate_totals, prc_estimate_work_types). Domain classifications, roles, total kinds, passport fields, and row/footer attributes remain open strings and extensible objects rather than hardcoded form enums.",
   "type": "object",

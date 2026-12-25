@@ -1,6 +1,6 @@
-# fasynthes · файловый синтез
+# unidock · универсальное хранилище документов
 
-Автономный **независимый от конкретных хостов** Docker-пакет для чистого разбора, анализа и компактного адресуемого хранения документов сложных форматов. Установка владеет собственной базой PostgreSQL 19 и томами. **Пакет не зависит ни от какого внешнего приложения и не содержит интеграций с ними**: любое хост-приложение (например, Agelto) подключает контейнер `fasynthes` через конфигурацию, передаёт файлы по протоколу D18, а затем считывает нормализованные наблюдения для собственного предметного анализа.
+Автономный **независимый от конкретных хостов** Docker-пакет для чистого разбора, анализа и компактного адресуемого хранения документов сложных форматов. Установка владеет собственной базой PostgreSQL 19 и томами. **Пакет не зависит ни от какого внешнего приложения и не содержит интеграций с ними**: любое хост-приложение (например, Agelto) подключает контейнер `unidock` через конфигурацию, передаёт файлы по протоколу D18, а затем считывает нормализованные наблюдения для собственного предметного анализа.
 
 [Документация](docs/README.md) · [Архитектура](docs/architecture/overview.md) · [Стандарт структуры](docs/architecture/repo-standard.md) · [Установка](docs/getting-started/installation.md) · [API хоста](docs/integration/host-api.md) · [Схемы](docs/reference/schemas.md) · [Бэклог](backlog/README.md)
 
@@ -12,7 +12,7 @@
 
 | Каталог | Назначение |
 |---|---|
-| `crates/`, `bins/` | Rust workspace: библиотеки ядра и два бинарника (`fasynthes`, изолированный `reader-worker`) |
+| `crates/`, `bins/` | Rust workspace: библиотеки ядра и два бинарника (`unidock`, изолированный `reader-worker`) |
 | `migrations/` | Миграции PostgreSQL 19 (`pg19/001..011`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
 | `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) и опись `SHA256SUMS` |
 | `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), контракт плагинов D12 (`extensions/`), OCR (`ocr/`), пакетное чтение (`batch/`), провайдеры (`providers/`) |
@@ -40,8 +40,8 @@ python3 -Bu -m ops.batch --directory /absolute/path/to/inputs
 
 ```bash
 python3 -B -m ops.demo
-docker compose -f deploy/compose.yaml exec -T app /fasynthes ready
-docker compose -f deploy/compose.yaml exec -T app /fasynthes storage
+docker compose -f deploy/compose.yaml exec -T app /unidock ready
+docker compose -f deploy/compose.yaml exec -T app /unidock storage
 docker compose -f deploy/compose.yaml stop
 ```
 

@@ -1,6 +1,4 @@
 use anyhow::{Result, ensure};
-use fasynthes_core::OriginalStore;
-use fasynthes_model::*;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
@@ -11,6 +9,8 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+use unidock_core::OriginalStore;
+use unidock_model::*;
 pub fn record(path: &Path, data: &[u8]) -> Result<()> {
     let mut f = OpenOptions::new()
         .create_new(true)

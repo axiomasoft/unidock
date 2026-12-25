@@ -1,7 +1,7 @@
 use anyhow::Result;
-use fasynthes_io::Files;
-use fasynthes_model::{HostCommand, MAX_ORIGINAL, hash};
 use std::sync::Arc;
+use unidock_io::Files;
+use unidock_model::{HostCommand, MAX_ORIGINAL, hash};
 
 #[test]
 fn original_limit_is_checked_before_creation() -> Result<()> {

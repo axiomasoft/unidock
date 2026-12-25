@@ -1,8 +1,8 @@
 //! Combat D17 limits verification: E01 disk-backed SST arena (>16 MiB) and 500-page PDF scan.
 use anyhow::Result;
-use fasynthes_readers::SstArena;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
+use unidock_readers::SstArena;
 
 fn scratch_file(name: &str) -> PathBuf {
     let base = std::env::var("TMPDIR")
@@ -124,8 +124,8 @@ fn build_minimal_pdf(pages: usize) -> Vec<u8> {
 #[cfg(feature = "pdf")]
 #[test]
 fn pdf_500_pages_structural_scan() -> Result<()> {
-    use fasynthes_reader_api::Reader;
-    use fasynthes_readers::Office;
+    use unidock_reader_api::Reader;
+    use unidock_readers::Office;
 
     let pdf_bytes = build_minimal_pdf(500);
     let mut scratch = vec![0u8; 1 << 20];

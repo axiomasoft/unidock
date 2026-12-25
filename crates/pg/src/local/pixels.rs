@@ -1,7 +1,7 @@
 use super::*;
-use fasynthes_core::check_scope;
-use fasynthes_model::Error;
 use std::io::Cursor;
+use unidock_core::check_scope;
+use unidock_model::Error;
 
 // Supplied by trusted policy, never deserialized from the task. Coordinates
 // are half-open page pixels. The operator CLI has no trial image grant.

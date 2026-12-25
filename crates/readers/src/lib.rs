@@ -1,8 +1,8 @@
 use anyhow::{Result, bail};
-#[cfg(not(feature = "xlsx"))]
-use fasynthes_model::Error;
-use fasynthes_reader_api::Reader;
 use serde_json::Value;
+#[cfg(not(feature = "xlsx"))]
+use unidock_model::Error;
+use unidock_reader_api::Reader;
 pub struct Office<'a>(pub std::cell::RefCell<&'a mut [u8]>);
 
 #[cfg(not(feature = "xlsx"))]

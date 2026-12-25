@@ -69,7 +69,7 @@ def exercise(directory: Path) -> None:
         point = host_client.read_address(host_r, point_addr)
         check(point["item"]["address"] == point_addr, "point read mismatch")
 
-        output("exec", "-T", "policy", "/fasynthes", "revoke", "host/bundle/root/a")
+        output("exec", "-T", "policy", "/unidock", "revoke", "host/bundle/root/a")
         check(app("reconcile")["epoch"] == 2, "reconciliation")
         try:
             host_client.read_page(host_r)

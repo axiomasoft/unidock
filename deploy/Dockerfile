@@ -12,4 +12,4 @@ COPY --chown=33:33 shared/ /ipc/
 COPY --chown=34:33 shared/ /policy/
 COPY --chown=34:33 shared/ /authority/
 USER 33:33
-ENTRYPOINT ["/fasynthes"]
+ENTRYPOINT ["/unidock"]

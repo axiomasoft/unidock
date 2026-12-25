@@ -1,6 +1,6 @@
 use super::*;
 use analysis::Task;
-use fasynthes_core::{Permit, PolicyGate};
+use unidock_core::{Permit, PolicyGate};
 impl Task {
     pub async fn reserve(
         &self,

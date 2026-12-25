@@ -1,8 +1,8 @@
 //! Pure OCR layer planning, page outcomes, limits, and socket path validation.
 use anyhow::{Result, bail, ensure};
-use fasynthes_model::Error;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
+use unidock_model::Error;
 
 pub const DEFAULT_MAX_OCR_PAGES: usize = 32;
 pub const HARD_MAX_OCR_PAGES: usize = 1024;

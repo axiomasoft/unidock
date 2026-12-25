@@ -1,6 +1,6 @@
 {
   "$schema":"https://json-schema.org/draft/2020-12/schema",
-  "$id":"urn:fasynthes:feedback:1",
+  "$id":"urn:unidock:feedback:1",
   "type":"object","additionalProperties":false,
   "required":["v","command","run","window","item","category","reason","proposal"],
   "$defs":{"id":{"type":"string","pattern":"^[a-zA-Z0-9_-]{1,160}$"}},

@@ -1,4 +1,4 @@
-"""Standalone estimates D12 extension package (outside fasynthes core)."""
+"""Standalone estimates D12 extension package (outside unidock core)."""
 
 from extensions.estimates.engine import EstimateExtension
 from extensions.estimates.normalization import canonical_unit_base, normalize_unit

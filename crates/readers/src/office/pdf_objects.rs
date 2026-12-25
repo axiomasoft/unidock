@@ -1,4 +1,4 @@
-use fasynthes_model::Error;
+use unidock_model::Error;
 // Bounded physical PDF object inspection on lopdf 0.48.
 // Follows active catalog edges only; a recursion stack distinguishes cycles
 // from two legitimate references to the same embedded file.

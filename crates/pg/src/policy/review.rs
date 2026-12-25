@@ -4,7 +4,7 @@ use crate::authority::ReadSection;
 use crate::*;
 use crate::{local::PixelGrant, search::Library};
 use anyhow::Context;
-use fasynthes_model::Error;
+use unidock_model::Error;
 
 pub struct Review<'a> {
     pub library: Library<'a>,
@@ -186,7 +186,7 @@ impl Review<'_> {
                 let mut matching = grants.iter().filter(|g| json!(g.address) == *a);
                 let g = matching.next().context(Error::Denied)?;
                 ensure!(matching.next().is_none(), "grant conflict");
-                fasynthes_core::check_scope("DerivedPixels", Some(area), g.allowed, false, false)?;
+                unidock_core::check_scope("DerivedPixels", Some(area), g.allowed, false, false)?;
             }
             intact &= row.get::<bool, _>(5);
         }
@@ -381,7 +381,7 @@ impl Review<'_> {
         processor: &str,
         grants: &[PixelGrant],
     ) -> Result<Value> {
-        use fasynthes_core::local::Input;
+        use unidock_core::local::Input;
         ensure!(
             self.eligible(db, issue, purpose, processor, grants).await?,
             "training denied"
