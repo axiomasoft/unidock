@@ -1,16 +1,18 @@
 use crate::*;
-use unidock_core::blocks::{BlockCodec, MAX_PACKED_BLOCK_BYTES, MAX_RAW_BLOCK_BYTES};
+use unidock_core::blocks::{
+    BlockCodec, MAX_INLINE_JSON1_BYTES, MAX_PACKED_BLOCK_BYTES, MAX_RAW_BLOCK_BYTES,
+};
 use unidock_model::Error;
 
 const ZSTD_LEVEL: i32 = 3;
 
 pub fn encode_block(codec: BlockCodec, raw: &[u8]) -> Result<Vec<u8>> {
-    ensure!(
-        !raw.is_empty() && raw.len() <= MAX_RAW_BLOCK_BYTES,
-        Error::Limit
-    );
+    codec.validate_write(raw.len())?;
     let packed = match codec {
-        BlockCodec::Json1 => raw.to_vec(),
+        BlockCodec::Json1 => {
+            ensure!(raw.len() <= MAX_INLINE_JSON1_BYTES, Error::Limit);
+            raw.to_vec()
+        }
         BlockCodec::Zstd1 => zstd::bulk::compress(raw, ZSTD_LEVEL).map_err(|_| Error::Corrupt)?,
     };
     ensure!(

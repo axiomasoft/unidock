@@ -334,3 +334,30 @@ fn ocg_base_state_off_and_visibility_expression_gap() -> Result<()> {
     assert_eq!(ops["gaps"], json!(["ocmd_visibility_expression"]));
     Ok(())
 }
+
+#[test]
+fn parses_pdf_with_2048_pages_above_legacy_1024_ceiling() -> Result<()> {
+    let mut doc = Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let mut kids = Vec::with_capacity(2048);
+    for _ in 0..2048 {
+        let p = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        });
+        kids.push(p.into());
+    }
+    doc.objects.insert(
+        pages_id,
+        lopdf::Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => kids,
+            "Count" => 2048,
+        }),
+    );
+    let mut t = tree(&doc);
+    t.visit(pages_id, None, 0, 0, None)?;
+    assert_eq!(t.parts.len(), 2048);
+    Ok(())
+}

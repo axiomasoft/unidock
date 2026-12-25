@@ -24,7 +24,7 @@ impl Default for Settings {
             reader_attempts: 3,
             queue_poll_ms: 1000,
             error_backoff_ms: 250,
-            block_codec: pg::blocks::BlockCodec::Json1,
+            block_codec: pg::blocks::BlockCodec::Zstd1,
         }
     }
 }

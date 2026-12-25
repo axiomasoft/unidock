@@ -13,7 +13,9 @@ pub use unidock_core::ocr_plan::{
 
 pub(super) const METHOD: &[u8] = include_bytes!("../../../engines/ocr/method.lock");
 const FRAME: usize = 1 << 20;
-const BUDGET: usize = 16 << 20;
+const MAX_RESPONSE_BYTES: usize = 32 << 20;
+const MAX_OCR_ROWS: usize = 65_536;
+const BUDGET: usize = 256 << 20;
 
 pub fn max_ocr_pages() -> Result<usize> {
     match std::env::var("FS_OCR_MAX_PAGES") {
@@ -76,7 +78,7 @@ fn decode_with_outcome(buf: &[u8], request: &Value) -> Result<(Vec<Value>, OcrPa
     for (i, data) in values.as_array().context("records")?.iter().enumerate() {
         let kind = data["kind"].as_str().context("kind")?;
         ensure!(
-            i < 4096 && serde_json::to_vec(data)?.len() <= 65536,
+            i < MAX_OCR_ROWS && serde_json::to_vec(data)?.len() <= 262_144,
             Error::Limit
         );
         ensure!(
@@ -136,12 +138,32 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
 }
 
 fn receive(mut socket: UnixStream, request: &Value) -> Result<(Vec<Value>, OcrPageOutcome)> {
-    let mut len = [0u8; 4];
-    socket.read_exact(&mut len)?;
-    let len = u32::from_be_bytes(len) as usize;
-    ensure!((1..=FRAME).contains(&len), Error::Limit);
-    let mut buf = vec![0; len];
-    socket.read_exact(&mut buf)?;
+    let buf = if request["chunked"] == true {
+        let mut all = Vec::new();
+        loop {
+            let mut len = [0u8; 4];
+            socket.read_exact(&mut len)?;
+            let chunk_len = u32::from_be_bytes(len) as usize;
+            if chunk_len == 0 {
+                break;
+            }
+            ensure!(chunk_len <= FRAME, Error::Limit);
+            ensure!(all.len() + chunk_len <= MAX_RESPONSE_BYTES, Error::Limit);
+            let mut chunk = vec![0; chunk_len];
+            socket.read_exact(&mut chunk)?;
+            all.extend_from_slice(&chunk);
+        }
+        ensure!(!all.is_empty(), Error::Limit);
+        all
+    } else {
+        let mut len = [0u8; 4];
+        socket.read_exact(&mut len)?;
+        let len = u32::from_be_bytes(len) as usize;
+        ensure!((1..=MAX_RESPONSE_BYTES).contains(&len), Error::Limit);
+        let mut buf = vec![0; len];
+        socket.read_exact(&mut buf)?;
+        buf
+    };
     decode_with_outcome(&buf, request)
 }
 
@@ -218,7 +240,7 @@ impl Runtime<'_> {
                 continue;
             }
             let mut request = json!({"v":1,"method":loc["method"],"sha":c.sha,"bytes":bytes.len(),
-                "page":loc["page"],"object":page["object"],"rotate":page["rotate"],
+                "page":loc["page"],"object":page["object"],"rotate":page["rotate"],"chunked":true,
                 "images":page["image_resources"].as_array().context("resources")?.iter().map(|r|&r["object"]).collect::<Vec<_>>()});
             if let Some(ops) = page.get("operators") {
                 request["operators"] = ops.clone();
@@ -247,6 +269,8 @@ impl Runtime<'_> {
                 let addresses = refs(part, row, &span)?;
                 let raw = serde_json::to_vec(row)?;
                 let sha = hash(&raw);
+                let codec = BlockCodec::Json1.select_for_write(raw.len());
+                let packed_sha = hash(encode_block(codec, &raw)?);
                 let permit = self.policy.require(c, "put")?;
                 ensure!(
                     permit.epoch == epoch && permit.denied_anchors.is_empty(),
@@ -255,16 +279,16 @@ impl Runtime<'_> {
                 if let Some((old, map)) = saved.get(n) {
                     ensure!(*old == sha && *map == addresses, Error::CursorConflict);
                 } else {
-                    put(self.db, &lease, n as i32, row, &span, Cut::None).await?;
+                    put_with_codec(self.db, &lease, n as i32, row, &span, codec, Cut::None).await?;
                 }
                 proofs.push(hash(
                     json!([
                         n,
-                        "json1",
+                        codec.as_str(),
                         hash(json!([snap, part, loc]).to_string()),
                         raw.len(),
                         sha,
-                        sha,
+                        packed_sha,
                         span,
                         hash(addresses.to_string())
                     ])
@@ -347,7 +371,8 @@ mod tests {
         assert_eq!(parse_max_ocr_pages(None)?, DEFAULT_MAX_OCR_PAGES);
         assert_eq!(parse_max_ocr_pages(Some("64"))?, 64);
         assert_eq!(parse_max_ocr_pages(Some("1024"))?, 1024);
-        for bad in ["0", "1025", "abc", "-1"] {
+        assert_eq!(parse_max_ocr_pages(Some("2048"))?, 2048);
+        for bad in ["0", "100001", "abc", "-1"] {
             assert_eq!(
                 Error::from_anyhow(&parse_max_ocr_pages(Some(bad)).unwrap_err()),
                 Some(Error::Configuration)

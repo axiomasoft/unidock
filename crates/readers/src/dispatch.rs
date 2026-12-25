@@ -36,16 +36,40 @@ impl Blocks<'_> {
         let raw = serde_json::to_string(&row)?;
         if raw.len() > 1048576 {
             self.flush()?;
+            let normalized = unidock_model::normalize_value_nfc(&row);
+            let raw = serde_json::to_string(&normalized)?;
             ensure!(raw.len() <= 24 << 20, Error::Limit);
             let mut start = 0;
             let mut segment = 0;
             let sha = hash(&raw);
             while start < raw.len() {
-                let mut end = (start + 400000).min(raw.len());
-                while !raw.is_char_boundary(end) {
-                    end -= 1;
-                }
-                self.send(json!({"row":row["row"],"record":sha,"segment":segment,"range":[start,end],"last":end==raw.len(),"fragment":&raw[start..end],"cells":{},"strings":{}}))?;
+                let mut end = unidock_model::segment_split_point(
+                    &raw,
+                    start,
+                    unidock_model::SEGMENT_WINDOW_MIN,
+                    unidock_model::SEGMENT_WINDOW_MAX,
+                );
+                let packet = loop {
+                    let candidate = json!({
+                        "row": normalized["row"],
+                        "record": sha,
+                        "segment": segment,
+                        "range": [start, end],
+                        "last": end == raw.len(),
+                        "fragment": &raw[start..end],
+                        "cells": {},
+                        "strings": {}
+                    });
+                    if serde_json::to_vec(&candidate)?.len() <= 1_048_576 {
+                        break candidate;
+                    }
+                    ensure!(end > start + 1, Error::Limit);
+                    let shrink = ((end - start) / 2).max(1);
+                    end = raw
+                        .floor_char_boundary(start + shrink)
+                        .max(raw.ceil_char_boundary(start + 1).min(raw.len()));
+                };
+                self.send(packet)?;
                 segment += 1;
                 start = end;
             }

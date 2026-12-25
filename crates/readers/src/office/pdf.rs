@@ -7,7 +7,12 @@ use std::collections::BTreeSet;
 #[path = "pdf_obj/mod.rs"]
 mod objects;
 
-const DOC_OPS_BUDGET: usize = 64 << 20;
+const DOC_OPS_BUDGET: usize = 256 << 20;
+const MAX_PDF_PAGES: usize = 100_000;
+const MAX_PDF_KIDS_PER_NODE: usize = 100_000;
+const MAX_PDF_TREE_NODES: usize = 131_072;
+const MAX_PDF_METADATA_BYTES: usize = 128 << 20;
+const MAX_PAGE_IMAGES: usize = 4_096;
 
 fn resources(doc: &Document, dict: &Dictionary) -> Result<Vec<Value>> {
     let mut images = vec![];
@@ -17,7 +22,10 @@ fn resources(doc: &Document, dict: &Dictionary) -> Result<Vec<Value>> {
             let stream = doc.get_object(id)?.as_stream()?;
             let d = &stream.dict;
             if d.get(b"Subtype")?.as_name()? == b"Image" {
-                ensure!(images.len() < 1024 && name.len() <= 256, Error::Limit);
+                ensure!(
+                    images.len() < MAX_PAGE_IMAGES && name.len() <= 256,
+                    Error::Limit
+                );
                 let w = d.get_deref(b"Width", doc)?.as_i64()?;
                 let h = d.get_deref(b"Height", doc)?.as_i64()?;
                 ensure!(w > 0 && h > 0, Error::Ambiguous);
@@ -47,7 +55,10 @@ impl<'a> Tree<'a> {
         mut rotate: i64,
         mut dict: Option<&'a Dictionary>,
     ) -> Result<()> {
-        ensure!(depth <= 64 && self.seen.len() < 4096, Error::Limit);
+        ensure!(
+            depth <= 64 && self.seen.len() < MAX_PDF_TREE_NODES,
+            Error::Limit
+        );
         ensure!(self.seen.insert(id), Error::Ambiguous);
         let d = self.doc.get_dictionary(id)?;
         if let Some(p) = parent {
@@ -64,7 +75,10 @@ impl<'a> Tree<'a> {
             b"Pages" => {
                 let before = self.parts.len();
                 let kids = d.get_deref(b"Kids", self.doc)?.as_array()?;
-                ensure!(!kids.is_empty() && kids.len() <= 1024, Error::Limit);
+                ensure!(
+                    !kids.is_empty() && kids.len() <= MAX_PDF_KIDS_PER_NODE,
+                    Error::Limit
+                );
                 for kid in kids {
                     self.visit(kid.as_reference()?, Some(id), depth + 1, rotate, dict)?;
                 }
@@ -75,7 +89,10 @@ impl<'a> Tree<'a> {
                 );
             }
             b"Page" if parent.is_some() => {
-                ensure!(self.parts.len() < 1024 && !d.has(b"Kids"), Error::Limit);
+                ensure!(
+                    self.parts.len() < MAX_PDF_PAGES && !d.has(b"Kids"),
+                    Error::Limit
+                );
                 let page = self.parts.len() + 1;
                 let mut image_gap = None;
                 let images = match dict.map(|r| resources(self.doc, r)).transpose() {
@@ -121,7 +138,7 @@ impl<'a> Tree<'a> {
                     Err(_) => row["annotation_gap"] = json!("invalid_annotations"),
                 }
                 self.bytes += serde_json::to_vec(&row)?.len();
-                ensure!(self.bytes <= 4 << 20, Error::Limit);
+                ensure!(self.bytes <= MAX_PDF_METADATA_BYTES, Error::Limit);
                 part.add(row)?;
                 part.gap = Some("pdf_structure_only");
                 self.parts.push(part);

@@ -31,7 +31,7 @@ pub(super) fn text(
     mut parts: Vec<TextPart>,
     emit: Option<&mut Emit>,
 ) -> Result<Value> {
-    ensure!((1..=1024).contains(&parts.len()), Error::Limit);
+    ensure!((1..=100_000).contains(&parts.len()), Error::Limit);
     let mut loc = vec![];
     for (i, p) in parts.iter().enumerate() {
         loc.push(json!({"part":format!("part{}",i+1),"format":fmt,"path":p.path,"ordinal":i,"records":p.records.len(),"grouped":true}));
@@ -105,7 +105,7 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
     let mut parts = vec![TextPart::new("/")];
     for line in decoded.text.split_inclusive('\n') {
         if parts.last().is_some_and(|p| p.records.len() == 50_000) {
-            ensure!(parts.len() < 1024, Error::Limit);
+            ensure!(parts.len() < 100_000, Error::Limit);
             parts.push(TextPart::new("/"));
         }
         let src_len = source_line_bytes(line, decoded.encoding);

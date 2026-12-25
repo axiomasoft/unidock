@@ -251,12 +251,29 @@ impl Library<'_> {
                 .fetch_all(&mut *tx)
                 .await?;
             (rows, false)
+        } else if q.mode == Mode::Hybrid {
+            let rows = hybrid::query_hybrid(
+                &mut tx,
+                &scope,
+                q,
+                &last,
+                &snaps,
+                &self.permit.denied_anchors,
+            )
+            .await?;
+            (rows, true)
         } else {
             let trgm_thr = q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0);
-            let numeric_term = unidock_core::numbers::extract_numbers(&q.term)
+            let si_first = unidock_core::search_tech::extract_numbers_with_si(&q.term)
                 .into_iter()
-                .next()
-                .map(|n| n.value);
+                .next();
+            let numeric_term = si_first.as_ref().map(|(n, _)| n.value.clone());
+            let si_dim = si_first
+                .as_ref()
+                .filter(|(_, s)| s.si_dimension != "dimensionless")
+                .map(|(_, s)| s.si_dimension.to_owned());
+            let si_low = si_first.as_ref().map(|(_, s)| s.si_range_low.clone());
+            let si_high = si_first.as_ref().map(|(_, s)| s.si_range_high.clone());
             let min_v = q.min_value.clone().or_else(|| {
                 if q.mode == Mode::Numeric {
                     numeric_term.clone()
@@ -281,11 +298,9 @@ impl Library<'_> {
                 }
                 Mode::Trigram => "fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9",
                 Mode::Numeric => {
-                    "EXISTS(SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND ($10::text IS NULL OR n.value >= $10::numeric) AND ($11::text IS NULL OR n.value <= $11::numeric))"
+                    "(EXISTS(SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND ($10::text IS NULL OR n.value >= $10::numeric) AND ($11::text IS NULL OR n.value <= $11::numeric)) OR ($13::text IS NOT NULL AND $14::text IS NOT NULL AND $15::text IS NOT NULL AND EXISTS(SELECT FROM fs.srch_number_si_ext s WHERE (s.gen,s.snap,s.ref,s.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND s.si_dimension=$13 AND s.si_range_low <= $15::numeric AND s.si_range_high >= $14::numeric)))"
                 }
-                Mode::Hybrid => {
-                    "(to_tsvector('fs.ru_unaccent'::regconfig, t.body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9 OR ($12::text IS NOT NULL AND EXISTS(SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value = $12::numeric)))"
-                }
+                Mode::Hybrid => unreachable!(),
             };
             let sql = format!(
                 "SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,
@@ -319,6 +334,9 @@ impl Library<'_> {
                 .bind(min_v)
                 .bind(max_v)
                 .bind(numeric_term)
+                .bind(si_dim)
+                .bind(si_low)
+                .bind(si_high)
                 .fetch_all(&mut *tx)
                 .await?;
             (rows, true)

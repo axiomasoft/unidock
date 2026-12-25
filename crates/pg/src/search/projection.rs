@@ -120,7 +120,14 @@ impl Projection {
                 );
                 for row in records(&data) {
                     let mut key = ref_key(part, row)?;
-                    let denied = p.denied_anchors.contains(&key);
+                    let root_hint = key
+                        .rsplit_once("-s")
+                        .and_then(|(r, s)| {
+                            (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then_some(r)
+                        })
+                        .unwrap_or(&key);
+                    let denied =
+                        SegmentAssembler::is_anchor_denied(root_hint, &key, &p.denied_anchors);
                     let full;
                     let row = if !row["segment"].is_null() {
                         let Some((root, decoded, hidden)) =
@@ -162,6 +169,20 @@ impl Projection {
                     .bind(Value::Array(entries))
                     .execute(&mut *db)
                     .await?;
+                    let tech_entries = self.core.take_tech_entries();
+                    if !tech_entries.is_empty() {
+                        query(
+                            "INSERT INTO fs.srch_entry_tech_ext(gen,snap,ref,fragment,confusable_key,code_tokens)
+                             SELECT $1,$2,x.anchor,x.fragment,x.confusable_key,
+                                    coalesce((SELECT array_agg(v) FROM jsonb_array_elements_text(x.code_tokens) AS v), ARRAY[]::text[])
+                             FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,confusable_key text,code_tokens jsonb)",
+                        )
+                        .bind(generation)
+                        .bind(snap)
+                        .bind(Value::Array(tech_entries))
+                        .execute(&mut *db)
+                        .await?;
+                    }
                     let nums = self.core.take_numbers();
                     if !nums.is_empty() {
                         query(
@@ -172,6 +193,22 @@ impl Projection {
                         .bind(generation)
                         .bind(snap)
                         .bind(Value::Array(nums))
+                        .execute(&mut *db)
+                        .await?;
+                    }
+                    let si_nums = self.core.take_si_numbers();
+                    if !si_nums.is_empty() {
+                        query(
+                            "INSERT INTO fs.srch_number_si_ext(gen,snap,ref,fragment,ordinal,si_dimension,si_value,si_range_low,si_range_high,si_scale_factor,dim_tuple_si)
+                             SELECT $1,$2,x.anchor,x.fragment,x.ordinal,x.si_dimension,
+                                    x.si_value::numeric,x.si_range_low::numeric,x.si_range_high::numeric,x.si_scale_factor::numeric,
+                                    CASE WHEN x.dim_tuple_si IS NULL OR jsonb_typeof(x.dim_tuple_si) <> 'array' THEN NULL
+                                         ELSE (SELECT array_agg(v::numeric) FROM jsonb_array_elements_text(x.dim_tuple_si) AS v) END
+                             FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,ordinal int,si_dimension text,si_value text,si_range_low text,si_range_high text,si_scale_factor text,dim_tuple_si jsonb)",
+                        )
+                        .bind(generation)
+                        .bind(snap)
+                        .bind(Value::Array(si_nums))
                         .execute(&mut *db)
                         .await?;
                     }

@@ -402,14 +402,16 @@ impl Review<'_> {
         );
         let row = query(
             "SELECT a.item::text,a.observation,a.proposal,encode(a.method,'hex'),
-              b.body, f.kind, d.actor::text, encode(d.proof,'hex'),f.reporter::text
+              b.codec,b.body, f.kind, d.actor::text, encode(d.proof,'hex'),f.reporter::text,
+              encode(rr.blob_sha,'hex')
             FROM rev_amendment a JOIN pol_finding f USING(issue)
             JOIN rev_review_action d ON d.issue=a.issue AND d.action='fixed'
             JOIN wrk_input i ON (i.job,i.item)=(a.job,a.item)
             JOIN lib_anchor u ON (u.snap,u.ref)=(i.snap,i.ref)
             JOIN lib_block b ON (b.snap,b.part,b.n)=(u.snap,u.part,u.n)
+            LEFT JOIN fs.lib_ir_raster_ref rr ON (rr.snap,rr.part,rr.anchor_ref)=(u.snap,u.part,u.ref)
             JOIN lib_snapshot s ON s.snap=i.snap JOIN lib_revision r USING(rev)
-            WHERE a.issue=$1 AND i.role='target' AND b.codec='png1'
+            WHERE a.issue=$1 AND i.role='target' AND (b.codec='png1' OR rr.blob_sha IS NOT NULL)
               AND s.state='sealed' AND u.locator=b.bounds AND f.kind IN ('ocr','consumer')
               AND (a.observation->'inputs'->a.item->>'original_sha')=encode(r.sha,'hex')
               AND (a.observation->'inputs'->a.item->'address'->'selector')=u.locator",
@@ -425,7 +427,16 @@ impl Review<'_> {
             address: serde_json::from_value(input["address"].clone())?,
             crop: serde_json::from_value(input["value"]["crop"].clone())?,
         };
-        let pixels = crate::local::pixels::observe(&i, grants, row.get(4))?;
+        let block_codec: &str = row.get(4);
+        let blob_sha_hex: Option<String> = row.get(10);
+        let pixel_bytes = if block_codec == "png1" {
+            row.get::<Vec<u8>, _>(5)
+        } else if let Some(sha_hex) = blob_sha_hex {
+            crate::pages::read_blob_bytes(&sha_hex)?
+        } else {
+            anyhow::bail!(Error::Corrupt)
+        };
+        let pixels = crate::local::pixels::observe(&i, grants, &pixel_bytes)?;
         for key in ["tile_sha", "pixels_sha", "crop"] {
             ensure!(pixels[key] == input["value"][key], "crop mismatch");
         }
@@ -442,8 +453,8 @@ impl Review<'_> {
         .await?;
         let value = json!({"v":1,"issue":issue,"source":p.source,"purpose":purpose,"processor":processor,
             "grant":grant,"observation":observation,"item":item,"pixels":pixels,
-            "proposal":row.get::<Value,_>(2),"method":row.get::<&str,_>(3),"kind":row.get::<&str,_>(5),
-            "reviewer":row.get::<&str,_>(6),"review_sha":row.get::<&str,_>(7),"author":row.get::<&str,_>(8)});
+            "proposal":row.get::<Value,_>(2),"method":row.get::<&str,_>(3),"kind":row.get::<&str,_>(6),
+            "reviewer":row.get::<&str,_>(7),"review_sha":row.get::<&str,_>(8),"author":row.get::<&str,_>(9)});
         p.check()?;
         section.check()?;
         tx.commit().await?;

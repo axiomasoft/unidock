@@ -27,4 +27,4 @@ pub use connection::{Timeouts, connect, ready, version};
 pub use lab::*;
 pub use policy::bootstrap::initialize;
 pub use policy::{extensions, installation, review, seed};
-pub use store::{blocks, host_read, pages, usage as storage};
+pub use store::{blocks, host_read, ir, pages, usage as storage};

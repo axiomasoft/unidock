@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use unidock_core::{Permit, PolicyGate};
 use unidock_model::Error;
 
+mod hybrid;
 mod index;
 mod projection;
 mod scan;

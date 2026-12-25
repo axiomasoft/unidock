@@ -1,8 +1,81 @@
-//! Trial PDF/image operations. The two stages share one contiguous part and one seal.
+//! Trial PDF/image operations. New `png1` and oversized payloads (`> 1 MiB`)
+//! are stored out-of-line in `lib_blob` + `lib_ir_raster_ref` with a `< 512 B`
+//! inline descriptor in `lib_block`; legacy `png1` archive rows remain readable.
 use crate::*;
 use anyhow::Context;
+use std::io::Write;
+use std::path::PathBuf;
 use unidock_core::Permit;
+use unidock_core::blocks::{
+    BlockCodec, MAX_AFFINE_ERR_MPT, MAX_RAW_BLOCK_BYTES, build_blob_descriptor, is_blob_descriptor,
+};
 use unidock_model::Error;
+
+pub fn blob_volume_dir() -> Result<PathBuf> {
+    let dir = if let Some(val) = std::env::var_os("UNIDOCK_BLOB_DIR") {
+        PathBuf::from(val)
+    } else if let Some(val) = std::env::var_os("UNIDOCK_TEST_TMP") {
+        PathBuf::from(val).join("lib_blob")
+    } else if let Some(val) = std::env::var_os("TMPDIR") {
+        PathBuf::from(val).join("lib_blob")
+    } else {
+        anyhow::bail!(Error::Configuration);
+    };
+    if !dir.exists() {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)?;
+    }
+    Ok(dir)
+}
+
+pub fn write_blob_bytes(blob_sha_hex: &str, data: &[u8]) -> Result<()> {
+    ensure!(
+        blob_sha_hex.len() == 64 && blob_sha_hex.bytes().all(|b| b.is_ascii_hexdigit()),
+        Error::BadSchema
+    );
+    let dir = blob_volume_dir()?;
+    let target = dir.join(blob_sha_hex);
+    if target.exists() {
+        let existing = std::fs::read(&target)?;
+        ensure!(hash(&existing) == blob_sha_hex, Error::Corrupt);
+        return Ok(());
+    }
+    let tmp = dir.join(format!(".tmp-{blob_sha_hex}-{}", std::process::id()));
+    let write_res = (|| -> Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, &target) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+pub fn read_blob_bytes(blob_sha_hex: &str) -> Result<Vec<u8>> {
+    ensure!(
+        blob_sha_hex.len() == 64 && blob_sha_hex.bytes().all(|b| b.is_ascii_hexdigit()),
+        Error::BadSchema
+    );
+    let path = blob_volume_dir()?.join(blob_sha_hex);
+    let data = std::fs::read(path)?;
+    ensure!(hash(&data) == blob_sha_hex, Error::Corrupt);
+    Ok(data)
+}
 
 pub async fn add_ocr(db: &mut PgConnection, snap: &str, epoch: i64) -> Result<()> {
     let mut tx = db.begin().await?;
@@ -98,25 +171,12 @@ pub async fn store(
     let mut hashes = vec![];
     for item in packets {
         let data = hex::decode(item["hex"].as_str().context("payload")?)?;
+        let raw_sha_hex = hash(&data);
         ensure!(
-            !data.is_empty() && data.len() <= 1048576 && hash(&data) == item["sha"],
+            !data.is_empty() && raw_sha_hex == item["sha"],
             Error::Corrupt
         );
-        let codec = item["codec"].as_str().context("codec")?;
-        match codec {
-            "png1" => ensure!(
-                data.starts_with(b"\x89PNG\r\n\x1a\n") && data.ends_with(b"IEND\xaeB\x60\x82"),
-                "png"
-            ),
-            "json1" => {
-                let v: Value = serde_json::from_slice(&data)?;
-                ensure!(
-                    v["v"] == 1 && v["records"].as_array().is_some_and(|x| !x.is_empty()),
-                    "json1"
-                );
-            }
-            _ => anyhow::bail!("codec"),
-        }
+        let codec_in = item["codec"].as_str().context("codec")?;
         let key = item["ref"].as_str().context("ref")?;
         ensure!(
             id(key) && key.starts_with(&format!("{}-", l.part)),
@@ -124,24 +184,84 @@ pub async fn store(
         );
         let selector = &item["selector"];
         let refs = json!({(key):selector});
-        let h = sha(&data);
         ensure!(
             selector["page"].as_u64().is_some() && selector["page"] == loc["page"]
                 || selector["entry"].as_u64().is_some() && selector["entry"] == loc["entry"],
             "selector"
         );
         let anchors = json!([{"ref":key,"locator":selector}]);
-        let header = json!({"v":1,"space":space,"rev":rev,"snap":l.snap,"part":l.part,"n":n,"codec":codec,
-            "raw_size":data.len(),"packed_size":data.len(),"raw_sha":item["sha"],"packed_sha":item["sha"],
+
+        let out_of_line = codec_in == "png1" || data.len() > MAX_RAW_BLOCK_BYTES;
+        let (store_codec, store_raw_len, store_raw_sha, store_packed, media_type) = if out_of_line {
+            let mt = match codec_in {
+                "png1" => {
+                    ensure!(
+                        data.starts_with(b"\x89PNG\r\n\x1a\n")
+                            && data.ends_with(b"IEND\xaeB\x60\x82"),
+                        "png"
+                    );
+                    "image/png"
+                }
+                "zstd1" => "application/zstd",
+                _ => "application/json+zstd",
+            };
+            let err_mpt = item["affine_err_mpt"].as_i64().unwrap_or(0) as i32;
+            ensure!(
+                (0..=MAX_AFFINE_ERR_MPT).contains(&err_mpt),
+                Error::BadSchema
+            );
+            write_blob_bytes(&raw_sha_hex, &data)?;
+            let blob_sha = sha(&data);
+            query("SELECT fs.register_raster_blob($1, $2)")
+                .bind(&blob_sha)
+                .bind(data.len() as i64)
+                .execute(&mut **tx)
+                .await?;
+            let desc =
+                build_blob_descriptor(&raw_sha_hex, mt, data.len() as u64, "lib_blob", err_mpt)?;
+            let desc_bytes = serde_json::to_vec(&desc)?;
+            let desc_sha = sha(&desc_bytes);
+            (
+                BlockCodec::Json1.as_str(),
+                desc_bytes.len(),
+                desc_sha,
+                desc_bytes,
+                Some((blob_sha, mt, err_mpt)),
+            )
+        } else {
+            let chosen = match codec_in {
+                "json1" => {
+                    let v: Value = serde_json::from_slice(&data)?;
+                    ensure!(
+                        v["v"] == 1 && v["records"].as_array().is_some_and(|x| !x.is_empty()),
+                        "json1"
+                    );
+                    BlockCodec::Json1.select_for_write(data.len())
+                }
+                "zstd1" => BlockCodec::Zstd1,
+                _ => anyhow::bail!("codec"),
+            };
+            let packed = if codec_in == "zstd1" {
+                data.clone()
+            } else {
+                blocks::encode_block(chosen, &data)?
+            };
+            (chosen.as_str(), data.len(), sha(&data), packed, None)
+        };
+
+        let store_raw_hex = hex::encode(&store_raw_sha);
+        let store_packed_hex = hash(&store_packed);
+        let header = json!({"v":1,"space":space,"rev":rev,"snap":l.snap,"part":l.part,"n":n,"codec":store_codec,
+            "raw_size":store_raw_len,"packed_size":store_packed.len(),"raw_sha":store_raw_hex,"packed_sha":store_packed_hex,
             "input_sha":work,"bounds":selector,"anchors":anchors});
         ensure!(schema.is_valid(&header), "block schema");
         hashes.push(json!([
             n,
-            codec,
+            store_codec,
             work,
-            data.len(),
-            item["sha"],
-            item["sha"],
+            store_raw_len,
+            store_raw_hex,
+            store_packed_hex,
             selector,
             hex::encode(digest(&anchors))
         ]));
@@ -150,15 +270,36 @@ pub async fn store(
             .bind(&l.job)
             .bind(l.fence)
             .bind(n)
-            .bind(codec)
-            .bind(data.len() as i32)
-            .bind(&h)
-            .bind(data)
+            .bind(store_codec)
+            .bind(store_raw_len as i32)
+            .bind(&store_raw_sha)
+            .bind(store_packed)
             .bind(selector)
             .bind(refs)
             .execute(&mut **tx)
             .await?;
 
+        if let Some((blob_sha, mt, err_mpt)) = media_type {
+            let meta = json!({"selector": selector});
+            ir::upsert_raster_ref(
+                tx,
+                &ir::RasterRefInput {
+                    snap: &l.snap,
+                    part: &l.part,
+                    anchor_ref: key,
+                    blob_sha: &blob_sha,
+                    media_type: mt,
+                    raw_bytes: data.len() as i64,
+                    width_px: None,
+                    height_px: None,
+                    dpi: None,
+                    affine_err_mpt: err_mpt,
+                    storage_volume: "lib_blob",
+                    metadata: &meta,
+                },
+            )
+            .await?;
+        }
         n += 1;
     }
     query("SELECT finish_part($1,$2,'pdf',$3,$4,$5,$6,$7)")
@@ -225,7 +366,7 @@ pub async fn read(
         AND b.codec IN ('json1','zstd1','png1') AND b.packed_sha=sha256(b.body)
         AND (b.codec='zstd1' OR (b.raw_size=octet_length(b.body) AND b.raw_sha=b.packed_sha))")
         .bind(p.epoch).bind(&a.space).bind(&a.rev).bind(&a.snap).bind(&a.part).bind(&a.anchor).bind(&a.selector)
-        .fetch_one(db).await?;
+        .fetch_one(&mut *db).await?;
     p.check()?;
     let codec: &str = row.try_get(0)?;
     let raw = if codec == "png1" {
@@ -239,5 +380,31 @@ pub async fn read(
             row.try_get::<&[u8], _>(4)?,
         )?
     };
+    if codec != "png1"
+        && let Ok(val) = serde_json::from_slice::<Value>(&raw)
+        && is_blob_descriptor(&val)
+    {
+        let blob_sha_hex = val["blob_sha"].as_str().context(Error::Corrupt)?;
+        let raw_bytes = val["raw_bytes"].as_u64().context(Error::Corrupt)?;
+        let blob_sha = hex::decode(blob_sha_hex)?;
+        let allowed: bool = query_scalar(
+            "SELECT EXISTS(
+                SELECT FROM fs.lib_ir_raster_ref rr
+                JOIN fs.lib_blob bl ON bl.sha = rr.blob_sha
+                WHERE rr.snap = $1 AND rr.part = $2 AND rr.anchor_ref = $3
+                  AND rr.blob_sha = $4 AND NOT bl.blocked
+             )",
+        )
+        .bind(&a.snap)
+        .bind(&a.part)
+        .bind(&a.anchor)
+        .bind(&blob_sha)
+        .fetch_one(&mut *db)
+        .await?;
+        ensure!(allowed, Error::Denied);
+        let bytes = read_blob_bytes(blob_sha_hex)?;
+        ensure!(bytes.len() as u64 == raw_bytes, Error::Corrupt);
+        return Ok(bytes);
+    }
     Ok(raw)
 }

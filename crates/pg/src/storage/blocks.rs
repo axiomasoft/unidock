@@ -136,7 +136,9 @@ pub async fn put(
     locator: &Value,
     cut: Cut,
 ) -> Result<String> {
-    put_with_codec(db, l, n, row, locator, BlockCodec::Json1, cut).await
+    let raw = serde_json::to_vec(row)?;
+    let codec = BlockCodec::Json1.select_for_write(raw.len());
+    put_with_codec(db, l, n, row, locator, codec, cut).await
 }
 pub async fn put_with_codec(
     db: &mut PgConnection,
@@ -148,6 +150,7 @@ pub async fn put_with_codec(
     cut: Cut,
 ) -> Result<String> {
     let raw = serde_json::to_vec(row)?;
+    let codec = codec.select_for_write(raw.len());
     ensure!(raw.len() <= MAX_RAW_BLOCK_BYTES, Error::Limit);
     let packed = encode_block(codec, &raw)?;
     let raw_sha = sha(&raw);
