@@ -1,5 +1,6 @@
 """Isolated Poppler and Tesseract runner for local OCR without legacy Darkline dependencies."""
 
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -14,8 +15,31 @@ from adapters.wire import encode, require, sha, unique
 
 ENGINE = ROOT / "engines/tesseract"
 BINARY = sha((ENGINE / "control.lock").read_bytes())
-LIMIT = 16 << 20
+PDF_INPUT_LIMIT = 512 << 20
+PIXEL_LIMIT = 64 << 20
+LIMIT = PDF_INPUT_LIMIT
 STATS = []
+
+
+def stream_pdf_to_path(stream, byte_count, dest_path, expected_sha, chunk_size=1 << 20):
+    """Stream an incoming PDF into dest_path in bounded chunks while checking SHA-256."""
+    require(0 < byte_count <= PDF_INPUT_LIMIT, "input_limit")
+    require(chunk_size > 0, "chunk_size")
+    hasher = hashlib.sha256()
+    remaining = byte_count
+    header_checked = False
+    with Path(dest_path).open("wb") as out:
+        while remaining > 0:
+            chunk = stream.read(min(chunk_size, remaining))
+            require(bool(chunk), "truncated_source")
+            if not header_checked:
+                require(chunk.startswith(b"%PDF-"), "source")
+                header_checked = True
+            hasher.update(chunk)
+            out.write(chunk)
+            remaining -= len(chunk)
+    require(hasher.hexdigest() == expected_sha, "source")
+    return byte_count
 
 
 def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
@@ -61,7 +85,7 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
         "/tmp",
     ]
     if path is not None:
-        require(Path(path).stat().st_size <= LIMIT, "input_limit")
+        require(Path(path).stat().st_size <= PDF_INPUT_LIMIT, "input_limit")
         args.extend(["--ro-bind", str(path), "/input.pdf"])
     if cmd[0] == "/tesseract" and bundle is not None:
         args.extend([
@@ -168,7 +192,7 @@ def poppler(path, page, dpi):
         path,
     )
     im = Image.open(io.BytesIO(raw))
-    require(im.width * im.height <= LIMIT, "pixel_limit")
+    require(im.width * im.height <= PIXEL_LIMIT, "pixel_limit")
     im.load()
     return im
 
@@ -251,6 +275,8 @@ __all__ = [
     "BINARY",
     "ENGINE",
     "LIMIT",
+    "PDF_INPUT_LIMIT",
+    "PIXEL_LIMIT",
     "ROOT",
     "STATS",
     "TESS",
@@ -264,6 +290,7 @@ __all__ = [
     "require",
     "run",
     "sha",
+    "stream_pdf_to_path",
     "tesseract",
     "unique",
 ]

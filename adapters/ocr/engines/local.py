@@ -37,8 +37,12 @@ from ops.scratch import Scratch
 
 LOCK = Path(__file__).resolve().parents[3] / "engines/ocr/method.lock"
 FRAME = 1 << 20
+MAX_RESPONSE_BYTES = 32 << 20
+MAX_PAGE_ROWS = 65_536
+MAX_RECORD_BYTES = 262_144
+MAX_TABLE_CELLS = 50_000
 DEFAULT_MAX_OCR_PAGES = 32
-HARD_MAX_OCR_PAGES = 1024
+HARD_MAX_OCR_PAGES = 100_000
 
 
 def max_ocr_pages():
@@ -75,7 +79,7 @@ def table(path, n, primary, readings, rows):
     back = chain(inverse(turn(-angle, image.size, fixed.size)), primary["inverse"])
     forward = inverse(back)
     xs, ys, cells, _ = ruled.detect(fixed)
-    worker.require(len(cells) <= 1500, "table limit")
+    worker.require(len(cells) <= MAX_TABLE_CELLS, "table limit")
     if not cells:
         return []
     for mode, words in readings.items():
@@ -119,8 +123,11 @@ def table(path, n, primary, readings, rows):
 
 
 def fits(rows):
-    return (len(rows) <= 4096 and all(len(worker.encode(row)) <= 65536 for row in rows)
-            and len(worker.encode(rows)) < FRAME-32768)
+    return (
+        len(rows) <= MAX_PAGE_ROWS
+        and all(len(worker.encode(row)) <= MAX_RECORD_BYTES for row in rows)
+        and len(worker.encode(rows)) < MAX_RESPONSE_BYTES - 32768
+    )
 
 
 def _minimal_region(request, gaps, status):
@@ -285,24 +292,27 @@ def handle(sock, method, stats):
         worker.require(0 < size <= 32768, "request")
         request = json.loads(stream.read(size), object_pairs_hook=worker.unique)
         worker.require(request["method"] == method and request["v"] == 1
-                       and 0 < request["bytes"] <= 12 << 20
+                       and 0 < request["bytes"] <= worker.PDF_INPUT_LIMIT
                        and 1 <= request["page"] <= max_ocr_pages(), "method")
-        raw = stream.read(request["bytes"])
-        worker.require(len(raw) == request["bytes"] and raw.startswith(b"%PDF-")
-                       and worker.sha(raw) == request["sha"], "source")
         start = time.monotonic()
         worker.STATS.clear()
         with Scratch() as tmp:
             path = Path(tmp)/"source.pdf"
-            path.write_bytes(raw)
+            worker.stream_pdf_to_path(stream, request["bytes"], path, request["sha"])
             rows = observe(path, request)
         frame = worker.encode(dict(request=request, records=rows))
-        worker.require(len(frame) <= FRAME, "response")
-        sock.sendall(struct.pack(">I", len(frame))+frame)
+        worker.require(len(frame) <= MAX_RESPONSE_BYTES, "response")
+        if request.get("chunked"):
+            for offset in range(0, len(frame), FRAME):
+                chunk = frame[offset:offset + FRAME]
+                sock.sendall(struct.pack(">I", len(chunk)) + chunk)
+            sock.sendall(struct.pack(">I", 0))
+        else:
+            sock.sendall(struct.pack(">I", len(frame)) + frame)
         stats.append(dict(page=request["page"], seconds=round(time.monotonic()-start, 3),
                           bytes=len(frame), records=len(rows),
                           engine_cpu_s=sum(w.get("cpu_s", 0) for w in worker.STATS),
-                          peak_kib=max(w["rss_kib"] for w in worker.STATS)))
+                          peak_kib=max((w["rss_kib"] for w in worker.STATS), default=0)))
 
 
 @contextmanager
