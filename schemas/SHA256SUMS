@@ -1,3 +1,4 @@
+60682c6920b8c0ee5f58bc171cd3485b8919687a1bcf920e76fddc58b112cf89  schemas/domain-module/v2/contract.json
 d20812d5f3084e1d3ded88ef078599d100722478fb4c050ae572bb718b3c2314  schemas/eval/v1/protocol.json
 6948550168396b8eba127ad81d690a7637f5abbb40d0236a4c698e8618cf38a6  schemas/eval/v1/reference-snapshot.json
 beffaf0cf0dfc1e7aeab50757814b06269172a9c2153960981ef9b5c4beec1cd  schemas/host/v1/evaluation.json

@@ -1,0 +1,502 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:domain-module:contract:2",
+  "title": "DomainModuleV2Contract",
+  "description": "Strict narrowing-only DomainModule v2 contract with W3C PROV-DM DAG, exact Decimal(prec=256, ROUND_HALF_UP) discrepancies, model bundle hashes, and Coverage Accounting.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "allow_corpus_scan",
+    "max_input_scope",
+    "narrowing_only",
+    "module",
+    "model_bundle",
+    "provenance_dag",
+    "decimal_context",
+    "coverage_accounting"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "domain-module/2"
+    },
+    "allow_corpus_scan": {
+      "type": "boolean",
+      "const": false
+    },
+    "max_input_scope": {
+      "type": "string",
+      "const": "explicit_rev_list_only"
+    },
+    "narrowing_only": {
+      "type": "boolean",
+      "const": true
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "family",
+        "version",
+        "rules_version",
+        "result_schema"
+      ],
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rules_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "result_schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "model_bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weights_sha256",
+        "feature_schema_hash",
+        "label_space_hash",
+        "rss_limit_mib",
+        "max_retries",
+        "runtime_profile"
+      ],
+      "properties": {
+        "weights_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "feature_schema_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "label_space_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "rss_limit_mib": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "max_retries": {
+          "type": "integer",
+          "const": 0
+        },
+        "runtime_profile": {
+          "type": "string",
+          "enum": [
+            "hardened_oci_socket",
+            "landlock_seccomp_cgroup",
+            "wasi_0_3_component",
+            "offline_cpu_fallback"
+          ]
+        }
+      }
+    },
+    "provenance_dag": {
+      "$ref": "#/$defs/prov_dag"
+    },
+    "decimal_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prec",
+        "rounding"
+      ],
+      "properties": {
+        "prec": {
+          "type": "integer",
+          "const": 256
+        },
+        "rounding": {
+          "type": "string",
+          "const": "ROUND_HALF_UP"
+        }
+      }
+    },
+    "coverage_accounting": {
+      "$ref": "#/$defs/coverage_accounting"
+    },
+    "discrepancies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/discrepancy"
+      }
+    },
+    "schema_cache_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "module_id",
+        "schema_version",
+        "k_schema"
+      ],
+      "properties": {
+        "module_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "k_schema": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "calibration_certificate": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "decimal_str": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+    },
+    "prov_role": {
+      "type": "string",
+      "enum": [
+        "primary_value",
+        "header_context",
+        "modifier",
+        "tax_rule",
+        "unit_scale",
+        "arithmetic_evidence",
+        "reconciliation_input"
+      ]
+    },
+    "prov_dag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entities",
+        "activities",
+        "wasDerivedFrom",
+        "dag_merkle_sha256"
+      ],
+      "properties": {
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string"
+              },
+              "source_rev": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "address": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "activities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "agent": {
+                "type": "string"
+              },
+              "gate_epoch": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "wasDerivedFrom": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "target_id",
+              "role",
+              "address"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "$ref": "#/$defs/prov_role"
+              },
+              "address": {
+                "type": "object"
+              },
+              "source_rev": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "wasInvalidatedBy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entity_id",
+              "reason",
+              "epoch"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "source_rev": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "dag_merkle_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "ignored_entry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "address",
+            "reason"
+          ],
+          "properties": {
+            "address": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start_address",
+            "end_address",
+            "count",
+            "reason"
+          ],
+          "properties": {
+            "start_address": {
+              "type": "string",
+              "minLength": 1
+            },
+            "end_address": {
+              "type": "string",
+              "minLength": 1
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "coverage_accounting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_addresses_count",
+        "accepted_count",
+        "ignored_count",
+        "gap_count",
+        "missing_addresses",
+        "duplicate_addresses",
+        "foreign_addresses",
+        "accepted_addresses",
+        "explicitly_ignored",
+        "gap_addresses",
+        "balanced"
+      ],
+      "properties": {
+        "source_addresses_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accepted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ignored_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gap_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing_addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "duplicate_addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "foreign_addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "accepted_addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "explicitly_ignored": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ignored_entry"
+          }
+        },
+        "gap_addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "balanced": {
+          "type": "boolean"
+        }
+      }
+    },
+    "discrepancy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observed_decimal",
+        "recomputed_decimal",
+        "discrepancy_class",
+        "cell_state",
+        "address"
+      ],
+      "properties": {
+        "observed_decimal": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recomputed_decimal": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/decimal_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "discrepancy_class": {
+          "type": "string",
+          "enum": [
+            "none",
+            "source_author_error",
+            "extraction_uncertainty"
+          ]
+        },
+        "cell_state": {
+          "type": "string",
+          "enum": [
+            "present",
+            "zero",
+            "empty",
+            "absent",
+            "gap"
+          ]
+        },
+        "address": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}
