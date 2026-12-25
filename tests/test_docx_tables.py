@@ -47,3 +47,11 @@ class DocxTables(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             extract_tables(recs)
+
+    def test_vanished_text_skipped(self):
+        visible = _rec(1, "/document[1]/body[1]/tbl[1]/tr[1]/tc[1]/p[1]/r[1]/t[1]", "Видимый")
+        hidden = _rec(2, "/document[1]/body[1]/tbl[1]/tr[1]/tc[1]/p[1]/r[2]/t[1]", "Скрытый")
+        hidden["value"]["hidden"] = True
+        hidden["value"]["hidden_reason"] = "w:vanish"
+        tables = extract_tables([visible, hidden])
+        self.assertEqual(tables[0].rows[0][0].text, "Видимый")

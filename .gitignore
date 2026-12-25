@@ -32,3 +32,8 @@ target/
 /corpus/runs/
 /corpus/.tmp-*/
 /tmp/
+
+# VitePress documentation dependencies and build artifacts
+/node_modules/
+/docs/.vitepress/cache/
+/docs/.vitepress/dist/

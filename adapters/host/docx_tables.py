@@ -50,6 +50,8 @@ def extract_tables(items):
         )
         _require(addr["ref"] == f"{addr['part']}-row{rec_row}", "inconsistent_docx_ref")
         seen_rows.add(rec_row)
+        if val.get("hidden") is True:
+            continue
         if val.get("tag") != "t":
             continue
         match = CELL_TEXT.fullmatch(val.get("path", ""))

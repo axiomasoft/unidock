@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import stat
 
+from adapters.batch.archives import detect_multivolume
+
 LIMIT = 12 << 20
 DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
@@ -66,8 +68,17 @@ def content(fd, path):
 
 
 def signature(raw):
-    for magic, fmt in [(b"%PDF-", "pdf"), (b"\xff\xd8\xff", "jpg"), (b"PK\x03\x04", "zip"),
-                       (b"\xd0\xcf\x11\xe0", "ole"), (b"{\\rtf", "rtf"), (b"\x89PNG", "png")]:
+    for magic, fmt in [
+        (b"%PDF-", "pdf"),
+        (b"\xff\xd8\xff", "jpg"),
+        (b"PK\x07\x08", "zip_split"),
+        (b"PK\x03\x04", "zip"),
+        (b"\xd0\xcf\x11\xe0", "ole"),
+        (b"{\\rtf", "rtf"),
+        (b"\x89PNG", "png"),
+        (b"Rar!\x1a\x07", "rar"),
+        (b"7z\xbc\xaf\x27\x1c", "7z"),
+    ]:
         if raw.startswith(magic):
             return fmt
     return None
@@ -79,10 +90,14 @@ def inventory(fd, root, corpus=None):
     for path, error in inputs:
         name = "/".join(path)
         size = sha = fmt = None
+        mv = None
         if not error:
             try:
                 size, sha, raw = content(fd, path)
                 fmt = signature(raw)
+                info = detect_multivolume(name, bytes(raw[:64]))
+                if info.is_multivolume:
+                    mv = info.to_dict()
             except OSError:
                 error = "inaccessible_or_changed"
         if corpus is not None:
@@ -94,6 +109,8 @@ def inventory(fd, root, corpus=None):
                              + b"\0" + (sha or "").encode()).hexdigest()
         row = dict(protocol="batch/1", id=key, path=name, bytes=size, sha=sha,
                    signature=fmt, duplicate_of=seen.get(sha), inventory_error=error)
+        if mv is not None:
+            row["multivolume"] = mv
         if corpus is not None:
             row.update(code=ref["code"], group=ref["group"], declared=ref["format"])
         if sha:

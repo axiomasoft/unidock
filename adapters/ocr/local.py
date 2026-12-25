@@ -16,12 +16,37 @@ from PIL import Image, ImageFilter, ImageOps
 
 from adapters.ocr import grid, retry, ruled
 from adapters.ocr.align import align
+from adapters.ocr.confidence import arithmetic_by_cell, cell_confidence, region_confidence
 from adapters.ocr.geometry import bounds, corners, decimals, transform, turn
-from adapters.ocr.page import ROOT, chain, inverse, pt, read, worker
+from adapters.ocr.page import (
+    ROOT,
+    RenderFailedError,
+    STATUS_EMPTY_RENDER,
+    STATUS_NATIVE_ONLY,
+    STATUS_OCR_EMPTY,
+    STATUS_OK,
+    STATUS_RENDER_FAILED,
+    chain,
+    inverse,
+    pt,
+    read,
+    worker,
+)
 from ops.scratch import Scratch
 
 LOCK = Path(__file__).with_name("method.lock")
 FRAME = 1 << 20
+DEFAULT_MAX_OCR_PAGES = 32
+HARD_MAX_OCR_PAGES = 1024
+
+
+def max_ocr_pages():
+    raw = os.environ.get("FS_OCR_MAX_PAGES")
+    if raw is None:
+        return DEFAULT_MAX_OCR_PAGES
+    value = int(raw)
+    worker.require(1 <= value <= HARD_MAX_OCR_PAGES, "max_pages")
+    return value
 
 
 def verify():
@@ -97,6 +122,22 @@ def fits(rows):
             and len(worker.encode(rows)) < FRAME-32768)
 
 
+def _minimal_region(request, gaps, status):
+    return dict(
+        kind="region",
+        status=status,
+        object=request["object"],
+        rotate=request["rotate"],
+        crop=["0", "0", "0", "0"],
+        unit="1",
+        glyphs=0,
+        profiles={},
+        gaps=gaps,
+        engine=worker.BINARY,
+        weights=worker.ACTIVE.model("rus").sha,
+    )
+
+
 def observe(path, request):
     n = request["page"]
     info = worker.inventory(path)
@@ -106,11 +147,22 @@ def observe(path, request):
                   weights=worker.ACTIVE.model("rus").sha)
     rows = [region]
     readings = {}
-    preview = worker.render(path, n, 72)
+    try:
+        preview = worker.render(path, n, 72)
+    except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
+        gaps.append("render_failed")
+        return [_minimal_region(request, gaps, STATUS_RENDER_FAILED)]
+    if "operators" in request and isinstance(preview[0], dict):
+        preview[0]["operators"] = request["operators"]
     primary = None
+    saw_render_failed = False
     for mode in ("prepared", "ocr"):
         try:
             page = read(path, n, mode, preview)
+        except RenderFailedError:
+            saw_render_failed = True
+            gaps.append(mode + "_render_failed")
+            continue
         except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
             gaps.append(mode+"_unavailable")
             continue
@@ -170,7 +222,21 @@ def observe(path, request):
             text = "\n".join(" ".join(rows[i-1]["text"] for i in ids) for ids in lines.values())
             if align(native["visible"], text) is None:
                 gaps.append(mode+"_layers_unresolved")
+    if primary is None and saw_render_failed:
+        gaps.append("render_failed")
+        return [_minimal_region(request, gaps, STATUS_RENDER_FAILED)]
     worker.require(primary is not None, "no engine")
+    primary_status = primary.get("status", STATUS_OK)
+    if primary_status == STATUS_EMPTY_RENDER:
+        region["status"] = STATUS_EMPTY_RENDER
+        gaps.append("empty_render")
+    elif primary_status == STATUS_NATIVE_ONLY:
+        region["status"] = STATUS_NATIVE_ONLY
+    elif not any(readings.values()):
+        region["status"] = STATUS_OCR_EMPTY
+        gaps.append("ocr_empty")
+    else:
+        region["status"] = STATUS_OK
     # Keep both originals even if table processing fails or is too large.
     if "prepared" in readings and primary["correction_cw"] is not None:
         try:
@@ -183,6 +249,30 @@ def observe(path, request):
                 gaps.append("table_limit")
         except Exception:
             gaps.append("table_unavailable")
+    word_confs = {}
+    for idx, rec in enumerate(rows, 1):
+        if rec.get("kind") == "word":
+            try:
+                word_confs[idx] = float(rec["confidence"])
+            except (KeyError, TypeError, ValueError):
+                pass
+    arith = arithmetic_by_cell(rows)
+    cell_idx = 0
+    for rec in rows:
+        if rec.get("kind") == "cell":
+            confs = [
+                word_confs[w_id]
+                for reading in (rec.get("readings") or {}).values()
+                for w_id in (reading.get("words") or ())
+                if w_id in word_confs
+            ]
+            rec["confidence"] = cell_confidence(
+                rec, confs or None, arithmetic_status=arith.get(cell_idx)
+            ).score
+            cell_idx += 1
+    summary = region_confidence(rows)
+    region["uncertainty_summary"] = summary
+    region["confidence"] = summary["page_confidence"]
     return rows
 
 
@@ -194,7 +284,8 @@ def handle(sock, method, stats):
         worker.require(0 < size <= 32768, "request")
         request = json.loads(stream.read(size), object_pairs_hook=worker.unique)
         worker.require(request["method"] == method and request["v"] == 1
-                       and 0 < request["bytes"] <= 12 << 20 and 1 <= request["page"] <= 32, "method")
+                       and 0 < request["bytes"] <= 12 << 20
+                       and 1 <= request["page"] <= max_ocr_pages(), "method")
         raw = stream.read(request["bytes"])
         worker.require(len(raw) == request["bytes"] and raw.startswith(b"%PDF-")
                        and worker.sha(raw) == request["sha"], "source")

@@ -8,3 +8,5 @@ models/
 materials/
 plan/
 tmp/
+node_modules/
+docs/.vitepress/

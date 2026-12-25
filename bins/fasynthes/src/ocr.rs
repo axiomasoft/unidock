@@ -1,13 +1,71 @@
 //! Optional local derivative. The structural reader never owns a socket or sees the database.
 use super::*;
+use anyhow::bail;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub(super) const METHOD: &[u8] = include_bytes!("../../../adapters/ocr/method.lock");
+pub const DEFAULT_MAX_OCR_PAGES: usize = 32;
+pub const HARD_MAX_OCR_PAGES: usize = 1024;
 const FRAME: usize = 1 << 20;
 const BUDGET: usize = 16 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OcrPageOutcome {
+    Ok,
+    EmptyRender,
+    RenderFailed,
+    OcrEmpty,
+    Unavailable,
+    Budget,
+}
+
+impl OcrPageOutcome {
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Ok => "ocr_unverified",
+            Self::EmptyRender => "empty_render",
+            Self::RenderFailed => "render_failed",
+            Self::OcrEmpty => "ocr_empty",
+            Self::Unavailable => "ocr_unavailable",
+            Self::Budget => "ocr_budget",
+        }
+    }
+
+    fn from_status(status: Option<&str>) -> Result<Self> {
+        match status {
+            None | Some("OK") | Some("NATIVE_ONLY") => Ok(Self::Ok),
+            Some("EMPTY_RENDER") => Ok(Self::EmptyRender),
+            Some("RENDER_FAILED") => Ok(Self::RenderFailed),
+            Some("OCR_EMPTY") => Ok(Self::OcrEmpty),
+            Some(_) => bail!(Error::BadSchema),
+        }
+    }
+}
+
+pub fn parse_max_ocr_pages(raw: Option<&str>) -> Result<usize> {
+    let Some(raw) = raw else {
+        return Ok(DEFAULT_MAX_OCR_PAGES);
+    };
+    let parsed: usize = raw
+        .parse()
+        .map_err(|_| anyhow::anyhow!(Error::Configuration))?;
+    ensure!(
+        (1..=HARD_MAX_OCR_PAGES).contains(&parsed),
+        Error::Configuration
+    );
+    Ok(parsed)
+}
+
+pub fn max_ocr_pages() -> Result<usize> {
+    match std::env::var("FS_OCR_MAX_PAGES") {
+        Ok(val) => parse_max_ocr_pages(Some(&val)),
+        Err(std::env::VarError::NotPresent) => Ok(DEFAULT_MAX_OCR_PAGES),
+        Err(_) => bail!(Error::Configuration),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OcrProfile {
@@ -44,12 +102,18 @@ fn channel_path() -> Result<PathBuf> {
     validate_channel_path(&raw)
 }
 
-pub fn layers(catalog: &Value, pages: &[Value]) -> Vec<Value> {
+#[cfg(test)]
+fn layers(catalog: &Value, pages: &[Value]) -> Vec<Value> {
+    layers_with_limit(catalog, pages, DEFAULT_MAX_OCR_PAGES)
+}
+
+pub fn layers_with_limit(catalog: &Value, pages: &[Value], max_pages: usize) -> Vec<Value> {
     if catalog["format"] != "pdf" {
         return vec![];
     }
     let method = hash(METHOD);
-    (1..=pages.len().min(32))
+    let cap = max_pages.min(HARD_MAX_OCR_PAGES);
+    (1..=pages.len().min(cap))
         .map(|n| {
             json!({
                 "part":format!("ocr{n}"),"name":"ocr/1","format":"pdf",
@@ -60,7 +124,7 @@ pub fn layers(catalog: &Value, pages: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
+fn decode_with_outcome(buf: &[u8], request: &Value) -> Result<(Vec<Value>, OcrPageOutcome)> {
     let mut reply: Value = serde_json::from_slice(buf)?;
     ensure!(
         serde_json::to_vec(&reply)? == buf && reply["request"] == *request,
@@ -76,6 +140,10 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
             && region["gaps"].is_array(),
         "identity"
     );
+    let outcome = OcrPageOutcome::from_status(region["status"].as_str())?;
+    if region.get("status").is_some() && !region["status"].is_string() {
+        bail!(Error::BadSchema);
+    }
     let references = |words: &Value, profile: &str, before: usize| -> Result<()> {
         let ids = words.as_array().context("words")?;
         ensure!(!ids.is_empty(), "words");
@@ -146,17 +214,22 @@ fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
         );
     }
     ensure!(!rows.is_empty(), "empty");
-    Ok(rows)
+    Ok((rows, outcome))
 }
 
-fn receive(mut socket: UnixStream, request: &Value) -> Result<Vec<Value>> {
+#[cfg(test)]
+fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
+    decode_with_outcome(buf, request).map(|(rows, _)| rows)
+}
+
+fn receive(mut socket: UnixStream, request: &Value) -> Result<(Vec<Value>, OcrPageOutcome)> {
     let mut len = [0u8; 4];
     socket.read_exact(&mut len)?;
     let len = u32::from_be_bytes(len) as usize;
     ensure!((1..=FRAME).contains(&len), Error::Limit);
     let mut buf = vec![0; len];
     socket.read_exact(&mut buf)?;
-    decode(&buf, request)
+    decode_with_outcome(&buf, request)
 }
 
 fn packets(rows: Vec<Value>) -> Result<Vec<Value>> {
@@ -176,7 +249,7 @@ impl Runtime<'_> {
         epoch: i64,
         request: &Value,
         bytes: &[u8],
-    ) -> Result<Vec<Value>> {
+    ) -> Result<(Vec<Value>, OcrPageOutcome)> {
         let mut socket = UnixStream::connect(channel_path()?)?;
         socket.set_write_timeout(Some(Duration::from_secs(3)))?;
         let header = serde_json::to_vec(request)?;
@@ -200,7 +273,8 @@ impl Runtime<'_> {
             socket.write_all(bytes)?;
         }
         socket.set_read_timeout(Some(Duration::from_secs(42)))?;
-        packets(receive(socket, request)?)
+        let (rows, outcome) = receive(socket, request)?;
+        Ok((packets(rows)?, outcome))
     }
 
     pub(super) async fn derive(
@@ -230,22 +304,25 @@ impl Runtime<'_> {
                     .context(Error::Corrupt)?;
                 continue;
             }
-            let request = json!({"v":1,"method":loc["method"],"sha":c.sha,"bytes":bytes.len(),
+            let mut request = json!({"v":1,"method":loc["method"],"sha":c.sha,"bytes":bytes.len(),
                 "page":loc["page"],"object":page["object"],"rotate":page["rotate"],
                 "images":page["image_resources"].as_array().context("resources")?.iter().map(|r|&r["object"]).collect::<Vec<_>>()});
+            if let Some(ops) = page.get("operators") {
+                request["operators"] = ops.clone();
+            }
             let (mut data, mut reason) =
                 if start.elapsed() > Duration::from_secs(480) || remaining == 0 {
-                    (vec![], "ocr_budget")
+                    (vec![], OcrPageOutcome::Budget.reason())
                 } else {
                     match self.request_page(c, epoch, &request, bytes) {
-                        Ok(data) => (data, "ocr_unverified"),
+                        Ok((data, outcome)) => (data, outcome.reason()),
                         Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => return Err(e),
-                        Err(_) => (vec![], "ocr_unavailable"),
+                        Err(_) => (vec![], OcrPageOutcome::Unavailable.reason()),
                     }
                 };
             let size: usize = data.iter().map(|v| v.to_string().len()).sum();
             if size > remaining {
-                reason = "ocr_budget";
+                reason = OcrPageOutcome::Budget.reason();
                 data.clear();
             } else {
                 remaining -= size;
@@ -350,5 +427,71 @@ mod tests {
         assert!(validate_channel_path("").is_err());
         assert!(validate_channel_path("relative/ocr.sock").is_err());
         assert!(validate_channel_path("/run/../ocr.sock").is_err());
+    }
+
+    #[test]
+    fn max_pages_limit_and_three_ocr_outcomes() -> Result<()> {
+        assert_eq!(parse_max_ocr_pages(None)?, DEFAULT_MAX_OCR_PAGES);
+        assert_eq!(parse_max_ocr_pages(Some("64"))?, 64);
+        assert_eq!(parse_max_ocr_pages(Some("1024"))?, 1024);
+        for bad in ["0", "1025", "abc", "-1"] {
+            assert_eq!(
+                Error::from_anyhow(&parse_max_ocr_pages(Some(bad)).unwrap_err()),
+                Some(Error::Configuration)
+            );
+        }
+
+        let pages: Vec<Value> = (1..=100)
+            .map(|n| json!({"part":format!("part{n}")}))
+            .collect();
+        assert_eq!(
+            layers_with_limit(&json!({"format":"pdf"}), &pages, 64).len(),
+            64
+        );
+        assert_eq!(
+            layers_with_limit(&json!({"format":"pdf"}), &pages, 5000).len(),
+            100
+        );
+
+        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
+        for (status, expected, reason) in [
+            (None, OcrPageOutcome::Ok, "ocr_unverified"),
+            (Some("OK"), OcrPageOutcome::Ok, "ocr_unverified"),
+            (Some("NATIVE_ONLY"), OcrPageOutcome::Ok, "ocr_unverified"),
+            (
+                Some("EMPTY_RENDER"),
+                OcrPageOutcome::EmptyRender,
+                "empty_render",
+            ),
+            (
+                Some("RENDER_FAILED"),
+                OcrPageOutcome::RenderFailed,
+                "render_failed",
+            ),
+            (Some("OCR_EMPTY"), OcrPageOutcome::OcrEmpty, "ocr_empty"),
+        ] {
+            let mut region =
+                json!({"kind":"region","object":[1,0],"rotate":0,"profiles":{},"gaps":[]});
+            if let Some(s) = status {
+                region["status"] = json!(s);
+            }
+            let reply = json!({"request":req,"records":[region]});
+            let (_, outcome) = decode_with_outcome(&serde_json::to_vec(&reply)?, &req)?;
+            assert_eq!(outcome, expected);
+            assert_eq!(outcome.reason(), reason);
+        }
+        let bad = json!({"request":req,"records":[{"kind":"region","status":"UNKNOWN","object":[1,0],"rotate":0,"profiles":{},"gaps":[]}]});
+        assert_eq!(
+            Error::from_anyhow(&decode_with_outcome(&serde_json::to_vec(&bad)?, &req).unwrap_err()),
+            Some(Error::BadSchema)
+        );
+        let non_str = json!({"request":req,"records":[{"kind":"region","status":123,"object":[1,0],"rotate":0,"profiles":{},"gaps":[]}]});
+        assert_eq!(
+            Error::from_anyhow(
+                &decode_with_outcome(&serde_json::to_vec(&non_str)?, &req).unwrap_err()
+            ),
+            Some(Error::BadSchema)
+        );
+        Ok(())
     }
 }

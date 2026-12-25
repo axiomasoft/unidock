@@ -107,6 +107,15 @@ impl Office<'_> {
         if office::gsfx::candidate(&pkg) {
             return office::gsfx::read(&pkg, emit);
         }
+        if pkg.files.get("mimetype").copied()
+            == Some(b"application/vnd.oasis.opendocument.spreadsheet")
+            && pkg.files.contains_key("content.xml")
+        {
+            #[cfg(feature = "office")]
+            return office::ods(&pkg, emit);
+            #[cfg(not(feature = "office"))]
+            bail!(Error::Unsupported);
+        }
         let (fmt, types) = opc::main_part(&pkg)?;
         #[cfg(feature = "office")]
         if fmt == "docx" {

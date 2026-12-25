@@ -110,7 +110,7 @@ fn main() -> Result<()> {
                 Some(Error::Encrypted) => "encrypted",
                 Some(Error::Limit) => "limit",
                 Some(Error::RequiresExpansion) => "requires_expansion",
-                Some(Error::Unsupported) => "unsupported",
+                Some(Error::Unsupported | Error::Multivolume) => "unsupported",
                 _ => "ambiguous",
             },
         };

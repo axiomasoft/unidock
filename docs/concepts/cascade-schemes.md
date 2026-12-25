@@ -1,0 +1,69 @@
+# 5-уровневый каскад и подключаемые движки
+
+Вместо жёстко зашитых обёрток OCR ядро опирается на единый реестр движков (`adapters/ocr/registry.py`), откалиброванную уверенность (`adapters/ocr/confidence.py`) и маршрутизатор 5-уровневого каскада (`adapters/ocr/cascade.py`).
+
+## Архитектура уровней L0–L4
+
+```mermaid
+flowchart TD
+    L0["Уровень 0 · Физическая опись (lopdf / Office / GSFX / TXT)"] --> L1["Уровень 1 · Чтение + Нейросеть №1 (Tesseract LSTM / PaddleOCR)"]
+    L1 --> L2["Уровень 2 · Автоматический критик (LiteRT + Decimal-критик + Hamming drift)"]
+    L2 -->|"confidence ≥ λ и нет конфликтов"| OK["Принять локально (0 внешних вызовов)"]
+    L2 -->|"спорный хвост / невязка"| L3["Уровень 3 · EvidenceBundle (300–400 DPI PNG) → GPU VLM / AGY / Codex"]
+    L3 --> L4["Уровень 4 · Проверенные исправления (Gradual Offloading)"]
+    L4 -.->|"переобучение (вне holdout D15)"| L1
+    L4 -.->|"переобучение классификатора"| L2
+```
+
+- **Уровень 0:** полная физическая опись без подмены `absent`/`empty` на `0`. Терминальные состояния `EMPTY_RENDER`, `RENDER_FAILED`, `OCR_EMPTY` закрываются явным gap без бессмысленных вызовов моделей.
+- **Уровень 1:** детерминированный разбор, ориентация 0/90/180/270, сетка таблиц, локальный Tesseract LSTM и независимый PaddleOCR.
+- **Уровень 2:** оценка уверенности ячейки (`cell_confidence`), Нейросеть №2 (`LiteRtCriticEngine`), обобщённый математический критик `Decimal` (`adapters/ocr/critic.py` — невязка обнуляет `confidence` до `0.0`), детектор сдвига схемы таблицы (Hamming drift) и 2-проходный сбор глобальных сносок/модификаторов (`adapters/ocr/document.py`).
+- **Уровень 3:** передача **только** спорного хвоста в виде `EvidenceBundle` (PNG 300–400 DPI + заголовок + сноски + кандидаты OCR + устойчивый адрес). Критик/агент всегда проверяет пиксели, а не только текст OCR.
+- **Уровень 4 (*Gradual Offloading*):** проверенные исправления (с отдельным разрешением `training_permission`, вне когорт `regression`/`evaluation`/`unknown`) дообучают обе локальные нейросети, постепенно снижая долю эскалаций.
+
+## Три схемы маршрутизации
+
+| Схема (`CascadeScheme`) | Ветка исполнения | Поведение при отсутствии GPU |
+|---|---|---|
+| `cpu-only` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → явный `gap` (`cpu_only_unresolved`) | Работает без GPU, 0 внешних вызовов |
+| `cpu-hybrid-agent` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → спорный хвост в AGY/Codex (при `agent_grant=True`) | Работает без GPU |
+| `gpu-hybrid` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → сложные области в `DeepSeek-OCR-2`/VLM → остаток в AGY/Codex | Возвращает `gpu_unavailable` и штатно продолжает по ветке агента (или явного `gap`) |
+
+## Реестр движков (`EngineRegistry`)
+
+| Адаптер | Уровень (`EngineTier`) | GPU | Назначение |
+|---|---|---|---|
+| `TesseractEngine` | `cpu_ocr` | Нет | Изолированный запуск Tesseract 5 LSTM |
+| `PaddleEngine` | `cpu_ocr` | Нет | Независимая сверка (`paddle_unavailable`, если не установлен) |
+| `LiteRtCriticEngine` | `local_critic` | Нет | Лёгкий CPU-классификатор уверенности и дефектов OCR |
+| `DeepSeekGpuEngine` | `gpu_vlm` | Да | Opt-in адаптер GPU VLM (`max_retries=0`, безопасный `GPU_UNAVAILABLE`) |
+
+Реестр запрещает дублирование `engine_id` без `replace=True` и тихую подмену незарегистрированным движком.
+
+## `EvidenceBundle` и `ConflictCard`
+
+Каждая спорная ячейка получает детерминированный `ConflictCard` (`card_id`, `address`, `kind`, `candidates`, `confidence`, `signals`, `recommended_action`). Для визуальной эскалации формируется `EvidenceBundle` (`adapters/ocr/evidence.py`):
+
+- `png_bytes` + `png_sha` — вырезка 300–400 DPI с отступом (≤ 2 МиБ);
+- `address` и `pdf_mpt` — точная геометрия на странице;
+- `header`, `footnotes`, `neighbors` — контекст таблицы и глобальные модификаторы;
+- `candidates` — конфликтующие чтения OCR;
+- `to_provider_packet(target_id)` — готовый `Packet` для `adapters/providers/`.
+
+## Фактические результаты сводного прогона (`18.8`)
+
+Прогон `benchmarks/ocr_summary.py` по всем 13 PDF регрессионного корпуса (34/34 страниц `OK`, 109 целевых полей, **0 неверных адресов**, **0 ложных предложений на 8 не-сметных PDF**):
+
+| Режим | Pair | Value | Wrong | Missing | Неверные адреса | Внешние вызовы |
+|---|---:|---:|---:|---:|---:|---:|
+| `code` | 0 | 0 | 0 | 109 | 0 | 0 |
+| `ocr` | 1 | 0 | 0 | 108 | 0 | 0 |
+| `prepared` | 42 | 0 | 9 | 58 | 0 | 0 |
+| `combined` | 42 | 0 | 9 | 58 | 0 | 0 |
+| `retry` | **46** | 0 | 5 | 58 | 0 | 0 |
+| `agy` *(живой, 300 DPI)* | **50** | 0 | 2 | 57 | 0 | 6 |
+
+- Арифметика: ССР-8 `7/7` и `19/19` (`consistent`), ССР `consistent`, COM grand `consistent`.
+- Классы ошибок в `retry` → `agy`: `comma` `0 → 0`, `sign` `0 → 0`, `zero` `0 → 0`, `unit` `2 → 1`, `frame` `4 → 1`.
+- Недоступные режимы зафиксированы явно: `gpu`/`vlm` (`gpu_unavailable`), `paddle` (`paddle_unavailable`), `llm` (`not_configured`), `codex` (`not_measured`), `tuned` (`synthetic_only`).
+- Штатное включение PDF/OCR по умолчанию остаётся закрытым до независимой выборки D15 (этап 21).

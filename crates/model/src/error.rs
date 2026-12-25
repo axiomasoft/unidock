@@ -31,6 +31,7 @@ pub enum Error {
     FormulaConflict,
     InvalidStyle,
     InvalidSheet,
+    Multivolume,
 }
 
 impl Error {
@@ -64,6 +65,7 @@ impl Error {
             Self::FormulaConflict => "formula_conflict",
             Self::InvalidStyle => "invalid_style",
             Self::InvalidSheet => "invalid_sheet",
+            Self::Multivolume => "multivolume",
         }
     }
 

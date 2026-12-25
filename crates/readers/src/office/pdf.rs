@@ -92,6 +92,11 @@ impl<'a> Tree<'a> {
                     Ok(None) => {}
                     Err(_) => row["operator_gap"] = json!("invalid_content_stream"),
                 }
+                match objects::annotations(self.doc, id) {
+                    Ok(Some(annots)) => row["annotations"] = annots,
+                    Ok(None) => {}
+                    Err(_) => row["annotation_gap"] = json!("invalid_annotations"),
+                }
                 self.bytes += serde_json::to_vec(&row)?.len();
                 ensure!(self.bytes <= 4 << 20, Error::Limit);
                 part.add(row)?;
@@ -289,6 +294,175 @@ mod tests {
                 .iter()
                 .any(|g| g.as_str().unwrap().starts_with("cycle:"))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn ocg_ocmd_filtering_and_annotations() -> Result<()> {
+        use lopdf::{Object, Stream};
+        let mut doc = Document::with_version("1.7");
+        let ocg_on = doc.add_object(dictionary! { "Type" => "OCG", "Name" => "Visible" });
+        let ocg_off = doc.add_object(dictionary! { "Type" => "OCG", "Name" => "Hidden" });
+        let ocmd_all_on = doc.add_object(dictionary! {
+            "Type" => "OCMD",
+            "OCGs" => vec![ocg_on.into(), ocg_off.into()],
+            "P" => "AllOn",
+        });
+        let ocmd_any_on = doc.add_object(dictionary! {
+            "Type" => "OCMD",
+            "OCGs" => vec![ocg_on.into(), ocg_off.into()],
+            "P" => "AnyOn",
+        });
+        let hidden_form = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+                "OC" => ocmd_all_on,
+            },
+            b"(hidden_form) Tj 0 0 10 10 re S".to_vec(),
+        ));
+        let content = doc.add_object(Stream::new(
+            dictionary! {},
+            b"/OC /LVis BDC (vis1) Tj EMC /OC /LAny BDC (vis2) Tj EMC /OC /LHid BDC (hid1) Tj 0 0 m 1 1 l S EMC /FHide Do".to_vec(),
+        ));
+        let annot_vis = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Text",
+            "Contents" => Object::string_literal("note"),
+            "AP" => dictionary! {},
+        });
+        let annot_hid_flag = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "FreeText",
+            "F" => 2,
+            "Contents" => Object::string_literal("secret"),
+        });
+        let annot_noview = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Stamp",
+            "F" => 32,
+        });
+        let annot_oc_hidden = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "FileAttachment",
+            "OC" => ocg_off,
+            "FS" => dictionary! { "Type" => "Filespec" },
+        });
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Resources" => dictionary! {
+                "Properties" => dictionary! {
+                    "LVis" => ocg_on,
+                    "LHid" => ocg_off,
+                    "LAny" => ocmd_any_on,
+                },
+                "XObject" => dictionary! { "FHide" => hidden_form },
+            },
+            "Contents" => content,
+            "Annots" => vec![annot_vis.into(), annot_hid_flag.into(), annot_noview.into(), annot_oc_hidden.into()],
+        });
+        let pages = doc.add_object(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page.into()],
+            "Count" => 1,
+        });
+        doc.objects
+            .get_mut(&page)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Parent", pages);
+        let catalog = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages,
+            "OCProperties" => dictionary! {
+                "OCGs" => vec![ocg_on.into(), ocg_off.into()],
+                "D" => dictionary! {
+                    "BaseState" => "ON",
+                    "OFF" => vec![ocg_off.into()],
+                },
+            },
+        });
+        doc.trailer.set("Root", catalog);
+
+        let inv = objects::inventory(&doc)?;
+        assert_eq!(inv["ocg"]["total"], 2);
+        assert_eq!(inv["ocg"]["hidden"], 1);
+
+        let ops = objects::operator_summary(&doc, page)?.unwrap();
+        assert_eq!(ops["text_ops"], 2);
+        assert_eq!(ops["vector_ops"], 0);
+        assert_eq!(ops["hidden_oc_text_ops"], 2);
+        assert!(ops["hidden_oc_ops"].as_u64().unwrap() >= 6);
+
+        let annots = objects::annotations(&doc, page)?.unwrap();
+        assert_eq!(annots["total"], 4);
+        assert_eq!(annots["visible"], 1);
+        assert_eq!(annots["hidden"], 3);
+        assert_eq!(annots["with_text"], 2);
+        assert_eq!(annots["with_appearance"], 1);
+        assert_eq!(annots["file_attachments"], 1);
+        assert_eq!(annots["subtypes"]["FileAttachment"], 1);
+        Ok(())
+    }
+
+    #[test]
+    fn ocg_base_state_off_and_visibility_expression_gap() -> Result<()> {
+        use lopdf::{Object, Stream};
+        let mut doc = Document::with_version("1.7");
+        let ocg_a = doc.add_object(dictionary! { "Type" => "OCG", "Name" => "LayerA" });
+        let ocg_b = doc.add_object(dictionary! { "Type" => "OCG", "Name" => "LayerB" });
+        let ocmd_ve = doc.add_object(dictionary! {
+            "Type" => "OCMD",
+            "VE" => vec![Object::Name(b"And".to_vec()), ocg_a.into(), ocg_b.into()],
+        });
+        let content = doc.add_object(Stream::new(
+            dictionary! {},
+            b"/OC /LA BDC (on_text) Tj EMC /OC /LB BDC (off_text) Tj EMC /OC /LVE BDC (ve_text) Tj EMC".to_vec(),
+        ));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Resources" => dictionary! {
+                "Properties" => dictionary! { "LA" => ocg_a, "LB" => ocg_b, "LVE" => ocmd_ve },
+            },
+            "Contents" => content,
+        });
+        let pages = doc.add_object(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page.into()],
+            "Count" => 1,
+        });
+        doc.objects
+            .get_mut(&page)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Parent", pages);
+        let catalog = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages,
+            "OCProperties" => dictionary! {
+                "OCGs" => vec![ocg_a.into(), ocg_b.into()],
+                "D" => dictionary! {
+                    "BaseState" => "OFF",
+                    "ON" => vec![ocg_a.into()],
+                },
+            },
+        });
+        doc.trailer.set("Root", catalog);
+
+        let inv = objects::inventory(&doc)?;
+        assert_eq!(inv["ocg"]["total"], 2);
+        assert_eq!(inv["ocg"]["hidden"], 1);
+        assert_eq!(inv["ocg"]["base_state"], "OFF");
+
+        let ops = objects::operator_summary(&doc, page)?.unwrap();
+        assert_eq!(ops["text_ops"], 2);
+        assert_eq!(ops["hidden_oc_text_ops"], 1);
+        assert_eq!(ops["gaps"], json!(["ocmd_visibility_expression"]));
         Ok(())
     }
 }

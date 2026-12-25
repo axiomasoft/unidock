@@ -59,7 +59,10 @@ impl Runtime<'_> {
         let locators = catalog["sheets"].as_array().context("sheets")?;
         let epoch = self.policy.require(c, "plan")?.epoch;
         #[cfg(feature = "ocr-trial")]
-        let layers = ocr::layers(catalog, locators);
+        let layers = {
+            let max_pages = ocr::max_ocr_pages()?;
+            ocr::layers_with_limit(catalog, locators, max_pages)
+        };
         #[cfg(feature = "ocr-trial")]
         let mut pages = Vec::new();
         #[cfg(feature = "ocr-trial")]

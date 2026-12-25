@@ -51,7 +51,25 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             bail!(Error::Encrypted)
         }
     }
+    if input.starts_with(b"PK\x07\x08") {
+        bail!(Error::Multivolume);
+    }
     ensure!(input.starts_with(b"PK\x03\x04"), Error::Unsupported);
+    // Reject spanned/multi-disk ZIP archives before handing bytes to libarchive.
+    let tail_start = input.len().saturating_sub(65_557);
+    if let Some(rel) = input[tail_start..]
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+    {
+        let eocd = &input[tail_start + rel..];
+        if eocd.len() >= 22 {
+            let disk_no = u16::from_le_bytes([eocd[4], eocd[5]]);
+            let cd_disk = u16::from_le_bytes([eocd[6], eocd[7]]);
+            if disk_no != 0 || cd_disk != 0 {
+                bail!(Error::Multivolume);
+            }
+        }
+    }
     let zip = zip::ZipArchive::new(Cursor::new(input))?;
     ensure!(zip.len() <= 256, Error::Limit);
     ensure!(!zip.has_duplicate_names(), Error::Ambiguous);
@@ -71,30 +89,27 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
     }
     dir.sort();
     // In the sandbox's C locale libarchive cannot convert UTF-8 entry names.
-    // Request raw bytes on a private copy only for GSFX. Compare the returned
-    // path byte-for-byte with the directory and retain the original flags.
+    // For any entry explicitly flagged UTF-8 (bit 11 = 0x0800) with valid UTF-8
+    // bytes, clear bit 11 on a private copy so libarchive yields raw bytes.
+    // Compare the returned path byte-for-byte with the central directory and
+    // retain the original flags in inventory.
     let mut stream = std::borrow::Cow::Borrowed(input);
-    if ["Properties.txt", "Data.xml", "Data.sign"]
-        .iter()
-        .all(|n| dir.iter().any(|e| e.1 == n.as_bytes()))
-        && !dir.iter().any(|e| e.1 == b"[Content_Types].xml")
-    {
-        for (offset, name, ..) in &dir {
-            if !name.is_ascii() {
-                let start = usize::try_from(*offset)?;
-                let header = input
-                    .get(start..)
-                    .and_then(|b| b.get(..30 + name.len()))
-                    .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
-                ensure!(
-                    header.starts_with(b"PK\x03\x04")
-                        && header[7] & 8 != 0
-                        && u16::from_le_bytes([header[26], header[27]]) as usize == name.len()
-                        && header[30..] == **name,
-                    Error::Ambiguous
-                );
-                stream.to_mut()[start + 7] &= !8;
-            }
+    for (offset, name, ..) in &dir {
+        if !name.is_ascii() {
+            let start = usize::try_from(*offset)?;
+            let header = input
+                .get(start..)
+                .and_then(|b| b.get(..30 + name.len()))
+                .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
+            ensure!(
+                header.starts_with(b"PK\x03\x04")
+                    && header[7] & 8 != 0
+                    && u16::from_le_bytes([header[26], header[27]]) as usize == name.len()
+                    && header[30..] == **name
+                    && std::str::from_utf8(name).is_ok(),
+                Error::Ambiguous
+            );
+            stream.to_mut()[start + 7] &= !8;
         }
     }
     let mut names = std::collections::BTreeSet::new();
@@ -127,7 +142,7 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             );
             let name = String::from_utf8(name)?;
             ensure!(
-                names.insert(name.to_ascii_lowercase())
+                names.insert(name.to_lowercase())
                     && (name.is_ascii()
                         || (matches!(stream, std::borrow::Cow::Owned(_))
                             && !name.chars().any(char::is_control)))
@@ -167,4 +182,57 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
         ensure!(archive_read_next_header(a.0, &mut e) == 1, Error::Ambiguous);
     }
     Ok(Package { files, inventory })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_zip(entries: &[(&str, &[u8])]) -> Result<Vec<u8>> {
+        let mut w = zip::ZipWriter::new(Cursor::new(vec![]));
+        for (name, body) in entries {
+            w.start_file(*name, zip::write::SimpleFileOptions::default())?;
+            w.write_all(body)?;
+        }
+        Ok(w.finish()?.into_inner())
+    }
+
+    #[test]
+    fn detects_multivolume_zip_signatures() -> Result<()> {
+        let err = unpack(b"PK\x07\x08rest", &mut [0u8; 1024]).err().unwrap();
+        assert_eq!(Error::from_anyhow(&err), Some(Error::Multivolume));
+
+        let mut raw = make_zip(&[("a.txt", b"hi")])?;
+        let eocd = raw.windows(4).rposition(|w| w == b"PK\x05\x06").unwrap();
+        raw[eocd + 4..eocd + 6].copy_from_slice(&1u16.to_le_bytes());
+        let err = unpack(&raw, &mut [0u8; 1024]).err().unwrap();
+        assert_eq!(Error::from_anyhow(&err), Some(Error::Multivolume));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_case_insensitive_duplicates_and_accepts_flagged_utf8_names() -> Result<()> {
+        let dup = make_zip(&[("A.xml", b"1"), ("a.xml", b"2")])?;
+        let err = unpack(&dup, &mut [0u8; 4096]).err().unwrap();
+        assert_eq!(Error::from_anyhow(&err), Some(Error::Ambiguous));
+
+        let utf8 = make_zip(&[
+            ("[Content_Types].xml", b"<Types/>"),
+            ("word/вложение.xml", b"<x/>"),
+        ])?;
+        let mut buf = vec![0u8; 8192];
+        let pkg = unpack(&utf8, &mut buf)?;
+        assert!(pkg.files.contains_key("word/вложение.xml"));
+        // Clear UTF-8 flag bit 11 in local header -> must reject unflagged non-ASCII name.
+        let mut unflagged = utf8;
+        let offset = unflagged
+            .windows("word/вложение.xml".len())
+            .position(|w| w == "word/вложение.xml".as_bytes())
+            .unwrap()
+            - 30;
+        unflagged[offset + 7] &= !8;
+        assert!(unpack(&unflagged, &mut vec![0u8; 8192]).is_err());
+        Ok(())
+    }
 }

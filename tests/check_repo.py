@@ -89,11 +89,15 @@ def check_hygiene():
 
 
 def check_links():
+    doc_pages = sorted(
+        p for p in DOCS.rglob("*.md")
+        if ".vitepress" not in p.parts
+    )
     pages = [
         ROOT / "README.md",
         ROOT / "DECISIONS.md",
         ROOT / "AGENTS.md",
-        *sorted(DOCS.glob("*.md")),
+        *doc_pages,
         *sorted(PLAN.glob("*.md")),
         *sorted((PLAN / "sessions").glob("*.md")),
         PLAN / "archive/README.md",
