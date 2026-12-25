@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:ocr:vlm-slot:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "slot_id",
+    "visual_quality",
+    "cell_state",
+    "raw_lexeme",
+    "uncertainty_reason",
+    "decimal_check_str"
+  ],
+  "properties": {
+    "slot_id": {
+      "type": "string",
+      "pattern": "^[ACDEFGHJKMNPQRTUVWXY]{2}$"
+    },
+    "visual_quality": {
+      "type": "string",
+      "enum": [
+        "sharp",
+        "degraded_readable",
+        "occluded_stamp",
+        "clipped_edge",
+        "unreadable"
+      ]
+    },
+    "cell_state": {
+      "type": "string",
+      "enum": [
+        "value_present",
+        "explicit_zero",
+        "empty_blank",
+        "dash_or_absent",
+        "unreadable_gap"
+      ]
+    },
+    "raw_lexeme": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "uncertainty_reason": {
+      "type": "string",
+      "enum": [
+        "none",
+        "blur_low_dpi",
+        "stamp_or_signature",
+        "cut_border",
+        "ambiguous_separator",
+        "ambiguous_sign",
+        "conflicting_glyph"
+      ]
+    },
+    "decimal_check_str": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+    }
+  }
+}

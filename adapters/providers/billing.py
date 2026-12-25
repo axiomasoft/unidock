@@ -38,18 +38,165 @@ class PriceCard:
 
     input_per_1m_usd8: int | None
     output_per_1m_usd8: int | None
+    cache_read_per_1m_usd8: int | None = None
 
-    def estimate_usd8(self, input_tokens: int, output_tokens: int) -> int | None:
+    def estimate_usd8(
+        self,
+        input_tokens: int,
+        output_tokens: int,
+        *,
+        cached_input_tokens: int = 0,
+    ) -> int | None:
         if self.input_per_1m_usd8 is None or self.output_per_1m_usd8 is None:
             return None
         _usd8(self.input_per_1m_usd8, "input_per_1m")
         _usd8(self.output_per_1m_usd8, "output_per_1m")
         _usd8(input_tokens, "input_tokens")
         _usd8(output_tokens, "output_tokens")
-        if input_tokens < 0 or output_tokens < 0:
+        _usd8(cached_input_tokens, "cached_input_tokens")
+        if input_tokens < 0 or output_tokens < 0 or cached_input_tokens < 0:
             raise ValueError("negative_tokens")
-        num = input_tokens * self.input_per_1m_usd8 + output_tokens * self.output_per_1m_usd8
+        if cached_input_tokens > input_tokens:
+            raise ValueError("cached_exceeds_input")
+        if self.cache_read_per_1m_usd8 is not None:
+            _usd8(self.cache_read_per_1m_usd8, "cache_read_per_1m")
+            cache_rate = self.cache_read_per_1m_usd8
+        else:
+            cache_rate = self.input_per_1m_usd8
+        fresh_input_tokens = input_tokens - cached_input_tokens
+        num = (
+            fresh_input_tokens * self.input_per_1m_usd8
+            + cached_input_tokens * cache_rate
+            + output_tokens * self.output_per_1m_usd8
+        )
         return (num + 999_999) // 1_000_000
+
+
+def estimate_preflight_reserve_usd8(
+    price_card: PriceCard,
+    *,
+    visual_tokens: int,
+    user_tokens: int,
+    system_tokens: int,
+    slot_count: int,
+    cache_warm: bool = False,
+) -> int | None:
+    """Compute integer USD-8 preflight reserve cap with ceiling rounding."""
+    _usd8(visual_tokens, "visual_tokens")
+    _usd8(user_tokens, "user_tokens")
+    _usd8(system_tokens, "system_tokens")
+    _usd8(slot_count, "slot_count")
+    if visual_tokens < 0 or user_tokens < 0 or system_tokens < 0 or slot_count <= 0:
+        raise ValueError("invalid_token_estimate")
+    output_cap = 15 + 65 * slot_count
+    total_input = visual_tokens + user_tokens + system_tokens
+    cached = system_tokens if cache_warm else 0
+    return price_card.estimate_usd8(total_input, output_cap, cached_input_tokens=cached)
+
+
+@dataclass
+class WalletReservation:
+    attempt_id: str
+    pool: str  # "primary" | "arbitration"
+    cap_usd8: int
+    state: str = "held"  # held | frozen | settled | discrepancy
+    paid_usd8: int | None = None
+    reason: str | None = None
+
+
+class USD8Wallet:
+    """Strict integer USD-8 document wallet: 80% primary, 20% arbitration, max_retries=0."""
+
+    max_retries = 0
+
+    def __init__(self, limit_usd8: int, *, primary_ratio_bps: int = 8000) -> None:
+        _usd8(limit_usd8, "limit_usd8")
+        _usd8(primary_ratio_bps, "primary_ratio_bps")
+        if limit_usd8 < 0:
+            raise ValueError("negative_limit")
+        if not 0 <= primary_ratio_bps <= 10_000:
+            raise ValueError("invalid_primary_ratio_bps")
+        self.limit_usd8 = limit_usd8
+        self.primary_limit_usd8 = (limit_usd8 * primary_ratio_bps) // 10_000
+        self.arbitration_limit_usd8 = limit_usd8 - self.primary_limit_usd8
+        self.reservations: dict[str, WalletReservation] = {}
+
+    def _pool_limit(self, pool: str) -> int:
+        if pool == "primary":
+            return self.primary_limit_usd8
+        if pool == "arbitration":
+            return self.arbitration_limit_usd8
+        raise ValueError(f"invalid_pool:{pool}")
+
+    def committed_usd8(self, pool: str = "total") -> int:
+        total = 0
+        for r in self.reservations.values():
+            if pool != "total" and r.pool != pool:
+                continue
+            total += r.paid_usd8 if r.paid_usd8 is not None else r.cap_usd8
+        return total
+
+    def held_usd8(self, pool: str = "total") -> int:
+        return sum(
+            r.cap_usd8
+            for r in self.reservations.values()
+            if (pool == "total" or r.pool == pool) and r.state in ("held", "frozen")
+        )
+
+    def remaining_usd8(self, pool: str = "primary") -> int:
+        if pool == "total":
+            return self.limit_usd8 - self.committed_usd8("total")
+        return self._pool_limit(pool) - self.committed_usd8(pool)
+
+    def reserve(self, attempt_id: str, amount_usd8: int, *, pool: str = "primary") -> bool:
+        _usd8(amount_usd8, "amount_usd8")
+        if amount_usd8 < 0 or attempt_id in self.reservations:
+            return False
+        if amount_usd8 > self.remaining_usd8(pool):
+            return False
+        self.reservations[attempt_id] = WalletReservation(
+            attempt_id=attempt_id,
+            pool=pool,
+            cap_usd8=amount_usd8,
+        )
+        return True
+
+    def freeze(self, attempt_id: str, *, reason: str = "unknown_outcome") -> None:
+        r = self.reservations[attempt_id]
+        if r.state in ("settled", "discrepancy"):
+            return
+        r.state = "frozen"
+        r.reason = reason
+
+    def settle(self, attempt_id: str, actual_usd8: int) -> int:
+        _usd8(actual_usd8, "actual_usd8")
+        r = self.reservations[attempt_id]
+        if r.state == "discrepancy":
+            raise BillingDiscrepancyError(f"discrepancy_locked:{attempt_id}")
+        if r.state == "settled":
+            if r.paid_usd8 == actual_usd8:
+                return 0
+            r.state = "discrepancy"
+            raise BillingDiscrepancyError(f"conflicting_settlement:{attempt_id}")
+        if actual_usd8 < 0 or actual_usd8 > r.cap_usd8:
+            r.state = "discrepancy"
+            raise BillingDiscrepancyError(f"over_cap:{attempt_id}:{actual_usd8}>{r.cap_usd8}")
+        r.paid_usd8 = actual_usd8
+        r.state = "settled"
+        return r.cap_usd8 - actual_usd8
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "limit_usd8": self.limit_usd8,
+            "primary_limit_usd8": self.primary_limit_usd8,
+            "arbitration_limit_usd8": self.arbitration_limit_usd8,
+            "committed_primary_usd8": self.committed_usd8("primary"),
+            "committed_arbitration_usd8": self.committed_usd8("arbitration"),
+            "held_usd8": self.held_usd8("total"),
+            "remaining_primary_usd8": self.remaining_usd8("primary"),
+            "remaining_arbitration_usd8": self.remaining_usd8("arbitration"),
+            "max_retries": self.max_retries,
+        }
 
 
 @dataclass
