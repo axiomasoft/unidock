@@ -14,7 +14,7 @@ description: >-
 Используй при правках в `crates/`, `bins/`, `migrations/`, `schemas/`, `adapters/`, `ops/`, `tools/`, `deploy/`. Для предметных модулей в `extensions/` используй `unidock-extension-dev`.
 
 ## Обязательные правила перед правками
-1. **Нейтральность ядра:** проверяй, что в `crates/`, `bins/`, `adapters/`, `ops/`, `migrations/` нет хост- и доменного хардкода (Agelto, сметных/ТЗ-регексов, ссылок на `extensions/` или `integrations/`).
+1. **Нейтральность ядра:** проверяй, что в `crates/`, `bins/`, `adapters/`, `ops/`, `tools/`, `migrations/`, `benchmarks/` нет хост- и доменного хардкода (Agelto, сметных/ТЗ-регексов, НДС, заголовков/полей смет, ссылок на `extensions/` или `integrations/`). Запрещено переносить предметные константы из `adapters/` в `benchmarks/` или `tools/` — предметные данные живут только в `extensions/<name>/`.
 2. **Песочница `reader-worker`:** не добавляй в зависимости `unidock-reader-worker` крейты `sqlx`, `tokio`, `reqwest`, `hyper`, `unidock-io`, `unidock-pg`, `unidock-core`, `unidock-process`.
 3. **Неизменяемые миграции и схемы:**
    - Файлы `migrations/pg19/001..010` не редактировать — изменения только новой миграцией `NNN_name.sql` с доменным префиксом (`lib_`, `wrk_`, `pol_`, `hst_`, `srch_`, `rev_`) и записью в `migrations/pg19/SHA256SUMS`.

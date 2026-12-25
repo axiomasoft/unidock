@@ -62,7 +62,7 @@ class PackageBoundary(unittest.TestCase):
         self.assertFalse((ROOT / "experiments").exists(), "legacy experiments/ must not exist")
         self.assertFalse((ROOT / "examples").exists(), "legacy examples/ must not exist")
         self.assertNotIn("integrations/", (ROOT/"ops/build.sh").read_text())
-        for directory in ("crates", "bins", "adapters", "ops", "migrations/pg19", "migrations/seeds"):
+        for directory in ("crates", "bins", "adapters", "ops", "tools", "benchmarks", "migrations/pg19", "migrations/seeds"):
             base = ROOT / directory
             if not base.exists():
                 continue
@@ -135,7 +135,7 @@ class PackageBoundary(unittest.TestCase):
             for path in (ROOT / name).rglob("*.py"):
                 self.assertIsNone(legacy.search(path.read_text()), f"legacy reports/ path in {path}")
 
-    def test_core_adapters_have_no_domain_lexicon(self):
+    def test_core_packages_have_no_domain_lexicon(self):
         lexemes = (
             "ндс",
             "руб",
@@ -145,17 +145,26 @@ class PackageBoundary(unittest.TestCase):
             "маш.-ч",
             "estimate_header",
             "estimate_rows",
+            "_estimate_",
             "agelto",
         )
-        # Only ruled.py stays temporarily excluded until its OCR method.lock migration.
-        excluded = {"adapters/ocr/layout/ruled.py"}
-        for path in (ROOT / "adapters").rglob("*.py"):
-            rel = path.relative_to(ROOT).as_posix()
-            if rel in excluded:
-                continue
-            text = path.read_text(encoding="utf-8").casefold()
-            for lex in lexemes:
-                self.assertNotIn(lex, text, f"domain lexeme {lex!r} in core {rel}")
+        # Strictly frozen legacy debt only; never add new files here.
+        legacy_allowlist = {
+            # Pinned in engines/ocr/method.lock (pending OCR re-lock migration).
+            "adapters/ocr/layout/ruled.py",
+            # Existing corpus regression scorer / OCR estimate rules (backlog/estimates-extension-agelto).
+            "benchmarks/corpus/score.py",
+            "benchmarks/ocr/estimates.py",
+            "benchmarks/ocr/ocr_fields.py",
+        }
+        for top in ("adapters", "ops", "tools", "benchmarks"):
+            for path in (ROOT / top).rglob("*.py"):
+                rel = path.relative_to(ROOT).as_posix()
+                if rel in legacy_allowlist:
+                    continue
+                text = path.read_text(encoding="utf-8").casefold()
+                for lex in lexemes:
+                    self.assertNotIn(lex, text, f"domain lexeme {lex!r} in core {rel}")
 
     def test_adapter_module_size(self):
         for path in (ROOT / "adapters").rglob("*.py"):
