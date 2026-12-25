@@ -12,7 +12,11 @@ TESS_BUILD = ROOT / "target/e05"
 TESS = TESS_BUILD / "tess/usr"
 HERE = ROOT / "tools/learning"
 BOX_SHA = "05095500cc08daf07783d6a79fbd7c76659c251dcd4142f3296b883bd97e01bd"
-PROCESSOR = {"numbers": "tesseract-numbers", "comma": "keras-comma"}
+PROCESSOR = {
+    "numbers": "tesseract-numbers",
+    "comma": "keras-comma",
+    "tsr_edges": "tsr-edge-classifier",
+}
 
 
 def resolve_runtime_paths(
@@ -94,8 +98,10 @@ def isolated(script, mode, out, mounts, timeout=120, *, env_dir=None):
         "--chdir",
         "/out",
     ]
-    for name in (script, "features.py"):
-        cmd.extend(["--ro-bind", HERE / name, "/" + name])
+    for name in (script, "features.py", "tsr_edge_trainer.py"):
+        p = HERE / name
+        if p.is_file():
+            cmd.extend(["--ro-bind", p, "/" + name])
     for src, dst in mounts:
         cmd.extend(["--ro-bind", src, dst])
     env = {

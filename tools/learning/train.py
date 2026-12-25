@@ -142,5 +142,11 @@ def comma():
     )
 
 
+def tsr_edges():
+    from tsr_edge_trainer import run_cli_from_dataset
+
+    run_cli_from_dataset(BASE, OUT)
+
+
 if __name__ == "__main__":
-    {"numbers": numbers, "comma": comma}[sys.argv[1]]()
+    {"numbers": numbers, "comma": comma, "tsr_edges": tsr_edges}[sys.argv[1]]()
