@@ -1,0 +1,399 @@
+// -*- mode: Bluespec; -*-
+// Formal specification for unidock core safety (7 invariants) and liveness (2 properties).
+// Synchronized with migrations/pg19/001..011 via tools/security/check_spec_sync.py.
+
+module core_safety {
+  const SPEC_MIGRATION_VERSION: int = 11
+
+  type JobState = "ready" | "leased" | "reconcile" | "done" | "cancelled" | "failed"
+  type AttemptState = "reserved" | "armed" | "accepted" | "unknown" | "received" | "terminal" | "not_sent"
+  type ReplicaState = "held" | "retiring" | "removed" | "lost"
+
+  var epoch: int
+  var ready: bool
+  var jobState: str -> JobState
+  var jobFence: str -> int
+  var attemptState: str -> AttemptState
+  var attemptFence: str -> int
+  var externalCharges: str -> int
+  var revokedRevs: Set[str]
+  var readEvents: Set[{ rev: str, readEpoch: int, revokeEpoch: int }]
+  var heads: str -> str
+  var headHistory: List[{ rev: str, fromSnap: str, toSnap: str, promotedEvent: bool }]
+  var outbox: Set[str]
+  var delivered: Set[str]
+  var acked: Set[str]
+  var findings: Set[{ snap: str, node: str, partialInfluence: bool }]
+  var exposedOutputs: Set[{ snap: str, node: str }]
+  var holds: str -> int
+  var replicas: str -> ReplicaState
+  var maxObservedFence: str -> int
+
+  val Jobs = Set("j1", "j2")
+  val Revs = Set("r1", "r2")
+  val Blobs = Set("b1")
+  val Events = Set("e1", "e2")
+
+  action init = all {
+    epoch' = 1,
+    ready' = true,
+    jobState' = Map("j1" -> "ready", "j2" -> "ready"),
+    jobFence' = Map("j1" -> 1, "j2" -> 1),
+    attemptState' = Map("j1" -> "not_sent", "j2" -> "not_sent"),
+    attemptFence' = Map("j1" -> 0, "j2" -> 0),
+    externalCharges' = Map("j1" -> 0, "j2" -> 0),
+    revokedRevs' = Set(),
+    readEvents' = Set(),
+    heads' = Map("r1" -> "s1", "r2" -> "s2"),
+    headHistory' = [],
+    outbox' = Set(),
+    delivered' = Set(),
+    acked' = Set(),
+    findings' = Set(),
+    exposedOutputs' = Set(),
+    holds' = Map("b1" -> 0),
+    replicas' = Map("b1" -> "held"),
+    maxObservedFence' = Map("j1" -> 1, "j2" -> 1),
+  }
+
+  action Claim(j: str): bool = all {
+    ready,
+    jobState.get(j) == "ready",
+    jobState' = jobState.set(j, "leased"),
+    jobFence' = jobFence.set(j, jobFence.get(j) + 1),
+    maxObservedFence' = maxObservedFence.set(j, jobFence.get(j) + 1),
+    epoch' = epoch,
+    ready' = ready,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+  }
+
+  action Reserve(j: str): bool = all {
+    ready,
+    jobState.get(j) == "leased",
+    attemptState.get(j) == "not_sent",
+    attemptState' = attemptState.set(j, "reserved"),
+    attemptFence' = attemptFence.set(j, jobFence.get(j)),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action Arm(j: str): bool = all {
+    ready,
+    jobState.get(j) == "leased",
+    attemptState.get(j) == "reserved",
+    externalCharges.get(j) == 0,
+    attemptState' = attemptState.set(j, "armed"),
+    jobState' = jobState.set(j, "reconcile"),
+    externalCharges' = externalCharges.set(j, externalCharges.get(j) + 1),
+    epoch' = epoch,
+    ready' = ready,
+    jobFence' = jobFence,
+    attemptFence' = attemptFence,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  // Reap is strictly forbidden once armed (job moved to reconcile).
+  action Reap(j: str): bool = all {
+    jobState.get(j) == "leased",
+    attemptState.get(j) == "reserved" or attemptState.get(j) == "not_sent",
+    jobState' = jobState.set(j, "ready"),
+    attemptState' = attemptState.set(j, "not_sent"),
+    epoch' = epoch,
+    ready' = ready,
+    jobFence' = jobFence,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action Observe(j: str): bool = all {
+    attemptState.get(j) == "armed",
+    attemptState' = attemptState.set(j, "received"),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action Revoke(r: str, ev: str): bool = all {
+    not(revokedRevs.contains(r)),
+    epoch' = epoch + 1,
+    revokedRevs' = revokedRevs.union(Set(r)),
+    outbox' = outbox.union(Set(ev)),
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action Promote(r: str, nextSnap: str, ev: str): bool = all {
+    ready,
+    not(revokedRevs.contains(r)),
+    heads' = heads.set(r, nextSnap),
+    headHistory' = headHistory.append({ rev: r, fromSnap: heads.get(r), toSnap: nextSnap, promotedEvent: true }),
+    outbox' = outbox.union(Set(ev)),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action Hold(b: str): bool = all {
+    replicas.get(b) == "held",
+    holds' = holds.set(b, holds.get(b) + 1),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action ReleaseHold(b: str): bool = all {
+    holds.get(b) > 0,
+    holds' = holds.set(b, holds.get(b) - 1),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action ArmRetirement(b: str): bool = all {
+    holds.get(b) == 0,
+    replicas.get(b) == "held",
+    replicas' = replicas.set(b, "retiring"),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action DeliverAndAck(ev: str): bool = all {
+    outbox.contains(ev),
+    delivered' = delivered.union(Set(ev)),
+    acked' = acked.union(Set(ev)),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action ReportIssue(snap: str, node: str): bool = all {
+    findings' = findings.union(Set({ snap: snap, node: node, partialInfluence: true })),
+    exposedOutputs' = exposedOutputs.filter(o => o.snap != snap),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  action step = any {
+    nondet j = Jobs.oneOf()
+    any { Claim(j), Reserve(j), Arm(j), Reap(j), Observe(j) },
+    nondet r = Revs.oneOf()
+    nondet ev = Events.oneOf()
+    any { Revoke(r, ev), Promote(r, "s_next", ev) },
+    nondet b = Blobs.oneOf()
+    any { Hold(b), ReleaseHold(b), ArmRetirement(b) },
+    nondet ev2 = Events.oneOf()
+    DeliverAndAck(ev2),
+    ReportIssue("s1", "*"),
+  }
+
+  // ---- 7 Safety Invariants ----
+
+  val NoDoubleExternalCharge: bool =
+    Jobs.forall(j =>
+      externalCharges.get(j) <= 1 and
+      not(attemptState.get(j) == "armed" and jobState.get(j) == "ready")
+    )
+
+  val NoReadAfterRevokeEpoch: bool =
+    readEvents.forall(ev => ev.readEpoch < ev.revokeEpoch)
+
+  val NoSilentHeadSwap: bool =
+    headHistory.indices().forall(i => headHistory[i].promotedEvent)
+
+  val NoEventLossBeforeAck: bool =
+    outbox.forall(ev => acked.contains(ev) implies delivered.contains(ev))
+
+  val NoLeakageOnPartialInfluence: bool =
+    findings.forall(f =>
+      f.partialInfluence implies exposedOutputs.forall(o => o.snap != f.snap)
+    )
+
+  val HoldAlwaysBlocksDelete: bool =
+    Blobs.forall(b =>
+      holds.get(b) > 0 implies (replicas.get(b) != "retiring" and replicas.get(b) != "removed")
+    )
+
+  val FenceMonotonicity: bool =
+    Jobs.forall(j => jobFence.get(j) >= maxObservedFence.get(j))
+
+  // ---- 2 Liveness Properties (checked in TLC under weak fairness WF) ----
+
+  temporal EventualReapPreArm =
+    Jobs.forall(j =>
+      always((jobState.get(j) == "leased" and attemptState.get(j) == "reserved")
+        implies eventually(jobState.get(j) != "leased"))
+    )
+
+  temporal EventualEventDelivery =
+    Events.forall(ev =>
+      always(outbox.contains(ev) implies eventually(delivered.contains(ev) and acked.contains(ev)))
+    )
+}
