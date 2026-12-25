@@ -195,6 +195,9 @@ class DriftFeatures:
     col_count_delta_ratio: float
     type_entropy_delta: float
     drift_rate: float
+    table_schema_hamming_dist: float = 0.0
+    col_width_drift_pct: float = 0.0
+    page_boundary_row_flag: float = 0.0
 
     def to_dict(self) -> dict[str, float]:
         return {
@@ -203,7 +206,74 @@ class DriftFeatures:
             "col_count_delta_ratio": round(self.col_count_delta_ratio, 6),
             "type_entropy_delta": round(self.type_entropy_delta, 6),
             "drift_rate": round(self.drift_rate, 6),
+            "table_schema_hamming_dist": round(self.table_schema_hamming_dist, 6),
+            "col_width_drift_pct": round(self.col_width_drift_pct, 6),
+            "page_boundary_row_flag": round(self.page_boundary_row_flag, 6),
         }
+
+
+def _col_width_drift_ratio(
+    obs_widths: Sequence[float] | None,
+    base_widths: Sequence[float] | None,
+) -> float:
+    if not obs_widths or not base_widths:
+        return 0.0
+    n = min(len(obs_widths), len(base_widths))
+    if n == 0:
+        return 0.0
+    deltas: list[float] = []
+    for i in range(n):
+        bw = float(base_widths[i])
+        ow = float(obs_widths[i])
+        if bw > 0.0 and math.isfinite(bw) and math.isfinite(ow):
+            deltas.append(abs(ow - bw) / bw)
+    if len(obs_widths) != len(base_widths):
+        deltas.append(abs(len(obs_widths) - len(base_widths)) / max(1, len(base_widths)))
+    return sum(deltas) / len(deltas) if deltas else 0.0
+
+
+def extract_row_drift_features(
+    rows: Sequence[Sequence[str | None]],
+    *,
+    col_widths: Sequence[Sequence[float]] | None = None,
+    baseline_col_widths: Sequence[float] | None = None,
+    page_breaks: Sequence[int] = (),
+    baseline_rows: int = 3,
+    unit: re.Pattern[str] | None = None,
+) -> tuple[dict[str, float], ...]:
+    """Export per-row continuous drift features for calibrated uncertainty scoring."""
+    if not rows:
+        return ()
+    sigs = [row_signature(r, unit=unit) for r in rows]
+    b_n = max(1, min(len(sigs), baseline_rows))
+    width = max(len(s) for s in sigs[:b_n])
+    baseline = tuple(
+        Counter(s[col] if col < len(s) else "<missing>" for s in sigs[:b_n]).most_common(1)[0][0]
+        for col in range(width)
+    )
+    base_w = list(baseline_col_widths) if baseline_col_widths is not None else None
+    if base_w is None and col_widths:
+        first_w = [w for w in col_widths[:b_n] if w]
+        if first_w:
+            max_c = max(len(w) for w in first_w)
+            base_w = [
+                sum(float(w[c]) for w in first_w if c < len(w))
+                / max(1, sum(1 for w in first_w if c < len(w)))
+                for c in range(max_c)
+            ]
+    break_set = {int(b) for b in page_breaks}
+    out: list[dict[str, float]] = []
+    for idx, sig in enumerate(sigs):
+        h_dist = hamming_distance(baseline, sig) if idx >= b_n else 0.0
+        obs_w = col_widths[idx] if (col_widths is not None and idx < len(col_widths)) else None
+        w_drift = _col_width_drift_ratio(obs_w, base_w) if idx >= b_n else 0.0
+        boundary = 1.0 if (idx in break_set or (idx - 1) in break_set) else 0.0
+        out.append({
+            "table_schema_hamming_dist": round(h_dist, 6),
+            "col_width_drift_pct": round(w_drift, 6),
+            "page_boundary_row_flag": boundary,
+        })
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -241,6 +311,8 @@ def track_schema_epoch_drift(
     baseline_rows: int = 3,
     threshold: float = 0.45,
     unit: re.Pattern[str] | None = None,
+    col_widths: Sequence[Sequence[float]] | None = None,
+    page_breaks: Sequence[int] = (),
 ) -> SchemaEpochReport:
     """Track `schema_epoch` mutations and export continuous drift features across rows."""
     if len(rows) <= baseline_rows or baseline_rows <= 0:
@@ -248,7 +320,7 @@ def track_schema_epoch_drift(
             schema_epoch=0,
             mutation_rows=(),
             alerts=(),
-            features=DriftFeatures(0.0, 0.0, 0.0, 0.0, 0.0),
+            features=DriftFeatures(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         )
     sigs = [row_signature(r, unit=unit) for r in rows]
     width = max(len(s) for s in sigs[:baseline_rows])
@@ -258,12 +330,25 @@ def track_schema_epoch_drift(
     )
     base_entropy = _type_entropy(sigs[:baseline_rows])
     header_set = {tuple(str(c).strip().casefold() for c in hr) for hr in header_rows if hr}
+    base_widths: list[float] | None = None
+    if col_widths:
+        first_w = [w for w in col_widths[:baseline_rows] if w]
+        if first_w:
+            max_c = max(len(w) for w in first_w)
+            base_widths = [
+                sum(float(w[c]) for w in first_w if c < len(w))
+                / max(1, sum(1 for w in first_w if c < len(w)))
+                for c in range(max_c)
+            ]
+    break_set = {int(b) for b in page_breaks}
 
     epoch = 0
     mutation_rows: list[int] = []
     alerts: list[DriftAlert] = []
     distances: list[float] = []
     col_deltas: list[float] = []
+    width_drifts: list[float] = []
+    boundary_hits = 0
     active_baseline = baseline
     active_width = max(1, len(baseline))
 
@@ -274,6 +359,10 @@ def track_schema_epoch_drift(
         dist = hamming_distance(active_baseline, sig)
         distances.append(dist)
         col_deltas.append(abs(len(sig) - active_width) / active_width)
+        obs_w = col_widths[idx] if (col_widths is not None and idx < len(col_widths)) else None
+        width_drifts.append(_col_width_drift_ratio(obs_w, base_widths))
+        if idx in break_set or (idx - 1) in break_set:
+            boundary_hits += 1
         is_header_change = False
         if header_set:
             norm_row = tuple(str(c or "").strip().casefold() for c in rows[idx])
@@ -293,12 +382,17 @@ def track_schema_epoch_drift(
     h_max = max(distances) if distances else 0.0
     c_ratio = sum(col_deltas) / len(col_deltas) if col_deltas else 0.0
     d_rate = len(alerts) / len(distances) if distances else 0.0
+    w_mean = sum(width_drifts) / len(width_drifts) if width_drifts else 0.0
+    b_flag = 1.0 if boundary_hits > 0 else 0.0
     features = DriftFeatures(
         hamming_mean=h_mean,
         hamming_max=h_max,
         col_count_delta_ratio=c_ratio,
         type_entropy_delta=obs_entropy - base_entropy,
         drift_rate=d_rate,
+        table_schema_hamming_dist=h_mean,
+        col_width_drift_pct=w_mean,
+        page_boundary_row_flag=b_flag,
     )
     return SchemaEpochReport(
         schema_epoch=epoch,
