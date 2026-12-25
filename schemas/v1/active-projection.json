@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:v1:active-projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_v",
+    "address",
+    "status",
+    "value_state",
+    "author_error_flag",
+    "layer_rank",
+    "calibrated_conf_bps",
+    "winning_layer",
+    "winning_overlay_id",
+    "provenance"
+  ],
+  "properties": {
+    "schema_v": {
+      "type": "integer",
+      "const": 1
+    },
+    "address": {
+      "type": "object",
+      "required": ["v", "space", "rev", "snap", "part", "ref", "selector"],
+      "properties": {
+        "v": {"type": "integer", "const": 1}
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": ["RESOLVED", "DISPUTED_ARITHMETIC", "CONFIRMED_AUTHOR_ERROR", "GAP"]
+    },
+    "value_state": {
+      "type": "string",
+      "enum": ["zero", "empty", "absent", "gap", "present"]
+    },
+    "author_error_flag": {
+      "type": "boolean"
+    },
+    "layer_rank": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60
+    },
+    "calibrated_conf_bps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "winning_layer": {
+      "type": "string",
+      "enum": [
+        "human_verified",
+        "vlm_local",
+        "vlm_external",
+        "native_text",
+        "ocr_paddle",
+        "ocr_tesseract",
+        "decimal_critic",
+        "revoked"
+      ]
+    },
+    "winning_overlay_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "raw_text": {
+      "type": ["string", "null"]
+    },
+    "canonical_decimal": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+    },
+    "provenance": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "overlay_id",
+          "layer",
+          "layer_rank",
+          "calibrated_conf_bps",
+          "value_state",
+          "resolution_status",
+          "reporter",
+          "method"
+        ],
+        "properties": {
+          "overlay_id": {"type": "string", "minLength": 1, "maxLength": 160},
+          "layer": {"type": "string", "minLength": 1, "maxLength": 64},
+          "layer_rank": {"type": "integer", "minimum": 0, "maximum": 60},
+          "calibrated_conf_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+          "value_state": {"type": "string", "enum": ["zero", "empty", "absent", "gap", "present"]},
+          "resolution_status": {"type": "string", "enum": ["RESOLVED", "DISPUTED_ARITHMETIC", "CONFIRMED_AUTHOR_ERROR", "GAP"]},
+          "reporter": {"type": "string", "minLength": 1, "maxLength": 160},
+          "reviewer": {"type": ["string", "null"], "minLength": 1, "maxLength": 160},
+          "method": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        }
+      }
+    },
+    "ext": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

@@ -5,7 +5,7 @@
     "source": "specs/core_safety.qnt",
     "description": "Deterministic conformance traces covering all 7 safety invariants and key transitions."
   },
-  "migration_version": 11,
+  "migration_version": 12,
   "traces": [
     {
       "name": "happy_path_arm_observe_promote_ack",
