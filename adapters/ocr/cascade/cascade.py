@@ -1,12 +1,15 @@
 """5-level hybrid verification cascade router (cpu-only / cpu-hybrid-agent / gpu-hybrid)."""
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import Enum
 import math
 from typing import Any
 
 from adapters.ocr.cascade.confidence import ConformalCalibrator, region_confidence
-from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
+from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_with_border_check
+from adapters.ocr.cascade.routing import AdpHtPacer, DisputedRegion, RoutingPlan, plan_voi_mckp
 from adapters.ocr.engines.registry import EngineRegistry, EngineRequest, EngineTier
+from adapters.providers.billing import USD8Wallet
 
 
 class CascadeScheme(str, Enum):
@@ -23,9 +26,11 @@ class CascadePolicy:
     max_escalations_per_page: int = 16
     gpu_available: bool = False
     agent_grant: bool = False
-    preferred_gpu_engine: str = "deepseek_ocr_2"
+    preferred_gpu_engine: str = "vlm_gpu"
     preferred_agent: str = "agy"
     evidence_dpi: int = 300
+    budget_usd8: int | None = None
+    streaming_adp_ht: bool = False
 
     def __post_init__(self) -> None:
         values = [self.threshold] + ([self.calibrator.threshold] if self.calibrator is not None else [])
@@ -84,6 +89,28 @@ class CascadeReport:
         )
 
 
+@dataclass(frozen=True)
+class DocumentCascadeReport:
+    scheme: str
+    algorithm: str
+    decisions: dict[str, str]
+    bundles: tuple[dict[str, Any], ...]
+    wallet_summary: dict[str, Any]
+    total_expected_loss: Decimal | None = None
+    gaps: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "scheme": self.scheme,
+            "algorithm": self.algorithm,
+            "decisions": dict(self.decisions),
+            "bundles": list(self.bundles),
+            "wallet_summary": self.wallet_summary,
+            "total_expected_loss": str(self.total_expected_loss) if self.total_expected_loss is not None else None,
+            "gaps": list(self.gaps),
+        }
+
+
 def _cell_records(records):
     idx = 0
     for row_no, rec in enumerate(records, 1):
@@ -105,7 +132,9 @@ def _build_bundle(
     if page_image is None or not cell.get("box"):
         return None
     try:
-        png, size, _ = crop_evidence_png(page_image, tuple(cell["box"]), dpi=policy.evidence_dpi)
+        png, size, _, border_contact = crop_evidence_with_border_check(
+            page_image, tuple(cell["box"]), dpi=policy.evidence_dpi
+        )
     except Exception:
         return None
     addr = dict(address_base or {})
@@ -121,6 +150,8 @@ def _build_bundle(
         footnotes=footnotes,
         candidates=candidates,
         conflict_card=card,
+        packing_mode="two_scale_same_turn_cpi" if border_contact else "cell",
+        border_ink_contact=border_contact,
     )
 
 
@@ -409,4 +440,51 @@ class CascadeRouter:
             summary=summary,
             decisions=tuple(decisions),
             gaps=tuple(page_gaps),
+        )
+
+    def _allowed_routing_actions(self, policy: CascadePolicy) -> tuple[str, ...]:
+        if policy.scheme == CascadeScheme.CPU_ONLY:
+            return ()
+        actions: list[str] = []
+        if policy.scheme == CascadeScheme.GPU_HYBRID and policy.gpu_available:
+            actions.append("gpu_vlm")
+        if policy.agent_grant:
+            actions.extend(["contact_sheet_cheap", "two_scale_strong"])
+        return tuple(actions)
+
+    def route_document(
+        self,
+        regions: list[DisputedRegion],
+        *,
+        policy: CascadePolicy,
+        wallet: USD8Wallet | None = None,
+    ) -> DocumentCascadeReport:
+        """Route disputed regions across an entire document via 2-Pass VoI-MCKP or ADP-HT."""
+        doc_wallet = wallet if wallet is not None else USD8Wallet(policy.budget_usd8 or 0)
+        allowed = self._allowed_routing_actions(policy)
+        gaps: list[str] = []
+        if policy.scheme == CascadeScheme.GPU_HYBRID and not policy.gpu_available:
+            gaps.append("gpu_unavailable")
+
+        if policy.streaming_adp_ht:
+            pacer = AdpHtPacer(doc_wallet, expected_regions=max(1, len(regions)), allowed_actions=allowed)
+            decisions = {r.target_id: pacer.route_one(r) for r in regions}
+            return DocumentCascadeReport(
+                scheme=policy.scheme.value,
+                algorithm="adp_ht_streaming",
+                decisions=decisions,
+                bundles=(),
+                wallet_summary=doc_wallet.summary(),
+                gaps=tuple(gaps),
+            )
+
+        plan: RoutingPlan = plan_voi_mckp(regions, doc_wallet, allowed_actions=allowed)
+        return DocumentCascadeReport(
+            scheme=policy.scheme.value,
+            algorithm=plan.algorithm,
+            decisions=plan.decisions,
+            bundles=plan.bundles,
+            wallet_summary=plan.wallet_summary,
+            total_expected_loss=plan.total_expected_loss,
+            gaps=tuple(gaps),
         )

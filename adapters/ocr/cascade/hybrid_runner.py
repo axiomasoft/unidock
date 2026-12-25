@@ -1,12 +1,21 @@
-"""Hybrid cascade executor dispatching only disputed tails to direct AGY/Codex CLI adapters."""
+"""Hybrid cascade executor dispatching only disputed tails to Blind-First VLM/CLI adapters."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
-from adapters.ocr.cascade.cascade import CascadeDecision, CascadePolicy, CascadeReport, CascadeRouter
+from adapters.ocr.cascade.cascade import (
+    CascadeDecision,
+    CascadePolicy,
+    CascadeReport,
+    CascadeRouter,
+    DocumentCascadeReport,
+)
+from adapters.ocr.cascade.routing import DisputedRegion, ReconciliationOutcome, reconcile_blind_reading
 from adapters.ocr.engines.registry import AgentAdapter, EngineRegistry, EngineResult
+from adapters.providers.billing import USD8Wallet
+from adapters.providers.identity_monitor import RouteIdentityMonitor
 
 
 @dataclass(frozen=True)
@@ -18,6 +27,7 @@ class AgentAttemptRecord:
     latency_ms: int
     answer: dict[str, Any] | None = None
     gaps: tuple[str, ...] = ()
+    reconciliation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -28,6 +38,7 @@ class AgentAttemptRecord:
             "latency_ms": self.latency_ms,
             "answer": self.answer,
             "gaps": list(self.gaps),
+            "reconciliation": self.reconciliation,
         }
 
 
@@ -39,6 +50,7 @@ class HybridExecutionReport:
     escalations_sent: int = 0
     escalations_resolved: int = 0
     escalations_failed: int = 0
+    wallet_summary: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -51,22 +63,83 @@ class HybridExecutionReport:
             "attempts": [a.to_dict() for a in self.attempts],
             "decisions": [d.to_dict() for d in self.decisions],
             "gaps": list(self.cascade.gaps),
+            "wallet_summary": self.wallet_summary,
         }
 
 
 class HybridCascadeExecutor:
-    """Runs CascadeRouter and escalates only `escalate_agent` decisions to direct CLI adapters."""
+    """Runs CascadeRouter with max_retries=0, USD8Wallet reservation, and quarantine gating."""
+
+    max_retries = 0
 
     def __init__(
         self,
         *,
         router: CascadeRouter | None = None,
         agents: dict[str, AgentAdapter] | None = None,
+        arbitration_agents: dict[str, AgentAdapter] | None = None,
+        wallet: USD8Wallet | None = None,
+        identity_monitor: RouteIdentityMonitor | None = None,
+        default_call_cost_usd8: int = 13_000,
+        arbitration_call_cost_usd8: int = 178_000,
         max_agent_calls_per_page: int = 16,
     ) -> None:
         self.router = router or CascadeRouter()
         self.agents = dict(agents or {})
+        self.arbitration_agents = dict(arbitration_agents or {})
+        self.wallet = wallet
+        self.identity_monitor = identity_monitor
+        self.default_call_cost_usd8 = default_call_cost_usd8
+        self.arbitration_call_cost_usd8 = arbitration_call_cost_usd8
         self.max_agent_calls_per_page = max_agent_calls_per_page
+
+    def _try_arbitrate(
+        self,
+        dec: CascadeDecision,
+        primary_slot: dict[str, Any],
+        primary_route: str,
+        *,
+        arithmetic_status: str | None,
+        equation_addresses: tuple[dict[str, Any], ...],
+    ) -> ReconciliationOutcome:
+        l1_cands = dec.bundle.candidates if dec.bundle is not None else ()
+        addr = dec.bundle.address if dec.bundle is not None else {}
+        base = reconcile_blind_reading(
+            primary_slot,
+            l1_candidates=l1_cands,
+            address=addr,
+            arithmetic_status=arithmetic_status,
+            equation_addresses=equation_addresses,
+        )
+        if not base.needs_arbitration:
+            return base
+        arb_route = next((r for r in self.arbitration_agents if r != primary_route), None)
+        if arb_route is None or dec.bundle is None:
+            return base
+        if self.wallet is not None and not self.wallet.reserve(
+            f"arb:{dec.target_id}:{arb_route}", self.arbitration_call_cost_usd8, pool="arbitration"
+        ):
+            return base
+        arb_res = self.arbitration_agents[arb_route].run_bundle(dec.bundle)
+        if arb_res.status == "TIMEOUT" and self.wallet is not None:
+            self.wallet.freeze(f"arb:{dec.target_id}:{arb_route}", reason="unknown_outcome")
+            return base
+        if arb_res.status != "OK" or not arb_res.observations:
+            return base
+        if self.wallet is not None:
+            self.wallet.settle(f"arb:{dec.target_id}:{arb_route}", self.arbitration_call_cost_usd8)
+        arb_ans = arb_res.observations[0].get("answer") or {}
+        arb_slots = arb_ans.get("slots") if isinstance(arb_ans, dict) else None
+        if not isinstance(arb_slots, list) or not arb_slots:
+            return base
+        return reconcile_blind_reading(
+            primary_slot,
+            l1_candidates=l1_cands,
+            address=addr,
+            arithmetic_status=arithmetic_status,
+            equation_addresses=equation_addresses,
+            arbiter_slot_result=arb_slots[0],
+        )
 
     def execute_page(
         self,
@@ -79,6 +152,8 @@ class HybridCascadeExecutor:
         table_headers: dict[int, str] | None = None,
         address_base: dict[str, Any] | None = None,
         critic_scores: dict[int, float] | None = None,
+        arithmetic_by_target: dict[str, str] | None = None,
+        equation_addresses_by_target: dict[str, tuple[dict[str, Any], ...]] | None = None,
     ) -> HybridExecutionReport:
         cascade = self.router.route_page(
             records,
@@ -100,16 +175,22 @@ class HybridCascadeExecutor:
             if dec.action != "escalate_agent":
                 final_decisions.append(dec)
                 continue
+            if self.identity_monitor is not None and self.identity_monitor.quarantined:
+                failed += 1
+                final_decisions.append(
+                    CascadeDecision(
+                        dec.target_id, "gap", "route_quarantined", dec.confidence,
+                        engine_used=dec.engine_used, bundle=dec.bundle,
+                        gaps=dec.gaps + ("route_quarantined",),
+                    )
+                )
+                continue
             if sent >= self.max_agent_calls_per_page:
                 failed += 1
                 final_decisions.append(
                     CascadeDecision(
-                        dec.target_id,
-                        "gap",
-                        "page_agent_quota_exceeded",
-                        dec.confidence,
-                        engine_used=dec.engine_used,
-                        bundle=dec.bundle,
+                        dec.target_id, "gap", "page_agent_quota_exceeded", dec.confidence,
+                        engine_used=dec.engine_used, bundle=dec.bundle,
                         gaps=dec.gaps + ("page_agent_quota_exceeded",),
                     )
                 )
@@ -121,13 +202,22 @@ class HybridCascadeExecutor:
                 failed += 1
                 final_decisions.append(
                     CascadeDecision(
-                        dec.target_id,
-                        "gap",
-                        gap,
-                        dec.confidence,
-                        engine_used=route,
-                        bundle=dec.bundle,
-                        gaps=dec.gaps + (gap,),
+                        dec.target_id, "gap", gap, dec.confidence,
+                        engine_used=route, bundle=dec.bundle, gaps=dec.gaps + (gap,),
+                    )
+                )
+                continue
+
+            reserve_key = f"pri:{dec.target_id}:{dec.bundle.bundle_id}"
+            if self.wallet is not None and not self.wallet.reserve(
+                reserve_key, self.default_call_cost_usd8, pool="primary"
+            ):
+                failed += 1
+                final_decisions.append(
+                    CascadeDecision(
+                        dec.target_id, "gap", "usd8_budget_exceeded", dec.confidence,
+                        engine_used=route, bundle=dec.bundle,
+                        gaps=dec.gaps + ("usd8_budget_exceeded",),
                     )
                 )
                 continue
@@ -136,41 +226,65 @@ class HybridCascadeExecutor:
             res: EngineResult = adapter.run_bundle(dec.bundle)
             meta = res.observations[0] if res.observations else {}
             answer = meta.get("answer") if res.status == "OK" else None
+
+            if self.wallet is not None:
+                if res.status == "TIMEOUT":
+                    self.wallet.freeze(reserve_key, reason="unknown_outcome")
+                elif res.status == "OK":
+                    actual = meta.get("actual_usd8")
+                    paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
+                    self.wallet.settle(reserve_key, min(paid, self.default_call_cost_usd8))
+
+            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
+                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
+
+            recon_dict: dict[str, Any] | None = None
+            if res.status == "OK" and isinstance(answer, dict) and isinstance(answer.get("slots"), list) and answer["slots"]:
+                outcome = self._try_arbitrate(
+                    dec,
+                    answer["slots"][0],
+                    route,
+                    arithmetic_status=(arithmetic_by_target or {}).get(dec.target_id),
+                    equation_addresses=(equation_addresses_by_target or {}).get(dec.target_id, ()),
+                )
+                recon_dict = {
+                    "action": outcome.action,
+                    "reason": outcome.reason,
+                    "state_4": outcome.state_4,
+                    "raw_lexeme": outcome.raw_lexeme,
+                    "value_decimal": str(outcome.value_decimal) if outcome.value_decimal is not None else None,
+                    "source_arithmetic_mismatch": outcome.source_arithmetic_mismatch,
+                    "equation_addresses": list(outcome.equation_addresses),
+                }
+
             attempts.append(
                 AgentAttemptRecord(
-                    target_id=dec.target_id,
-                    route=route,
-                    status=res.status,
-                    bundle_id=dec.bundle.bundle_id,
-                    latency_ms=res.elapsed_ms,
-                    answer=answer,
-                    gaps=res.gaps,
+                    target_id=dec.target_id, route=route, status=res.status,
+                    bundle_id=dec.bundle.bundle_id, latency_ms=res.elapsed_ms,
+                    answer=answer, gaps=res.gaps, reconciliation=recon_dict,
                 )
             )
-            if res.status == "OK":
+            if res.status == "OK" and (recon_dict is None or recon_dict["action"] != "gap"):
                 resolved += 1
                 final_decisions.append(
                     CascadeDecision(
-                        dec.target_id,
-                        "escalate_agent",
-                        "agent_resolved",
-                        dec.confidence,
-                        engine_used=route,
-                        bundle=dec.bundle,
-                        gaps=dec.gaps,
+                        dec.target_id, "escalate_agent",
+                        recon_dict["reason"] if recon_dict else "agent_resolved",
+                        dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps,
                     )
                 )
             else:
                 failed += 1
+                gap_reason = (
+                    recon_dict["reason"]
+                    if recon_dict is not None and recon_dict["action"] == "gap"
+                    else res.status.lower()
+                )
                 final_decisions.append(
                     CascadeDecision(
-                        dec.target_id,
-                        "gap",
-                        res.status.lower(),
-                        dec.confidence,
-                        engine_used=route,
-                        bundle=dec.bundle,
-                        gaps=dec.gaps + res.gaps,
+                        dec.target_id, "gap", gap_reason, dec.confidence,
+                        engine_used=route, bundle=dec.bundle,
+                        gaps=dec.gaps + res.gaps + ((gap_reason,) if gap_reason not in res.gaps else ()),
                     )
                 )
 
@@ -181,4 +295,16 @@ class HybridCascadeExecutor:
             escalations_sent=sent,
             escalations_resolved=resolved,
             escalations_failed=failed,
+            wallet_summary=self.wallet.summary() if self.wallet is not None else None,
         )
+
+    def execute_document(
+        self,
+        regions: list[DisputedRegion],
+        *,
+        policy: CascadePolicy,
+        wallet: USD8Wallet | None = None,
+    ) -> DocumentCascadeReport:
+        """Plan global 2-Pass VoI-MCKP (or ADP-HT streaming) routing across a document."""
+        active_wallet = wallet if wallet is not None else self.wallet
+        return self.router.route_document(regions, policy=policy, wallet=active_wallet)
