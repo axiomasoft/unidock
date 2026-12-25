@@ -750,7 +750,8 @@ async fn multipage_summary_early_cutoff_links_and_gap_barrier() -> Result<()> {
     let st1 = upsert_page_summary(&mut lab.db, &snap, "p1", 1, &ssha, &sha(b"rev1"), 1).await?;
     assert!(!st1.early_cutoff);
     assert_eq!(st1.changed_epoch, 1);
-    let st2 = upsert_page_summary(&mut lab.db, &snap, "p1", 1, &ssha, &sha(b"rev2-cell"), 2).await?;
+    let st2 =
+        upsert_page_summary(&mut lab.db, &snap, "p1", 1, &ssha, &sha(b"rev2-cell"), 2).await?;
     assert!(st2.early_cutoff);
     assert_eq!(st2.changed_epoch, 1);
     assert_eq!(st2.verified_epoch, 2);
@@ -767,30 +768,92 @@ async fn multipage_summary_early_cutoff_links_and_gap_barrier() -> Result<()> {
         &sha(b"missing-2-3"),
     )
     .await?;
-    let (gstate, greason, gblocks): (String, String, i32) =
-        sqlx::query_as("SELECT state, reason::text, blocks FROM fs.lib_part WHERE snap=$1 AND part='gap-2-3'")
-            .bind(&snap)
-            .fetch_one(&mut lab.db)
-            .await?;
-    assert_eq!((gstate.as_str(), greason.as_str(), gblocks), ("gap", "missing_page_gap", 0));
+    let (gstate, greason, gblocks): (String, String, i32) = sqlx::query_as(
+        "SELECT state, reason::text, blocks FROM fs.lib_part WHERE snap=$1 AND part='gap-2-3'",
+    )
+    .bind(&snap)
+    .fetch_one(&mut lab.db)
+    .await?;
+    assert_eq!(
+        (gstate.as_str(), greason.as_str(), gblocks),
+        ("gap", "missing_page_gap", 0)
+    );
 
     // 3. Batch commit lib_anchor + lib_link (including a cycle edge to test CYCLE guard).
     let loc_a = json!({"kind": "page"});
     let anchors = [
-        AnchorInput { snap: &snap, anchor_ref: "p1-head", part: "p1", n: 0, locator: &loc_a },
-        AnchorInput { snap: &snap, anchor_ref: "p2-head", part: "p2", n: 0, locator: &loc_a },
-        AnchorInput { snap: &snap, anchor_ref: "p3-head", part: "p3", n: 0, locator: &loc_a },
+        AnchorInput {
+            snap: &snap,
+            anchor_ref: "p1-head",
+            part: "p1",
+            n: 0,
+            locator: &loc_a,
+        },
+        AnchorInput {
+            snap: &snap,
+            anchor_ref: "p2-head",
+            part: "p2",
+            n: 0,
+            locator: &loc_a,
+        },
+        AnchorInput {
+            snap: &snap,
+            anchor_ref: "p3-head",
+            part: "p3",
+            n: 0,
+            locator: &loc_a,
+        },
     ];
     let m_cont = sha(b"vertical-msac-huber-smnw/1");
     let m_dup = sha(b"page-dedup-2stage/1");
     let m_gap = sha(b"missing-page-gap-logistic/1");
     let m_hor = sha(b"horizontal-y-msac-smnw/1");
     let links = [
-        LinkInput { src: &snap, a: "p1-head", dst: &snap, b: "p2-head", relation: "continuation_of", method: &m_cont, certainty: 0.96 },
-        LinkInput { src: &snap, a: "p2-head", dst: &snap, b: "p1-head", relation: "continuation_of", method: &m_cont, certainty: 0.91 },
-        LinkInput { src: &snap, a: "p3-head", dst: &snap, b: "p1-head", relation: "duplicate_of", method: &m_dup, certainty: 1.0 },
-        LinkInput { src: &snap, a: "p2-head", dst: &snap, b: "p3-head", relation: "missing_gap_before", method: &m_gap, certainty: 0.88 },
-        LinkInput { src: &snap, a: "p1-head", dst: &snap, b: "p3-head", relation: "continues_horizontal", method: &m_hor, certainty: 0.99 },
+        LinkInput {
+            src: &snap,
+            a: "p1-head",
+            dst: &snap,
+            b: "p2-head",
+            relation: "continuation_of",
+            method: &m_cont,
+            certainty: 0.96,
+        },
+        LinkInput {
+            src: &snap,
+            a: "p2-head",
+            dst: &snap,
+            b: "p1-head",
+            relation: "continuation_of",
+            method: &m_cont,
+            certainty: 0.91,
+        },
+        LinkInput {
+            src: &snap,
+            a: "p3-head",
+            dst: &snap,
+            b: "p1-head",
+            relation: "duplicate_of",
+            method: &m_dup,
+            certainty: 1.0,
+        },
+        LinkInput {
+            src: &snap,
+            a: "p2-head",
+            dst: &snap,
+            b: "p3-head",
+            relation: "missing_gap_before",
+            method: &m_gap,
+            certainty: 0.88,
+        },
+        LinkInput {
+            src: &snap,
+            a: "p1-head",
+            dst: &snap,
+            b: "p3-head",
+            relation: "continues_horizontal",
+            method: &m_hor,
+            certainty: 0.99,
+        },
     ];
     let added = commit_anchors_and_links_batch(&mut lab.db, &anchors, &links).await?;
     assert_eq!(added, 5);
