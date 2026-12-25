@@ -82,7 +82,8 @@ async fn multixact_zero_on_guard_and_concurrent_elle() -> Result<()> {
         }));
     }
     for h in handles {
-        h.join().map_err(|_| anyhow::anyhow!("reader thread panicked"))??;
+        h.join()
+            .map_err(|_| anyhow::anyhow!("reader thread panicked"))??;
     }
     let after = gate::multixact_stats(&mut admin_obs).await?;
     assert_eq!(
@@ -182,7 +183,10 @@ async fn multixact_zero_on_guard_and_concurrent_elle() -> Result<()> {
     }
     let mut tagged = Vec::new();
     for h in elle_handles {
-        tagged.extend(h.join().map_err(|_| anyhow::anyhow!("elle thread panicked"))??);
+        tagged.extend(
+            h.join()
+                .map_err(|_| anyhow::anyhow!("elle thread panicked"))??,
+        );
     }
     tagged.sort_by_key(|(ep, is_reader, _)| (*ep, *is_reader));
     let history: Vec<ElleTx> = tagged.into_iter().map(|(_, _, tx)| tx).collect();
@@ -222,10 +226,14 @@ async fn wire_v3_drop_after_commit_wal_produces_08006_and_reconciles() -> Result
 
     // Reconnect directly and verify the commit actually landed durably.
     let mut check_db = connect(&socket, &fs_db, "coordinator").await?;
-    let cnt: i64 = query_scalar("SELECT count(*) FROM lib_audit WHERE actor='w3' AND object_id='k1'")
-        .fetch_one(&mut check_db)
-        .await?;
-    assert_eq!(cnt, 1, "committed row must persist across post-commit 08006");
+    let cnt: i64 =
+        query_scalar("SELECT count(*) FROM lib_audit WHERE actor='w3' AND object_id='k1'")
+            .fetch_one(&mut check_db)
+            .await?;
+    assert_eq!(
+        cnt, 1,
+        "committed row must persist across post-commit 08006"
+    );
     println!("PASS wire-v3 DropAfterCommitWal produced disconnect while commit persisted");
     Ok(())
 }
@@ -259,12 +267,16 @@ async fn force_rls_security_invoker_monotonic_inbox_and_pitr_halt() -> Result<()
     let visible: i64 = query_scalar("SELECT count(*) FROM fs.lib_tenant_blob")
         .fetch_one(&mut *tx)
         .await?;
-    assert_eq!(visible, 1, "FORCE RLS must hide t_b from table owner fs_owner");
+    assert_eq!(
+        visible, 1,
+        "FORCE RLS must hide t_b from table owner fs_owner"
+    );
     tx.commit().await?;
 
     // 3. Monotonic consumer inbox: incarnation_id isolation + forbid exit from terminal 'revoked'.
     let mut sink = connect(&socket, &sink_db, "consumer").await?;
-    let state = gate::read_gate_pitr_state(&mut connect(&socket, &fs_db, "coordinator").await?).await?;
+    let state =
+        gate::read_gate_pitr_state(&mut connect(&socket, &fs_db, "coordinator").await?).await?;
     let other_inc = "11111111-1111-4111-8111-111111111111";
     let res1: String = query_scalar(
         "SELECT sink.apply($1::text::uuid,'X','e1',sha256('e1'),'applied','doc1','revision.revoked',1,$2::text::uuid)",
@@ -301,7 +313,13 @@ async fn force_rls_security_invoker_monotonic_inbox_and_pitr_halt() -> Result<()
         tl,
         state.acl_epoch + 5,
     );
-    let check = verify_against_live(&anchor, &state.space, &state.incarnation_id, tl, state.acl_epoch);
+    let check = verify_against_live(
+        &anchor,
+        &state.space,
+        &state.incarnation_id,
+        tl,
+        state.acl_epoch,
+    );
     assert_eq!(
         check,
         AnchorCheck::ForkDetected {
@@ -310,7 +328,10 @@ async fn force_rls_security_invoker_monotonic_inbox_and_pitr_halt() -> Result<()
     );
     gate::halt_gate_on_pitr(&mut coord, "acl_epoch_rollback").await?;
     let after_pitr = gate::read_gate_pitr_state(&mut coord).await?;
-    assert!(!after_pitr.ready, "PITR divergence must set lib_gate.ready=false");
+    assert!(
+        !after_pitr.ready,
+        "PITR divergence must set lib_gate.ready=false"
+    );
 
     println!("PASS FORCE RLS, 4 security_invoker views, monotonic inbox, PITR fail-closed halt");
     Ok(())

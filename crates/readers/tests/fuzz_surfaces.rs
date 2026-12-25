@@ -121,7 +121,8 @@ impl Rng {
                 }
                 _ => {
                     let i = (self.next() as usize) % out.len();
-                    out[i] = [0u8, 0xff, b'<', b'>', b'/', b'"', b'{', b'}'][(self.next() as usize) % 8];
+                    out[i] =
+                        [0u8, 0xff, b'<', b'>', b'/', b'"', b'{', b'}'][(self.next() as usize) % 8];
                 }
             }
         }
@@ -167,28 +168,41 @@ fn fuzz_all_eleven_surfaces_under_cap_allocator() {
     run_surface(
         "zip_libarchive",
         0x1001,
-        &[b"PK\x03\x04\x14\x00\x00\x00\x00\x00", b"PK\x07\x08split", b"PK\x05\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"],
+        &[
+            b"PK\x03\x04\x14\x00\x00\x00\x00\x00",
+            b"PK\x07\x08split",
+            b"PK\x05\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+        ],
         probe_and_visit,
     );
     // 2. XLSX / XLSM OOXML surface
     run_surface(
         "xlsx_xlsm",
         0x1002,
-        &[b"PK\x03\x04[Content_Types].xml", br#"<worksheet><sheetData><row r="1"><c r="A1"/></row></sheetData></worksheet>"#],
+        &[
+            b"PK\x03\x04[Content_Types].xml",
+            br#"<worksheet><sheetData><row r="1"><c r="A1"/></row></sheetData></worksheet>"#,
+        ],
         probe_and_visit,
     );
     // 3. DOCX OOXML surface
     run_surface(
         "docx",
         0x1003,
-        &[b"PK\x03\x04word/document.xml", br#"<w:document><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>"#],
+        &[
+            b"PK\x03\x04word/document.xml",
+            br#"<w:document><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>"#,
+        ],
         probe_and_visit,
     );
     // 4. CFB / DOC / BIFF8 surface
     run_surface(
         "cfb_doc_biff8",
         0x1004,
-        &[b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1\x00\x00\x00\x00", b"\x09\x08\x04\x00\x00\x06\x10\x00\xbd\x00\x01\x00\x00"],
+        &[
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1\x00\x00\x00\x00",
+            b"\x09\x08\x04\x00\x00\x06\x10\x00\xbd\x00\x01\x00\x00",
+        ],
         probe_and_visit,
     );
     // 5. ODS surface
@@ -202,7 +216,10 @@ fn fuzz_all_eleven_surfaces_under_cap_allocator() {
     run_surface(
         "rtf",
         0x1006,
-        &[br#"{\rtf1\ansi\deff0 {\fonttbl {\f0 Courier;}} hello}"#, br#"{\rtf1 {{{{{{"#],
+        &[
+            br#"{\rtf1\ansi\deff0 {\fonttbl {\f0 Courier;}} hello}"#,
+            br#"{\rtf1 {{{{{{"#,
+        ],
         probe_and_visit,
     );
     // 7. GSFX (CP1251 XML archive) surface
@@ -216,7 +233,10 @@ fn fuzz_all_eleven_surfaces_under_cap_allocator() {
     run_surface(
         "pdf",
         0x1008,
-        &[b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF", b"%PDF-1.4\n[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]"],
+        &[
+            b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF",
+            b"%PDF-1.4\n[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]",
+        ],
         probe_and_visit,
     );
     // 9. XML markup & UTF-8 boundary surface

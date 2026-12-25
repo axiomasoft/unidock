@@ -72,7 +72,10 @@ fn pitr_anchor_persists_atomically_and_rejects_fork_or_rollback() {
     let a = PitrAnchor::new("space-1".into(), "inc-1".into(), 2, 10);
     write_anchor(&path, &a).unwrap();
     let loaded = read_anchor(&path).unwrap();
-    assert_eq!(verify_against_live(&loaded, "space-1", "inc-1", 2, 10), AnchorCheck::Ok);
+    assert_eq!(
+        verify_against_live(&loaded, "space-1", "inc-1", 2, 10),
+        AnchorCheck::Ok
+    );
     assert_eq!(
         verify_against_live(&loaded, "space-1", "inc-1", 3, 10),
         AnchorCheck::ForkDetected {

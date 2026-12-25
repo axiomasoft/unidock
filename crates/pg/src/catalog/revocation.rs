@@ -5,10 +5,9 @@ use unidock_model::Error;
 pub async fn reconcile(db: &mut PgConnection, entries: &[Denial]) -> Result<()> {
     let mut tx = db.begin().await?;
     crate::gate::lock_global_exclusive(&mut tx).await?;
-    let (epoch, mark): (i64, String) =
-        sqlx::query_as("SELECT epoch,watermark::text FROM lib_gate")
-            .fetch_one(&mut *tx)
-            .await?;
+    let (epoch, mark): (i64, String) = sqlx::query_as("SELECT epoch,watermark::text FROM lib_gate")
+        .fetch_one(&mut *tx)
+        .await?;
     let start = usize::try_from(epoch - 1)?;
     ensure!(
         start <= entries.len() && checkpoint(&entries[..start]) == (epoch, mark),

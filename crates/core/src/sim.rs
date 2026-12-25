@@ -32,7 +32,11 @@ pub enum TxError {
 
 pub trait PgStore {
     fn read_key(&self, key: &str) -> Option<i64>;
-    fn write_tx(&mut self, ops: &[(String, i64)], read_set: &[String]) -> std::result::Result<(), TxError>;
+    fn write_tx(
+        &mut self,
+        ops: &[(String, i64)],
+        read_set: &[String],
+    ) -> std::result::Result<(), TxError>;
 }
 
 /// Deterministic PRNG (SplitMix64) for reproducible simulation schedules.
@@ -231,7 +235,9 @@ pub fn check_elle_cycles(history: &[ElleTx]) -> std::result::Result<(), String> 
     let nodes: Vec<usize> = edges.keys().copied().collect();
     for node in nodes {
         if color.get(&node).copied().unwrap_or(0) == 0 && has_cycle(node, &edges, &mut color) {
-            return Err(format!("elle dependency cycle detected involving tx {node}"));
+            return Err(format!(
+                "elle dependency cycle detected involving tx {node}"
+            ));
         }
     }
     Ok(())
@@ -266,7 +272,8 @@ mod tests {
         sim.advance_ms(25);
         assert_eq!(sim.now_ms(), 25);
 
-        sim.write_staged("anchor.json", b"{\"v\":1}".to_vec()).unwrap();
+        sim.write_staged("anchor.json", b"{\"v\":1}".to_vec())
+            .unwrap();
         sim.fsync("anchor.json").unwrap();
         sim.write_torn("anchor.json", b"{\"v\":".to_vec());
         sim.clear_cache();
@@ -289,13 +296,22 @@ mod tests {
         let good = vec![
             ElleTx {
                 tx_id: 1,
-                ops: vec![ElleOp::Append { key: "k".into(), value: 1 }],
+                ops: vec![ElleOp::Append {
+                    key: "k".into(),
+                    value: 1,
+                }],
             },
             ElleTx {
                 tx_id: 2,
                 ops: vec![
-                    ElleOp::Read { key: "k".into(), observed: vec![1] },
-                    ElleOp::Append { key: "k".into(), value: 2 },
+                    ElleOp::Read {
+                        key: "k".into(),
+                        observed: vec![1],
+                    },
+                    ElleOp::Append {
+                        key: "k".into(),
+                        value: 2,
+                    },
                 ],
             },
         ];
@@ -305,15 +321,27 @@ mod tests {
             ElleTx {
                 tx_id: 1,
                 ops: vec![
-                    ElleOp::Append { key: "x".into(), value: 1 },
-                    ElleOp::Read { key: "y".into(), observed: vec![2] },
+                    ElleOp::Append {
+                        key: "x".into(),
+                        value: 1,
+                    },
+                    ElleOp::Read {
+                        key: "y".into(),
+                        observed: vec![2],
+                    },
                 ],
             },
             ElleTx {
                 tx_id: 2,
                 ops: vec![
-                    ElleOp::Append { key: "y".into(), value: 2 },
-                    ElleOp::Read { key: "x".into(), observed: vec![1] },
+                    ElleOp::Append {
+                        key: "y".into(),
+                        value: 2,
+                    },
+                    ElleOp::Read {
+                        key: "x".into(),
+                        observed: vec![1],
+                    },
                 ],
             },
         ];

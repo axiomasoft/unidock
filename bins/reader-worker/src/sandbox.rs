@@ -215,7 +215,10 @@ pub fn apply_landlock() -> Result<LandlockStatus> {
 /// prologue and default `SECCOMP_RET_KILL_PROCESS` action.
 pub fn build_seccomp_program() -> Result<BpfProgram> {
     let base: BpfProgram = SeccompFilter::new(
-        allowed_syscalls().into_iter().map(|n| (n, vec![])).collect(),
+        allowed_syscalls()
+            .into_iter()
+            .map(|n| (n, vec![]))
+            .collect(),
         SeccompAction::KillProcess,
         SeccompAction::Allow,
         std::env::consts::ARCH.try_into()?,

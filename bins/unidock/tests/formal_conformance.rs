@@ -3,12 +3,19 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn assert_all_seven_invariants(state: &Value, prev_fences: &BTreeMap<String, i64>) -> BTreeMap<String, i64> {
+fn assert_all_seven_invariants(
+    state: &Value,
+    prev_fences: &BTreeMap<String, i64>,
+) -> BTreeMap<String, i64> {
     let job_state = state["jobState"].as_object().expect("jobState");
     let job_fence = state["jobFence"].as_object().expect("jobFence");
-    let max_fence = state["maxObservedFence"].as_object().expect("maxObservedFence");
+    let max_fence = state["maxObservedFence"]
+        .as_object()
+        .expect("maxObservedFence");
     let attempt_state = state["attemptState"].as_object().expect("attemptState");
-    let charges = state["externalCharges"].as_object().expect("externalCharges");
+    let charges = state["externalCharges"]
+        .as_object()
+        .expect("externalCharges");
 
     let mut cur_fences = BTreeMap::new();
     for (j, js) in job_state {
@@ -25,9 +32,15 @@ fn assert_all_seven_invariants(state: &Value, prev_fences: &BTreeMap<String, i64
         // 7. FenceMonotonicity
         let f = job_fence[j].as_i64().expect("fence");
         let mf = max_fence[j].as_i64().expect("maxObservedFence");
-        assert!(f >= mf, "fence regressed below maxObserved on {j}: {f} < {mf}");
+        assert!(
+            f >= mf,
+            "fence regressed below maxObserved on {j}: {f} < {mf}"
+        );
         if let Some(&prev) = prev_fences.get(j) {
-            assert!(f >= prev, "fence regressed across transition on {j}: {f} < {prev}");
+            assert!(
+                f >= prev,
+                "fence regressed across transition on {j}: {f} < {prev}"
+            );
         }
         cur_fences.insert(j.clone(), f);
     }
@@ -41,7 +54,11 @@ fn assert_all_seven_invariants(state: &Value, prev_fences: &BTreeMap<String, i64
 
     // 3. NoSilentHeadSwap
     for h in state["headHistory"].as_array().expect("headHistory") {
-        assert_eq!(h["promotedEvent"].as_bool(), Some(true), "silent head swap: {h}");
+        assert_eq!(
+            h["promotedEvent"].as_bool(),
+            Some(true),
+            "silent head swap: {h}"
+        );
     }
 
     // 4. NoEventLossBeforeAck

@@ -114,7 +114,9 @@ pub fn write_anchor(path: &Path, anchor: &PitrAnchor) -> Result<()> {
     let parent = path.parent().context("anchor parent dir")?;
     let tmp = parent.join(format!(
         ".{}.tmp.{}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("anchor"),
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("anchor"),
         crate::nonce()?
     ));
     let payload = serde_json::to_vec_pretty(&json!({
@@ -151,8 +153,12 @@ pub fn read_anchor(path: &Path) -> Result<PitrAnchor> {
     let obj = val.as_object().context(Error::Journal)?;
     ensure!(obj.len() == 6, Error::Journal);
     let anchor = PitrAnchor {
-        v: u8::try_from(obj.get("v").and_then(Value::as_u64).context(Error::Journal)?)
-            .context(Error::Journal)?,
+        v: u8::try_from(
+            obj.get("v")
+                .and_then(Value::as_u64)
+                .context(Error::Journal)?,
+        )
+        .context(Error::Journal)?,
         space: obj
             .get("space")
             .and_then(Value::as_str)
@@ -191,7 +197,9 @@ mod tests {
     fn anchor_write_verify_and_detects_fork_and_rollback() {
         let base = std::env::var("TMPDIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|_| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp"))
+            .unwrap_or_else(|_| {
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp")
+            })
             .join(format!("fs-anchor-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
@@ -202,7 +210,10 @@ mod tests {
         let loaded = read_anchor(&path).unwrap();
         assert_eq!(loaded, a);
 
-        assert_eq!(verify_against_live(&loaded, "sp1", "inc1", 1, 5), AnchorCheck::Ok);
+        assert_eq!(
+            verify_against_live(&loaded, "sp1", "inc1", 1, 5),
+            AnchorCheck::Ok
+        );
         assert_eq!(
             verify_against_live(&loaded, "sp1", "inc1", 1, 6),
             AnchorCheck::AdvanceNeeded {
