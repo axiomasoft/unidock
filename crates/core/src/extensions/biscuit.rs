@@ -116,8 +116,8 @@ impl BiscuitToken {
             .map_err(|_| anyhow!("invalid ephemeral key"))?;
         let payload = serde_json::to_vec(block)?;
         let rng = SystemRandom::new();
-        let next_pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
-            .map_err(|_| anyhow!("ed25519 keygen failed"))?;
+        let next_pkcs8 =
+            Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| anyhow!("ed25519 keygen failed"))?;
         let next_kp = Ed25519KeyPair::from_pkcs8(next_pkcs8.as_ref())
             .map_err(|_| anyhow!("invalid generated key"))?;
         let next_pubkey = next_kp.public_key().as_ref().to_vec();
@@ -235,7 +235,8 @@ impl BiscuitAuthorizer {
         now_unix_secs: u64,
     ) -> Result<PgSessionScope> {
         // 1. Verify root authority block.
-        let auth_msg = authority_signing_message(&token.authority.payload, &token.authority.next_pubkey);
+        let auth_msg =
+            authority_signing_message(&token.authority.payload, &token.authority.next_pubkey);
         UnparsedPublicKey::new(&ED25519, root_public_key)
             .verify(&auth_msg, &token.authority.signature)
             .map_err(|_| anyhow!(Error::Denied))?;

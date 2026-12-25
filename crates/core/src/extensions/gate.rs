@@ -188,8 +188,14 @@ fn ensure_dag_acyclic(edges: &[ProvEdge]) -> Result<()> {
     let mut adj: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut indeg: BTreeMap<&str, usize> = BTreeMap::new();
     for e in edges {
-        ensure!(VALID_PROV_ROLES.contains(&e.role.as_str()), Error::BadSchema);
-        ensure!(!e.source_id.is_empty() && !e.target_id.is_empty(), Error::BadSchema);
+        ensure!(
+            VALID_PROV_ROLES.contains(&e.role.as_str()),
+            Error::BadSchema
+        );
+        ensure!(
+            !e.source_id.is_empty() && !e.target_id.is_empty(),
+            Error::BadSchema
+        );
         ensure!(e.source_id != e.target_id, Error::BadSchema);
         indeg.entry(e.source_id.as_str()).or_insert(0);
         *indeg.entry(e.target_id.as_str()).or_insert(0) += 1;
@@ -225,7 +231,10 @@ pub struct ProofAndCoverageGate;
 impl ProofAndCoverageGate {
     /// Fail-closed validation of a `DomainModule v2` output against a verified Biscuit session scope.
     pub fn verify(output: &DomainModuleV2Output, scope: &PgSessionScope) -> Result<()> {
-        ensure!(output.contract_version == "domain-module/2", Error::BadSchema);
+        ensure!(
+            output.contract_version == "domain-module/2",
+            Error::BadSchema
+        );
         ensure!(output.narrowing_only, Error::Denied);
         ensure!(!output.allow_corpus_scan, Error::Denied);
         ensure!(
@@ -241,16 +250,27 @@ impl ProofAndCoverageGate {
         ensure!(cov.missing_addresses.is_empty(), Error::BadSchema);
         ensure!(cov.duplicate_addresses.is_empty(), Error::BadSchema);
         ensure!(cov.foreign_addresses.is_empty(), Error::Denied);
-        ensure!(cov.accepted_addresses.len() == cov.accepted_count, Error::BadSchema);
+        ensure!(
+            cov.accepted_addresses.len() == cov.accepted_count,
+            Error::BadSchema
+        );
         ensure!(cov.gap_addresses.len() == cov.gap_count, Error::BadSchema);
-        let ignored_sum: usize = cov.explicitly_ignored.iter().map(IgnoredInterval::item_count).sum();
+        let ignored_sum: usize = cov
+            .explicitly_ignored
+            .iter()
+            .map(IgnoredInterval::item_count)
+            .sum();
         ensure!(ignored_sum == cov.ignored_count, Error::BadSchema);
         ensure!(
             cov.accepted_count + cov.ignored_count + cov.gap_count == cov.source_addresses_count,
             Error::BadSchema
         );
         let mut seen = BTreeSet::new();
-        for addr in cov.accepted_addresses.iter().chain(cov.gap_addresses.iter()) {
+        for addr in cov
+            .accepted_addresses
+            .iter()
+            .chain(cov.gap_addresses.iter())
+        {
             ensure!(seen.insert(addr.as_str()), Error::BadSchema);
         }
 

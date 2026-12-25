@@ -66,7 +66,10 @@ impl SchemaCache {
 
     pub fn insert(&mut self, entry: SchemaCacheEntry) -> Result<()> {
         ensure!(entry.decimal_validated, Error::Denied);
-        ensure!(entry.max_retries == SCHEMA_INDUCTION_MAX_RETRIES, Error::BadSchema);
+        ensure!(
+            entry.max_retries == SCHEMA_INDUCTION_MAX_RETRIES,
+            Error::BadSchema
+        );
         ensure!(entry.gate_epoch >= 1, Error::BadSchema);
         ensure!(entry.key.k_schema.len() == 64, Error::BadSchema);
         ensure!(entry.mapping.is_object(), Error::BadSchema);

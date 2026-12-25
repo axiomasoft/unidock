@@ -1,16 +1,11 @@
 //! PostgreSQL adapter for D12 extension registration and policy rollback.
 //! Pure spec/digest/narrowing logic lives in `unidock_core::extensions`.
 use crate::*;
-pub use unidock_core::extensions::{
-    ExtensionSpec, PgSessionScope, ProvEdge, evaluate_narrowing,
-};
+pub use unidock_core::extensions::{ExtensionSpec, PgSessionScope, ProvEdge, evaluate_narrowing};
 use unidock_model::Error;
 
 /// Applies transaction-local PostgreSQL RLS GUCs strictly from a verified Biscuit `PgSessionScope`.
-pub async fn apply_biscuit_rls_scope(
-    db: &mut PgConnection,
-    scope: &PgSessionScope,
-) -> Result<()> {
+pub async fn apply_biscuit_rls_scope(db: &mut PgConnection, scope: &PgSessionScope) -> Result<()> {
     ensure!(
         !scope.allowed_revs.is_empty() && id(&scope.tenant_id),
         Error::Denied
