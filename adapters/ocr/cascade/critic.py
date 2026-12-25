@@ -1,8 +1,22 @@
-"""Generalized Decimal arithmetic critic for table rows, sums, products and percentages."""
+"""Exact rational arithmetic critic delegating table localization to `adapters.ocr.verifier`."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Context, Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, localcontext
+from fractions import Fraction
 import re
+from typing import Any
+
+from adapters.ocr.verifier import (
+    MathAuditReport,
+    MathFactor,
+    MathGraph,
+    MathNode,
+    default_address,
+    format_fraction,
+    preimage_interval,
+    round_fraction,
+    verify_math_graph,
+)
 
 _STRICT_DECIMAL = re.compile(r"([+−-]?)(?:([0-9]{1,3}(?: [0-9]{3})+)|([0-9]+))([.,][0-9]+)?")
 
@@ -20,7 +34,6 @@ def parse_decimal(text: str | None) -> Decimal | None:
     sign, grouped, plain, frac = match.groups()
     whole = (grouped or plain).replace(" ", "")
     if frac and "." in frac and not grouped and len(frac) == 4 and len(whole) <= 3:
-        # Ambiguous 1.021 (could be decimal or thousands separator).
         return None
     raw = sign.replace("−", "-") + whole + (frac.replace(",", ".") if frac else "")
     try:
@@ -40,6 +53,13 @@ def _matches_quantized(expected: Decimal, actual: Decimal) -> str:
         except InvalidOperation:
             return "mismatch"
     return "mismatch"
+
+
+def _decimals_of(value: Decimal) -> int:
+    exp = value.as_tuple().exponent
+    if isinstance(exp, int) and exp < 0:
+        return -exp
+    return 0
 
 
 def _exact_ctx():
@@ -102,15 +122,135 @@ class ArithmeticReport:
     checked: int
     consistent: int
     mismatch: int
+    math_audit: dict[str, Any] | None = None
 
     def to_dict(self) -> dict:
-        return dict(
+        out: dict[str, Any] = dict(
             checked=self.checked,
             consistent=self.consistent,
             mismatch=self.mismatch,
             findings=[f.to_dict() for f in self.findings],
             cell_status={str(k): v for k, v in sorted(self.cell_status.items())},
         )
+        if self.math_audit is not None:
+            out["math_audit"] = self.math_audit
+        return out
+
+
+def _compile_table_math_graph(
+    cell_texts: Mapping[int, str],
+    *,
+    products: Sequence[tuple[int, int, int]],
+    horizontal_sums: Sequence[tuple[Sequence[int], int]],
+    vertical_sums: Sequence[tuple[Sequence[int], int]],
+    percentages: Sequence[tuple[int, int, int]],
+    policy: str,
+    rounding_mode: str,
+) -> tuple[MathGraph, dict[int, str]]:
+    idx_to_nid: dict[int, str] = {}
+    nodes: dict[str, MathNode] = {}
+
+    def ensure_node(idx: int, role: str = "value", *, raw_override: str | None = None) -> str:
+        nid = idx_to_nid.get(idx)
+        if nid is not None:
+            return nid
+        nid = f"cell_{idx}"
+        idx_to_nid[idx] = nid
+        raw = raw_override if raw_override is not None else cell_texts.get(idx, "")
+        parsed = parse_decimal(raw)
+        if parsed is None:
+            state = "empty" if not str(raw).strip() else "gap"
+            obs = None
+            dec_places = 2
+        elif parsed == 0:
+            state = "zero"
+            obs = "0"
+            dec_places = _decimals_of(parsed)
+        else:
+            state = "present"
+            obs = format(parsed, "f")
+            dec_places = _decimals_of(parsed)
+        nodes[nid] = MathNode(
+            node_id=nid,
+            address=default_address("table", nid, page=1, row=idx),
+            state=state,
+            observed_value=obs,
+            raw_lexeme=str(raw) if raw is not None else None,
+            decimals=min(12, dec_places),
+            rounding_mode=rounding_mode,
+            upper_bound="1000000000000000",
+            allow_negative=True,
+            row_index=idx,
+            page=1,
+            role=role,
+            requires_audit=(state == "gap"),
+        )
+        return nid
+
+    factors: list[MathFactor] = []
+    fid = 0
+    for a, b, c in products:
+        na, nb, nc = ensure_node(a), ensure_node(b), ensure_node(c, "total")
+        if all(nodes[x].state in ("present", "zero") for x in (na, nb, nc)):
+            factors.append(MathFactor(
+                factor_id=f"prod_{fid}",
+                kind="prod_round",
+                inputs=(na, nb),
+                output=nc,
+                decimals=nodes[nc].decimals,
+                rounding_mode=rounding_mode,
+                sum_policy=policy,
+                addresses=(nodes[nc].address,),
+            ))
+            fid += 1
+
+    for kind_prefix, seq in (("hsum", horizontal_sums), ("vsum", vertical_sums)):
+        for parts, total_idx in seq:
+            p_ids = tuple(ensure_node(i) for i in parts)
+            t_id = ensure_node(total_idx, "total")
+            if all(nodes[x].state in ("present", "zero", "empty") for x in (*p_ids, t_id)):
+                factors.append(MathFactor(
+                    factor_id=f"{kind_prefix}_{fid}",
+                    kind="sum",
+                    inputs=p_ids,
+                    signs=tuple(1 for _ in p_ids),
+                    output=t_id,
+                    decimals=nodes[t_id].decimals,
+                    rounding_mode=rounding_mode,
+                    sum_policy=policy,
+                    addresses=(nodes[t_id].address,),
+                ))
+                fid += 1
+
+    for base_idx, rate_idx, amount_idx in percentages:
+        rate_raw = str(cell_texts.get(rate_idx, "")).rstrip("%").strip()
+        nb = ensure_node(base_idx)
+        ensure_node(rate_idx, "rate", raw_override=rate_raw)
+        na = ensure_node(amount_idx, "total")
+        rate_dec = parse_decimal(rate_raw)
+        if rate_dec is not None and nodes[nb].state in ("present", "zero") and nodes[na].state in ("present", "zero"):
+            rf = Fraction(rate_dec) / 100
+            factors.append(MathFactor(
+                factor_id=f"pct_{fid}",
+                kind="ratio_round",
+                inputs=(nb,),
+                output=na,
+                ratio=(rf.numerator, rf.denominator),
+                decimals=nodes[na].decimals,
+                rounding_mode=rounding_mode,
+                sum_policy=policy,
+                addresses=(nodes[na].address,),
+            ))
+            fid += 1
+
+    graph = MathGraph(
+        graph_id="table_critic",
+        nodes=tuple(nodes.values()),
+        factors=tuple(factors),
+        default_rounding_mode=rounding_mode,
+        default_sum_policy=policy,
+    )
+    return graph, idx_to_nid
 
 
 def audit_table_arithmetic(
@@ -120,12 +260,11 @@ def audit_table_arithmetic(
     horizontal_sums: Sequence[tuple[Sequence[int], int]] = (),
     vertical_sums: Sequence[tuple[Sequence[int], int]] = (),
     percentages: Sequence[tuple[int, int, int]] = (),
+    policy: str = "A",
+    rounding_mode: str = "half_up",
+    localize: bool = True,
 ) -> ArithmeticReport:
-    """Run generalized Decimal checks and produce per-cell status map for confidence scoring.
-
-    Any mismatch marks all participating cells as `"mismatch"`, which zeros their confidence
-    in `adapters.ocr.cascade.confidence.cell_confidence`.
-    """
+    """Run exact rational table checks and global math-graph/1 localization."""
     findings: list[ArithmeticFinding] = []
     cell_status: dict[int, str] = {}
 
@@ -169,7 +308,35 @@ def audit_table_arithmetic(
             ),
         )
 
+    audit_dict: dict[str, Any] | None = None
+    if localize:
+        graph, _ = _compile_table_math_graph(
+            cell_texts,
+            products=products,
+            horizontal_sums=horizontal_sums,
+            vertical_sums=vertical_sums,
+            percentages=percentages,
+            policy=policy,
+            rounding_mode=rounding_mode,
+        )
+        audit: MathAuditReport = verify_math_graph(graph)
+        audit_dict = audit.to_dict()
+
     checked = sum(1 for f in findings if f.status != "unparsed")
     consistent = sum(1 for f in findings if f.status in ("exact", "rounded"))
     mismatch = sum(1 for f in findings if f.status == "mismatch")
-    return ArithmeticReport(tuple(findings), cell_status, checked, consistent, mismatch)
+    return ArithmeticReport(tuple(findings), cell_status, checked, consistent, mismatch, audit_dict)
+
+
+__all__ = [
+    "ArithmeticFinding",
+    "ArithmeticReport",
+    "audit_table_arithmetic",
+    "check_percentage",
+    "check_product",
+    "check_sum",
+    "format_fraction",
+    "parse_decimal",
+    "preimage_interval",
+    "round_fraction",
+]

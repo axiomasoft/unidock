@@ -126,9 +126,11 @@ def cell_confidence(
         base = 0.0
         conflict = True
         signals.append("arithmetic_mismatch")
-    elif arithmetic_status in ("exact", "rounded") and not conflict:
-        base = min(1.0, base + 0.05)
-        signals.append(f"arithmetic_{arithmetic_status}")
+    elif arithmetic_status in ("exact", "rounded", "verified_exact") and not conflict:
+        # No silent confidence inflation on arithmetic agreement (cancelling +d/-d risk).
+        signals.append(
+            arithmetic_status if arithmetic_status == "verified_exact" else f"arithmetic_{arithmetic_status}"
+        )
 
     score = _clamp01(base)
     needs_review = conflict or score < threshold or "arithmetic_mismatch" in signals

@@ -488,3 +488,7 @@ class CascadeRouter:
             total_expected_loss=plan.total_expected_loss,
             gaps=tuple(gaps),
         )
+
+    def plan_math_probes(self, audit_report, *, max_probes: int = 8) -> tuple[dict[str, Any], ...]:
+        """Return top VoI-ranked probe metadata from a MathAuditReport without mutating L1."""
+        return tuple(p.to_dict() for p in audit_report.l3_probe_queue[:max_probes])

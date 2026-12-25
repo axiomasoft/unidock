@@ -14,8 +14,38 @@ from adapters.ocr.cascade.cascade import (
 )
 from adapters.ocr.cascade.routing import DisputedRegion, ReconciliationOutcome, reconcile_blind_reading
 from adapters.ocr.engines.registry import AgentAdapter, EngineRegistry, EngineResult
+from adapters.ocr.verifier import (
+    MathAuditReport,
+    MathGraph,
+    OverlayRecord,
+    build_overlay_record,
+    verify_math_graph,
+)
 from adapters.providers.billing import USD8Wallet
 from adapters.providers.identity_monitor import RouteIdentityMonitor
+
+
+@dataclass(frozen=True)
+class MathVerificationLoopReport:
+    """Result of iterative VoI-guided L3 verification loop (L1 observed_value never mutated)."""
+
+    initial_audit: MathAuditReport
+    final_audit: MathAuditReport
+    overlays: tuple[OverlayRecord, ...]
+    probes_sent: int
+    observed_mutated: bool = False
+    max_retries: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "initial_status": self.initial_audit.overall_status,
+            "final_status": self.final_audit.overall_status,
+            "probes_sent": self.probes_sent,
+            "observed_mutated": False,
+            "max_retries": 0,
+            "overlays": [o.to_dict() for o in self.overlays],
+            "final_audit": self.final_audit.to_dict(),
+        }
 
 
 @dataclass(frozen=True)
@@ -308,3 +338,83 @@ class HybridCascadeExecutor:
         """Plan global 2-Pass VoI-MCKP (or ADP-HT streaming) routing across a document."""
         active_wallet = wallet if wallet is not None else self.wallet
         return self.router.route_document(regions, policy=policy, wallet=active_wallet)
+
+    def execute_math_verification_loop(
+        self,
+        graph: MathGraph,
+        *,
+        bundles_by_node: dict[str, Any],
+        policy: CascadePolicy,
+        max_probes: int = 8,
+        use_subprocess_worker: bool = False,
+    ) -> MathVerificationLoopReport:
+        """Iteratively probe top VoI nodes via Blind-First L3 and emit non-mutating overlays."""
+        initial = verify_math_graph(graph, use_subprocess_worker=use_subprocess_worker)
+        if not policy.agent_grant or initial.overall_status in ("verified_exact", "rounding_policy_gap"):
+            return MathVerificationLoopReport(initial, initial, (), 0)
+        if self.identity_monitor is not None and self.identity_monitor.quarantined:
+            return MathVerificationLoopReport(initial, initial, (), 0)
+        route = policy.preferred_agent
+        adapter = self.agents.get(route)
+        if adapter is None:
+            return MathVerificationLoopReport(initial, initial, (), 0)
+
+        nodes_by_id = {n.node_id: n for n in graph.nodes}
+        overlays: list[OverlayRecord] = []
+        probes_sent = 0
+        for probe in initial.l3_probe_queue[:max_probes]:
+            bundle = bundles_by_node.get(probe.node_id)
+            node = nodes_by_id.get(probe.node_id)
+            if bundle is None or node is None:
+                continue
+            rkey = f"math:{graph.graph_id}:{probe.node_id}"
+            if self.wallet is not None and not self.wallet.reserve(rkey, self.default_call_cost_usd8, pool="primary"):
+                break
+            probes_sent += 1
+            res = adapter.run_bundle(bundle)
+            meta = res.observations[0] if res.observations else {}
+            if self.wallet is not None:
+                if res.status == "TIMEOUT":
+                    self.wallet.freeze(rkey, reason="unknown_outcome")
+                elif res.status == "OK":
+                    actual = meta.get("actual_usd8")
+                    paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
+                    self.wallet.settle(rkey, min(paid, self.default_call_cost_usd8))
+            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
+                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
+            ans = meta.get("answer") if res.status == "OK" else None
+            slots = ans.get("slots") if isinstance(ans, dict) else None
+            if res.status != "OK" or not isinstance(slots, list) or not slots:
+                continue
+            outcome = self._try_arbitrate(
+                CascadeDecision(probe.node_id, "escalate_agent", "math_voi_probe", 0.0, route, bundle),
+                slots[0],
+                route,
+                arithmetic_status="mismatch",
+                equation_addresses=(node.address,),
+            )
+            verified_str = str(outcome.value_decimal) if outcome.value_decimal is not None else None
+            if outcome.source_arithmetic_mismatch:
+                status = "source_arithmetic_defect"
+            elif outcome.action in ("accept_verified", "accept_verbatim") and verified_str is not None and verified_str != node.observed_value:
+                status = "ocr_error_confirmed"
+            else:
+                status = "unresolved_conflict"
+            overlays.append(build_overlay_record(
+                node_id=probe.node_id,
+                address=node.address,
+                observed_value=node.observed_value,
+                verified_value=verified_str,
+                status=status,
+                layer="lib_ir_overlay",
+                requires_visual_proof=(status == "source_arithmetic_defect"),
+            ))
+            if status in ("ocr_error_confirmed", "source_arithmetic_defect"):
+                break
+
+        final = verify_math_graph(
+            graph,
+            use_subprocess_worker=use_subprocess_worker,
+            l3_overlays=overlays,
+        )
+        return MathVerificationLoopReport(initial, final, tuple(overlays), probes_sent)
