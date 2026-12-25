@@ -48,7 +48,7 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     install::migrations(&mut db).await?;
     let manifest = fasynthes_cli::reader_spec(&worker()?).context(Error::Worker)?;
     let current = barrier().context(Error::Policy)?;
-    let fresh: bool = query_scalar("SELECT NOT EXISTS(SELECT FROM gate)")
+    let fresh: bool = query_scalar("SELECT NOT EXISTS(SELECT FROM lib_gate)")
         .fetch_one(&mut db)
         .await?;
     if fresh {
@@ -69,7 +69,7 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
         lock.try_lock().context(Error::Writer)?;
         ensure!(journal().barrier()? == current, Error::Journal);
         let mut tx = sqlx::Connection::begin(&mut db).await?;
-        let space:String=query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3 FOR UPDATE")
+        let space:String=query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3 FOR UPDATE")
             .bind(digest(&config()?)).bind(current.0).bind(&current.1).fetch_one(&mut *tx).await?;
         ensure!(
             space == fs::read_to_string("/journal/space")?
@@ -79,19 +79,19 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
         verify_originals(&mut tx, true).await?;
         let spec = digest(&manifest);
         let free: bool = query_scalar(
-            "SELECT NOT EXISTS(SELECT FROM snapshot WHERE state='building' AND reader<>$1)",
+            "SELECT NOT EXISTS(SELECT FROM lib_snapshot WHERE state='building' AND reader<>$1)",
         )
         .bind(&spec)
         .fetch_one(&mut *tx)
         .await?;
         ensure!(free, Error::Incomplete);
         pg::storage::resize(&mut tx, &settings.pools()?).await?;
-        sqlx::query("INSERT INTO handler VALUES($1,'office',$2,'reader',$3,'staged') ON CONFLICT(spec) DO NOTHING")
+        sqlx::query("INSERT INTO lib_handler VALUES($1,'office',$2,'reader',$3,'staged') ON CONFLICT(spec) DO NOTHING")
             .bind(&spec).bind(hex::encode(&spec)).bind(&manifest).execute(&mut *tx).await?;
-        sqlx::query("UPDATE handler SET status='enabled' WHERE spec=$1 AND status='staged' AND manifest=$2 AND kind='reader'")
+        sqlx::query("UPDATE lib_handler SET status='enabled' WHERE spec=$1 AND status='staged' AND manifest=$2 AND kind='reader'")
             .bind(&spec).bind(&manifest).execute(&mut *tx).await?;
         pg::ready(&mut tx, current, &manifest).await?;
-        sqlx::query("UPDATE handler SET status='draining' WHERE kind='reader' AND spec<>$1 AND status='enabled'").bind(&spec).execute(&mut *tx).await?;
+        sqlx::query("UPDATE lib_handler SET status='draining' WHERE kind='reader' AND spec<>$1 AND status='enabled'").bind(&spec).execute(&mut *tx).await?;
         tx.commit().await?;
     }
     pg::storage::verify(&mut db, &settings.pools()?).await?;
@@ -105,7 +105,7 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
         journal().barrier().context(Error::Journal)? == remote,
         Error::Journal
     );
-    let space: String = query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1")
+    let space: String = query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1")
         .bind(digest(&config()?))
         .fetch_optional(&mut *db)
         .await?
@@ -134,7 +134,7 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
 
 pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
     // Replay checks run on explicit restore only; ordinary reads never reopen originals.
-    let replicas:Vec<(String,i64,String)>=sqlx::query_as("SELECT object_id::text,bytes,encode(sha,'hex') FROM replica JOIN blob USING(sha) WHERE state='held'").fetch_all(&mut *db).await?;
+    let replicas:Vec<(String,i64,String)>=sqlx::query_as("SELECT object_id::text,bytes,encode(sha,'hex') FROM lib_replica JOIN lib_blob USING(sha) WHERE state='held'").fetch_all(&mut *db).await?;
     for (name, size, expected) in replicas {
         ensure!(id(&name), Error::Originals);
         let path = files().root.join(&name);
@@ -157,7 +157,7 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
             _ => false,
         };
         if !valid {
-            sqlx::query("UPDATE replica SET state='lost' WHERE state='held' AND object_id=$1")
+            sqlx::query("UPDATE lib_replica SET state='lost' WHERE state='held' AND object_id=$1")
                 .bind(&name)
                 .execute(&mut *db)
                 .await?;
@@ -166,7 +166,7 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
     }
     if full {
         let intact: bool =
-            query_scalar("SELECT NOT EXISTS(SELECT FROM replica WHERE state='lost')")
+            query_scalar("SELECT NOT EXISTS(SELECT FROM lib_replica WHERE state='lost')")
                 .fetch_one(db)
                 .await?;
         ensure!(intact, Error::Originals);
@@ -180,7 +180,7 @@ pub async fn reconcile(settings: Settings) -> Result<Value> {
     let current = barrier()?;
     let entries = Policy::local("/authority".into()).entries()?;
     ensure!(checkpoint(&entries) == current, Error::Policy);
-    let space: String = query_scalar("SELECT space::text FROM gate WHERE policy_sha=$1")
+    let space: String = query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1")
         .bind(digest(&config()?))
         .fetch_one(&mut db)
         .await?;
@@ -352,13 +352,13 @@ pub async fn inspect(
     } else {
         let mut state:Value=query_scalar("SELECT jsonb_build_object('state',state,'snap',snap,'reason',reason,
             'gaps',(SELECT coalesce(jsonb_agg(jsonb_build_object('part',part,'reason',reason) ORDER BY ordinal),'[]')
-            FROM part p WHERE p.snap=s.snap AND p.state='gap')) FROM snapshot s WHERE rev=$1 ORDER BY EXISTS(SELECT FROM head h WHERE h.snap=s.snap) DESC,snap DESC LIMIT 1")
+            FROM lib_part p WHERE p.snap=s.snap AND p.state='gap')) FROM lib_snapshot s WHERE rev=$1 ORDER BY EXISTS(SELECT FROM lib_head h WHERE h.snap=s.snap) DESC,snap DESC LIMIT 1")
             .bind(rev).fetch_optional(&mut *db).await?.unwrap_or_else(||json!({"state":"queued"}));
         state["rev"] = json!(rev);
         state["doc"] = json!(r.doc);
         if state["state"] == "sealed" {
             ensure!(permit.denied_anchors.is_empty(), Error::Denied);
-            state["parts"]=query_scalar("SELECT jsonb_agg(jsonb_build_object('id',part,'state',state,'reason',reason,'blocks',blocks,'locator',locator-'package'-'style_xml') ORDER BY ordinal) FROM part WHERE snap=$1 AND readable(snap)")
+            state["parts"]=query_scalar("SELECT jsonb_agg(jsonb_build_object('id',part,'state',state,'reason',reason,'blocks',blocks,'locator',locator-'package'-'style_xml') ORDER BY ordinal) FROM lib_part WHERE snap=$1 AND readable(snap)")
                 .bind(state["snap"].as_str().context("snap")?).fetch_one(&mut *db).await?;
             if let [_, cell, part] = args {
                 ensure!(id(part), Error::BadSchema);

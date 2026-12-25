@@ -39,7 +39,7 @@ def reconcile(folder, manifest, versions, gold):
             env={"PATH": "/usr/bin:/bin"},
         ).stdout.strip()
 
-    require(sql("SELECT count(*) FROM fs.gate;") == "0", "not disposable")
+    require(sql("SELECT count(*) FROM fs.lib_gate;") == "0", "not disposable")
     sql((ROOT / "tests/integration/sql/benchmark.sql").read_text())
     routes = [sha(r) for r in manifest["routes"]]
     sources = [r["sha"] for r in manifest["sources"]]
@@ -94,18 +94,18 @@ def reconcile(folder, manifest, versions, gold):
         + "\n"
         + copy(rows)
         + """
-    INSERT INTO gate(space,epoch,ready,watermark) VALUES(uuidv7(),1,true,'simulation');
-    INSERT INTO handler SELECT DISTINCT decode(r,'hex'),'trial',r,'profile','{}'::jsonb,'enabled' FROM slot;
-    INSERT INTO handler VALUES(sha256('trial'),'trial','reader','reader','{}','enabled');
-    INSERT INTO blob SELECT DISTINCT decode(src,'hex'),0 FROM slot;
-    INSERT INTO document SELECT DISTINCT src FROM slot;
-    INSERT INTO revision(rev,doc,version_no,depth,acl,sha,availability,retain_to)
-        SELECT doc,doc,1,0,'synthetic',decode(doc,'hex'),'held','infinity' FROM document;
-    INSERT INTO replica SELECT 'trial',rev,'1',sha,'managed',now(),'infinity','held' FROM revision;
-    INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory)
-        SELECT doc,doc,sha256('trial'),decode(doc,'hex'),'building','unknown' FROM document;
-    UPDATE snapshot SET state='sealed',inventory='complete',expected=0,manifest=build_key,inventory_proof=build_key;
-    INSERT INTO run SELECT k,src,'synthetic',decode(r,'hex'),decode(k,'hex'),decode(trace,'hex'),
+    INSERT INTO lib_gate(space,epoch,ready,watermark) VALUES(uuidv7(),1,true,'simulation');
+    INSERT INTO lib_handler SELECT DISTINCT decode(r,'hex'),'trial',r,'profile','{}'::jsonb,'enabled' FROM slot;
+    INSERT INTO lib_handler VALUES(sha256('trial'),'trial','reader','reader','{}','enabled');
+    INSERT INTO lib_blob SELECT DISTINCT decode(src,'hex'),0 FROM slot;
+    INSERT INTO lib_document SELECT DISTINCT src FROM slot;
+    INSERT INTO lib_revision(rev,doc,version_no,depth,acl,sha,availability,retain_to)
+        SELECT doc,doc,1,0,'synthetic',decode(doc,'hex'),'held','infinity' FROM lib_document;
+    INSERT INTO lib_replica SELECT 'trial',rev,'1',sha,'managed',now(),'infinity','held' FROM lib_revision;
+    INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory)
+        SELECT doc,doc,sha256('trial'),decode(doc,'hex'),'building','unknown' FROM lib_document;
+    UPDATE lib_snapshot SET state='sealed',inventory='complete',expected=0,manifest=build_key,inventory_proof=build_key;
+    INSERT INTO wrk_run SELECT k,src,'synthetic',decode(r,'hex'),decode(k,'hex'),decode(trace,'hex'),
         jsonb_build_object('mock',true),1,CASE WHEN status='ok' THEN 'complete' ELSE 'partial' END
         FROM slot WHERE status IN ('ok','partial');
     GRANT SELECT ON slot TO fs_evaluator;

@@ -31,10 +31,10 @@ pub async fn setup(
         ],
     )
     .await?;
-    sqlx::raw_sql("UPDATE handler SET status='enabled' WHERE status='staged';
- INSERT INTO resource_pool VALUES('lab',16777216,0);
- INSERT INTO wallet VALUES('wallet','USD-8',100,100);
- UPDATE gate SET ready=true;
+    sqlx::raw_sql("UPDATE lib_handler SET status='enabled' WHERE status='staged';
+ INSERT INTO lib_resource_pool VALUES('lab',16777216,0);
+ INSERT INTO wrk_wallet VALUES('wallet','USD-8',100,100);
+ UPDATE lib_gate SET ready=true;
  SELECT subscribe(1,c,2,ARRAY['revision.revoked','quality.changed','head.promoted','run.updated']) FROM (VALUES('X'),('Y')) t(c)").execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(space)

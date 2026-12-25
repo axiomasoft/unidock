@@ -82,7 +82,7 @@ impl SnapshotStore for PgStore<'_> {
         start(self.db, c, r, permit, spec).await
     }
     async fn mark_replica_lost(&mut self, token: &str) -> Result<()> {
-        sqlx::query("UPDATE replica SET state='lost' WHERE object_id=$1 AND state='held'")
+        sqlx::query("UPDATE lib_replica SET state='lost' WHERE object_id=$1 AND state='held'")
             .bind(token)
             .execute(&mut *self.db)
             .await?;

@@ -22,7 +22,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
         initial["windows"][0]["outcomes"][0]["proposal"]["spelling"],
         "8"
     );
-    let late: String = query_scalar("SELECT eid::text FROM event WHERE run=$1")
+    let late: String = query_scalar("SELECT eid::text FROM wrk_event WHERE run=$1")
         .bind(&run)
         .fetch_one(&mut l.db)
         .await?;
@@ -54,9 +54,9 @@ pub(crate) async fn layered_correction() -> Result<()> {
         fasynthes_pg::delivery::apply(&mut l.db, &mut sink, "X", &late, &l.gate, false).await?,
         "stale"
     );
-    assert_eq!(l.count("SELECT count(*) FROM amendment").await?, 2);
+    assert_eq!(l.count("SELECT count(*) FROM rev_amendment").await?, 2);
     assert_eq!(
-        l.count("SELECT count(*) FROM affected_node WHERE node='*'")
+        l.count("SELECT count(*) FROM pol_affected_node WHERE node='*'")
             .await?,
         0
     );
@@ -67,8 +67,8 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .is_err()
     );
     sqlx::raw_sql(
-        "INSERT INTO reviewer VALUES('lab','human');
-      INSERT INTO provenance SELECT sha,'demo','synthetic',sha256('source') FROM blob",
+        "INSERT INTO rev_reviewer VALUES('lab','human');
+      INSERT INTO rev_provenance SELECT sha,'demo','synthetic',sha256('source') FROM lib_blob",
     )
     .execute(&mut admin)
     .await?;
@@ -92,7 +92,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .eligible(&mut l.db, &digit, "general", "ocr", &g)
             .await?
     );
-    let grant="INSERT INTO training_permission(grant_id,issue,purpose,processor,source,issuer,proof,expires)
+    let grant="INSERT INTO rev_training_permission(grant_id,issue,purpose,processor,source,issuer,proof,expires)
         VALUES($1,$2,$3,'ocr','lab','owner',sha256('permission'),clock_timestamp()+interval '1 hour')";
     assert!(
         query(grant)
@@ -126,7 +126,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .is_err()
     );
     for cohort in ["regression", "evaluation", "unknown", "synthetic"] {
-        query("UPDATE provenance SET cohort=$1")
+        query("UPDATE rev_provenance SET cohort=$1")
             .bind(cohort)
             .execute(&mut admin)
             .await?;
@@ -178,7 +178,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
     let lexeme = win["outcomes"][0]["proposal"]["spelling"].as_str().unwrap();
     let tenths = lexeme.replace(',', "").parse::<i64>()?;
     let revision = json!({"unit":"thousands","amount":tenths*1000/10,"rule":"scale-v2"});
-    let eid: String = query_scalar("SELECT eid::text FROM event WHERE run=$1")
+    let eid: String = query_scalar("SELECT eid::text FROM wrk_event WHERE run=$1")
         .bind(&total)
         .fetch_one(&mut l.db)
         .await?;
@@ -211,7 +211,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
     decide(&mut l, one, &new, None, "checking", &g2).await?;
     decide(&mut l, one, &new, None, "fixed", &g2).await?;
     let fixed: String =
-        query_scalar("SELECT eid::text FROM quality_change WHERE issue=$1 AND state='fixed'")
+        query_scalar("SELECT eid::text FROM pol_quality_change WHERE issue=$1 AND state='fixed'")
             .bind(&note)
             .fetch_one(&mut l.db)
             .await?;
@@ -282,7 +282,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .await
             .is_err()
     );
-    assert_eq!(l.count("SELECT count(*) FROM head").await?, 1);
+    assert_eq!(l.count("SELECT count(*) FROM lib_head").await?, 1);
     std::fs::write(l.gate.0.join("restricted"), "p492-poppler\n")?;
     assert!(library!(l).outcome(&mut l.db, &total, &g2).await.is_err());
     assert!(
@@ -316,7 +316,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .execute(&mut admin)
             .await?;
     }
-    query("INSERT INTO training_revocation VALUES('g','owner',sha256('stop'))")
+    query("INSERT INTO rev_training_revocation VALUES('g','owner',sha256('stop'))")
         .execute(&mut admin)
         .await?;
     assert!(
@@ -343,7 +343,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .await
             .is_err()
     );
-    assert_eq!(l.count("SELECT count(*) FROM attempt").await?, 0);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_attempt").await?, 0);
     println!(
         "G14–17 synthetic 317 8 -> 0,8; 492 separate context, late event stale, no paid attempts"
     );
@@ -354,7 +354,7 @@ pub(crate) async fn missing_basis_and_history() -> Result<()> {
     for missing in [true, false] {
         let mut l = Lab::new(false).await?;
         let mut admin = connect(&l.socket, &l.fs, "postgres").await?;
-        query("INSERT INTO reviewer VALUES('lab','human')")
+        query("INSERT INTO rev_reviewer VALUES('lab','human')")
             .execute(&mut admin)
             .await?;
         let (s, q, g) = snapshot(&mut l, "old").await?;
@@ -366,7 +366,7 @@ pub(crate) async fn missing_basis_and_history() -> Result<()> {
             s.clone()
         } else {
             let (new, _, _) = snapshot(&mut l, "checked").await?;
-            query("SELECT promote(1,rev,$1,$2) FROM snapshot WHERE snap=$2")
+            query("SELECT promote(1,rev,$1,$2) FROM lib_snapshot WHERE snap=$2")
                 .bind(&new)
                 .bind(&s)
                 .execute(&mut l.db)
@@ -378,7 +378,7 @@ pub(crate) async fn missing_basis_and_history() -> Result<()> {
             .await?;
         let ids = [issue];
         if missing {
-            query("UPDATE replica SET state='lost' WHERE state='held'")
+            query("UPDATE lib_replica SET state='lost' WHERE state='held'")
                 .execute(&mut l.db)
                 .await?;
             assert!(
@@ -402,13 +402,13 @@ pub(crate) async fn missing_basis_and_history() -> Result<()> {
             );
             decide(&mut l, &ids, &head, Some(&head), "fixed", &g).await?;
             assert_eq!(
-                l.count("SELECT count(*) FROM event WHERE kind='head.promoted'")
+                l.count("SELECT count(*) FROM wrk_event WHERE kind='head.promoted'")
                     .await?,
                 2
             );
-            assert_eq!(l.count("SELECT count(*) FROM review_action WHERE action='fixed' AND details->>'historical_superseded'='true'").await?,1);
+            assert_eq!(l.count("SELECT count(*) FROM rev_review_action WHERE action='fixed' AND details->>'historical_superseded'='true'").await?,1);
             assert!(
-                query("SELECT promote(1,rev,$1,$2) FROM head")
+                query("SELECT promote(1,rev,$1,$2) FROM lib_head")
                     .bind(&s)
                     .bind(&head)
                     .execute(&mut l.db)

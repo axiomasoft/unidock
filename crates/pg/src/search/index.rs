@@ -53,7 +53,7 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
         let mut tx = db.begin().await?;
         let scope = library.scope(&mut tx, &approved, None).await?;
         let generation: i64 = query_scalar(
-            "INSERT INTO generation(recipe,cut,state) VALUES($1,$2,'building') RETURNING gen",
+            "INSERT INTO srch_generation(recipe,cut,state) VALUES($1,$2,'building') RETURNING gen",
         )
         .bind(sha("simple/1:literal-256:utf8:cell-or-text"))
         .bind(scope.cut)
@@ -61,8 +61,8 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
         .await?;
         // Carry only references for other bindings, never their payloads.
         query(
-            "INSERT INTO index_member SELECT $1,m.snap,m.entries,m.incomplete,m.proof,m.entry_gen
-            FROM index_member m JOIN head h USING(snap) JOIN host_refs x USING(rev)
+            "INSERT INTO srch_index_member SELECT $1,m.snap,m.entries,m.incomplete,m.proof,m.entry_gen
+            FROM srch_index_member m JOIN lib_head h USING(snap) JOIN host_refs x USING(rev)
             WHERE m.gen=$2 AND x.source<>$3 AND path_ok(x.rev) AND readable(h.snap)",
         )
         .bind(generation)
@@ -80,7 +80,7 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
         let mut out = projection::Projection::default();
         loop {
             let permit = policy.library()?;
-            let expected: String = query_scalar("SELECT rev::text FROM snapshot WHERE snap=$1")
+            let expected: String = query_scalar("SELECT rev::text FROM lib_snapshot WHERE snap=$1")
                 .bind(snap)
                 .fetch_one(&mut *db)
                 .await?;
@@ -101,8 +101,8 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                 .execute(&mut *tx)
                 .await?;
             let (rev,manifest,partial):(String,String,bool)=sqlx::query_as(
-                "SELECT s.rev::text,encode(s.manifest,'hex'),s.inventory<>'complete' FROM snapshot s
-                 JOIN head USING(snap,rev) CROSS JOIN gate g WHERE s.snap=$1 AND g.catalog_epoch=$2
+                "SELECT s.rev::text,encode(s.manifest,'hex'),s.inventory<>'complete' FROM lib_snapshot s
+                 JOIN lib_head USING(snap,rev) CROSS JOIN lib_gate g WHERE s.snap=$1 AND g.catalog_epoch=$2
                  AND g.active_index IS NOT DISTINCT FROM $3 AND g.watermark=$4 AND g.space::text=$5
                  AND readable(s.snap) AND path_ok(s.rev)")
                 .bind(snap).bind(scope.cut).bind(scope.generation).bind(&permit.watermark).bind(&scope.space)
@@ -110,7 +110,7 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
             ensure!(rev == expected, Error::Stale);
             p.check()?;
             let parts:Vec<(String,String)>=sqlx::query_as(
-                "SELECT part::text,state FROM part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
+                "SELECT part::text,state FROM lib_part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
                 .bind(snap).bind(index).fetch_all(&mut *tx).await?;
             let mut finished = parts.len() < 128;
             let mut budget = 128;
@@ -141,7 +141,7 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                     incomplete,
                     generation
                 ]));
-                query("INSERT INTO index_member VALUES($1,$2,$3,$4,$5,$1)")
+                query("INSERT INTO srch_index_member VALUES($1,$2,$3,$4,$5,$1)")
                     .bind(generation)
                     .bind(snap)
                     .bind(out.count())
@@ -170,17 +170,17 @@ impl Library<'_> {
     pub async fn publish(&self, db: &mut PgConnection, staged: Staged) -> Result<i64> {
         let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        query("SELECT epoch FROM gate FOR UPDATE")
+        query("SELECT epoch FROM lib_gate FOR UPDATE")
             .execute(&mut *tx)
             .await?;
         let scope = self.scope(&mut tx, &approved, None).await?;
         ensure!(scope.fingerprint == staged.scope, Error::Stale);
-        query("SELECT gen FROM generation WHERE gen=$1 AND state='building' FOR UPDATE")
+        query("SELECT gen FROM srch_generation WHERE gen=$1 AND state='building' FOR UPDATE")
             .bind(staged.generation)
             .fetch_one(&mut *tx)
             .await?;
-        let valid:bool=query_scalar("WITH expected AS (SELECT snap,entries FROM index_member WHERE gen=$1 AND entry_gen=gen),
-            actual AS (SELECT snap,count(*) AS n FROM search_entry WHERE gen=$1 GROUP BY snap)
+        let valid:bool=query_scalar("WITH expected AS (SELECT snap,entries FROM srch_index_member WHERE gen=$1 AND entry_gen=gen),
+            actual AS (SELECT snap,count(*) AS n FROM srch_entry WHERE gen=$1 GROUP BY snap)
             SELECT (SELECT count(*) FROM expected)=$2 AND NOT EXISTS(
              SELECT FROM expected FULL JOIN actual USING(snap) WHERE entries IS DISTINCT FROM coalesce(n,0))")
             .bind(staged.generation).bind(scope.heads.len() as i64).fetch_one(&mut *tx).await?;
@@ -216,7 +216,7 @@ impl Library<'_> {
         let fp = digest(&json!(["lookup/1", q]));
         let mut last = (String::new(), String::new(), -1i32);
         if let Some(token) = cursor {
-            last=sqlx::query_as("SELECT snap::text,ref::text,fragment FROM search_cursor
+            last=sqlx::query_as("SELECT snap::text,ref::text,fragment FROM srch_cursor
                 WHERE token=$1::text::uuid AND scope_sha=$2 AND query_sha=$3 AND expires>clock_timestamp()")
                 .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context(Error::Stale)?;
         }
@@ -280,10 +280,10 @@ impl Library<'_> {
                 }
                 Mode::Trigram => "fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9",
                 Mode::Numeric => {
-                    "EXISTS(SELECT FROM observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND ($10::text IS NULL OR n.value >= $10::numeric) AND ($11::text IS NULL OR n.value <= $11::numeric))"
+                    "EXISTS(SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND ($10::text IS NULL OR n.value >= $10::numeric) AND ($11::text IS NULL OR n.value <= $11::numeric))"
                 }
                 Mode::Hybrid => {
-                    "(to_tsvector('fs.ru_unaccent'::regconfig, t.body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9 OR ($12::text IS NOT NULL AND EXISTS(SELECT FROM observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value = $12::numeric)))"
+                    "(to_tsvector('fs.ru_unaccent'::regconfig, t.body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9 OR ($12::text IS NOT NULL AND EXISTS(SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value = $12::numeric)))"
                 }
             };
             let sql = format!(
@@ -291,10 +291,10 @@ impl Library<'_> {
                  (coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, t.body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8
                   + coalesce(fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)),0)::float8 * 0.5
                   + CASE WHEN $12::text IS NOT NULL AND EXISTS(
-                        SELECT FROM observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value=$12::numeric
+                        SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value=$12::numeric
                     ) THEN 1.0 ELSE 0.0 END) AS rank
-                 FROM search_entry t JOIN anchor a USING(snap,ref)
-                 JOIN index_member m ON m.entry_gen=t.gen AND m.snap=t.snap
+                 FROM srch_entry t JOIN lib_anchor a USING(snap,ref)
+                 JOIN srch_index_member m ON m.entry_gen=t.gen AND m.snap=t.snap
                  WHERE m.gen=$1 AND t.snap=ANY($3::text[])
                   AND (t.snap,t.ref,t.fragment)>($4::text COLLATE \"C\",$5::text COLLATE \"C\",$6)
                   AND ({match_sql})
@@ -339,7 +339,7 @@ impl Library<'_> {
             let crows = query(
                 "SELECT snap::text,part::text,chunk_no,anchor_from::text,anchor_to::text,body,source::text,
                  coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8 AS rank
-                 FROM part_search_chunk
+                 FROM srch_part_chunk
                  WHERE gen=$1 AND snap=ANY($3::text[])
                    AND (to_tsvector('fs.ru_unaccent'::regconfig, body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)
                         OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(body)) >= $4)
@@ -371,12 +371,12 @@ impl Library<'_> {
             Vec::new()
         };
         let token: Option<String> = if more {
-            query("DELETE FROM search_cursor WHERE expires<=clock_timestamp()")
+            query("DELETE FROM srch_cursor WHERE expires<=clock_timestamp()")
                 .execute(&mut *tx)
                 .await?;
             Some(
                 query_scalar(
-                    "INSERT INTO search_cursor(scope_sha,query_sha,snap,ref,fragment)
+                    "INSERT INTO srch_cursor(scope_sha,query_sha,snap,ref,fragment)
                 VALUES($1,$2,$3,$4,$5) RETURNING token::text",
                 )
                 .bind(&scope.fingerprint)

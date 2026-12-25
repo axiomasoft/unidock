@@ -28,11 +28,11 @@ pub async fn interrupted(db: &mut PgConnection, rev: &str, reason: &str) -> Resu
 pub async fn reap_expired(db: &mut PgConnection, proof: &[u8]) -> Result<u64> {
     let mut tx = sqlx::Connection::begin(db).await?;
     let candidates: Vec<String> = query_scalar(
-        "SELECT j.job FROM fs.job j
+        "SELECT j.job FROM fs.wrk_job j
          WHERE j.state = 'leased'
            AND j.expires <= clock_timestamp()
            AND NOT EXISTS (
-               SELECT 1 FROM fs.attempt a
+               SELECT 1 FROM fs.wrk_attempt a
                WHERE a.job = j.job AND a.transport <> 'not_sent'
            )
          ORDER BY j.expires ASC

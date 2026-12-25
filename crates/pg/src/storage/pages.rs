@@ -11,11 +11,11 @@ pub async fn add_ocr(db: &mut PgConnection, snap: &str, epoch: i64) -> Result<()
         .execute(&mut *tx)
         .await?;
     query(
-        "INSERT INTO job(job,snap,part,stage,work_sha,epoch,state)
+        "INSERT INTO wrk_job(job,snap,part,stage,work_sha,epoch,state)
     SELECT j.job||'-ocr',j.snap,j.part,'ocr',sha256(j.work_sha||'ocr'::bytea),j.epoch,'ready'
-    FROM job j JOIN part p USING(snap,part) JOIN snapshot s USING(snap)
+    FROM wrk_job j JOIN lib_part p USING(snap,part) JOIN lib_snapshot s USING(snap)
     WHERE j.snap=$1 AND j.stage='read' AND j.epoch=$2 AND p.locator->>'ocr'='true'
-    AND NOT EXISTS(SELECT FROM job x WHERE x.job=j.job||'-ocr' AND x.work_sha=sha256(j.work_sha||'ocr'::bytea))
+    AND NOT EXISTS(SELECT FROM wrk_job x WHERE x.job=j.job||'-ocr' AND x.work_sha=sha256(j.work_sha||'ocr'::bytea))
     AND s.state='building' AND path_ok(s.rev) ON CONFLICT(job) DO NOTHING",
     )
     .bind(snap)
@@ -46,11 +46,11 @@ pub async fn take(
         .bind(epoch)
         .execute(&mut *tx)
         .await?;
-    let (job,fence)=sqlx::query_as("UPDATE job j SET state='leased',worker='pdf',fence=j.fence+1,
-        expires=clock_timestamp()+interval '90 seconds' FROM snapshot s JOIN handler h ON h.spec=s.reader
+    let (job,fence)=sqlx::query_as("UPDATE wrk_job j SET state='leased',worker='pdf',fence=j.fence+1,
+        expires=clock_timestamp()+interval '90 seconds' FROM lib_snapshot s JOIN lib_handler h ON h.spec=s.reader
         WHERE j.snap=s.snap AND j.snap=$1 AND j.part=$2 AND j.stage=$3 AND j.epoch=$4 AND j.run IS NULL
         AND j.state='ready' AND j.due<=clock_timestamp() AND s.state='building' AND path_ok(s.rev)
-        AND h.status='enabled' AND ($3='read' OR EXISTS(SELECT FROM job x WHERE x.snap=j.snap
+        AND h.status='enabled' AND ($3='read' OR EXISTS(SELECT FROM wrk_job x WHERE x.snap=j.snap
         AND x.part=j.part AND x.stage='read' AND x.state='done'))
         RETURNING j.job::text,j.fence")
         .bind(snap).bind(part).bind(stage).bind(epoch).fetch_one(&mut *tx).await?;
@@ -72,18 +72,19 @@ pub async fn store(
     gap: Option<&str>,
 ) -> Result<()> {
     ensure!(!packets.is_empty() && packets.len() <= 4096, "empty stage");
-    let mut n: i32 = query_scalar("SELECT count(*)::int FROM block WHERE snap=$1 AND part=$2")
+    let mut n: i32 = query_scalar("SELECT count(*)::int FROM lib_block WHERE snap=$1 AND part=$2")
         .bind(&l.snap)
         .bind(&l.part)
         .fetch_one(&mut **tx)
         .await?;
-    let work: String =
-        query_scalar("SELECT encode(work_sha,'hex') FROM job WHERE job=$1 AND snap=$2 AND part=$3")
-            .bind(&l.job)
-            .bind(&l.snap)
-            .bind(&l.part)
-            .fetch_one(&mut **tx)
-            .await?;
+    let work: String = query_scalar(
+        "SELECT encode(work_sha,'hex') FROM wrk_job WHERE job=$1 AND snap=$2 AND part=$3",
+    )
+    .bind(&l.job)
+    .bind(&l.snap)
+    .bind(&l.part)
+    .fetch_one(&mut **tx)
+    .await?;
     static HEADER: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
     let schema = HEADER.get_or_init(|| {
         jsonschema::validator_for(
@@ -92,7 +93,7 @@ pub async fn store(
         )
         .expect("validator")
     });
-    let (space,rev,loc):(String,String,Value)=sqlx::query_as("SELECT g.space::text,s.rev::text,p.locator FROM gate g CROSS JOIN snapshot s JOIN part p USING(snap) WHERE s.snap=$1 AND p.part=$2 AND g.ready AND g.epoch=$3")
+    let (space,rev,loc):(String,String,Value)=sqlx::query_as("SELECT g.space::text,s.rev::text,p.locator FROM lib_gate g CROSS JOIN lib_snapshot s JOIN lib_part p USING(snap) WHERE s.snap=$1 AND p.part=$2 AND g.ready AND g.epoch=$3")
         .bind(&l.snap).bind(&l.part).bind(l.epoch).fetch_one(&mut **tx).await?;
     let mut hashes = vec![];
     for item in packets {
@@ -183,21 +184,21 @@ pub async fn remaining(
         .bind(epoch)
         .execute(&mut *tx)
         .await?;
-    query("SELECT reap(job,work_sha) FROM job WHERE snap=$1 AND run IS NULL AND state='leased' AND expires<=clock_timestamp()")
+    query("SELECT reap(job,work_sha) FROM wrk_job WHERE snap=$1 AND run IS NULL AND state='leased' AND expires<=clock_timestamp()")
         .bind(snap).execute(&mut *tx).await?;
-    let valid:bool=query_scalar("SELECT EXISTS(SELECT FROM snapshot s WHERE s.snap=$1 AND path_ok(s.rev)) AND
-       NOT EXISTS(SELECT FROM part p WHERE p.snap=$1 AND (p.state<>'pending' AND
-         p.blocks<>(SELECT count(*) FROM block b WHERE b.snap=p.snap AND b.part=p.part)
-       OR p.state='pending' AND NOT EXISTS(SELECT FROM job j WHERE j.snap=p.snap AND j.part=p.part AND j.state<>'done'))) AND
-       NOT EXISTS(SELECT FROM block b WHERE b.snap=$1 AND NOT (
+    let valid:bool=query_scalar("SELECT EXISTS(SELECT FROM lib_snapshot s WHERE s.snap=$1 AND path_ok(s.rev)) AND
+       NOT EXISTS(SELECT FROM lib_part p WHERE p.snap=$1 AND (p.state<>'pending' AND
+         p.blocks<>(SELECT count(*) FROM lib_block b WHERE b.snap=p.snap AND b.part=p.part)
+       OR p.state='pending' AND NOT EXISTS(SELECT FROM wrk_job j WHERE j.snap=p.snap AND j.part=p.part AND j.state<>'done'))) AND
+       NOT EXISTS(SELECT FROM lib_block b WHERE b.snap=$1 AND NOT (
          b.packed_sha=sha256(b.body) AND (b.codec='zstd1' OR (b.raw_sha=b.packed_sha AND b.raw_size=octet_length(b.body)))
-         AND EXISTS(SELECT FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n) AND a.locator=b.bounds)
-         AND EXISTS(SELECT FROM event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n) AND e.proof=b.raw_sha AND e.kind='block.stored')
-         AND EXISTS(SELECT FROM job j WHERE j.snap=b.snap AND j.part=b.part AND j.work_sha=b.input_sha AND j.state='done')))")
+         AND EXISTS(SELECT FROM lib_anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n) AND a.locator=b.bounds)
+         AND EXISTS(SELECT FROM wrk_event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n) AND e.proof=b.raw_sha AND e.kind='block.stored')
+         AND EXISTS(SELECT FROM wrk_job j WHERE j.snap=b.snap AND j.part=b.part AND j.work_sha=b.input_sha AND j.state='done')))")
          .bind(snap).fetch_one(&mut *tx).await?;
     ensure!(valid, Error::Corrupt);
     let rows = sqlx::query_as(
-        "SELECT j.part::text,j.stage FROM job j JOIN part p USING(snap,part)
+        "SELECT j.part::text,j.stage FROM wrk_job j JOIN lib_part p USING(snap,part)
       WHERE j.snap=$1 AND j.run IS NULL AND j.state<>'done' ORDER BY p.ordinal,j.stage DESC",
     )
     .bind(snap)
@@ -218,8 +219,8 @@ pub async fn read(
         Error::Denied
     );
     resolve(db, c, &a.rev, p).await?;
-    let row = query("SELECT b.codec,b.body,b.raw_size,b.raw_sha::bytea,b.packed_sha::bytea FROM snapshot s JOIN anchor a USING(snap) JOIN block b USING(snap,part,n)
-        JOIN gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2 WHERE s.rev=$3 AND s.snap=$4 AND a.part=$5 AND a.ref=$6
+    let row = query("SELECT b.codec,b.body,b.raw_size,b.raw_sha::bytea,b.packed_sha::bytea FROM lib_snapshot s JOIN lib_anchor a USING(snap) JOIN lib_block b USING(snap,part,n)
+        JOIN lib_gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2 WHERE s.rev=$3 AND s.snap=$4 AND a.part=$5 AND a.ref=$6
         AND a.locator=$7 AND a.locator=b.bounds AND s.state='sealed' AND path_ok(s.rev) AND readable(s.snap,a.ref)
         AND b.codec IN ('json1','zstd1','png1') AND b.packed_sha=sha256(b.body)
         AND (b.codec='zstd1' OR (b.raw_size=octet_length(b.body) AND b.raw_sha=b.packed_sha))")

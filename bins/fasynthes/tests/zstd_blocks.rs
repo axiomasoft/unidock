@@ -97,14 +97,14 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
 
     let json_stats: (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*)::bigint, coalesce(sum(raw_size),0)::bigint, coalesce(sum(octet_length(body)),0)::bigint
-         FROM block WHERE snap=$1 AND codec='json1'",
+         FROM lib_block WHERE snap=$1 AND codec='json1'",
     )
     .bind(&snap_json)
     .fetch_one(&mut lab.db)
     .await?;
     let zstd_stats: (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*)::bigint, coalesce(sum(raw_size),0)::bigint, coalesce(sum(octet_length(body)),0)::bigint
-         FROM block WHERE snap=$1 AND codec='zstd1'",
+         FROM lib_block WHERE snap=$1 AND codec='zstd1'",
     )
     .bind(&snap_zstd)
     .fetch_one(&mut lab.db)
@@ -115,13 +115,13 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
 
     // Read both legacy json1 and new zstd1 snapshots via blocks::row, blocks::read, blocks::search.
     let (part_j, anchor_j): (String, String) = sqlx::query_as(
-        "SELECT part::text, ref::text FROM anchor WHERE snap=$1 ORDER BY part, n LIMIT 1",
+        "SELECT part::text, ref::text FROM lib_anchor WHERE snap=$1 ORDER BY part, n LIMIT 1",
     )
     .bind(&snap_json)
     .fetch_one(&mut lab.db)
     .await?;
     let (part_z, anchor_z): (String, String) = sqlx::query_as(
-        "SELECT part::text, ref::text FROM anchor WHERE snap=$1 ORDER BY part, n LIMIT 1",
+        "SELECT part::text, ref::text FROM lib_anchor WHERE snap=$1 ORDER BY part, n LIMIT 1",
     )
     .bind(&snap_zstd)
     .fetch_one(&mut lab.db)
@@ -192,7 +192,7 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
         "SELECT jsonb_build_object(
             'total_bytes', pg_total_relation_size(oid),
             'toast_bytes', pg_total_relation_size(reltoastrelid)
-         ) FROM pg_class WHERE oid='fs.block'::regclass",
+         ) FROM pg_class WHERE oid='fs.lib_block'::regclass",
     )
     .fetch_one(&mut admin)
     .await?;
@@ -215,7 +215,7 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
     )?;
 
     // Ensure non-empty check passes via sqlx query.
-    let total_blocks: i64 = query_scalar("SELECT count(*) FROM block")
+    let total_blocks: i64 = query_scalar("SELECT count(*) FROM lib_block")
         .fetch_one(&mut lab.db)
         .await?;
     assert_eq!(total_blocks, json_stats.0 + zstd_stats.0);

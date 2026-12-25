@@ -11,7 +11,7 @@ pub async fn seed_policy_version(
     ensure!(config.is_object() && id(actor), Error::BadSchema);
     let sha = digest(config);
     query(
-        "INSERT INTO policy_version(spec,config_sha,hook_sha,manifest,activated_by)
+        "INSERT INTO pol_version(spec,config_sha,hook_sha,manifest,activated_by)
          VALUES($1,$1,NULL,$2,$3) ON CONFLICT (spec) DO NOTHING",
     )
     .bind(&sha)
@@ -48,7 +48,7 @@ pub async fn seed_tenant_blob(
         Error::BadSchema
     );
     query(
-        "INSERT INTO tenant_blob(tenant,sha,bytes,blocked)
+        "INSERT INTO lib_tenant_blob(tenant,sha,bytes,blocked)
          VALUES($1,$2,$3,false) ON CONFLICT (tenant,sha) DO NOTHING",
     )
     .bind(tenant)

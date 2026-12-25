@@ -186,11 +186,11 @@ def run(pg, root):
     dbs = [fs, sink, "fs", "recipient"]
     original = (info / "original").read_bytes()
     require(
-        pg.sql("SELECT encode(sha,'hex') FROM fs.blob", fs) == sha(original), "object"
+        pg.sql("SELECT encode(sha,'hex') FROM fs.lib_blob", fs) == sha(original), "object"
     )
     # Compare the same original as bytea and managed immutable encrypted versions.
     pg.sql(f"CREATE TABLE held AS SELECT decode('{original.hex()}','hex') AS body")
-    space = pg.sql("SELECT space FROM fs.gate", fs)
+    space = pg.sql("SELECT space FROM fs.lib_gate", fs)
     journal, denied, encrypted = failures(root, space, original)
     # A provider double has one effect but no ACK. A retention double has
     # only a tombstone (there is no physical delete primitive here).
@@ -206,7 +206,7 @@ def run(pg, root):
         time.sleep(300)
     age = float(
         pg.sql(
-            "SELECT extract(epoch FROM clock_timestamp()-revoked) FROM fs.training_revocation WHERE grant_id='g'",
+            "SELECT extract(epoch FROM clock_timestamp()-revoked) FROM fs.rev_training_revocation WHERE grant_id='g'",
             fs,
         )
     )
@@ -215,7 +215,7 @@ def run(pg, root):
     start = time.monotonic()
     old = pg.restore("before_denial")
     require(
-        pg.sql("SELECT ready FROM fs.gate", fs, old) == "t", "test requires stale ready"
+        pg.sql("SELECT ready FROM fs.lib_gate", fs, old) == "t", "test requires stale ready"
     )
     require(
         pg.sql(
@@ -245,7 +245,7 @@ def run(pg, root):
     grant = journal.verify()[0]
     require(grant["kind"] == "grant.revoked" and grant["key"] == "g", "revocation")
     pg.sql(
-        "INSERT INTO fs.training_revocation VALUES('g','owner',sha256('stop'))", fs, old
+        "INSERT INTO fs.rev_training_revocation VALUES('g','owner',sha256('stop'))", fs, old
     )
     require(
         pg.sql(
@@ -272,22 +272,22 @@ def run(pg, root):
         "PG original",
     )
     require(
-        pg.sql("SELECT bool_and(raw_sha=sha256(body)) FROM fs.block", fs, new) == "t",
+        pg.sql("SELECT bool_and(raw_sha=sha256(body)) FROM fs.lib_block", fs, new) == "t",
         "block",
     )
     # The protected historical version must not even enter retiring.
     pg.sql(
         """SET search_path=fs,pg_catalog;
         DO $$ BEGIN
-          PERFORM demand(EXISTS(SELECT FROM original_hold WHERE released IS NULL),'hold missing');
+          PERFORM demand(EXISTS(SELECT FROM pol_original_hold WHERE released IS NULL),'hold missing');
           BEGIN
             PERFORM arm_retirement(g.epoch,g.policy_sha,'preview',r.store,r.object_id,r.ver,sha256('preview'))
-              FROM gate g CROSS JOIN replica r;
+              FROM lib_gate g CROSS JOIN lib_replica r;
             RAISE EXCEPTION 'unexpected retirement';
           EXCEPTION WHEN raise_exception THEN
             IF SQLERRM NOT IN ('protected replica','held') THEN RAISE; END IF;
           END;
-          PERFORM demand(NOT EXISTS(TABLE retirement),'retirement ticket');
+          PERFORM demand(NOT EXISTS(TABLE pol_retirement),'retirement ticket');
         END $$;""",
         fs,
         new,
@@ -300,7 +300,7 @@ def run(pg, root):
     journal.append("writer", "new", {"scope": sha(source)}, 2)
     journal.append("grant.revoked", "h", {"scope": "subject"}, 2)
     pg.sql(
-        "INSERT INTO fs.training_revocation VALUES('h','owner',sha256('subject'))",
+        "INSERT INTO fs.rev_training_revocation VALUES('h','owner',sha256('subject'))",
         fs,
         new,
     )
@@ -320,7 +320,7 @@ def run(pg, root):
     back = pg.reverse()
     same(final, audit(pg, back, dbs))
     require(
-        pg.sql("SELECT count(*) FROM fs.training_revocation", fs, back) == "2",
+        pg.sql("SELECT count(*) FROM fs.rev_training_revocation", fs, back) == "2",
         "reverse grants",
     )
     # Both shadowed databases were created empty before the cut.
@@ -362,7 +362,7 @@ def run(pg, root):
     require(
         set(
             pg.sql(
-                "SELECT encode(request_sha,'hex') FROM fs.acquisition", "fs", back
+                "SELECT encode(request_sha,'hex') FROM fs.lib_acquisition", "fs", back
             ).splitlines()
         )
         == receipts
@@ -371,7 +371,7 @@ def run(pg, root):
     )
     objects = {f.name: sha(f.read_bytes()) for f in (root / "back-originals").iterdir()}
     for line in pg.sql(
-        "SELECT object_id,encode(sha,'hex') FROM fs.replica WHERE state='held'",
+        "SELECT object_id,encode(sha,'hex') FROM fs.lib_replica WHERE state='held'",
         "fs",
         back,
     ).splitlines():
@@ -379,7 +379,7 @@ def run(pg, root):
         require(objects[key] == digest, "original")
     require(
         pg.sql(
-            "SELECT remaining=ceiling+(SELECT sum(delta) FROM fs.ledger) AND remaining=99 FROM fs.wallet",
+            "SELECT remaining=ceiling+(SELECT sum(delta) FROM fs.wrk_ledger) AND remaining=99 FROM fs.wrk_wallet",
             "fs",
             back,
         )
@@ -388,7 +388,7 @@ def run(pg, root):
     )
     require(
         pg.sql(
-            "SET search_path=fs,pg_catalog; SELECT count(*) FILTER(WHERE path_ok(rev)),count(*) FROM revision",
+            "SET search_path=fs,pg_catalog; SELECT count(*) FILTER(WHERE path_ok(rev)),count(*) FROM lib_revision",
             "fs",
             back,
         )
@@ -402,7 +402,7 @@ def run(pg, root):
         pg.sql(
             f"""SET search_path=fs,pg_catalog;
          WITH x AS (SELECT convert_from(decode('{raw}','hex'),'utf8')::jsonb a)
-         SELECT count(*) FROM x, gate g,snapshot s JOIN anchor t USING(snap) JOIN block b USING(snap,part,n)
+         SELECT count(*) FROM x, lib_gate g, lib_snapshot s JOIN lib_anchor t USING(snap) JOIN lib_block b USING(snap,part,n)
          WHERE g.space::text=a->>'space' AND s.rev=a->>'rev' AND s.snap=a->>'snap'
          AND t.part=a->>'part' AND t.ref=a->>'ref' AND readable(s.snap,t.ref)
          AND b.raw_sha=sha256(b.body) AND t.locator=b.bounds""",

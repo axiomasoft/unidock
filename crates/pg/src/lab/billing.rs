@@ -45,7 +45,7 @@ impl Task {
         model: Option<&str>,
     ) -> Result<String> {
         let facts = json!({"unit":"USD-8","amount":"1","cost_confirmed":true,"physical_calls":1});
-        let armed:bool=query_scalar("SELECT EXISTS(SELECT FROM attempt a JOIN observation o ON a.id=o.attempt
+        let armed:bool=query_scalar("SELECT EXISTS(SELECT FROM wrk_attempt a JOIN wrk_observation o ON a.id=o.attempt
         WHERE a.id=$1 AND a.job=$2 AND a.send_key=$3 AND a.bundle=$4 AND a.channel=$5 AND o.kind='call.armed')")
             .bind(self.attempt()).bind(&self.job).bind(&self.run).bind(self.bundle()).bind(digest(&channel())).fetch_one(&mut *db).await?;
         ensure!(armed, "receipt mismatch");
@@ -130,7 +130,7 @@ impl Task {
     pub async fn expire(&self, db: &mut PgConnection) -> Result<()> {
         let mut tx = db.begin().await?;
         let due: bool =
-            query_scalar("SELECT recovery_until<=clock_timestamp() FROM attempt WHERE id=$1")
+            query_scalar("SELECT recovery_until<=clock_timestamp() FROM wrk_attempt WHERE id=$1")
                 .bind(self.attempt())
                 .fetch_one(&mut *tx)
                 .await?;
@@ -140,7 +140,7 @@ impl Task {
             .bind(sha("unknown"))
             .execute(&mut *tx)
             .await?;
-        query("SELECT abandon_attempt(epoch,$1,'expired',$2) FROM gate")
+        query("SELECT abandon_attempt(epoch,$1,'expired',$2) FROM lib_gate")
             .bind(self.attempt())
             .bind(sha("expired"))
             .execute(&mut *tx)

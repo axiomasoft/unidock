@@ -1,5 +1,5 @@
 SELECT jsonb_build_object('scan',$1::text,
- 'closed',(SELECT state='closed' FROM scan WHERE scan=$1),
+ 'closed',(SELECT state='closed' FROM srch_scan WHERE scan=$1),
  'revisions',count(*) FILTER(WHERE part IS NULL),
  'disputed',count(*) FILTER(WHERE state='denied'),
  'missing',count(*) FILTER(WHERE state='missing'),
@@ -12,5 +12,5 @@ SELECT jsonb_build_object('scan',$1::text,
  'matched_parts',count(*) FILTER(WHERE (result->>'matches')::bigint>0),
  'matches',coalesce(sum((result->>'matches')::bigint),0),
  'bytes',coalesce(sum((result->>'bytes')::bigint),0))
-FROM scan_item i LEFT JOIN contribution c ON c.scan=i.scan AND c.pos=i.pos AND c.proof=i.proof
+FROM srch_scan_item i LEFT JOIN srch_contribution c ON c.scan=i.scan AND c.pos=i.pos AND c.proof=i.proof
 WHERE i.scan=$1

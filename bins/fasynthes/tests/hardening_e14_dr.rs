@@ -11,10 +11,10 @@ use support::*;
 async fn e14_concurrent_retention_hold_and_retirement() -> Result<()> {
     let mut lab = Lab::new(false).await?;
     let base = lab.build(false, false).await?;
-    let epoch: i64 = query_scalar("SELECT epoch FROM gate")
+    let epoch: i64 = query_scalar("SELECT epoch FROM lib_gate")
         .fetch_one(&mut lab.db)
         .await?;
-    let pol: Vec<u8> = query_scalar("SELECT policy_sha::bytea FROM gate")
+    let pol: Vec<u8> = query_scalar("SELECT policy_sha::bytea FROM lib_gate")
         .fetch_one(&mut lab.db)
         .await?;
 
@@ -28,9 +28,9 @@ async fn e14_concurrent_retention_hold_and_retirement() -> Result<()> {
         String,
     ) = sqlx::query_as(
         "SELECT rep.store, rep.object_id, rep.ver, rep.sha::bytea, a.source, a.delivery_key
-         FROM fs.revision r
-         JOIN fs.acquisition a USING (rev)
-         JOIN fs.replica rep ON rep.sha = r.sha AND rep.state = 'held'
+         FROM fs.lib_revision r
+         JOIN fs.lib_acquisition a USING (rev)
+         JOIN fs.lib_replica rep ON rep.sha = r.sha AND rep.state = 'held'
          WHERE r.rev = $1
          LIMIT 1",
     )
@@ -53,50 +53,50 @@ async fn e14_concurrent_retention_hold_and_retirement() -> Result<()> {
 
     // 2. Make retain_to elapsed (test fixture setup only: immutability triggers forbid altering retain_to in prod).
     let mut admin = fasynthes_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
-    query("ALTER TABLE fs.replica DISABLE TRIGGER check_disposal")
+    query("ALTER TABLE fs.lib_replica DISABLE TRIGGER check_disposal")
         .execute(&mut admin)
         .await?;
-    query("ALTER TABLE fs.replica DISABLE TRIGGER identity_guard")
+    query("ALTER TABLE fs.lib_replica DISABLE TRIGGER identity_guard")
         .execute(&mut admin)
         .await?;
-    query("UPDATE fs.replica SET retain_to = clock_timestamp() - interval '1 minute' WHERE (store,object_id,ver)=($1,$2,$3)")
+    query("UPDATE fs.lib_replica SET retain_to = clock_timestamp() - interval '1 minute' WHERE (store,object_id,ver)=($1,$2,$3)")
         .bind(&store)
         .bind(&obj_id)
         .bind(&ver)
         .execute(&mut admin)
         .await?;
-    query("ALTER TABLE fs.replica ENABLE TRIGGER identity_guard")
+    query("ALTER TABLE fs.lib_replica ENABLE TRIGGER identity_guard")
         .execute(&mut admin)
         .await?;
-    query("ALTER TABLE fs.replica ENABLE TRIGGER check_disposal")
+    query("ALTER TABLE fs.lib_replica ENABLE TRIGGER check_disposal")
         .execute(&mut admin)
         .await?;
-    query("ALTER TABLE fs.revision DISABLE TRIGGER identity_guard")
+    query("ALTER TABLE fs.lib_revision DISABLE TRIGGER identity_guard")
         .execute(&mut admin)
         .await?;
     query(
-        "UPDATE fs.revision SET retain_to = clock_timestamp() - interval '1 minute' WHERE rev = $1",
+        "UPDATE fs.lib_revision SET retain_to = clock_timestamp() - interval '1 minute' WHERE rev = $1",
     )
     .bind(&base.rev)
     .execute(&mut admin)
     .await?;
-    query("ALTER TABLE fs.revision ENABLE TRIGGER identity_guard")
+    query("ALTER TABLE fs.lib_revision ENABLE TRIGGER identity_guard")
         .execute(&mut admin)
         .await?;
-    query("ALTER TABLE fs.acquisition DISABLE TRIGGER immutable")
+    query("ALTER TABLE fs.lib_acquisition DISABLE TRIGGER immutable")
         .execute(&mut admin)
         .await?;
-    query("UPDATE fs.acquisition SET retain_to = clock_timestamp() - interval '1 minute' WHERE (source,delivery_key)=($1,$2)")
+    query("UPDATE fs.lib_acquisition SET retain_to = clock_timestamp() - interval '1 minute' WHERE (source,delivery_key)=($1,$2)")
         .bind(&source)
         .bind(&delivery_key)
         .execute(&mut admin)
         .await?;
-    query("ALTER TABLE fs.acquisition ENABLE TRIGGER immutable")
+    query("ALTER TABLE fs.lib_acquisition ENABLE TRIGGER immutable")
         .execute(&mut admin)
         .await?;
 
     query(
-        "INSERT INTO fs.release_vote(source,delivery_key,policy_sha,epoch,head_snap,eligible_at,expires,proof)
+        "INSERT INTO fs.pol_release_vote(source,delivery_key,policy_sha,epoch,head_snap,eligible_at,expires,proof)
          VALUES($1,$2,$3,$4,$5,clock_timestamp()-interval '5 minutes',clock_timestamp()+interval '10 minutes',$6)",
     )
     .bind(&source)
@@ -117,7 +117,7 @@ async fn e14_concurrent_retention_hold_and_retirement() -> Result<()> {
         .await?;
 
     let withdrawn: bool = query_scalar(
-        "SELECT withdrawn IS NOT NULL FROM fs.release_vote WHERE source=$1 AND delivery_key=$2 LIMIT 1",
+        "SELECT withdrawn IS NOT NULL FROM fs.pol_release_vote WHERE source=$1 AND delivery_key=$2 LIMIT 1",
     )
     .bind(&source)
     .bind(&delivery_key)
@@ -172,14 +172,14 @@ async fn e14_concurrent_retention_hold_and_retirement() -> Result<()> {
         .execute(&mut lab.db)
         .await?;
     query(
-        "INSERT INTO fs.replica(store,object_id,ver,sha,kind,verified_at,retain_to,state)
+        "INSERT INTO fs.lib_replica(store,object_id,ver,sha,kind,verified_at,retain_to,state)
          VALUES('backup','obj_bak','v1',$1,'managed',clock_timestamp(),clock_timestamp()+interval '30 days','held')",
     )
     .bind(&blob_sha)
     .execute(&mut admin)
     .await?;
     query(
-        "INSERT INTO fs.release_vote(source,delivery_key,policy_sha,epoch,head_snap,eligible_at,expires,proof)
+        "INSERT INTO fs.pol_release_vote(source,delivery_key,policy_sha,epoch,head_snap,eligible_at,expires,proof)
          VALUES($1,$2,$3,$4,$5,clock_timestamp()-interval '5 minutes',clock_timestamp()+interval '10 minutes',$6)",
     )
     .bind(&source)
@@ -220,7 +220,7 @@ async fn e14_concurrent_retention_hold_and_retirement() -> Result<()> {
         .execute(&mut lab.db)
         .await?;
     let rep_state: String =
-        query_scalar("SELECT state FROM fs.replica WHERE (store,object_id,ver)=($1,$2,$3)")
+        query_scalar("SELECT state FROM fs.lib_replica WHERE (store,object_id,ver)=($1,$2,$3)")
             .bind(&store)
             .bind(&obj_id)
             .bind(&ver)
@@ -253,19 +253,19 @@ async fn exp1_16_concurrent_puts_and_100k_events_revocation() -> Result<()> {
             rt.block_on(async move {
                 let mut conn = fasynthes_pg::connect(&sock, &fs_db, "postgres").await?;
                 query(
-                    "INSERT INTO fs.document(doc,revoked) VALUES($1,false) ON CONFLICT DO NOTHING",
+                    "INSERT INTO fs.lib_document(doc,revoked) VALUES($1,false) ON CONFLICT DO NOTHING",
                 )
                 .bind(&doc_id)
                 .execute(&mut conn)
                 .await?;
                 query(
-                    "INSERT INTO fs.blob(sha,bytes,blocked) VALUES($1,128,false) ON CONFLICT DO NOTHING",
+                    "INSERT INTO fs.lib_blob(sha,bytes,blocked) VALUES($1,128,false) ON CONFLICT DO NOTHING",
                 )
                 .bind(&blob_sha)
                 .execute(&mut conn)
                 .await?;
                 query(
-                    "INSERT INTO fs.revision(rev,doc,version_no,parent,entry_no,depth,acl,sha,availability,retain_to)
+                    "INSERT INTO fs.lib_revision(rev,doc,version_no,parent,entry_no,depth,acl,sha,availability,retain_to)
                      VALUES($1,$2,1,NULL,NULL,0,'acl',$3,'held',clock_timestamp()+interval '1 day')",
                 )
                 .bind(&rev_id)
@@ -274,7 +274,7 @@ async fn exp1_16_concurrent_puts_and_100k_events_revocation() -> Result<()> {
                 .execute(&mut conn)
                 .await?;
                 query(
-                    "INSERT INTO fs.acquisition(source,delivery_key,request_sha,rev,retain_to,source_proof)
+                    "INSERT INTO fs.lib_acquisition(source,delivery_key,request_sha,rev,retain_to,source_proof)
                      VALUES('local',$1,$3,$2,clock_timestamp()+interval '1 day','{}'::jsonb)",
                 )
                 .bind(&tag_key)
@@ -293,7 +293,7 @@ async fn exp1_16_concurrent_puts_and_100k_events_revocation() -> Result<()> {
     // Batch-insert 100,000 events and measure revocation + path_ok latency.
     let mut admin = fasynthes_pg::connect(&socket, &db_name, "postgres").await?;
     query(
-        "INSERT INTO fs.event(eid,rev,kind,epoch,proof)
+        "INSERT INTO fs.wrk_event(eid,rev,kind,epoch,proof)
          SELECT 'ev_' || g::text, 'exp1_rev_0', 'revision.added', 1, $1
          FROM generate_series(1, 100000) AS g",
     )
@@ -301,7 +301,7 @@ async fn exp1_16_concurrent_puts_and_100k_events_revocation() -> Result<()> {
     .execute(&mut admin)
     .await?;
 
-    let ev_count: i64 = query_scalar("SELECT count(*) FROM fs.event WHERE eid LIKE 'ev_%'")
+    let ev_count: i64 = query_scalar("SELECT count(*) FROM fs.wrk_event WHERE eid LIKE 'ev_%'")
         .fetch_one(&mut admin)
         .await?;
     assert_eq!(ev_count, 100_000);
@@ -329,7 +329,7 @@ async fn e06_fail_closed_when_pdp_down() -> Result<()> {
 
     // Drop the PDP gate readiness -> all dependent operations MUST fail closed!
     let mut admin = fasynthes_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
-    query("UPDATE fs.gate SET ready = false WHERE singleton")
+    query("UPDATE fs.lib_gate SET ready = false WHERE singleton")
         .execute(&mut admin)
         .await?;
 

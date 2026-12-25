@@ -22,7 +22,7 @@ pub async fn verify(db: &mut PgConnection, pools: &[Pool]) -> Result<()> {
     for pool in pools {
         if let Some(capacity) = pool.capacity {
             let matches: bool = query_scalar(
-                "SELECT EXISTS(SELECT FROM resource_pool WHERE pool=$1 AND capacity=$2)",
+                "SELECT EXISTS(SELECT FROM lib_resource_pool WHERE pool=$1 AND capacity=$2)",
             )
             .bind(&pool.source)
             .bind(capacity)
@@ -39,7 +39,7 @@ pub async fn resize(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, pools: &[Poo
     for pool in pools {
         if let Some(capacity) = pool.capacity {
             let changed = query(
-                "UPDATE resource_pool SET capacity=$2 WHERE pool=$1 AND allocated <= $2 AND $2 > 0",
+                "UPDATE lib_resource_pool SET capacity=$2 WHERE pool=$1 AND allocated <= $2 AND $2 > 0",
             )
             .bind(&pool.source)
             .bind(capacity)

@@ -27,7 +27,7 @@ async fn block_faults() -> Result<()> {
         let loc = json!({"row":3});
         if cut == Cut::None {
             sqlx::query(
-                "UPDATE job SET expires=clock_timestamp()-interval '1 second' WHERE job=$1",
+                "UPDATE wrk_job SET expires=clock_timestamp()-interval '1 second' WHERE job=$1",
             )
             .bind(&job)
             .execute(&mut l.db)
@@ -63,16 +63,16 @@ async fn block_faults() -> Result<()> {
             );
             l.reconnect().await?;
             assert_eq!(
-                l.count("SELECT count(*) FROM block").await?,
+                l.count("SELECT count(*) FROM lib_block").await?,
                 i64::from(cut == Cut::AfterCommit)
             );
             let eid = put(&mut l.db, &lease, 0, &row, &loc, Cut::None).await?;
             assert_eq!(eid, put(&mut l.db, &lease, 0, &row, &loc, Cut::None).await?);
         }
         for sql in [
-            "SELECT count(*) FROM block",
-            "SELECT count(*) FROM anchor",
-            "SELECT count(*) FROM event WHERE kind='block.stored'",
+            "SELECT count(*) FROM lib_block",
+            "SELECT count(*) FROM lib_anchor",
+            "SELECT count(*) FROM wrk_event WHERE kind='block.stored'",
         ] {
             assert_eq!(l.count(sql).await?, 1);
         }
@@ -84,11 +84,11 @@ async fn partial_inventory() -> Result<()> {
     let mut l = Lab::new(false).await?;
     l.build(false, true).await?;
     assert_eq!(
-        l.count("SELECT count(*) FROM snapshot WHERE inventory='partial' AND expected IS NULL")
+        l.count("SELECT count(*) FROM lib_snapshot WHERE inventory='partial' AND expected IS NULL")
             .await?,
         1
     );
-    assert_eq!(l.count("SELECT count(*) FROM head").await?, 0);
+    assert_eq!(l.count("SELECT count(*) FROM lib_head").await?, 0);
     Ok(())
 }
 #[tokio::test]
@@ -154,7 +154,7 @@ async fn kill_during_inventory_and_shared_string() -> Result<()> {
         assert!(msg["offset"].as_u64().unwrap() > 0);
         drop(s); // Session kills and reaps a worker waiting for the checkpoint ACK.
         l.reconnect().await?;
-        assert_eq!(l.count("SELECT count(*) FROM block").await?, 0);
+        assert_eq!(l.count("SELECT count(*) FROM lib_block").await?, 0);
         assert_eq!(std::fs::read_dir(&l.worker.work)?.count(), 0);
     }
     let built = fasynthes_cli::Runtime {
@@ -166,7 +166,7 @@ async fn kill_during_inventory_and_shared_string() -> Result<()> {
     .build(&c, &receipt, false)
     .await?;
     assert_eq!(built, snap);
-    assert_eq!(l.count("SELECT count(*) FROM block WHERE convert_from(body,'utf8')::jsonb->'strings'->>'XFD7'='test'").await?,1);
+    assert_eq!(l.count("SELECT count(*) FROM lib_block WHERE convert_from(body,'utf8')::jsonb->'strings'->>'XFD7'='test'").await?,1);
     Ok(())
 }
 
@@ -191,7 +191,7 @@ async fn large_cell_segments() -> Result<()> {
     .build(&c, &r, false)
     .await?;
     assert!(
-        l.count("SELECT count(*) FROM block WHERE raw_size<=1048576")
+        l.count("SELECT count(*) FROM lib_block WHERE raw_size<=1048576")
             .await?
             > 2
     );
@@ -224,7 +224,7 @@ async fn previous_head_survives_corrupt_replica() -> Result<()> {
     let r = l.accept(false).await?;
     let mut next = l.worker.ready()?;
     next["version"] = json!("shadow");
-    sqlx::query("INSERT INTO handler VALUES($1,'xlsx','shadow','reader',$2,'enabled')")
+    sqlx::query("INSERT INTO lib_handler VALUES($1,'xlsx','shadow','reader',$2,'enabled')")
         .bind(fasynthes_model::digest(&next))
         .bind(&next)
         .execute(&mut l.db)
@@ -244,7 +244,7 @@ async fn previous_head_survives_corrupt_replica() -> Result<()> {
     );
     fasynthes_pg::queue::interrupted(&mut l.db, &r.rev, "Corrupt").await?;
     assert_eq!(
-        l.count("SELECT count(*) FROM head JOIN snapshot USING(snap) WHERE state='sealed'")
+        l.count("SELECT count(*) FROM lib_head JOIN lib_snapshot USING(snap) WHERE state='sealed'")
             .await?,
         1
     );
@@ -300,12 +300,12 @@ async fn concurrent_puts() -> Result<()> {
     }
     assert_eq!(events.len(), 1);
     assert_eq!(
-        l.count("SELECT count(*) FROM event WHERE kind='block.stored'")
+        l.count("SELECT count(*) FROM wrk_event WHERE kind='block.stored'")
             .await?,
         1
     );
-    assert_eq!(l.count("SELECT count(*) FROM anchor").await?, 1);
-    assert_eq!(l.count("SELECT count(*) FROM block").await?, 1);
+    assert_eq!(l.count("SELECT count(*) FROM lib_anchor").await?, 1);
+    assert_eq!(l.count("SELECT count(*) FROM lib_block").await?, 1);
     Ok(())
 }
 
@@ -349,7 +349,7 @@ async fn two_stages_and_immutable_head() -> Result<()> {
     .await?;
     let loc = json!({"part":"sheet1"});
     plan(&mut l.db, &snap, std::slice::from_ref(&loc), 1).await?;
-    sqlx::query("INSERT INTO job(job,snap,part,stage,work_sha,epoch,state) VALUES('second',$1,'sheet1','ocr',sha256('second'),1,'ready')").bind(&snap).execute(&mut l.db).await?;
+    sqlx::query("INSERT INTO wrk_job(job,snap,part,stage,work_sha,epoch,state) VALUES('second',$1,'sheet1','ocr',sha256('second'),1,'ready')").bind(&snap).execute(&mut l.db).await?;
     let one = claim(&mut l.db, 1, &format!("{snap}-sheet1")).await?;
     assert_eq!(
         l.count("SELECT count(*) FROM claim(1,'worker',60)").await?,
@@ -360,7 +360,7 @@ async fn two_stages_and_immutable_head() -> Result<()> {
     let mut hashes = vec![fasynthes_model::hash(first.to_string())];
     finish(&mut l.db, &one, &hashes, &loc, None).await?;
     assert_eq!(
-        l.count("SELECT count(*) FROM part WHERE state='pending'")
+        l.count("SELECT count(*) FROM lib_part WHERE state='pending'")
             .await?,
         1
     );
@@ -389,14 +389,14 @@ async fn two_stages_and_immutable_head() -> Result<()> {
     put(&mut l.db, &two, 1, &next, &bounds(&next), Cut::None).await?;
     hashes.push(fasynthes_model::hash(next.to_string()));
     finish(&mut l.db, &two, &hashes, &loc, None).await?;
-    assert_eq!(l.count("SELECT count(*) FROM part WHERE state='stored' AND blocks=2 AND proof=(SELECT sha256(string_agg(stage_proof::bytea,''::bytea ORDER BY stage COLLATE \"C\")) FROM job)").await?,1);
+    assert_eq!(l.count("SELECT count(*) FROM lib_part WHERE state='stored' AND blocks=2 AND proof=(SELECT sha256(string_agg(stage_proof::bytea,''::bytea ORDER BY stage COLLATE \"C\")) FROM wrk_job)").await?,1);
     seal(&mut l.db, &snap, &r.rev, 1, &end, false).await?;
     for stmt in [
-        "DELETE FROM block",
-        "UPDATE block SET body='bad'",
-        "UPDATE replica SET state='removed'",
-        "DELETE FROM replica",
-        "UPDATE part SET blocks=0",
+        "DELETE FROM lib_block",
+        "UPDATE lib_block SET body='bad'",
+        "UPDATE lib_replica SET state='removed'",
+        "DELETE FROM lib_replica",
+        "UPDATE lib_part SET blocks=0",
     ] {
         assert!(
             sqlx::query(stmt).execute(&mut l.db).await.is_err(),
@@ -404,7 +404,7 @@ async fn two_stages_and_immutable_head() -> Result<()> {
         );
     }
     assert_eq!(
-        l.count("SELECT count(*) FROM replica WHERE state='held'")
+        l.count("SELECT count(*) FROM lib_replica WHERE state='held'")
             .await?,
         1
     );

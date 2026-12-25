@@ -64,10 +64,10 @@ def history(previous, n, levels, copies):
         if hi % 50000 == 0:
             print("history", hi)
     execute("ANALYZE;")
-    check(int(sql("SELECT count(*) FROM snapshot WHERE snap LIKE 'hist%' AND state='sealed'")) == n,
+    check(int(sql("SELECT count(*) FROM lib_snapshot WHERE snap LIKE 'hist%' AND state='sealed'")) == n,
           "incomplete history")
     return dict(load_ms=round((time.monotonic()-start)*1000), wal=wal(lsn), depth_max_added=levels-1,
-                receipts_per_added=copies, receipts=int(sql("SELECT count(*) FROM acquisition WHERE source='lab'")))
+                receipts_per_added=copies, receipts=int(sql("SELECT count(*) FROM lib_acquisition WHERE source='lab'")))
 
 
 def queue(count, depth):
@@ -76,11 +76,11 @@ def queue(count, depth):
     query = (ROOT / "crates/pg/sql/next.sql").read_text()
     seed = f"""
     BEGIN;
-    INSERT INTO document SELECT 'wait'||i FROM generate_series(1,{count}) i;
-    INSERT INTO revision(rev,doc,version_no,parent,entry_no,depth,acl,sha,availability,retain_to)
-    SELECT 'wait'||i,'wait'||i,1,(SELECT rev FROM revision WHERE depth={depth-1} ORDER BY rev LIMIT 1),i+10,
+    INSERT INTO lib_document SELECT 'wait'||i FROM generate_series(1,{count}) i;
+    INSERT INTO lib_revision(rev,doc,version_no,parent,entry_no,depth,acl,sha,availability,retain_to)
+    SELECT 'wait'||i,'wait'||i,1,(SELECT rev FROM lib_revision WHERE depth={depth-1} ORDER BY rev LIMIT 1),i+10,
            {depth},'acl',sha256('sample1'),'held','infinity' FROM generate_series(1,{count}) i;
-    INSERT INTO acquisition(source,delivery_key,request_sha,rev,retain_to,source_proof,received_at)
+    INSERT INTO lib_acquisition(source,delivery_key,request_sha,rev,retain_to,source_proof,received_at)
     SELECT 'lab','wait'||i,sha256('probe'),'wait'||i,'infinity','{{}}',now()+i*interval '1 second'
     FROM generate_series(1,{count}) i;
     SET LOCAL ROLE coordinator;

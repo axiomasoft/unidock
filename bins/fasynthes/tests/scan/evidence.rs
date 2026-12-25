@@ -162,7 +162,7 @@ pub(crate) async fn hidden_anchor_and_long_token() -> Result<()> {
     };
     let scan = library!(l).start(&mut l.db, &q).await?;
     assert_eq!(library!(l).next(&mut l.db, &scan, 10).await?["matches"], 1);
-    let bad=query("INSERT INTO search_entry SELECT gen,snap,ref,99999,'x','{}' FROM search_entry WHERE snap=$1 LIMIT 1")
+    let bad=query("INSERT INTO srch_entry SELECT gen,snap,ref,99999,'x','{}' FROM srch_entry WHERE snap=$1 LIMIT 1")
         .bind(&snap).execute(&mut l.db).await;
     assert!(bad.is_err());
     std::fs::write(l.gate.0.join("restricted"), "part1-row1\n")?;
@@ -242,7 +242,7 @@ pub(crate) async fn rights_and_observations() -> Result<()> {
     let mut filtered = lookup("1.250");
     filtered.tag = Some(tag);
     for (kind, key, count) in [("private", "p", 0), ("shared", "s", 1)] {
-        query("SELECT tag_set(1,doc,rev,'space','hidden','other',$1,$2,true) FROM revision WHERE rev=$3")
+        query("SELECT tag_set(1,doc,rev,'space','hidden','other',$1,$2,true) FROM lib_revision WHERE rev=$3")
             .bind(kind).bind(key).bind(&a.rev).execute(&mut l.db).await?;
         assert_eq!(
             library!(l).lookup(&mut l.db, &filtered, None).await?["found"],
@@ -254,7 +254,7 @@ pub(crate) async fn rights_and_observations() -> Result<()> {
     let page = library!(l).lookup(&mut l.db, &q, None).await?;
     let token = page["cursor"].as_str().unwrap();
     let mut admin = fasynthes_pg::connect(&l.socket, &l.fs, "postgres").await?;
-    query("UPDATE search_cursor SET expires=clock_timestamp()-interval '1 second'")
+    query("UPDATE srch_cursor SET expires=clock_timestamp()-interval '1 second'")
         .execute(&mut admin)
         .await?;
     assert_eq!(
@@ -267,12 +267,12 @@ pub(crate) async fn rights_and_observations() -> Result<()> {
     );
     let scan = library!(l).start(&mut l.db, &question()).await?;
     library!(l).prepare(&mut l.db, &scan, 10).await?;
-    query("UPDATE gate SET ready=false")
+    query("UPDATE lib_gate SET ready=false")
         .execute(&mut admin)
         .await?;
     assert!(library!(l).next(&mut l.db, &scan, 10).await.is_err());
     assert_eq!(
-        l.count("SELECT count(*) FROM scan_item WHERE state='read'")
+        l.count("SELECT count(*) FROM srch_scan_item WHERE state='read'")
             .await?,
         0
     );

@@ -20,7 +20,7 @@ _ALLOWED_TRAIN_COHORTS = frozenset({"train", "synthetic", "development"})
 
 @dataclass(frozen=True)
 class NumericObservation:
-    """1-to-1 projection of PostgreSQL `fs.observation_number`."""
+    """1-to-1 projection of PostgreSQL `fs.srch_observation_number`."""
 
     raw_lexeme: str
     value: Decimal

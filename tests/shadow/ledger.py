@@ -56,7 +56,7 @@ def setup(project, recipient):
         UPDATE shadow.cut SET pos=coalesce((SELECT max(pos) FROM shadow.delta),0);
       END LOOP;
     END $$;
-    INSERT INTO subscriber(consumer,active,wire_version,event_kinds)
+    INSERT INTO wrk_subscriber(consumer,active,wire_version,event_kinds)
       SELECT c,true,2,ARRAY['head.promoted','revision.revoked','quality.changed']
       FROM unnest(ARRAY['alpha','beta']) c;
     """,
@@ -81,7 +81,7 @@ def replicas(project, rows):
         sql(
             project,
             """
-        SELECT json_object_agg(object_id, encode(sha,'hex')) FROM replica
+        SELECT json_object_agg(object_id, encode(sha,'hex')) FROM lib_replica
         WHERE store='disk' AND ver='1' AND state='held' AND kind='managed' AND retain_to='infinity';
     """,
         )
@@ -118,9 +118,9 @@ def reconcile_catalog(project, rows, revoked=()):
       x.version_key,x.origin,r.version_no,r.acl,encode(r.sha,'hex'),b.bytes,
       a.source_proof->'ref',encode(a.request_sha,'hex'),x.doc,x.rev,h.snap,encode(s.reader,'hex'),
       s.state,s.inventory,s.expected,r.revoked,r.availability) ORDER BY a.delivery_key)
-    FROM acquisition a JOIN host_refs x ON x.rev=a.rev AND x.source=a.source
-      JOIN revision r ON (r.doc,r.rev)=(x.doc,x.rev) JOIN blob b ON b.sha=r.sha
-      JOIN head h ON h.rev=r.rev JOIN snapshot s ON (s.snap,s.rev)=(h.snap,h.rev);
+    FROM lib_acquisition a JOIN host_refs x ON x.rev=a.rev AND x.source=a.source
+      JOIN lib_revision r ON (r.doc,r.rev)=(x.doc,x.rev) JOIN lib_blob b ON b.sha=r.sha
+      JOIN lib_head h ON h.rev=r.rev JOIN lib_snapshot s ON (s.snap,s.rev)=(h.snap,h.rev);
     """,
         )
     )
@@ -157,7 +157,7 @@ def reconcile_catalog(project, rows, revoked=()):
             project,
             """
         SELECT json_agg(json_build_array(snap,convert_from(body,'utf8')::json))
-        FROM block WHERE codec='json1' AND part='sheet1' AND n=0 AND sha256(body)=raw_sha;
+        FROM lib_block WHERE codec='json1' AND part='sheet1' AND n=0 AND sha256(body)=raw_sha;
     """,
         )
     )
@@ -168,15 +168,15 @@ def reconcile_catalog(project, rows, revoked=()):
     require(observations == {row["snap"]: row["observation"] for row in rows.values()}, "stored rows")
     original_sha = replicas(project, rows)
     tables = (
-        "acquisition",
+        "lib_acquisition",
         "host_refs",
-        "revision",
-        "head",
-        "snapshot",
-        "part",
-        "block",
-        "event WHERE kind='revision.added'",
-        "replica WHERE state='held'",
+        "lib_revision",
+        "lib_head",
+        "lib_snapshot",
+        "lib_part",
+        "lib_block",
+        "wrk_event WHERE kind='revision.added'",
+        "lib_replica WHERE state='held'",
     )
     counts = sql(project, "SELECT " + ",".join(f"(SELECT count(*) FROM {t})" for t in tables))
     require(list(map(int, counts.split("|"))) == [len(rows)] * len(tables), "extra or missing object")
@@ -204,7 +204,7 @@ def deliveries(project):
             """
       SELECT coalesce(json_agg(json_build_object('consumer',consumer,'eid',eid,'rev',rev,
         'kind',kind,'generation',head_generation,'ack',encode(ack,'hex')) ORDER BY consumer,eid),'[]')
-      FROM delivery JOIN event USING(eid);
+      FROM wrk_delivery JOIN wrk_event USING(eid);
     """,
         )
     )
@@ -325,14 +325,14 @@ def balance(project, recipient, rows, epoch):
             else:
                 require((key, ref, gen) == ("invalidate-" + eid, "revision.revoked", 1), "missing ban")
         effects[c] = len(inbox)
-    require(sql(project, "SELECT epoch FROM gate WHERE ready") == str(epoch), "policy cut")
+    require(sql(project, "SELECT epoch FROM lib_gate WHERE ready") == str(epoch), "policy cut")
     calls, charges, confirmed = map(
         int,
         sql(
             project,
-            "SELECT (SELECT count(*) FROM attempt),"
-            "(SELECT count(*) FROM ledger),"
-            "(SELECT count(*) FROM verdict WHERE decision='confirmed')",
+            "SELECT (SELECT count(*) FROM wrk_attempt),"
+            "(SELECT count(*) FROM wrk_ledger),"
+            "(SELECT count(*) FROM wrk_verdict WHERE decision='confirmed')",
         ).split("|"),
     )
     require(not calls and not charges and not confirmed, "effect")

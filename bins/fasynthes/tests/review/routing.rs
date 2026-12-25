@@ -107,10 +107,10 @@ pub(crate) async fn stale_computation_and_new_analysis() -> Result<()> {
             .await
             .is_err()
     );
-    assert_eq!(l.count("SELECT count(*) FROM run").await?, 0);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_run").await?, 0);
     std::fs::write(&handler.0, "")?;
     let mut admin = connect(&l.socket, &l.fs, "postgres").await?;
-    query("INSERT INTO reviewer VALUES('lab','human')")
+    query("INSERT INTO rev_reviewer VALUES('lab','human')")
         .execute(&mut admin)
         .await?;
     for name in ["first", "second"] {
@@ -147,7 +147,7 @@ pub(crate) async fn stale_computation_and_new_analysis() -> Result<()> {
     assert!(library!(l).outcome(&mut l.db, &old, &g).await.is_err());
     assert_eq!(library!(l).outcome(&mut l.db, &corrected, &g).await?, new);
     assert_eq!(
-        l.count("SELECT count(*) FROM event WHERE kind='head.promoted'")
+        l.count("SELECT count(*) FROM wrk_event WHERE kind='head.promoted'")
             .await?,
         1
     );

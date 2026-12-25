@@ -176,10 +176,10 @@ def send(row, raw):
 # Administrative observation export on the fresh, single-epoch lab only. No labels here.
 BLOCKS = """
 SELECT json_build_array(encode(r.sha,'hex'),b.part,convert_from(b.body,'utf8')::json)
-FROM block b JOIN head h USING(snap)
-JOIN revision r USING(rev) JOIN gate g ON g.ready AND g.epoch=1
+FROM lib_block b JOIN lib_head h USING(snap)
+JOIN lib_revision r USING(rev) JOIN lib_gate g ON g.ready AND g.epoch=1
 WHERE path_ok(r.rev) AND (SELECT bool_and(readable(h.snap,a.ref) AND a.locator=b.bounds)
- FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
+ FROM lib_anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
  AND b.codec='json1' AND b.raw_sha=b.packed_sha AND b.raw_sha=sha256(b.body)
  AND b.raw_size=octet_length(b.body)
 ORDER BY r.sha,b.part,b.n
@@ -188,8 +188,8 @@ CATALOG = """
 SELECT json_build_object('id',encode(r.sha,'hex'),'bytes',b.bytes,'rev',r.rev,'snap',s.snap,
  'state',s.state,'reason',s.reason,'inventory',s.inventory,'expected',s.expected,
  'parts',(SELECT coalesce(json_agg(json_build_array(part,state,reason,blocks)
- ORDER BY ordinal),'[]') FROM part WHERE snap=s.snap))
-FROM revision r JOIN blob b USING(sha) JOIN snapshot s USING(rev)
+ ORDER BY ordinal),'[]') FROM lib_part WHERE snap=s.snap))
+FROM lib_revision r JOIN lib_blob b USING(sha) JOIN lib_snapshot s USING(rev)
 WHERE path_ok(r.rev) ORDER BY r.sha
 """
 
@@ -219,20 +219,20 @@ def export(turn):
 
 def capture(rows, turn):
     for _ in range(600):
-        if sql("SELECT count(*) FROM snapshot WHERE state IN ('sealed','failed')") == str(len(rows)):
+        if sql("SELECT count(*) FROM lib_snapshot WHERE state IN ('sealed','failed')") == str(len(rows)):
             break
         time.sleep(.1)
     else:
         raise TimeoutError("queue not drained")
     check(app("verify-store") is True, "readback")
     metrics = app("ready")
-    check(sql("SELECT (SELECT count(*) FROM run) + (SELECT count(*) FROM attempt) + "
-              "(SELECT count(*) FROM ledger) + (SELECT count(*) FROM verdict)") == "0",
+    check(sql("SELECT (SELECT count(*) FROM wrk_run) + (SELECT count(*) FROM wrk_attempt) + "
+              "(SELECT count(*) FROM wrk_ledger) + (SELECT count(*) FROM wrk_verdict)") == "0",
           "expected native-only run, unexpected analysis, billing or confirmation")
     check(metrics["epoch"] == 1 and metrics["calls"] == metrics["queue"] == 0, "barrier")
     catalog = [json.loads(line) for line in sql(CATALOG).splitlines()]
-    check(len(catalog) == len(rows) == int(sql("SELECT count(*) FROM revision"))
-          == int(sql("SELECT count(*) FROM replica WHERE state='held'")), "revision count")
+    check(len(catalog) == len(rows) == int(sql("SELECT count(*) FROM lib_revision"))
+          == int(sql("SELECT count(*) FROM lib_replica WHERE state='held'")), "revision count")
     for record in catalog:
         row = rows[record["id"]]
         check(record["rev"] == row["receipt"]["rev"] and record["bytes"] == row["bytes"],
@@ -240,8 +240,8 @@ def capture(rows, turn):
         if record["state"] == "sealed":
             check(record["expected"] == len(record["parts"]), "inventory")
     if turn == 1:
-        loc = sql("SELECT json_build_array(encode(r.sha,'hex'),p.locator) FROM part p "
-                  "JOIN head USING(snap) JOIN revision r USING(rev) WHERE path_ok(r.rev) "
+        loc = sql("SELECT json_build_array(encode(r.sha,'hex'),p.locator) FROM lib_part p "
+                  "JOIN lib_head USING(snap) JOIN lib_revision r USING(rev) WHERE path_ok(r.rev) "
                   "AND readable(snap) ORDER BY r.sha,p.ordinal")
         (WORK / "locations").write_text(loc)
     count, blocks = export(turn)
@@ -274,7 +274,7 @@ def bench():
     os.environ["FS_RUNTIME"] = json.dumps({"local_capacity_bytes": RUNTIME["local_capacity_bytes"]})
     try:
         compose(PROJECT, "up", "-d", "--wait", "--wait-timeout", "55")
-        check(sql("SELECT count(*) FROM revision") == "0", "not empty")
+        check(sql("SELECT count(*) FROM lib_revision") == "0", "not empty")
         lsn = sql("SELECT pg_current_wal_insert_lsn()")
         for turn in (1, 2):
             start = time.monotonic()

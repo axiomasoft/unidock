@@ -81,12 +81,12 @@ async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
     // Resolve uncertain G1 under the writer lock. Never unlink a known replica,
     // including lost or disputed copies. Account for space only after unlink.
     let mut tx = sqlx::Connection::begin(&mut db).await?;
-    sqlx::query("SELECT epoch FROM gate FOR UPDATE")
+    sqlx::query("SELECT epoch FROM lib_gate FOR UPDATE")
         .execute(&mut *tx)
         .await?;
     let orphans: Vec<String> = query_scalar(
-        "SELECT token::text FROM allocation WHERE released_by IS NULL
-        AND NOT EXISTS(SELECT FROM replica WHERE object_id=token)",
+        "SELECT token::text FROM lib_allocation WHERE released_by IS NULL
+        AND NOT EXISTS(SELECT FROM lib_replica WHERE object_id=token)",
     )
     .fetch_all(&mut *tx)
     .await?;

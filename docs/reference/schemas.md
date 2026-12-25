@@ -33,17 +33,16 @@
 
 | № | Файл | Содержание |
 |---|---|---|
-| 001 | `001_library.sql` | Базовая схема библиотеки, документов, редакций, слепков и прав |
-| 002 | `002_work.sql` | Задания, аренда, очередь и доставки по подписчикам |
-| 003 | `003_library_tx.sql` | Транзакционные функции библиотеки |
-| 004 | `004_analysis_tx.sql` | Транзакции анализа и наблюдений |
-| 005 | `005_operations.sql` | Служебные операции, лимиты, сборка просроченных аренд |
-| 006 | `006_policy.sql` | Политики, версии правил, влияния и удержания |
-| 007 | `007_host_refs.sql` | Внешние ссылки и привязки хоста |
-| 008 | `008_search.sql` | Поисковый индекс и полный обход описи |
-| 009 | `009_review.sql` | Исправления, допуски и происхождение обучения |
-| 010 | `010_pending_read.sql` | Состояния ожидания при чтении слепка |
-| 011 | `011_stage20_schema.sql` | Консолидированная схема этапа 20: поиск (`ru_unaccent`, `pg_trgm`/`trgm_key`, `observation_number`, `part_search_chunk`, `tenant_blob`), D12 (`extension_registration`, `policy_history`, `rollback_policy`), массовый staging (`ocr_staging`, `search_entry_stage`, `NOT VALID` → `VALIDATE CONSTRAINT`) |
+| 001 | `001_lib.sql` | Домены (`ident`, `digest`), 19 таблиц `lib_*` (включая `lib_tenant_blob`) и базовые помощники (`demand`, `protect`, `guard`, `path_ok`) |
+| 002 | `002_wrk.sql` | Домен `units` и 17 таблиц `wrk_*` (выполнение, биллинг, доставка событий с `quality.changed`, `UNLOGGED` `wrk_ocr_staging`) |
+| 003 | `003_pol.sql` | 10 таблиц `pol_*`, триггеры политик, удержаний, D12 (`pol_extension_registration`, `pol_history`, `rollback_policy`), `invalid_output` и `readable` |
+| 004 | `004_hst.sql` | 2 таблицы `hst_*`, view `host_refs` и `SECURITY DEFINER`-функции D18 (`host_status`, `receive_bound`) |
+| 005 | `005_srch.sql` | 10 таблиц `srch_*`, `ru_unaccent`, `pg_trgm`/`trgm_key`, `srch_observation_number` (`NOT VALID` → `VALIDATE CONSTRAINT`), секционированный staging `srch_entry_stage` и `start_scan` |
+| 006 | `006_rev.sql` | 6 таблиц `rev_*` (исправления, допуски, происхождение обучения) и view `eligible_amendment` |
+| 007 | `007_library_tx.sql` | Триггеры неизменяемости и транзакционные функции библиотеки и аренды заданий |
+| 008 | `008_analysis_tx.sql` | Транзакции анализа, биллинга, наблюдений и шагов обхода описи |
+| 009 | `009_operations.sql` | Служебные операции, квоты, сборка просроченных аренд и явные права RBAC |
+| 010 | `010_pending_read.sql` | Представление `fs.pending_read` для очереди чтения |
 
 Вспомогательные скрипты первичной установки и проверки лежат в `migrations/install/`: `database.sql`, `history.sql`, `permissions.sql`, `validate.sql`.
 
@@ -51,7 +50,7 @@
 
 Идемпотентные сиды отделены от DDL-миграций и от предметной логики ядра:
 
-- `migrations/seeds/001_policy_baseline.sql` — предметно-нейтральная базовая запись `policy_version`.
+- `migrations/seeds/001_policy_baseline.sql` — предметно-нейтральная базовая запись `pol_version`.
 - `extensions/estimates/seed.sql` и `extensions/tz/seed.sql` — регистрация D12-расширений внутри соответствующих независимых модулей `extensions/`.
 - Применение выполняется раннером `python3 -B -m ops.seed --socket /path/to/pg [--with-extension extensions/estimates --with-extension extensions/tz]`.
 
@@ -62,7 +61,7 @@
 
 ## Правила версионирования и совместимости
 
-1. Существующие файлы миграций `001..011` неизменяемы; любое изменение схемы БД добавляется новым файлом `NNN_name.sql` без внешней транзакции и команд `psql`, с добавлением строки SHA-256 в конец `migrations/pg19/SHA256SUMS`. (Запланированная пересборка pre-alpha схемы с доменными префиксами таблиц описана в [backlog/pg-domain-prefixes](../../backlog/pg-domain-prefixes/README.md).)
+1. Существующие файлы миграций `001..010` неизменяемы; любое изменение схемы БД добавляется новым файлом `NNN_name.sql` без внешней транзакции и команд `psql`, с добавлением строки SHA-256 в конец `migrations/pg19/SHA256SUMS`.
 2. Несовместимое изменение контракта хоста требует новой версии схемы и параллельного окна перехода с тестом отката.
 3. Изменение любого JSON из `schemas/SHA256SUMS` требует обновления описи и проверки совместимости старого клиента.
 4. Переход на новый формат блоков (например, `zstd1` по D03) обязан сохранять чтение всех прежних адресов.

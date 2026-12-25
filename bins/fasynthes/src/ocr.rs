@@ -209,7 +209,7 @@ impl Runtime<'_> {
                 // A sealed part survives loss of its engine. Verify stored blocks, account their
                 // actual size and never hand its source to the engine a second time.
                 let (count, size): (i64,i64) = sqlx::query_as(
-                    "SELECT count(*),coalesce(sum(raw_size),0)::bigint FROM block WHERE snap=$1 AND part=$2")
+                    "SELECT count(*),coalesce(sum(raw_size),0)::bigint FROM lib_block WHERE snap=$1 AND part=$2")
                     .bind(snap).bind(part).fetch_one(&mut *self.db).await?;
                 ensure!(count == saved.len() as i64, Error::Corrupt);
                 remaining = remaining

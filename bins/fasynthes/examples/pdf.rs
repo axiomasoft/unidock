@@ -50,7 +50,7 @@ impl Trial {
             !locs.is_empty() && spec["trial"] == true && spec["production"] == false,
             "trial profile"
         );
-        let space = match query_scalar("SELECT space::text FROM gate")
+        let space = match query_scalar("SELECT space::text FROM lib_gate")
             .fetch_optional(&mut db)
             .await?
         {
@@ -58,10 +58,10 @@ impl Trial {
             Some(x) => x,
         };
         let version = hash(spec.to_string());
-        query("INSERT INTO handler VALUES($1,'pdf',$2,'reader',$3,'staged') ON CONFLICT(spec) DO NOTHING")
+        query("INSERT INTO lib_handler VALUES($1,'pdf',$2,'reader',$3,'staged') ON CONFLICT(spec) DO NOTHING")
             .bind(digest(spec)).bind(&version).bind(spec).execute(&mut db).await?;
         query(
-            "UPDATE handler SET status='enabled' WHERE spec=$1 AND status='staged' AND manifest=$2",
+            "UPDATE lib_handler SET status='enabled' WHERE spec=$1 AND status='staged' AND manifest=$2",
         )
         .bind(digest(spec))
         .bind(spec)
@@ -125,7 +125,7 @@ impl Trial {
                 Ok(json!(t.fence))
             }
             "anchors" => {
-                let rows: Vec<(String,String,Value,String)>=sqlx::query_as("SELECT a.part::text,a.ref::text,a.locator,encode(b.raw_sha,'hex') FROM anchor a JOIN block b USING(snap,part,n) WHERE a.snap=$1 AND readable(a.snap,a.ref) ORDER BY a.ref")
+                let rows: Vec<(String,String,Value,String)>=sqlx::query_as("SELECT a.part::text,a.ref::text,a.locator,encode(b.raw_sha,'hex') FROM lib_anchor a JOIN lib_block b USING(snap,part,n) WHERE a.snap=$1 AND readable(a.snap,a.ref) ORDER BY a.ref")
                     .bind(s).fetch_all(db).await?;
                 ensure!(p.denied_anchors.is_empty(), "Denied");
                 p.check()?;
@@ -135,8 +135,8 @@ impl Trial {
                 // Internal G2 only. Never expose a building snapshot to the address reader.
                 let key = field(&v, "key")?;
                 ensure!(!p.denied_anchors.iter().any(|a| a == key), "Denied");
-                let bytes: Vec<u8>=query_scalar("SELECT b.body FROM anchor a JOIN block b USING(snap,part,n)
-                    JOIN job j USING(snap,part) JOIN snapshot t USING(snap)
+                let bytes: Vec<u8>=query_scalar("SELECT b.body FROM lib_anchor a JOIN lib_block b USING(snap,part,n)
+                    JOIN wrk_job j USING(snap,part) JOIN lib_snapshot t USING(snap)
                     WHERE t.state='building' AND j.stage='read' AND j.state='done' AND a.snap=$1 AND a.ref=$2
                     AND b.input_sha=j.work_sha AND b.raw_sha=b.packed_sha AND b.raw_sha=sha256(b.body) AND readable(a.snap,a.ref)")
                     .bind(s).bind(key).fetch_one(db).await?;
@@ -144,8 +144,8 @@ impl Trial {
                 Ok(json!(hex::encode(bytes)))
             }
             "reviews" => {
-                let rows:Vec<String>=query_scalar("SELECT part::text FROM part p WHERE p.snap=$1 AND p.state<>'pending'
-                  AND locator->>'review'='true' AND NOT EXISTS(SELECT FROM audit a WHERE a.object_id=p.snap||'-'||p.part AND a.action='visual') ORDER BY ordinal")
+                let rows:Vec<String>=query_scalar("SELECT part::text FROM lib_part p WHERE p.snap=$1 AND p.state<>'pending'
+                  AND locator->>'review'='true' AND NOT EXISTS(SELECT FROM lib_audit a WHERE a.object_id=p.snap||'-'||p.part AND a.action='visual') ORDER BY ordinal")
                   .bind(s).fetch_all(db).await?;
                 Ok(json!(rows))
             }
@@ -156,13 +156,13 @@ impl Trial {
                     .bind(p.epoch)
                     .execute(&mut *tx)
                     .await?;
-                query("SELECT snap FROM snapshot WHERE snap=$1 AND state='sealed' FOR UPDATE")
+                query("SELECT snap FROM lib_snapshot WHERE snap=$1 AND state='sealed' FOR UPDATE")
                     .bind(s)
                     .fetch_one(&mut *tx)
                     .await?;
-                let result=query("INSERT INTO audit(actor,action,object_id,decision,epoch,proof)
-                  SELECT 'simulator','visual',snap||'-'||part,'checked',$3,$4 FROM part p WHERE p.snap=$1 AND p.part=$2
-                  AND locator->>'review'='true' AND NOT EXISTS(SELECT FROM audit a WHERE a.object_id=p.snap||'-'||p.part AND a.action='visual')")
+                let result=query("INSERT INTO lib_audit(actor,action,object_id,decision,epoch,proof)
+                  SELECT 'simulator','visual',snap||'-'||part,'checked',$3,$4 FROM lib_part p WHERE p.snap=$1 AND p.part=$2
+                  AND locator->>'review'='true' AND NOT EXISTS(SELECT FROM lib_audit a WHERE a.object_id=p.snap||'-'||p.part AND a.action='visual')")
                   .bind(s).bind(part).bind(p.epoch).bind(hex::decode(field(&v,"proof")?)?).execute(&mut *tx).await?;
                 tx.commit().await?;
                 Ok(json!(result.rows_affected()))
@@ -171,7 +171,7 @@ impl Trial {
                 let a = field(&v, "target")?;
                 let b = field(&v, "context")?;
                 query(
-                    "INSERT INTO link VALUES($1,$2,$1,$3,'context',$4,NULL) ON CONFLICT DO NOTHING",
+                    "INSERT INTO lib_link VALUES($1,$2,$1,$3,'context',$4,NULL) ON CONFLICT DO NOTHING",
                 )
                 .bind(s)
                 .bind(a)
@@ -204,7 +204,7 @@ impl Trial {
             }
             "expire" => {
                 // Lab clock injection, then the ordinary primary reconciliation and reap.
-                query("UPDATE job SET expires=clock_timestamp()-interval '1 second' WHERE snap=$1 AND state='leased'")
+                query("UPDATE wrk_job SET expires=clock_timestamp()-interval '1 second' WHERE snap=$1 AND state='leased'")
                     .bind(s).execute(db).await?;
                 Ok(Value::Null)
             }
@@ -212,7 +212,7 @@ impl Trial {
             "seal" => {
                 let end = json!({"count":self.inventory.as_array().unwrap().len(),"inventory":self.inventory});
                 blocks::seal(db, s, &self.rev, p.epoch, &end, v["partial"] == true).await?;
-                let stats:Value=query_scalar("SELECT jsonb_build_object('blocks',count(*),'bytes',sum(raw_size),'png',count(*) FILTER(WHERE codec='png1'),'max',max(raw_size)) FROM block WHERE snap=$1").bind(s).fetch_one(db).await?;
+                let stats:Value=query_scalar("SELECT jsonb_build_object('blocks',count(*),'bytes',sum(raw_size),'png',count(*) FILTER(WHERE codec='png1'),'max',max(raw_size)) FROM lib_block WHERE snap=$1").bind(s).fetch_one(db).await?;
                 Ok(stats)
             }
             "read" => {
@@ -230,11 +230,11 @@ impl Trial {
                     .bind(field(&v, "previous")?)
                     .execute(&mut *db)
                     .await?;
-                let result:Value=query_scalar("SELECT jsonb_build_array(h.snap,encode(s.reader,'hex'),(SELECT max(head_generation) FROM event WHERE rev=h.rev)) FROM head h JOIN snapshot s USING(snap) WHERE h.rev=$1").bind(&self.rev).fetch_one(db).await?;
+                let result:Value=query_scalar("SELECT jsonb_build_array(h.snap,encode(s.reader,'hex'),(SELECT max(head_generation) FROM wrk_event WHERE rev=h.rev)) FROM lib_head h JOIN lib_snapshot s USING(snap) WHERE h.rev=$1").bind(&self.rev).fetch_one(db).await?;
                 Ok(result)
             }
             "proof" => {
-                let rows:Vec<(String,String,String)>=sqlx::query_as("SELECT j.part::text,j.stage,encode(j.stage_proof,'hex') FROM job j WHERE j.snap=$1 AND state='done' ORDER BY part,stage").bind(s).fetch_all(db).await?;
+                let rows:Vec<(String,String,String)>=sqlx::query_as("SELECT j.part::text,j.stage,encode(j.stage_proof,'hex') FROM wrk_job j WHERE j.snap=$1 AND state='done' ORDER BY part,stage").bind(s).fetch_all(db).await?;
                 Ok(json!(rows))
             }
             _ => anyhow::bail!("operation"),

@@ -93,21 +93,21 @@ def resume():
     # Delay the second lease in this disposable database, after committing sheet1.
     execute("""CREATE FUNCTION fs.hold_second() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN PERFORM pg_sleep(6); RETURN NEW; END $$;
-        CREATE TRIGGER hold_second BEFORE UPDATE ON job FOR EACH ROW
+        CREATE TRIGGER hold_second BEFORE UPDATE ON wrk_job FOR EACH ROW
         WHEN (NEW.part='sheet2' AND NEW.state='leased') EXECUTE FUNCTION fs.hold_second()""")
     rev = send("slot0")
-    prefix = """SELECT string_agg(eid::text,',' ORDER BY n) FROM event
+    prefix = """SELECT string_agg(eid::text,',' ORDER BY n) FROM wrk_event
         WHERE kind='block.stored' AND part='sheet1'"""
     for _ in range(50):
-        if sql("SELECT count(*) FROM job WHERE part='sheet1' AND state='done'") == "1":
+        if sql("SELECT count(*) FROM wrk_job WHERE part='sheet1' AND state='done'") == "1":
             break
     else:
         raise TimeoutError("first part")
     proof = sql(prefix)
-    check(proof and sql("SELECT count(*) FROM job WHERE state='done'") == "1", "cut")
+    check(proof and sql("SELECT count(*) FROM wrk_job WHERE state='done'") == "1", "cut")
     output("kill", "-s", "SIGKILL", "app")
-    execute("DROP TRIGGER hold_second ON job; DROP FUNCTION fs.hold_second()")
-    check(sql("SELECT count(*) FROM job WHERE state='done'") == "1", "missed cut")
+    execute("DROP TRIGGER hold_second ON wrk_job; DROP FUNCTION fs.hold_second()")
+    check(sql("SELECT count(*) FROM wrk_job WHERE state='done'") == "1", "missed cut")
     output("up", "-d", "--no-deps", "--wait", "app")
     addr = snapshot(rev)
     check(sql(prefix) == proof and send("slot0") == rev, "prefix changed")
@@ -160,7 +160,7 @@ def run(directory):
         send("slot0", denied=True)
         check(read(second) == read(direct) == cell and send("slot1") == json.loads(second)["rev"],
               "sibling revoked")
-        check(sql("SELECT count(*) FROM revision") == "3" and app("ready")["calls"] == 0, "side effects")
+        check(sql("SELECT count(*) FROM lib_revision") == "3" and app("ready")["calls"] == 0, "side effects")
         print("PASS", PROJECT, "direct + 2 ZIP paths, CRC, replay, restart, ordinal, revocation")
     finally:
         compose(PROJECT, "down", "-v")

@@ -80,11 +80,11 @@ pub async fn plan(
         .bind(p.epoch)
         .execute(&mut *tx)
         .await?;
-    query("INSERT INTO job(job,snap,part,run,stage,work_sha,epoch,state) VALUES($1,$2,$3,$4,'analyze',$5,$6,'ready')")
+    query("INSERT INTO wrk_job(job,snap,part,run,stage,work_sha,epoch,state) VALUES($1,$2,$3,$4,'analyze',$5,$6,'ready')")
  .bind(&job).bind(&a.snap).bind(&a.part).bind(&run).bind(digest(&plan)).bind(p.epoch).execute(&mut *tx).await?;
     for input in inputs {
         let key = input["item"].as_str().context("key")?;
-        query("INSERT INTO input VALUES($1,$2,$3,$4,$5,$6,$7)")
+        query("INSERT INTO wrk_input VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(&job)
             .bind(key)
             .bind(&a.snap)
@@ -156,7 +156,7 @@ impl Task {
             ensure!(input["payload_kind"] == "DerivedGrid", Error::Denied);
         }
         let valid: bool = query_scalar(
-            "SELECT work_sha=$2 AND fence=$3 AND eligible(job,$4) FROM job WHERE job=$1",
+            "SELECT work_sha=$2 AND fence=$3 AND eligible(job,$4) FROM wrk_job WHERE job=$1",
         )
         .bind(&self.job)
         .bind(digest(&self.plan))
@@ -201,7 +201,7 @@ impl Task {
             let proof = digest(&self.grid[item]["cache"]["lexeme"]);
             let id = format!("{}-{item}", self.job);
             query(
-                "INSERT INTO outcome(job,item,attempt,state,proof) VALUES($1,$2,$3,'candidate',$4)",
+                "INSERT INTO wrk_outcome(job,item,attempt,state,proof) VALUES($1,$2,$3,'candidate',$4)",
             )
             .bind(&self.job)
             .bind(item)
@@ -211,7 +211,7 @@ impl Task {
             .await?;
             let payload =
                 json!({"lexeme":self.grid[item]["cache"]["lexeme"],"selector":{"cell":item}});
-            query("INSERT INTO candidate VALUES($1,$2,$3,$4,$5,NULL)")
+            query("INSERT INTO wrk_candidate VALUES($1,$2,$3,$4,$5,NULL)")
                 .bind(&id)
                 .bind(&self.job)
                 .bind(item)
@@ -219,7 +219,7 @@ impl Task {
                 .bind(digest(&profile()))
                 .execute(&mut *tx)
                 .await?;
-            query("INSERT INTO evidence VALUES($1,$2,$3,'literal',$4)")
+            query("INSERT INTO wrk_evidence VALUES($1,$2,$3,'literal',$4)")
                 .bind(id)
                 .bind(&self.job)
                 .bind(item)
@@ -237,12 +237,12 @@ impl Task {
                 .execute(&mut *tx)
                 .await?;
         } else {
-            let n=query("UPDATE job SET state='done',worker=NULL,expires=NULL WHERE job=$1 AND worker='worker' AND fence=$2 AND epoch=$3 AND state='leased' AND expires>clock_timestamp() AND eligible(job,$3) AND NOT EXISTS(SELECT FROM attempt WHERE job=$1)")
+            let n=query("UPDATE wrk_job SET state='done',worker=NULL,expires=NULL WHERE job=$1 AND worker='worker' AND fence=$2 AND epoch=$3 AND state='leased' AND expires>clock_timestamp() AND eligible(job,$3) AND NOT EXISTS(SELECT FROM wrk_attempt WHERE job=$1)")
  .bind(&self.job).bind(self.lease.fence).bind(p.epoch).execute(&mut *tx).await?.rows_affected();
             ensure!(n == 1, "LostLease");
-            query("INSERT INTO event(eid,rev,snap,run,kind,epoch,proof) VALUES(uuidv7()::text,$1,$2,$3,'run.updated',$4,$5)").bind(&self.base.rev).bind(&self.base.snap).bind(&self.run).bind(p.epoch).bind(digest(answer)).execute(&mut *tx).await?;
+            query("INSERT INTO wrk_event(eid,rev,snap,run,kind,epoch,proof) VALUES(uuidv7()::text,$1,$2,$3,'run.updated',$4,$5)").bind(&self.base.rev).bind(&self.base.snap).bind(&self.run).bind(p.epoch).bind(digest(answer)).execute(&mut *tx).await?;
         }
-        ensure!(query("UPDATE run SET state='complete' WHERE run=$1 AND state='active' AND epoch=$2 AND NOT EXISTS(SELECT FROM job WHERE run=$1 AND state<>'done')").bind(&self.run).bind(p.epoch).execute(&mut *tx).await?.rows_affected()==1,"run");
+        ensure!(query("UPDATE wrk_run SET state='complete' WHERE run=$1 AND state='active' AND epoch=$2 AND NOT EXISTS(SELECT FROM wrk_job WHERE run=$1 AND state<>'done')").bind(&self.run).bind(p.epoch).execute(&mut *tx).await?.rows_affected()==1,"run");
         p.check()?;
         tx.commit().await?;
         Ok(())

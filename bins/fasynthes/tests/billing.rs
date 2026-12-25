@@ -29,7 +29,7 @@ async fn local_and_simulated() -> Result<()> {
         )
         .await?
     );
-    assert_eq!(l.count("SELECT count(*) FROM evidence JOIN input USING(job,item) WHERE role='target' AND item IN ('E3','F3')").await?,2);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_evidence JOIN wrk_input USING(job,item) WHERE role='target' AND item IN ('E3','F3')").await?,2);
     let t = l.task(true).await?;
     t.reserve(&mut l.db, &l.gate, 60000).await?;
     assert_eq!(l.balance().await?, 90);
@@ -45,11 +45,11 @@ async fn local_and_simulated() -> Result<()> {
     t.settle(&mut l.db, &sim.invoice(&t)?).await?;
     assert_eq!(l.balance().await?, 99);
     assert_eq!(
-        l.count("SELECT count(*) FROM run WHERE state='complete'")
+        l.count("SELECT count(*) FROM wrk_run WHERE state='complete'")
             .await?,
         2
     );
-    assert_eq!(l.count("SELECT count(*) FROM evidence").await?, 4);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_evidence").await?, 4);
     assert_eq!(l.counters().1, 1);
     println!("P04 runs=2 targets=4 evidence=4 calls=1 wallet=99");
     Ok(())
@@ -78,14 +78,14 @@ async fn unknown_and_late_bill() -> Result<()> {
             .execute(&mut l.db)
             .await?;
         t.expire(&mut l.db).await?;
-        assert_eq!(l.count("SELECT count(*) FROM attempt JOIN job USING(job) WHERE funding='frozen' AND state='failed'").await?,1);
+        assert_eq!(l.count("SELECT count(*) FROM wrk_attempt JOIN wrk_job USING(job) WHERE funding='frozen' AND state='failed'").await?,1);
         assert_eq!(l.balance().await?, 90);
         if !before {
             t.settle(&mut l.db, &sim.invoice(&t)?).await?;
             t.settle(&mut l.db, &sim.invoice(&t)?).await?;
             assert_eq!(l.balance().await?, 99);
             assert_eq!(
-                l.count("SELECT count(*) FROM ledger WHERE kind='settle'")
+                l.count("SELECT count(*) FROM wrk_ledger WHERE kind='settle'")
                     .await?,
                 1
             );
@@ -119,7 +119,7 @@ async fn invalid_answer() -> Result<()> {
             t.received(&mut l.db, &l.gate, &answer, model).await?,
             "invalid"
         );
-        assert_eq!(l.count("SELECT count(*) FROM candidate").await?, 0);
+        assert_eq!(l.count("SELECT count(*) FROM wrk_candidate").await?, 0);
         t.settle(&mut l.db, &sim.invoice(&t)?).await?;
         assert_eq!(l.balance().await?, 99);
     }
@@ -158,7 +158,7 @@ async fn separate_grants_cancel_refund() -> Result<()> {
                 .execute(&mut l.db)
                 .await?;
             assert_eq!(
-                l.count("SELECT count(*) FROM attempt WHERE funding='frozen'")
+                l.count("SELECT count(*) FROM wrk_attempt WHERE funding='frozen'")
                     .await?,
                 1
             );

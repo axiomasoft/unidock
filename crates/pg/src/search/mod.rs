@@ -85,7 +85,7 @@ impl Library<'_> {
             .execute(&mut *db)
             .await?;
         let (space, cut, generation): (String, i64, Option<i64>) = sqlx::query_as(
-            "SELECT space::text,catalog_epoch,active_index FROM gate WHERE watermark=$1 AND ready",
+            "SELECT space::text,catalog_epoch,active_index FROM lib_gate WHERE watermark=$1 AND ready",
         )
         .bind(&p.watermark)
         .fetch_one(&mut *db)
@@ -189,12 +189,12 @@ impl Library<'_> {
         ensure!(tag.iter().all(|v| id(v)) && id(key), Error::BadSchema);
         let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        query("SELECT epoch FROM gate FOR UPDATE")
+        query("SELECT epoch FROM lib_gate FOR UPDATE")
             .execute(&mut *tx)
             .await?;
         let scope = self.scope(&mut tx, &approved, None).await?;
         ensure!(scope.revisions.iter().any(|r| r == rev), Error::Denied);
-        query("SELECT tag_set($1,doc,rev,$3,$4,$5,$6,$7,$8) FROM revision WHERE rev=$2")
+        query("SELECT tag_set($1,doc,rev,$3,$4,$5,$6,$7,$8) FROM lib_revision WHERE rev=$2")
             .bind(self.permit.epoch)
             .bind(rev)
             .bind(&tag[0])

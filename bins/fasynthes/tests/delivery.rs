@@ -20,7 +20,7 @@ async fn lost_ack_and_restore() -> Result<()> {
         }
     }
     assert_eq!(
-        l.count("SELECT count(*) FROM delivery WHERE ack IS NOT NULL")
+        l.count("SELECT count(*) FROM wrk_delivery WHERE ack IS NOT NULL")
             .await?,
         2
     );
@@ -57,8 +57,8 @@ async fn out_of_order() -> Result<()> {
     let mut sink = connect(&l.socket, &l.sink, "consumer").await?;
     // Separate synthetic generation of the same head, with an explicit gap.
     let mut tx = sqlx::Connection::begin(&mut l.db).await?;
-    sqlx::query("INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory) SELECT 'next',rev,reader,sha256('next'),'building','unknown' FROM snapshot WHERE snap=$1").bind(&a.snap).execute(&mut *tx).await?;
-    sqlx::raw_sql("INSERT INTO part(snap,part,ordinal,locator,acl,state,reason,blocks,proof) VALUES('next','other',0,'{}','acl','gap','synthetic',0,sha256('gap'));
+    sqlx::query("INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory) SELECT 'next',rev,reader,sha256('next'),'building','unknown' FROM lib_snapshot WHERE snap=$1").bind(&a.snap).execute(&mut *tx).await?;
+    sqlx::raw_sql("INSERT INTO lib_part(snap,part,ordinal,locator,acl,state,reason,blocks,proof) VALUES('next','other',0,'{}','acl','gap','synthetic',0,sha256('gap'));
  SELECT seal(1,'next',sha256('next'),sha256('inv'),1)").execute(&mut *tx).await?;
     sqlx::query("SELECT promote(1,$1,'next',$2)")
         .bind(&a.rev)
@@ -151,9 +151,9 @@ async fn late_subscription_and_revocation() -> Result<()> {
         assert_eq!(r.is_ok(), who == "Z");
     }
     // Return to the same snapshot at a later generation. The original event stays stale.
-    sqlx::query("INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory) SELECT 'middle',rev,reader,sha256('middle'),'building','unknown' FROM snapshot WHERE snap=$1")
+    sqlx::query("INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory) SELECT 'middle',rev,reader,sha256('middle'),'building','unknown' FROM lib_snapshot WHERE snap=$1")
         .bind(&a.snap).execute(&mut l.db).await?;
-    sqlx::raw_sql("INSERT INTO part(snap,part,ordinal,locator,acl,state,reason,blocks,proof) VALUES('middle','other',0,'{}','acl','gap','test',0,sha256('gap'));
+    sqlx::raw_sql("INSERT INTO lib_part(snap,part,ordinal,locator,acl,state,reason,blocks,proof) VALUES('middle','other',0,'{}','acl','gap','test',0,sha256('gap'));
         SELECT seal(1,'middle',sha256('mid'),sha256('inv'),1)").execute(&mut l.db).await?;
     for (prev, next) in [(&*a.snap, "middle"), ("middle", &*a.snap)] {
         sqlx::query("SELECT promote(1,$1,$2,$3)")

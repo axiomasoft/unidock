@@ -62,7 +62,7 @@ def scenario(source):
         for x, y in zip(recovered, again, strict=True):
             check(all(x[k] == y[k] for k in x if k not in ("seconds", "replay"))
                   and y["replay"] == bool(x["receipt"]), "unstable replay")
-        check(sql("SELECT count(*) FROM acquisition") == sql("SELECT count(*) FROM revision") == "2",
+        check(sql("SELECT count(*) FROM lib_acquisition") == sql("SELECT count(*) FROM lib_revision") == "2",
               "second write")
         output("exec", "-T", "policy", "/fasynthes", "revoke", f'local/document/{a["id"]}/1')
         app("reconcile")

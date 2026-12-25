@@ -1,4 +1,4 @@
-"""Cross-version OCR geometry alignment (IoNew / set_IoU) mapped to fs.link rows."""
+"""Cross-version OCR geometry alignment (IoNew / set_IoU) mapped to fs.lib_link rows."""
 from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
@@ -123,7 +123,7 @@ class AlignmentLink:
     set_iou: float
 
     def to_fs_link_row(self) -> dict[str, Any]:
-        """Serialize strictly to migrations/pg19/001_library.sql fs.link columns."""
+        """Serialize strictly to migrations/pg19/001_lib.sql fs.lib_link columns."""
         return dict(
             src=self.src,
             a=self.a,

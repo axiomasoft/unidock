@@ -2,7 +2,7 @@ SELECT jsonb_build_object(
     'schema', 'observability/1',
     'expired_leases', (
         SELECT count(*)
-        FROM fs.job
+        FROM fs.wrk_job
         WHERE state = 'leased' AND expires <= clock_timestamp()
     ),
     'n_dead_tup', (
@@ -16,19 +16,19 @@ SELECT jsonb_build_object(
         WHERE backend_xmin IS NOT NULL
     ),
     'goodput_jobs', (
-        SELECT count(*) FROM fs.job WHERE state = 'done'
+        SELECT count(*) FROM fs.wrk_job WHERE state = 'done'
     ),
     'goodput_snapshots', (
-        SELECT count(*) FROM fs.snapshot WHERE state = 'sealed'
+        SELECT count(*) FROM fs.lib_snapshot WHERE state = 'sealed'
     ),
     'attempts_total', (
-        SELECT count(*) FROM fs.attempt
+        SELECT count(*) FROM fs.wrk_attempt
     ),
     'consumer_lag_by_consumer', coalesce((
         SELECT jsonb_agg(jsonb_build_object('consumer', consumer, 'pending', pending) ORDER BY consumer)
         FROM (
             SELECT consumer, count(*) AS pending
-            FROM fs.delivery
+            FROM fs.wrk_delivery
             WHERE ack IS NULL
             GROUP BY consumer
         ) lag
@@ -37,7 +37,7 @@ SELECT jsonb_build_object(
         SELECT max(pending)::bigint
         FROM (
             SELECT count(*) AS pending
-            FROM fs.delivery
+            FROM fs.wrk_delivery
             WHERE ack IS NULL
             GROUP BY consumer
         ) lag

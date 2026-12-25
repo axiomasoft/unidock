@@ -22,7 +22,7 @@ async fn e12_reap_expired_leases_and_observability_metrics() -> Result<()> {
     // Expire the leased job (with no armed attempt) -> reap_expired MUST reclaim it to 'ready'.
     let job_id = &t.job;
     query(
-        "UPDATE fs.job SET state = 'leased', worker = 'dead-worker',
+        "UPDATE fs.wrk_job SET state = 'leased', worker = 'dead-worker',
          expires = clock_timestamp() - interval '10 seconds' WHERE job = $1",
     )
     .bind(job_id)
@@ -35,7 +35,7 @@ async fn e12_reap_expired_leases_and_observability_metrics() -> Result<()> {
     let reaped = reap_expired(&mut lab.db, &sha(b"reap-test-1")).await?;
     assert_eq!(reaped, 1);
 
-    let state_after: String = query_scalar("SELECT state FROM fs.job WHERE job = $1")
+    let state_after: String = query_scalar("SELECT state FROM fs.wrk_job WHERE job = $1")
         .bind(job_id)
         .fetch_one(&mut lab.db)
         .await?;
@@ -50,7 +50,7 @@ async fn e12_reap_expired_leases_and_observability_metrics() -> Result<()> {
     t2.reserve(&mut lab2.db, &lab2.gate, 60000).await?;
     t2.arm(&mut lab2.db, &lab2.gate).await?;
     query(
-        "UPDATE fs.job SET state = 'leased', worker = 'dead-worker-2',
+        "UPDATE fs.wrk_job SET state = 'leased', worker = 'dead-worker-2',
          expires = clock_timestamp() - interval '10 seconds' WHERE job = $1",
     )
     .bind(&t2.job)
@@ -58,7 +58,7 @@ async fn e12_reap_expired_leases_and_observability_metrics() -> Result<()> {
     .await?;
     let reaped_armed = reap_expired(&mut lab2.db, &sha(b"reap-test-2")).await?;
     assert_eq!(reaped_armed, 0);
-    let armed_state: String = query_scalar("SELECT state FROM fs.job WHERE job = $1")
+    let armed_state: String = query_scalar("SELECT state FROM fs.wrk_job WHERE job = $1")
         .bind(&t2.job)
         .fetch_one(&mut lab2.db)
         .await?;

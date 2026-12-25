@@ -59,7 +59,7 @@ pub(crate) async fn snapshot(
             .clone(),
     )?;
     let spec = json!({"reader":"synthetic","version":version});
-    query("INSERT INTO handler VALUES($1,'synthetic',$2,'reader',$3,'enabled')")
+    query("INSERT INTO lib_handler VALUES($1,'synthetic',$2,'reader',$3,'enabled')")
         .bind(digest(&spec))
         .bind(version)
         .bind(&spec)

@@ -54,7 +54,7 @@ impl Library<'_> {
             .execute(&mut *db)
             .await?;
         let (criteria, fp, closed): (Value, Vec<u8>, bool) = sqlx::query_as(
-            "SELECT scope,query_sha::bytea,state='closed' FROM scan
+            "SELECT scope,query_sha::bytea,state='closed' FROM srch_scan
              WHERE scan=$1 AND actor=$2 AND epoch=$3 AND state IN ('active','closed') FOR UPDATE",
         )
         .bind(id)
@@ -90,8 +90,8 @@ impl Library<'_> {
                 coalesce(p.state,s.inventory),coalesce(p.reason,s.reason)::text,
                 encode(coalesce(p.proof,s.manifest),'hex')
                 FROM scan_next($1,$2,$3,$4,$5::text[]::ident[]) t
-                JOIN snapshot s USING(snap) LEFT JOIN part p USING(snap,part)
-                LEFT JOIN contribution c ON c.scan=t.scan AND c.pos=t.pos
+                JOIN lib_snapshot s USING(snap) LEFT JOIN lib_part p USING(snap,part)
+                LEFT JOIN srch_contribution c ON c.scan=t.scan AND c.pos=t.pos
                 WHERE c.scan IS NULL ORDER BY t.pos",
             )
             .bind(p.epoch)
@@ -138,7 +138,7 @@ impl Library<'_> {
                 }
                 result["reason"] = json!(reason);
                 let proof = digest(&json!([id, pos, result]));
-                query("INSERT INTO contribution VALUES($1,$2,$3,$4)")
+                query("INSERT INTO srch_contribution VALUES($1,$2,$3,$4)")
                     .bind(id)
                     .bind(pos)
                     .bind(result)
@@ -160,7 +160,7 @@ impl Library<'_> {
         if !closed {
             let pending: Vec<(i64, Value, Vec<u8>)> = sqlx::query_as(
                 "SELECT pos,result,c.proof::bytea
-                FROM scan_item i JOIN contribution c USING(scan,pos)
+                FROM srch_scan_item i JOIN srch_contribution c USING(scan,pos)
                 WHERE scan=$1 AND state='pending' ORDER BY pos LIMIT $2",
             )
             .bind(id)
@@ -179,8 +179,8 @@ impl Library<'_> {
                     .await?;
             }
             query(
-                "UPDATE scan SET state='closed' WHERE scan=$1 AND NOT EXISTS
-                (SELECT FROM scan_item WHERE scan=$1 AND state='pending')",
+                "UPDATE srch_scan SET state='closed' WHERE scan=$1 AND NOT EXISTS
+                (SELECT FROM srch_scan_item WHERE scan=$1 AND state='pending')",
             )
             .bind(id)
             .execute(&mut *tx)
@@ -200,7 +200,7 @@ impl Library<'_> {
         let mut report = summary(&mut tx, id).await?;
         let rows = query(
             "SELECT pos,i.state,i.reason::text,i.rev::text,c.result,i.proof::bytea
-            FROM scan_item i LEFT JOIN contribution c USING(scan,pos)
+            FROM srch_scan_item i LEFT JOIN srch_contribution c USING(scan,pos)
             WHERE i.scan=$1 AND i.pos>$2 AND i.state<>'pending' ORDER BY i.pos LIMIT 64",
         )
         .bind(id)

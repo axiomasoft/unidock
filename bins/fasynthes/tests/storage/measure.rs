@@ -258,9 +258,9 @@ pub(crate) async fn run_storage() -> Result<()> {
     .await?;
     println!("E04 input={} build_ms={}", c.bytes, t.elapsed().as_millis());
     let mut raw = vec![];
-    let n = l.count("SELECT count(*) FROM block").await?;
+    let n = l.count("SELECT count(*) FROM lib_block").await?;
     for id in 0..n {
-        let bytes: Vec<u8> = query_scalar("SELECT body FROM block WHERE n=$1")
+        let bytes: Vec<u8> = query_scalar("SELECT body FROM lib_block WHERE n=$1")
             .bind(id as i32)
             .fetch_one(&mut l.db)
             .await?;

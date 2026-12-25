@@ -3,12 +3,12 @@ use fasynthes_core::PolicyGate;
 use fasynthes_model::Error;
 pub async fn events(db: &mut PgConnection, consumer: &str, resync: bool) -> Result<Vec<String>> {
     if !resync {
-        return Ok(query_scalar("SELECT eid::text FROM delivery WHERE consumer=$1 AND ack IS NULL AND due<=clock_timestamp() ORDER BY eid LIMIT 1000").bind(consumer).fetch_all(db).await?);
+        return Ok(query_scalar("SELECT eid::text FROM wrk_delivery WHERE consumer=$1 AND ack IS NULL AND due<=clock_timestamp() ORDER BY eid LIMIT 1000").bind(consumer).fetch_all(db).await?);
     }
     let mut ids = Vec::new();
     loop {
         let page: Vec<String> = query_scalar(
-            "SELECT eid::text FROM resync((SELECT epoch FROM gate),$1,$2,1000) ORDER BY eid",
+            "SELECT eid::text FROM resync((SELECT epoch FROM lib_gate),$1,$2,1000) ORDER BY eid",
         )
         .bind(consumer)
         .bind(ids.last())
@@ -105,7 +105,7 @@ pub async fn apply(
         ),
         "run.updated" if current => {
             let run: String = e.get("run");
-            let state: String = query_scalar("SELECT state FROM run WHERE run=$1")
+            let state: String = query_scalar("SELECT state FROM wrk_run WHERE run=$1")
                 .bind(&run)
                 .fetch_one(&mut *tx)
                 .await?;

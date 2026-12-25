@@ -13,7 +13,7 @@ impl Simulator {
     // After a restart use only durable keys. No Task, body or original is required.
     pub async fn reconcile(&self, db: &mut PgConnection) -> Result<(usize, usize)> {
         let rows=sqlx::query("SELECT a.id::text, a.send_key::text, encode(a.bundle,'hex'), encode(a.channel,'hex'), o.facts->>'grant_sha'
-            FROM attempt a JOIN observation o ON a.id=o.attempt
+            FROM wrk_attempt a JOIN wrk_observation o ON a.id=o.attempt
             WHERE o.kind='call.armed' AND a.connection='offline' AND a.transport IN ('armed','unknown','accepted')").fetch_all(db).await?;
         let mut calls = 0;
         for row in &rows {

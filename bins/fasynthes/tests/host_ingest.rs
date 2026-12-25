@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::os::unix::net::UnixStream;
 use support::*;
 async fn clean(l: &mut Lab) -> Result<()> {
-    assert_eq!(l.count("SELECT count(*) FROM revision").await?, 0);
+    assert_eq!(l.count("SELECT count(*) FROM lib_revision").await?, 0);
     assert_eq!(l.counters().1, 0);
     Ok(())
 }
@@ -61,7 +61,7 @@ async fn wire_refusals() -> Result<()> {
             }
             "truncated" => data = Some(input),
             "quota" => {
-                sqlx::query("UPDATE resource_pool SET capacity=1")
+                sqlx::query("UPDATE lib_resource_pool SET capacity=1")
                     .execute(&mut l.db)
                     .await?;
             }
@@ -141,7 +141,7 @@ async fn uncertain_commit() -> Result<()> {
                 l.accept(true).await?
             );
         }
-        assert_eq!(l.count("SELECT count(*) FROM revision").await?, 1);
+        assert_eq!(l.count("SELECT count(*) FROM lib_revision").await?, 1);
     }
     Ok(())
 }
@@ -151,7 +151,7 @@ async fn parallel_and_conflict() -> Result<()> {
     let (a, b) = tokio::join!(l.accept(true), l.accept(true));
     assert_eq!(a?, b?);
     assert_eq!(
-        l.count("SELECT count(*) FROM event WHERE kind='revision.added'")
+        l.count("SELECT count(*) FROM wrk_event WHERE kind='revision.added'")
             .await?,
         1
     );
@@ -187,12 +187,12 @@ async fn enospc() -> Result<()> {
     assert_eq!(reply["error"], "Limit");
     assert_eq!(std::fs::read_dir(&l.files.root)?.count(), 0);
     assert_eq!(
-        l.count("SELECT allocated FROM resource_pool WHERE pool='lab'")
+        l.count("SELECT allocated FROM lib_resource_pool WHERE pool='lab'")
             .await?,
         0
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM allocation WHERE released_by IS NOT NULL")
+        l.count("SELECT count(*) FROM lib_allocation WHERE released_by IS NOT NULL")
             .await?,
         1
     );
@@ -226,13 +226,13 @@ async fn enospc() -> Result<()> {
     .unwrap_err();
     assert_eq!(err.to_string(), "Limit");
     assert_eq!(
-        l.count("SELECT count(*) FROM allocation WHERE released_by IS NOT NULL")
+        l.count("SELECT count(*) FROM lib_allocation WHERE released_by IS NOT NULL")
             .await?,
         2
     );
     clean(&mut l).await?;
     assert_eq!(
-        l.count("SELECT allocated FROM resource_pool WHERE pool='lab'")
+        l.count("SELECT allocated FROM lib_resource_pool WHERE pool='lab'")
             .await?,
         0
     );
@@ -240,7 +240,7 @@ async fn enospc() -> Result<()> {
     l.worker.work = scratch;
     l.accept(false).await?;
     assert_eq!(
-        l.count("SELECT allocated FROM resource_pool WHERE pool='lab'")
+        l.count("SELECT allocated FROM lib_resource_pool WHERE pool='lab'")
             .await?,
         7051
     );
@@ -269,7 +269,7 @@ async fn scoped_denials_and_prefix_replay() -> Result<()> {
     }
     assert!(reconcile(&mut l.db, &[]).await.is_err());
     assert_eq!(
-        l.count("SELECT count(*) FROM event WHERE kind='revision.revoked'")
+        l.count("SELECT count(*) FROM wrk_event WHERE kind='revision.revoked'")
             .await?,
         1
     );
@@ -359,11 +359,11 @@ async fn read_pins_snapshot_and_honors_dispute() -> Result<()> {
     let old_cell = host_read(&l, &r, point.clone()).await?;
     assert_eq!(old_page["data"]["snap"], a.snap);
     assert_eq!(old_cell["data"]["snap"], a.snap);
-    sqlx::query("INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory)
-        SELECT 'replacement',rev,reader,sha256('replacement'),'building','unknown' FROM snapshot WHERE snap=$1")
+    sqlx::query("INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory)
+        SELECT 'replacement',rev,reader,sha256('replacement'),'building','unknown' FROM lib_snapshot WHERE snap=$1")
         .bind(&a.snap).execute(&mut l.db).await?;
     sqlx::raw_sql(
-        "INSERT INTO part(snap,part,ordinal,locator,acl,state,reason,blocks,proof)
+        "INSERT INTO lib_part(snap,part,ordinal,locator,acl,state,reason,blocks,proof)
         VALUES('replacement','other',0,'{}','acl','gap','synthetic',0,sha256('gap'));
         SELECT seal(1,'replacement',sha256('replacement'),sha256('inv'),1)",
     )
@@ -398,9 +398,9 @@ async fn read_interrupted_snapshot() -> Result<()> {
     let r = l.accept(false).await?;
     let start = json!({"page":{"limit":1}});
     sqlx::query(
-        "INSERT INTO snapshot(snap,rev,reader,build_key,state,inventory)
+        "INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory)
         SELECT 'interrupted',$1,spec,sha256('interrupted'),'building','unknown'
-        FROM handler WHERE kind='reader' AND status='enabled' LIMIT 1",
+        FROM lib_handler WHERE kind='reader' AND status='enabled' LIMIT 1",
     )
     .bind(&r.rev)
     .execute(&mut l.db)

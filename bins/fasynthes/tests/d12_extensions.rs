@@ -13,10 +13,10 @@ use support::*;
 #[tokio::test]
 async fn d12_extension_registration_and_policy_rollback_bumps_epoch() -> Result<()> {
     let mut lab = Lab::new(false).await?;
-    let initial_epoch: i64 = query_scalar("SELECT epoch FROM gate")
+    let initial_epoch: i64 = query_scalar("SELECT epoch FROM lib_gate")
         .fetch_one(&mut lab.db)
         .await?;
-    let initial_pol: Vec<u8> = query_scalar("SELECT policy_sha::bytea FROM gate")
+    let initial_pol: Vec<u8> = query_scalar("SELECT policy_sha::bytea FROM lib_gate")
         .fetch_one(&mut lab.db)
         .await?;
 
@@ -91,7 +91,7 @@ async fn d12_extension_registration_and_policy_rollback_bumps_epoch() -> Result<
     // Policy history is append-only and records the transition.
     let row: (String, Vec<u8>, Vec<u8>, i64, i64) = sqlx::query_as(
         "SELECT action, from_policy::bytea, to_policy::bytea, from_epoch, to_epoch
-         FROM policy_history ORDER BY id DESC LIMIT 1",
+         FROM pol_history ORDER BY id DESC LIMIT 1",
     )
     .fetch_one(&mut lab.db)
     .await?;
@@ -101,7 +101,7 @@ async fn d12_extension_registration_and_policy_rollback_bumps_epoch() -> Result<
     assert_eq!(row.3, initial_epoch);
     assert_eq!(row.4, next_epoch);
     assert!(
-        query("DELETE FROM policy_history")
+        query("DELETE FROM pol_history")
             .execute(&mut admin)
             .await
             .is_err()

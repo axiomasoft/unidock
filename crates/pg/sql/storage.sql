@@ -20,19 +20,19 @@ WITH layers AS (
            END AS layer,
            b.codec, count(*) AS blocks, sum(b.raw_size) AS raw_bytes,
            sum(octet_length(b.body)) AS stored_bytes
-    FROM fs.block AS b
-    JOIN fs.part AS p USING (snap, part)
+    FROM fs.lib_block AS b
+    JOIN fs.lib_part AS p USING (snap, part)
     GROUP BY 1, 2, 3
 ),
 relations AS (
     SELECT name, pg_table_size(rel) AS table_bytes, pg_indexes_size(rel) AS index_bytes
-    FROM (VALUES ('block', 'fs.block'::regclass),
-                 ('anchor', 'fs.anchor'::regclass),
-                 ('search_entry', 'fs.search_entry'::regclass)) AS objects(name, rel)
+    FROM (VALUES ('block', 'fs.lib_block'::regclass),
+                 ('anchor', 'fs.lib_anchor'::regclass),
+                 ('search_entry', 'fs.srch_entry'::regclass)) AS objects(name, rel)
 ),
 pools AS (
     SELECT pool, capacity, allocated, capacity - allocated AS available
-    FROM fs.resource_pool
+    FROM fs.lib_resource_pool
 )
 SELECT jsonb_build_object(
     'schema', 'storage/1',
@@ -40,5 +40,5 @@ SELECT jsonb_build_object(
     'relations', (SELECT jsonb_agg(r ORDER BY name) FROM relations AS r),
     'pools', coalesce((SELECT jsonb_agg(p ORDER BY pool) FROM pools AS p), '[]'),
     'originals', (SELECT jsonb_build_object('held', count(*), 'held_bytes', coalesce(sum(bytes), 0))
-                  FROM fs.replica JOIN fs.blob USING (sha) WHERE state = 'held')
+                  FROM fs.lib_replica JOIN fs.lib_blob USING (sha) WHERE state = 'held')
 );

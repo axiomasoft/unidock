@@ -32,7 +32,7 @@ def stored(receipt):
     # Independent reference, never sent to either client.
     rev = receipt["rev"]
     return json.loads(sql(f"""SELECT json_agg(json_build_array(part,convert_from(body,'utf8')::json)
-                  ORDER BY ordinal,n) FROM head JOIN part USING(snap) JOIN block USING(snap,part)
+                  ORDER BY ordinal,n) FROM lib_head JOIN lib_part USING(snap) JOIN lib_block USING(snap,part)
                   WHERE rev='{rev}'"""))
 
 

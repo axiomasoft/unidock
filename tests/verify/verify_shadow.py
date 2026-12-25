@@ -178,7 +178,7 @@ def import_cut(project, root):
         "missing": missing,
         "lost": lost,
         "replays": after["replays"] - before["replays"],
-        "acquisitions": int(sql(project, "SELECT count(*) FROM acquisition")),
+        "acquisitions": int(sql(project, "SELECT count(*) FROM lib_acquisition")),
     }
 
 

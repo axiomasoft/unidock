@@ -93,7 +93,7 @@ pub(crate) async fn complete_inventory() -> Result<()> {
     lookup_us.sort_unstable();
     read_us.sort_unstable();
     let size = l
-        .count("SELECT pg_total_relation_size('fs.search_entry')")
+        .count("SELECT pg_total_relation_size('fs.srch_entry')")
         .await?;
     println!(
         "E07 lookup_us_p50_p95={},{} read_us_p50_p95={},{} index_bytes={size}",
@@ -110,7 +110,7 @@ pub(crate) async fn complete_inventory() -> Result<()> {
         .status()?;
     assert_eq!(child.code(), Some(83));
     l.reconnect().await?;
-    assert_eq!(l.count("SELECT count(*) FROM contribution").await?, 62);
+    assert_eq!(l.count("SELECT count(*) FROM srch_contribution").await?, 62);
     let after = library!(l).report(&mut l.db, &id, 0).await?;
     assert_eq!(after["pending"], 1179);
     let start = Instant::now();
@@ -174,7 +174,10 @@ pub(crate) async fn complete_inventory() -> Result<()> {
         }
     }
     assert_eq!(expected, got);
-    assert_eq!(l.count("SELECT count(*) FROM contribution").await?, 1204);
+    assert_eq!(
+        l.count("SELECT count(*) FROM srch_contribution").await?,
+        1204
+    );
     let query_tail = Question {
         term: "1.250 конец детали FINAL".into(),
         tag: None,

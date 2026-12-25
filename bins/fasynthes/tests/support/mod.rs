@@ -292,8 +292,8 @@ impl Lab {
         Ok(task)
     }
     pub async fn balance(&mut self) -> Result<i64> {
-        ensure!(self.count("SELECT count(*) FROM wallet WHERE remaining=ceiling+(SELECT sum(delta) FROM ledger)").await?==1,"ledger");
-        self.count("SELECT remaining::bigint FROM wallet").await
+        ensure!(self.count("SELECT count(*) FROM wrk_wallet WHERE remaining=ceiling+(SELECT sum(delta) FROM wrk_ledger)").await?==1,"ledger");
+        self.count("SELECT remaining::bigint FROM wrk_wallet").await
     }
 }
 pub fn archive(entries: &[(&str, &str)]) -> Result<Vec<u8>> {

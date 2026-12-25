@@ -59,12 +59,12 @@ def main():
                 "--with-extension", "extensions/tz",
             ])
         assert sql(
-            "SELECT count(*) FROM fs.policy_version WHERE activated_by='seed';",
+            "SELECT count(*) FROM fs.pol_version WHERE activated_by='seed';",
             db="seed_check",
         ) == "1"
         assert sql(
             "SELECT e.family || ':' || e.narrowing_only || ':' || h.status "
-            "FROM fs.extension_registration e JOIN fs.handler h USING(spec) "
+            "FROM fs.pol_extension_registration e JOIN fs.lib_handler h USING(spec) "
             "ORDER BY e.family;",
             db="seed_check",
         ) == "estimates_domain:true:enabled\ntz_domain:true:enabled"
@@ -82,12 +82,12 @@ def main():
     EXECUTE take_next;
     EXPLAIN (ANALYZE, BUFFERS) EXECUTE take_next;
     RESET ROLE;
-    UPDATE revision SET revoked=true WHERE rev='4991';
+    UPDATE lib_revision SET revoked=true WHERE rev='4991';
     SET LOCAL ROLE coordinator;
     SELECT demand((SELECT count(*) FROM pending_read) = 9, 'revocation');
     EXECUTE take_next;
     RESET ROLE;
-    UPDATE replica SET state='lost';
+    UPDATE lib_replica SET state='lost';
     SET LOCAL ROLE coordinator;
     SELECT demand((SELECT count(*) FROM pending_read) = 9, 'lost still counted');
     {metrics}

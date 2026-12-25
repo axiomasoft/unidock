@@ -75,8 +75,8 @@ impl Timeouts {
 
 pub async fn ready(db: &mut PgConnection, barrier: (i64, String), spec: &Value) -> Result<()> {
     let ok: bool = query_scalar(
-        "SELECT EXISTS(SELECT FROM gate WHERE ready AND epoch=$1 AND watermark=$2)
-         AND EXISTS(SELECT FROM handler WHERE spec=$3 AND manifest=$4 AND status='enabled' AND kind='reader')",
+        "SELECT EXISTS(SELECT FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2)
+         AND EXISTS(SELECT FROM lib_handler WHERE spec=$3 AND manifest=$4 AND status='enabled' AND kind='reader')",
     )
     .bind(barrier.0)
     .bind(barrier.1)

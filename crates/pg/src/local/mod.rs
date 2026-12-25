@@ -28,7 +28,7 @@ pub async fn register(db: &mut PgConnection, handler: &dyn LocalHandler) -> Resu
     // version. Register the whole method, keeping the declared version in m.
     let spec = digest(&m);
     query(
-        "INSERT INTO handler VALUES($1,$2,$3,'profile',$4,'enabled') ON CONFLICT(spec) DO NOTHING",
+        "INSERT INTO lib_handler VALUES($1,$2,$3,'profile',$4,'enabled') ON CONFLICT(spec) DO NOTHING",
     )
     .bind(&spec)
     .bind(family)
@@ -61,8 +61,8 @@ impl Library<'_> {
                 && p.denied_anchors == self.permit.denied_anchors,
             Error::Denied
         );
-        let (reader,version):(String,String)=sqlx::query_as("SELECT encode(reader,'hex'),h.version::text FROM snapshot s
-            JOIN handler h ON h.spec=s.reader JOIN part t USING(snap) WHERE s.snap=$1 AND t.part=$2 AND t.acl='acl'")
+        let (reader,version):(String,String)=sqlx::query_as("SELECT encode(reader,'hex'),h.version::text FROM lib_snapshot s
+            JOIN lib_handler h ON h.spec=s.reader JOIN lib_part t USING(snap) WHERE s.snap=$1 AND t.part=$2 AND t.acl='acl'")
             .bind(&a.snap).bind(&a.part).fetch_one(&mut *db).await?;
         let value = if a.selector.get("cell").is_some() {
             ensure!(i.crop.is_none(), Error::Denied);
@@ -185,7 +185,7 @@ impl Library<'_> {
                 .bind(scope)
                 .fetch_one(&mut *db)
                 .await?;
-        let planning: bool = query_scalar("SELECT state='planning' FROM run WHERE run=$1")
+        let planning: bool = query_scalar("SELECT state='planning' FROM wrk_run WHERE run=$1")
             .bind(&run)
             .fetch_one(&mut *db)
             .await?;
@@ -271,7 +271,7 @@ impl Library<'_> {
                 let (_, obs) = self.packet(&mut tx, plan, w, &section, grants).await?;
                 ensure!(digest(&obs) == expected, "input changed");
                 query(
-                    "INSERT INTO job(job,snap,part,run,stage,work_sha,epoch,state)
+                    "INSERT INTO wrk_job(job,snap,part,run,stage,work_sha,epoch,state)
                     VALUES($1,$2,$3,$4,'analyze',$5,$6,'ready')",
                 )
                 .bind(&job)
@@ -283,7 +283,7 @@ impl Library<'_> {
                 .execute(&mut *tx)
                 .await?;
                 for (i, role) in w.inputs() {
-                    query("INSERT INTO input VALUES($1,$2,$3,$4,$5,$6,$7)")
+                    query("INSERT INTO wrk_input VALUES($1,$2,$3,$4,$5,$6,$7)")
                         .bind(&job)
                         .bind(&i.item)
                         .bind(&i.address.snap)
@@ -295,7 +295,7 @@ impl Library<'_> {
                         .await?;
                 }
                 for prior in &w.prior {
-                    query("INSERT INTO dependency VALUES($1,$2,'window')")
+                    query("INSERT INTO wrk_dependency VALUES($1,$2,'window')")
                         .bind(&job)
                         .bind(format!("{run}-{prior}"))
                         .execute(&mut *tx)
@@ -312,9 +312,9 @@ impl Library<'_> {
             let mut partial = false;
             for (n, job, answers, obs) in jobs {
                 p.check()?;
-                ensure!(query("UPDATE job SET state='leased',worker='local',expires=clock_timestamp()+interval '4 seconds',
+                ensure!(query("UPDATE wrk_job SET state='leased',worker='local',expires=clock_timestamp()+interval '4 seconds',
                     fence=fence+1 WHERE job=$1 AND state='ready' AND eligible(job,$2)
-                    AND NOT EXISTS(SELECT FROM dependency d JOIN job j ON j.job=d.prior WHERE d.job=$1 AND j.state<>'done')")
+                    AND NOT EXISTS(SELECT FROM wrk_dependency d JOIN wrk_job j ON j.job=d.prior WHERE d.job=$1 AND j.state<>'done')")
                     .bind(&job).bind(p.epoch).execute(&mut *tx).await?.rows_affected()==1, Error::Denied);
                 for answer in answers {
                     partial |= answer.gap.is_some();
@@ -324,16 +324,16 @@ impl Library<'_> {
                     .bind(&job)
                     .execute(&mut *tx)
                     .await?;
-                ensure!(query("UPDATE job SET state='done',worker=NULL,expires=NULL WHERE job=$1 AND state='leased'
+                ensure!(query("UPDATE wrk_job SET state='done',worker=NULL,expires=NULL WHERE job=$1 AND state='leased'
                     AND expires>clock_timestamp() AND eligible(job,$2)").bind(&job).bind(p.epoch)
                     .execute(&mut *tx).await?.rows_affected()==1, Error::Denied);
             }
-            query("UPDATE run SET state=$2 WHERE run=$1")
+            query("UPDATE wrk_run SET state=$2 WHERE run=$1")
                 .bind(&run)
                 .bind(if partial { "partial" } else { "complete" })
                 .execute(&mut *tx)
                 .await?;
-            query("INSERT INTO event(eid,rev,snap,run,kind,epoch,proof) VALUES(uuidv7()::text,$1,$2,$3,'run.updated',$4,$5)")
+            query("INSERT INTO wrk_event(eid,rev,snap,run,kind,epoch,proof) VALUES(uuidv7()::text,$1,$2,$3,'run.updated',$4,$5)")
                 .bind(&a.rev).bind(&a.snap).bind(&run).bind(p.epoch).bind(digest(&scope)).execute(&mut *tx).await?;
         }
         p.check()?;
@@ -349,8 +349,8 @@ impl Library<'_> {
         grants: &[PixelGrant],
     ) -> Result<Value> {
         let revisions: Vec<String> = query_scalar(
-            "SELECT DISTINCT s.rev::text FROM run r JOIN job j USING(run)
-             JOIN input i ON i.job=j.job JOIN snapshot s ON s.snap=i.snap
+            "SELECT DISTINCT s.rev::text FROM wrk_run r JOIN wrk_job j USING(run)
+             JOIN wrk_input i ON i.job=j.job JOIN lib_snapshot s ON s.snap=i.snap
              WHERE r.run=$1 AND r.actor=$2",
         )
         .bind(run)
@@ -379,9 +379,9 @@ impl Library<'_> {
         grants: &[PixelGrant],
     ) -> Result<Value> {
         let (scope,state,proof):(Value,String,Vec<u8>)=sqlx::query_as(
-            "SELECT scope,state,plan_sha::bytea FROM run WHERE run=$1 AND actor=$2 AND state IN ('complete','partial')
-             AND EXISTS(SELECT FROM handler h WHERE h.spec=run.profile AND h.status<>'disabled')
-             AND readable(snap,run) AND NOT EXISTS(SELECT FROM invalid_output i WHERE i.snap=run.snap AND i.node='*')")
+            "SELECT scope,state,plan_sha::bytea FROM wrk_run WHERE run=$1 AND actor=$2 AND state IN ('complete','partial')
+             AND EXISTS(SELECT FROM lib_handler h WHERE h.spec=wrk_run.profile AND h.status<>'disabled')
+             AND readable(snap,run) AND NOT EXISTS(SELECT FROM invalid_output i WHERE i.snap=wrk_run.snap AND i.node='*')")
             .bind(run).bind(&self.permit.source).fetch_optional(&mut *db).await?.context(Error::Denied)?;
         ensure!(proof == digest(&scope), Error::Corrupt);
         let plan: Plan = serde_json::from_value(scope["plan"].clone())?;
@@ -390,7 +390,7 @@ impl Library<'_> {
             let job = format!("{run}-{n}");
             let (_, obs) = self.packet(db, &plan, w, section, grants).await?;
             let valid: bool = query_scalar(
-                "SELECT work_sha=$2 AND readable(snap,job) FROM job WHERE job=$1 AND state='done'",
+                "SELECT work_sha=$2 AND readable(snap,job) FROM wrk_job WHERE job=$1 AND state='done'",
             )
             .bind(&job)
             .bind(digest(&json!([job, obs])))
@@ -399,8 +399,8 @@ impl Library<'_> {
             ensure!(valid, Error::Denied);
             let outcomes:Vec<Value>=query_scalar("SELECT jsonb_build_object('item',o.item,'id',coalesce(c.id::text,o.job||'/'||o.item),
                 'status',o.state,'reason',o.reason,'proposal',c.payload,'verification',v.decision,
-                'proof',encode(o.proof,'hex')) FROM outcome o JOIN input i USING(job,item)
-                LEFT JOIN candidate c USING(job,item) LEFT JOIN verdict v ON v.candidate=c.id
+                'proof',encode(o.proof,'hex')) FROM wrk_outcome o JOIN wrk_input i USING(job,item)
+                LEFT JOIN wrk_candidate c USING(job,item) LEFT JOIN wrk_verdict v ON v.candidate=c.id
                 WHERE o.job=$1 AND readable(i.snap,coalesce(c.id,o.job)) ORDER BY o.item")
                 .bind(&job).fetch_all(&mut *db).await?;
             ensure!(outcomes.len() == w.targets.len(), Error::Denied);
@@ -420,7 +420,7 @@ async fn save(
 ) -> Result<()> {
     let item = &answer.item;
     let proof = digest(&json!([answer, obs, spec]));
-    query("INSERT INTO outcome(job,item,state,reason,proof) VALUES($1,$2,$3,$4,$5)")
+    query("INSERT INTO wrk_outcome(job,item,state,reason,proof) VALUES($1,$2,$3,$4,$5)")
         .bind(job)
         .bind(item)
         .bind(if answer.gap.is_some() {
@@ -434,7 +434,7 @@ async fn save(
         .await?;
     if let Some(proposal) = &answer.proposal {
         let id = hash(json!([job, item]).to_string());
-        query("INSERT INTO candidate VALUES($1,$2,$3,$4,$5,NULL)")
+        query("INSERT INTO wrk_candidate VALUES($1,$2,$3,$4,$5,NULL)")
             .bind(&id)
             .bind(job)
             .bind(item)
@@ -446,7 +446,7 @@ async fn save(
             .inputs()
             .filter(|(i, r)| *r == "context" || &i.item == item)
         {
-            query("INSERT INTO evidence VALUES($1,$2,$3,$4,$5)")
+            query("INSERT INTO wrk_evidence VALUES($1,$2,$3,$4,$5)")
                 .bind(&id)
                 .bind(job)
                 .bind(&i.item)
@@ -467,7 +467,7 @@ async fn save(
             "unresolved"
         };
         query(
-            "INSERT INTO verdict(id,candidate,reviewer,method,lineage,proof,decision)
+            "INSERT INTO wrk_verdict(id,candidate,reviewer,method,lineage,proof,decision)
             VALUES(uuidv7()::text,$1,'fixed-point', $2,$3,$4,$5)",
         )
         .bind(id)

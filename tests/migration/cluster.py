@@ -21,7 +21,7 @@ class Cluster:
         self.command = ["docker", "exec", "-i", cid]
         require(
             self.sql(
-                "SELECT current_setting('archive_mode')='on' AND NOT EXISTS(TABLE fs.gate)",
+                "SELECT current_setting('archive_mode')='on' AND NOT EXISTS(TABLE fs.lib_gate)",
                 db="fs",
             )
             == "t",

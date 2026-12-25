@@ -18,20 +18,23 @@ async fn corpus() -> Result<()> {
         assert_eq!(a, l.accept(slot).await?);
     }
     for (sql, n) in [
-        ("SELECT count(*) FROM document", 2),
+        ("SELECT count(*) FROM lib_document", 2),
         (
-            "SELECT count(*) FROM revision WHERE parent IS NULL AND entry_no IS NULL",
+            "SELECT count(*) FROM lib_revision WHERE parent IS NULL AND entry_no IS NULL",
             2,
         ),
         (
-            "SELECT count(*) FROM acquisition WHERE retain_to='infinity'",
+            "SELECT count(*) FROM lib_acquisition WHERE retain_to='infinity'",
             2,
         ),
         ("SELECT count(*) FROM host_refs", 2),
-        ("SELECT count(*) FROM allocation", 2),
-        ("SELECT count(*) FROM replica", 2),
-        ("SELECT count(*) FROM blob WHERE bytes=7051", 1),
-        ("SELECT count(*) FROM event WHERE kind='revision.added'", 2),
+        ("SELECT count(*) FROM lib_allocation", 2),
+        ("SELECT count(*) FROM lib_replica", 2),
+        ("SELECT count(*) FROM lib_blob WHERE bytes=7051", 1),
+        (
+            "SELECT count(*) FROM wrk_event WHERE kind='revision.added'",
+            2,
+        ),
     ] {
         assert_eq!(l.count(sql).await?, n);
     }
@@ -65,13 +68,13 @@ async fn corpus() -> Result<()> {
         assert_eq!(l.counters(), before);
         paths.push(a);
     }
-    assert_eq!(l.count("SELECT count(*) FROM snapshot WHERE state='sealed' AND inventory='complete' AND expected=3").await?,2);
+    assert_eq!(l.count("SELECT count(*) FROM lib_snapshot WHERE state='sealed' AND inventory='complete' AND expected=3").await?,2);
     assert_eq!(
-        l.count("SELECT count(*) FROM part WHERE reason='fixture_subset'")
+        l.count("SELECT count(*) FROM lib_part WHERE reason='fixture_subset'")
             .await?,
         0
     );
-    assert_eq!(l.count("SELECT count(*) FROM block").await?, 26);
+    assert_eq!(l.count("SELECT count(*) FROM lib_block").await?, 26);
     std::fs::rename(&l.files.root, l.tmp.path().join("sealed"))?;
     let before = l.counters();
     let direct = analysis::plan(
@@ -139,16 +142,16 @@ async fn corpus() -> Result<()> {
         .await?;
         assert_eq!(count, 1);
         assert!(delivery::events(&mut l.db, who, false).await?.is_empty());
-        events.push(sqlx::query_scalar::<_,String>("SELECT string_agg(h.occurrence||'/'||e.kind,',' ORDER BY h.occurrence,e.kind) FROM delivery d JOIN event e USING(eid) JOIN host_refs h USING(rev) WHERE d.consumer=$1 AND d.ack IS NOT NULL").bind(who).fetch_one(&mut l.db).await?);
+        events.push(sqlx::query_scalar::<_,String>("SELECT string_agg(h.occurrence||'/'||e.kind,',' ORDER BY h.occurrence,e.kind) FROM wrk_delivery d JOIN wrk_event e USING(eid) JOIN host_refs h USING(rev) WHERE d.consumer=$1 AND d.ack IS NOT NULL").bind(who).fetch_one(&mut l.db).await?);
     }
     assert_eq!(events[0], events[1]);
     assert_eq!(
-        l.count("SELECT count(*) FROM delivery WHERE ack IS NOT NULL")
+        l.count("SELECT count(*) FROM wrk_delivery WHERE ack IS NOT NULL")
             .await?,
         8
     );
-    let blocks:Vec<String>=sqlx::query_scalar("SELECT h.occurrence||'/'||a.ref||'/'||encode(b.raw_sha,'hex') FROM block b JOIN anchor a USING(snap,part,n) JOIN snapshot s USING(snap) JOIN host_refs h USING(rev) ORDER BY h.occurrence,b.part,b.n").fetch_all(&mut l.db).await?;
-    assert_eq!(l.count("SELECT count(*) FROM block WHERE convert_from(body,'utf8')::jsonb->'merges'='[\"A1:F1\"]'::jsonb").await?,4);
+    let blocks:Vec<String>=sqlx::query_scalar("SELECT h.occurrence||'/'||a.ref||'/'||encode(b.raw_sha,'hex') FROM lib_block b JOIN lib_anchor a USING(snap,part,n) JOIN lib_snapshot s USING(snap) JOIN host_refs h USING(rev) ORDER BY h.occurrence,b.part,b.n").fetch_all(&mut l.db).await?;
+    assert_eq!(l.count("SELECT count(*) FROM lib_block WHERE convert_from(body,'utf8')::jsonb->'merges'='[\"A1:F1\"]'::jsonb").await?,4);
     let sets = hash(json!([blocks, events]).to_string());
     assert_eq!(
         sets,

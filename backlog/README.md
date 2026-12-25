@@ -6,7 +6,6 @@
 
 | Задача | Область | Цель |
 |---|---|---|
-| [pg-domain-prefixes](pg-domain-prefixes/README.md) | База данных | Пересборка pre-alpha миграций PostgreSQL 19 с доменными префиксами таблиц (`lib_`, `wrk_`, `pol_`, `hst_`, `srch_`, `rev_`) |
 | [estimates-extension-agelto](estimates-extension-agelto/README.md) | Расширения D12 | Развитие `extensions/estimates/` по реальным схемам и правилам смет Agelto, вывод `benchmarks/ocr/estimates.py` |
 | [d15-independent-acceptance](d15-independent-acceptance/README.md) | Качество / D15 / E05 | Закрытая 60-семейная выборка, двойная слепая разметка (`α ≥ 0.800`), полные `reference-snapshot/1` и допуск штатного PDF/OCR |
 | [gradual-offloading-training](gradual-offloading-training/README.md) | Обучение | Перевод изолированного контура Tesseract LSTM + Keras/LiteRT из синтетики на проверенные исправления |

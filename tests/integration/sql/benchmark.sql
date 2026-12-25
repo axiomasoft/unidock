@@ -17,7 +17,7 @@ CREATE TABLE bench.study(
 CREATE TABLE bench.result(
  study fs.digest REFERENCES bench.study, source fs.digest, route fs.digest, rep int,
  status text NOT NULL CHECK(status IN ('ok','partial','denied','unsupported','timeout','unknown','invalid','failed','revoked')),
- run fs.ident UNIQUE REFERENCES fs.run, trace fs.digest NOT NULL, answer fs.digest, identity fs.digest,
+ run fs.ident UNIQUE REFERENCES fs.wrk_run, trace fs.digest NOT NULL, answer fs.digest, identity fs.digest,
  PRIMARY KEY(study,source,route,rep),
  CHECK(status<>'ok' OR identity IS NOT NULL),
  CHECK(status NOT IN ('ok','partial') OR (answer IS NOT NULL AND run IS NOT NULL))

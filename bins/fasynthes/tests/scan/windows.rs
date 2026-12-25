@@ -43,9 +43,9 @@ pub(crate) async fn local_windows() -> Result<()> {
             .analyze(&mut l.db, "retry", &q, &Technical, &[])
             .await?
     );
-    assert_eq!(l.count("SELECT count(*) FROM outcome").await?, 2);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_outcome").await?, 2);
     assert_eq!(
-        l.count("SELECT count(*) FROM evidence WHERE use_as='context'")
+        l.count("SELECT count(*) FROM wrk_evidence WHERE use_as='context'")
             .await?,
         3
     );
@@ -100,9 +100,9 @@ pub(crate) async fn local_windows() -> Result<()> {
         let res = library!(l).analyze(&mut l.db, family, &q, &h, &[]).await;
         assert_eq!(res.is_ok(), family == "client", "{res:?}");
     }
-    assert_eq!(l.count("SELECT count(*) FROM run").await?, 3);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_run").await?, 3);
     assert_eq!(
-        l.count("SELECT count(*) FROM verdict WHERE decision='confirmed'")
+        l.count("SELECT count(*) FROM wrk_verdict WHERE decision='confirmed'")
             .await?,
         0
     );
@@ -208,17 +208,17 @@ pub(crate) async fn change_versions() -> Result<()> {
     assert_eq!(observations[1]["lexeme"], "125");
     let mut admin = fasynthes_pg::connect(&l.socket, &l.fs, "postgres").await?;
     query(
-        "INSERT INTO revision(rev,doc,version_no,depth,acl,availability,reason,retain_to)
+        "INSERT INTO lib_revision(rev,doc,version_no,depth,acl,availability,reason,retain_to)
         VALUES('lost',$1,3,0,'acl','missing','no_copy','infinity')",
     )
     .bind(&r.doc)
     .execute(&mut admin)
     .await?;
-    query("INSERT INTO external_version VALUES($1,'101','[]','lost')")
+    query("INSERT INTO hst_external_version VALUES($1,'101','[]','lost')")
         .bind(&r.doc)
         .execute(&mut admin)
         .await?;
-    query("UPDATE gate SET catalog_epoch=catalog_epoch+1")
+    query("UPDATE lib_gate SET catalog_epoch=catalog_epoch+1")
         .execute(&mut admin)
         .await?;
     assert_eq!(

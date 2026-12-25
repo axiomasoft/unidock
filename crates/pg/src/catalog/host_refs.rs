@@ -67,7 +67,7 @@ impl Catalog for Ingress {
         Ok(())
     }
     async fn replay(&mut self, receipt: &Accepted) -> Result<()> {
-        query("INSERT INTO audit(actor,action,object_id,decision,epoch) SELECT $1,'replay',$2,'accepted',epoch FROM gate")
+        query("INSERT INTO lib_audit(actor,action,object_id,decision,epoch) SELECT $1,'replay',$2,'accepted',epoch FROM lib_gate")
             .bind(&self.source).bind(&receipt.rev).execute(&mut self.coordinator).await?;
         Ok(())
     }

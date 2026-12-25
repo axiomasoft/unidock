@@ -18,7 +18,7 @@ async fn revoke_before_effect() -> Result<()> {
             t.plan["inputs"][0]["crop_box"] = serde_json::json!(crop);
             t.plan["inputs"][0]["payload_kind"] = serde_json::json!(kind);
             assert!(t.reserve(&mut l.db, &l.gate, 60000).await.is_err());
-            assert_eq!(l.count("SELECT count(*) FROM attempt").await?, 0);
+            assert_eq!(l.count("SELECT count(*) FROM wrk_attempt").await?, 0);
         } else {
             t.reserve(&mut l.db, &l.gate, 60000).await?;
             if stage == 3 {
@@ -65,11 +65,13 @@ async fn ancestor_after_send() -> Result<()> {
     t.settle(&mut l.db, &sim.invoice(&t)?).await?;
     assert_eq!(l.balance().await?, 99);
     assert_eq!(
-        l.count("SELECT count(*) FROM attempt WHERE validation='denied' AND output_ref IS NULL")
-            .await?,
+        l.count(
+            "SELECT count(*) FROM wrk_attempt WHERE validation='denied' AND output_ref IS NULL"
+        )
+        .await?,
         1
     );
-    assert_eq!(l.count("SELECT count(*) FROM candidate").await?, 0);
+    assert_eq!(l.count("SELECT count(*) FROM wrk_candidate").await?, 0);
     assert!(l.cell(true, &t.base).await.is_err());
     assert!(l.cell(false, &t.base).await.is_err());
     assert_eq!(l.cell(false, &direct).await?["cache"]["lexeme"], "600");

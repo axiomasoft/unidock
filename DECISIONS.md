@@ -67,7 +67,7 @@
 
 ### 5. Исправления и допуск к обучению
 
-- Наблюдения неизменяемы. Проверка исправления и право использовать пример для обучения (`training_permission`, `training_revocation`, `eligible_amendment` в `migrations/pg19/009_review.sql`) учитываются отдельно. По умолчанию право отсутствует.
+- Наблюдения неизменяемы. Проверка исправления и право использовать пример для обучения (`rev_training_permission`, `rev_training_revocation`, `eligible_amendment` в `migrations/pg19/006_rev.sql`) учитываются отдельно. По умолчанию право отсутствует.
 - Обучение запускается только явно в изолированном окружении (`tools/learning/{train,infer,features,isolate}.py`, `engines/learning/requirements.txt`) и не влияет на рабочее чтение.
 
 ### 6. Инженерные стандарты и структура репозитория

@@ -1,7 +1,7 @@
 """Detachable Technical Specification (TZ) D12 extension over DB observations.
 
 Zero hardcoded domain regexes: consumes normalized `NumericObservation`s from
-`fs.observation_number` plus external versioned `model.json` dictionaries and
+`fs.srch_observation_number` plus external versioned `model.json` dictionaries and
 optional per-module trainable `weights_dir`.
 """
 

@@ -31,30 +31,30 @@ async fn roles_and_ready() -> Result<()> {
     let mut l = Lab::new(false).await?;
     let mut ingress = connect(&l.socket, &l.fs, "ingress").await?;
     assert!(
-        sqlx::query("SELECT * FROM revision")
+        sqlx::query("SELECT * FROM lib_revision")
             .execute(&mut ingress)
             .await
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('index_member','search_cursor','contribution','amendment','review_action','reviewer','provenance','training_permission','training_revocation','part_search_chunk','observation_number','tenant_blob','extension_registration','policy_history','ocr_staging','search_entry_stage')")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','wrk_ocr_staging','srch_entry_stage')")
             .await?,
         48
     );
     for table in [
-        "index_member",
-        "search_cursor",
-        "contribution",
-        "amendment",
-        "review_action",
-        "reviewer",
-        "part_search_chunk",
-        "observation_number",
-        "tenant_blob",
-        "extension_registration",
-        "policy_history",
-        "ocr_staging",
-        "search_entry_stage",
+        "srch_index_member",
+        "srch_cursor",
+        "srch_contribution",
+        "rev_amendment",
+        "rev_review_action",
+        "rev_reviewer",
+        "srch_part_chunk",
+        "srch_observation_number",
+        "lib_tenant_blob",
+        "pol_extension_registration",
+        "pol_history",
+        "wrk_ocr_staging",
+        "srch_entry_stage",
     ] {
         assert!(
             sqlx::query(&format!("SELECT * FROM {table}"))
@@ -65,7 +65,11 @@ async fn roles_and_ready() -> Result<()> {
         assert_eq!(l.count(&format!("SELECT count(*) FROM {table}")).await?, 0);
     }
     assert_eq!(l.count("SELECT count(*) FROM pg_proc WHERE proname='receive' AND has_function_privilege(oid,'EXECUTE')").await?,0);
-    for table in ["provenance", "training_permission", "training_revocation"] {
+    for table in [
+        "rev_provenance",
+        "rev_training_permission",
+        "rev_training_revocation",
+    ] {
         let sql = format!("SELECT * FROM {table}");
         assert!(sqlx::query(&sql).execute(&mut ingress).await.is_err());
         assert!(sqlx::query(&sql).execute(&mut l.db).await.is_err());
@@ -110,7 +114,7 @@ async fn shared_and_cache() -> Result<()> {
     .build(&c, &receipt, false)
     .await?;
     let data: Vec<Value> =
-        sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM block ORDER BY n")
+        sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM lib_block ORDER BY n")
             .fetch_all(&mut l.db)
             .await?;
     let cells = &data[0]["cells"];
@@ -213,13 +217,13 @@ async fn empty_gap_and_shifted_cells() -> Result<()> {
         .build(&c, &r, false)
         .await?;
         let (actual, why): (String, String) =
-            sqlx::query_as("SELECT state,coalesce(reason::text,'') FROM part")
+            sqlx::query_as("SELECT state,coalesce(reason::text,'') FROM lib_part")
                 .fetch_one(&mut l.db)
                 .await?;
         assert_eq!((actual.as_str(), why.as_str()), (state, reason));
         if state == "stored" {
             let row: Value =
-                sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM block")
+                sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM lib_block")
                     .fetch_one(&mut l.db)
                     .await?;
             assert_eq!(row["cells"]["Z1"]["cache"]["lexeme"], "1.250");
@@ -264,11 +268,12 @@ async fn nested_docx() -> Result<()> {
     }
     .build(&c, &r, false)
     .await?;
-    assert_eq!(l.count("SELECT count(*) FROM part WHERE locator->>'path'='word/embeddings/data.bin' AND state='gap' AND reason='unsupported_layer'").await?,1);
-    let rows: Vec<Value> =
-        sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM block ORDER BY part,n")
-            .fetch_all(&mut l.db)
-            .await?;
+    assert_eq!(l.count("SELECT count(*) FROM lib_part WHERE locator->>'path'='word/embeddings/data.bin' AND state='gap' AND reason='unsupported_layer'").await?,1);
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT convert_from(body,'utf8')::jsonb FROM lib_block ORDER BY part,n",
+    )
+    .fetch_all(&mut l.db)
+    .await?;
     assert_eq!(records(&rows[0])[0]["text"], "outer");
     assert_eq!(records(&rows[1])[0]["text"], "Header");
     let inner = records(&rows[0])
@@ -327,7 +332,7 @@ async fn typed_projection() -> Result<()> {
         .await?;
         let mut pairs = 0;
         for (i, title) in book.sheet_names().iter().enumerate() {
-            let loc: Value = sqlx::query_scalar("SELECT locator FROM part WHERE ordinal=$1")
+            let loc: Value = sqlx::query_scalar("SELECT locator FROM lib_part WHERE ordinal=$1")
                 .bind(i as i64)
                 .fetch_one(&mut l.db)
                 .await?;
@@ -335,7 +340,7 @@ async fn typed_projection() -> Result<()> {
             let range = book.worksheet_range(title)?;
             let formulas = book.worksheet_formula(title)?;
             let rows: Vec<Value> = sqlx::query_scalar(
-                "SELECT convert_from(body,'utf8')::jsonb FROM block WHERE part=$1 ORDER BY n",
+                "SELECT convert_from(body,'utf8')::jsonb FROM lib_block WHERE part=$1 ORDER BY n",
             )
             .bind(format!("sheet{}", i + 1))
             .fetch_all(&mut l.db)

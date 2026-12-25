@@ -102,11 +102,11 @@ def read_io():
 
 
 def evict():
-    # Only fs.block and its TOAST in this disposable cluster. One checkpoint
+    # Only fs.lib_block and its TOAST in this disposable cluster. One checkpoint
     # precedes the series. Leave indexes, catalogs and other page caches alone.
     paths = execute("""
     SELECT public.pg_buffercache_evict_relation(r),pg_relation_filepath(r)
-    FROM (SELECT unnest(ARRAY[oid,reltoastrelid]) r FROM pg_class WHERE oid='fs.block'::regclass) x;
+    FROM (SELECT unnest(ARRAY[oid,reltoastrelid]) r FROM pg_class WHERE oid='fs.lib_block'::regclass) x;
     """).splitlines()
     check(len(paths) == 2, "eviction")
     for row in paths:
@@ -145,7 +145,7 @@ def measure(n, local):
     repeat_wal = wal(lsn)
     for k, _ in receipts:
         timed(samples, "revoke_reconcile", revoke, k)
-    check(int(sql("SELECT count(*) FROM revision JOIN host_refs USING(rev,doc) WHERE revoked "
+    check(int(sql("SELECT count(*) FROM lib_revision JOIN host_refs USING(rev,doc) WHERE revoked "
                   f"AND occurrence LIKE 'h{n}-%'")) == SAMPLES, "revoke count")
     read(HOST, receipts[-1][1], page(), error="Denied")
     app("library", "local", "index")

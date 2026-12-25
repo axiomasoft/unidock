@@ -67,9 +67,9 @@ def exercise(root, filename, size, fmt):
                 check(row == dict(first, seconds=row["seconds"], replay=accepted), "restart")
             else:
                 first = row
-            check(app("verify-store") is True and sql("SELECT count(*) FROM revision") == str(int(accepted)),
+            check(app("verify-store") is True and sql("SELECT count(*) FROM lib_revision") == str(int(accepted)),
                   "original storage")
-            retained = int(sql("SELECT coalesce(sum(bytes),0) FROM blob"))
+            retained = int(sql("SELECT coalesce(sum(bytes),0) FROM lib_blob"))
             check(retained == (size if accepted else 0), "retained original bytes")
             results.append(dict(seconds=row["seconds"], app_peak=memory("app"), db_peak=memory("db"),
                                 original_bytes=retained,

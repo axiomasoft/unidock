@@ -25,7 +25,7 @@ impl Review<'_> {
         let p = self.library.permit;
         p.check()?;
         ensure!(id(self.actor), "actor");
-        query("SELECT 1 FROM gate WHERE ready AND epoch=$1 AND watermark=$2 FOR UPDATE")
+        query("SELECT 1 FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2 FOR UPDATE")
             .bind(p.epoch)
             .bind(&p.watermark)
             .fetch_one(db)
@@ -54,7 +54,7 @@ impl Review<'_> {
         let category = cmd["category"].as_str().context("category")?;
         let proof = digest(&json!([p.source, self.actor, cmd]));
         if let Some((issue, old)) = sqlx::query_as::<_, (String, Vec<u8>)>(
-            "SELECT issue::text,proof::bytea FROM finding WHERE reporter=$1 AND command=$2",
+            "SELECT issue::text,proof::bytea FROM pol_finding WHERE reporter=$1 AND command=$2",
         )
         .bind(self.actor)
         .bind(command)
@@ -91,7 +91,7 @@ impl Review<'_> {
         let mut tx = db.begin().await?;
         self.lock(&mut tx).await?;
         if category == "consumer" {
-            query("INSERT INTO influence VALUES($1,$2,$3,'projection') ON CONFLICT DO NOTHING")
+            query("INSERT INTO pol_influence VALUES($1,$2,$3,'projection') ON CONFLICT DO NOTHING")
                 .bind(snap)
                 .bind(root)
                 .bind(format!("effect-{}", hash(command)))
@@ -110,7 +110,7 @@ impl Review<'_> {
                 .fetch_one(&mut *tx)
                 .await?;
         query(
-            "INSERT INTO amendment(issue,job,item,observation,method,proposal,reason)
+            "INSERT INTO rev_amendment(issue,job,item,observation,method,proposal,reason)
           VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(issue) DO NOTHING",
         )
         .bind(&issue)
@@ -122,8 +122,8 @@ impl Review<'_> {
         .bind(cmd["reason"].as_str())
         .execute(&mut *tx)
         .await?;
-        query("SELECT keep_source($1,$2,r.sha,$3,'review',$4) FROM snapshot s JOIN revision r USING(rev)
-            WHERE s.snap=$5 AND EXISTS(SELECT FROM replica y WHERE y.sha=r.sha AND y.state='held')")
+        query("SELECT keep_source($1,$2,r.sha,$3,'review',$4) FROM lib_snapshot s JOIN lib_revision r USING(rev)
+            WHERE s.snap=$5 AND EXISTS(SELECT FROM lib_replica y WHERE y.sha=r.sha AND y.state='held')")
             .bind(p.epoch).bind(&issue).bind(self.actor).bind(proof).bind(snap).execute(&mut *tx).await?;
         p.check()?;
         tx.commit().await?;
@@ -132,8 +132,8 @@ impl Review<'_> {
 
     async fn authorize(&self, db: &mut PgConnection, issues: &[String]) -> Result<ReadSection> {
         let revisions: Vec<String> = query_scalar(
-            "SELECT DISTINCT s.rev::text FROM amendment a JOIN input i USING(job)
-             JOIN snapshot s USING(snap) WHERE a.issue=ANY($1)",
+            "SELECT DISTINCT s.rev::text FROM rev_amendment a JOIN wrk_input i USING(job)
+             JOIN lib_snapshot s USING(snap) WHERE a.issue=ANY($1)",
         )
         .bind(issues)
         .fetch_all(&mut *db)
@@ -151,10 +151,11 @@ impl Review<'_> {
         section: &ReadSection,
     ) -> Result<bool> {
         let p = self.library.permit;
-        let observation: Value = query_scalar("SELECT observation FROM amendment WHERE issue=$1")
-            .bind(issue)
-            .fetch_one(&mut *db)
-            .await?;
+        let observation: Value =
+            query_scalar("SELECT observation FROM rev_amendment WHERE issue=$1")
+                .bind(issue)
+                .fetch_one(&mut *db)
+                .await?;
         let rows = query(include_str!("../../sql/review-basis.sql"))
             .bind(issue)
             .bind(&p.source)
@@ -258,12 +259,13 @@ impl Review<'_> {
         let details = json!({"issues":d.issues,"head":d.expected_head,"replacement":d.replacement,
             "historical_superseded":snap!=d.expected_head,"proofs":d.evidence});
         let proof = digest(&json!([self.actor, d.command, d.action, details]));
-        let prior: Vec<Vec<u8>> =
-            query_scalar("SELECT proof::bytea FROM review_action WHERE actor=$1 AND command=$2")
-                .bind(self.actor)
-                .bind(d.command)
-                .fetch_all(&mut *tx)
-                .await?;
+        let prior: Vec<Vec<u8>> = query_scalar(
+            "SELECT proof::bytea FROM rev_review_action WHERE actor=$1 AND command=$2",
+        )
+        .bind(self.actor)
+        .bind(d.command)
+        .fetch_all(&mut *tx)
+        .await?;
         if !prior.is_empty() {
             ensure!(
                 prior.len() == rows.len() && prior.iter().all(|v| *v == proof),
@@ -291,7 +293,7 @@ impl Review<'_> {
                 "transition"
             );
             layers |= matches!(row.get::<&str, _>(2), "reader" | "ocr");
-            query("INSERT INTO review_action(issue,actor,command,action,details,proof) VALUES($1,$2,$3,$4,$5,$6)")
+            query("INSERT INTO rev_review_action(issue,actor,command,action,details,proof) VALUES($1,$2,$3,$4,$5,$6)")
                 .bind(row.get::<&str,_>(0)).bind(self.actor).bind(d.command).bind(d.action).bind(&details)
                 .bind(&proof).execute(&mut *tx).await?;
         }
@@ -387,7 +389,7 @@ impl Review<'_> {
         let section = self.authorize(db, &[issue.to_owned()]).await?;
         let mut tx = db.begin().await?;
         let p = self.library.permit;
-        query("SELECT 1 FROM gate WHERE ready AND epoch=$1 AND watermark=$2 FOR SHARE")
+        query("SELECT 1 FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2 FOR SHARE")
             .bind(p.epoch)
             .bind(&p.watermark)
             .fetch_one(&mut *tx)
@@ -399,12 +401,12 @@ impl Review<'_> {
         let row = query(
             "SELECT a.item::text,a.observation,a.proposal,encode(a.method,'hex'),
               b.body, f.kind, d.actor::text, encode(d.proof,'hex'),f.reporter::text
-            FROM amendment a JOIN finding f USING(issue)
-            JOIN review_action d ON d.issue=a.issue AND d.action='fixed'
-            JOIN input i ON (i.job,i.item)=(a.job,a.item)
-            JOIN anchor u ON (u.snap,u.ref)=(i.snap,i.ref)
-            JOIN block b ON (b.snap,b.part,b.n)=(u.snap,u.part,u.n)
-            JOIN snapshot s ON s.snap=i.snap JOIN revision r USING(rev)
+            FROM rev_amendment a JOIN pol_finding f USING(issue)
+            JOIN rev_review_action d ON d.issue=a.issue AND d.action='fixed'
+            JOIN wrk_input i ON (i.job,i.item)=(a.job,a.item)
+            JOIN lib_anchor u ON (u.snap,u.ref)=(i.snap,i.ref)
+            JOIN lib_block b ON (b.snap,b.part,b.n)=(u.snap,u.part,u.n)
+            JOIN lib_snapshot s ON s.snap=i.snap JOIN lib_revision r USING(rev)
             WHERE a.issue=$1 AND i.role='target' AND b.codec='png1'
               AND s.state='sealed' AND u.locator=b.bounds AND f.kind IN ('ocr','consumer')
               AND (a.observation->'inputs'->a.item->>'original_sha')=encode(r.sha,'hex')

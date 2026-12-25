@@ -200,7 +200,7 @@ async fn russian_trigram_numeric_chunks_grouping_and_tenant_blob() -> Result<()>
     assert!(num_res["found"].as_u64().unwrap() >= 1);
 
     let obs_nums: Vec<String> = query_scalar(
-        "SELECT value::text FROM observation_number WHERE gen=$1 ORDER BY value, ordinal",
+        "SELECT value::text FROM srch_observation_number WHERE gen=$1 ORDER BY value, ordinal",
     )
     .bind(generation)
     .fetch_all(&mut lab.db)
@@ -233,17 +233,19 @@ async fn russian_trigram_numeric_chunks_grouping_and_tenant_blob() -> Result<()>
 
     // 5. Verify per-tenant blob isolation (Harnik deduplication side-channel boundary).
     let shared_sha = sha(b"same-content-across-tenants");
-    query("INSERT INTO tenant_blob(tenant,sha,bytes) VALUES('tenant_a',$1,27),('tenant_b',$1,27)")
-        .bind(&shared_sha)
-        .execute(&mut lab.db)
-        .await?;
-    query("UPDATE tenant_blob SET blocked=true WHERE tenant='tenant_a' AND sha=$1")
+    query(
+        "INSERT INTO lib_tenant_blob(tenant,sha,bytes) VALUES('tenant_a',$1,27),('tenant_b',$1,27)",
+    )
+    .bind(&shared_sha)
+    .execute(&mut lab.db)
+    .await?;
+    query("UPDATE lib_tenant_blob SET blocked=true WHERE tenant='tenant_a' AND sha=$1")
         .bind(&shared_sha)
         .execute(&mut lab.db)
         .await?;
     let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
     let b_blocked: bool =
-        query_scalar("SELECT blocked FROM tenant_blob WHERE tenant='tenant_b' AND sha=$1")
+        query_scalar("SELECT blocked FROM lib_tenant_blob WHERE tenant='tenant_b' AND sha=$1")
             .bind(&shared_sha)
             .fetch_one(&mut admin)
             .await?;

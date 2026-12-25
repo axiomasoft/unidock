@@ -12,18 +12,20 @@ async fn unlogged_staging_partitioned_search_stage_and_not_valid_constraint() ->
 
     // 1. UNLOGGED ocr_staging + TRUNCATE.
     query(
-        "INSERT INTO ocr_staging(snap,part,page_no,seq,payload)
+        "INSERT INTO wrk_ocr_staging(snap,part,page_no,seq,payload)
          VALUES('s1','ocr1',1,0,$1)",
     )
     .bind(json!({"text": "draft", "confidence": 0.88}))
     .execute(&mut lab.db)
     .await?;
-    let cnt: i64 = query_scalar("SELECT count(*) FROM ocr_staging")
+    let cnt: i64 = query_scalar("SELECT count(*) FROM wrk_ocr_staging")
         .fetch_one(&mut lab.db)
         .await?;
     assert_eq!(cnt, 1);
-    query("TRUNCATE ocr_staging").execute(&mut lab.db).await?;
-    let cnt_after: i64 = query_scalar("SELECT count(*) FROM ocr_staging")
+    query("TRUNCATE wrk_ocr_staging")
+        .execute(&mut lab.db)
+        .await?;
+    let cnt_after: i64 = query_scalar("SELECT count(*) FROM wrk_ocr_staging")
         .fetch_one(&mut lab.db)
         .await?;
     assert_eq!(cnt_after, 0);
@@ -32,21 +34,21 @@ async fn unlogged_staging_partitioned_search_stage_and_not_valid_constraint() ->
     let part_name: String = query_scalar("SELECT attach_search_stage(42)")
         .fetch_one(&mut lab.db)
         .await?;
-    assert_eq!(part_name, "search_entry_stage_g42");
+    assert_eq!(part_name, "srch_entry_stage_g42");
     query(
-        "INSERT INTO search_entry_stage(gen,snap,ref,fragment,body,mapping)
+        "INSERT INTO srch_entry_stage(gen,snap,ref,fragment,body,mapping)
          VALUES(42,'s1','row1',0,'тест партиции','{}'::jsonb)",
     )
     .execute(&mut lab.db)
     .await?;
-    let staged_cnt: i64 = query_scalar("SELECT count(*) FROM search_entry_stage WHERE gen=42")
+    let staged_cnt: i64 = query_scalar("SELECT count(*) FROM srch_entry_stage WHERE gen=42")
         .fetch_one(&mut lab.db)
         .await?;
     assert_eq!(staged_cnt, 1);
     query("SELECT drop_search_stage(42)")
         .execute(&mut lab.db)
         .await?;
-    let exists: bool = query_scalar("SELECT to_regclass('fs.search_entry_stage_g42') IS NOT NULL")
+    let exists: bool = query_scalar("SELECT to_regclass('fs.srch_entry_stage_g42') IS NOT NULL")
         .fetch_one(&mut lab.db)
         .await?;
     assert!(!exists);
@@ -54,7 +56,7 @@ async fn unlogged_staging_partitioned_search_stage_and_not_valid_constraint() ->
     // 3. NOT VALID -> VALIDATE CONSTRAINT is registered and validated on observation_number.
     let validated: bool = query_scalar(
         "SELECT convalidated FROM pg_constraint
-         WHERE conname='obs_num_lexeme_len' AND conrelid='fs.observation_number'::regclass",
+         WHERE conname='obs_num_lexeme_len' AND conrelid='fs.srch_observation_number'::regclass",
     )
     .fetch_one(&mut lab.db)
     .await?;

@@ -45,7 +45,7 @@ async fn post_cut() -> Result<()> {
     l.revoke().await?;
     let revoked_us = start.elapsed().as_micros();
     assert_eq!(l.cell(false, &direct).await?["cache"]["lexeme"], "600");
-    assert_eq!(l.count("SELECT count(*) FROM revision").await?, 3);
+    assert_eq!(l.count("SELECT count(*) FROM lib_revision").await?, 3);
     let root = std::path::PathBuf::from(std::env::var("FS_PITR_DIR")?);
     std::fs::write(
         root.join("delta.json"),

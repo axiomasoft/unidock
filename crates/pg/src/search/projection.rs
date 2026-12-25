@@ -53,8 +53,8 @@ impl Projection {
             _ => None,
         };
         let (rev, blocks_count): (String, i32) = sqlx::query_as(
-            "SELECT rev::text,blocks FROM snapshot JOIN part USING(snap)
-             WHERE snap=$1 AND part=$2 AND acl='acl' AND snapshot.state='sealed' AND path_ok(rev) AND readable(snap)",
+            "SELECT rev::text,blocks FROM lib_snapshot JOIN lib_part USING(snap)
+             WHERE snap=$1 AND part=$2 AND acl='acl' AND lib_snapshot.state='sealed' AND path_ok(rev) AND readable(snap)",
         )
         .bind(snap)
         .bind(part)
@@ -74,11 +74,11 @@ impl Projection {
                 "SELECT n,codec,body,bounds,
                  packed_sha=sha256(body)
                  AND (codec='zstd1' OR (raw_size=octet_length(body) AND raw_sha=packed_sha))
-                 AND EXISTS(SELECT FROM event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n)
+                 AND EXISTS(SELECT FROM wrk_event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n)
                    AND e.kind='block.stored' AND e.proof=b.raw_sha),
-                 (SELECT jsonb_object_agg(ref,locator) FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n)),
+                 (SELECT jsonb_object_agg(ref,locator) FROM lib_anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n)),
                  raw_size,raw_sha::bytea,packed_sha::bytea
-                 FROM block b WHERE snap=$1 AND part=$2 AND n>=$3 ORDER BY n LIMIT 8",
+                 FROM lib_block b WHERE snap=$1 AND part=$2 AND n>=$3 ORDER BY n LIMIT 8",
             )
             .bind(snap)
             .bind(part)
@@ -154,7 +154,7 @@ impl Projection {
                 {
                     let entries = self.core.take_entries();
                     query(
-                        "INSERT INTO search_entry SELECT $1,$2,anchor,fragment,body,mapping
+                        "INSERT INTO srch_entry SELECT $1,$2,anchor,fragment,body,mapping
                          FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,body text,mapping jsonb)",
                     )
                     .bind(generation)
@@ -165,7 +165,7 @@ impl Projection {
                     let nums = self.core.take_numbers();
                     if !nums.is_empty() {
                         query(
-                            "INSERT INTO observation_number(gen,snap,ref,fragment,ordinal,raw_lexeme,value,unit,dimension_group)
+                            "INSERT INTO srch_observation_number(gen,snap,ref,fragment,ordinal,raw_lexeme,value,unit,dimension_group)
                              SELECT $1,$2,x.anchor,x.fragment,x.ordinal,x.raw_lexeme,x.value::numeric,x.unit,x.dimension_group
                              FROM jsonb_to_recordset($3) AS x(anchor text,fragment int,ordinal int,raw_lexeme text,value text,unit text,dimension_group int)",
                         )
@@ -178,7 +178,7 @@ impl Projection {
                     let chunks = self.core.take_chunks();
                     if !chunks.is_empty() {
                         query(
-                            "INSERT INTO part_search_chunk(gen,snap,part,chunk_no,anchor_from,anchor_to,body,source)
+                            "INSERT INTO srch_part_chunk(gen,snap,part,chunk_no,anchor_from,anchor_to,body,source)
                              SELECT $1,$2,$3,x.chunk_no,x.anchor_from,x.anchor_to,x.body,$4
                              FROM jsonb_to_recordset($5) AS x(chunk_no int,anchor_from text,anchor_to text,body text)",
                         )

@@ -35,8 +35,8 @@ pub(crate) async fn read(
         "SELECT g.space::text,s.snap::text,s.state,s.reason::text,
         jsonb_build_object('reader',encode(s.reader,'hex'),'inventory',s.inventory,
         'reason',s.reason,'expected',s.expected),readable(s.snap)
-        AND NOT EXISTS(SELECT FROM part WHERE snap=s.snap AND acl<>'acl')
-        FROM gate g CROSS JOIN snapshot s LEFT JOIN head h ON h.rev=s.rev
+        AND NOT EXISTS(SELECT FROM lib_part WHERE snap=s.snap AND acl<>'acl')
+        FROM lib_gate g CROSS JOIN lib_snapshot s LEFT JOIN lib_head h ON h.rev=s.rev
         WHERE s.rev=$1 AND (CASE WHEN $2::text IS NULL THEN h.snap IS NULL OR h.snap=s.snap ELSE s.snap=$2 END)
         ORDER BY s.snap DESC LIMIT 1",
     )
@@ -77,13 +77,14 @@ pub(crate) async fn read(
         }
         ReadQuery::Address(a) => {
             ensure!(a.space == space && a.rev == r.rev, Error::Denied);
-            let n: i32 = query_scalar("SELECT n FROM anchor WHERE snap=$1 AND part=$2 AND ref=$3")
-                .bind(&snap)
-                .bind(&a.part)
-                .bind(&a.anchor)
-                .fetch_optional(&mut *tx)
-                .await?
-                .context(Error::Denied)?;
+            let n: i32 =
+                query_scalar("SELECT n FROM lib_anchor WHERE snap=$1 AND part=$2 AND ref=$3")
+                    .bind(&snap)
+                    .bind(&a.part)
+                    .bind(&a.anchor)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .context(Error::Denied)?;
             let address = json!(a);
             data["state"] = json!("item");
             data["item"] = if let ReadSelector::Cell(selector) = &a.selector {
@@ -161,7 +162,7 @@ impl View<'_> {
             "SELECT jsonb_build_object('id',part,'ordinal',ordinal,
                 'state',state,'reason',reason,'blocks',blocks,'name',locator->>'name',
                 'visibility',locator->>'visibility','format',locator->>'format',
-                'date1904',locator->'date1904') FROM part WHERE snap=$1 AND ordinal=$2",
+                'date1904',locator->'date1904') FROM lib_part WHERE snap=$1 AND ordinal=$2",
         )
         .bind(self.snap)
         .bind(ordinal)
@@ -185,7 +186,7 @@ impl View<'_> {
         } else if i64::from(n) + 1 < blocks {
             Some(self.cursor(ordinal, n + 1, 0))
         } else if query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT FROM part WHERE snap=$1 AND ordinal=$2)",
+            "SELECT EXISTS(SELECT FROM lib_part WHERE snap=$1 AND ordinal=$2)",
         )
         .bind(self.snap)
         .bind(ordinal + 1)
@@ -209,10 +210,10 @@ impl View<'_> {
             "SELECT codec,body,raw_size,raw_sha::bytea,packed_sha::bytea,bounds,
             codec IN ('json1','zstd1') AND packed_sha=sha256(body)
             AND (codec='zstd1' OR (raw_sha=packed_sha AND raw_size=octet_length(body)))
-            AND EXISTS(SELECT FROM event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n)
+            AND EXISTS(SELECT FROM wrk_event e WHERE (e.snap,e.part,e.n)=(b.snap,b.part,b.n)
               AND e.kind='block.stored' AND e.proof=b.raw_sha),
-            (SELECT jsonb_object_agg(ref,locator) FROM anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
-            FROM block b WHERE snap=$1 AND part=$2 AND n=$3",
+            (SELECT jsonb_object_agg(ref,locator) FROM lib_anchor a WHERE (a.snap,a.part,a.n)=(b.snap,b.part,b.n))
+            FROM lib_block b WHERE snap=$1 AND part=$2 AND n=$3",
         )
         .bind(self.snap)
         .bind(part)

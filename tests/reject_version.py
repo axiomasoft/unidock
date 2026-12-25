@@ -22,7 +22,7 @@ with TemporaryDirectory(prefix="fs-version-", dir=Path(__file__).resolve().paren
         local("pg_ctl", *ctl, "-l", os.path.join(work, "server.log"), "-o",
               f"-k {work} -c listen_addresses= -c unix_socket_permissions=0700", "start")
         opts = ["-X", "-qAt", "-h", work, "-p", "5432", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"]
-        for path in ["tests/bootstrap.sql", "migrations/pg19/001_library.sql"]:
+        for path in ["tests/bootstrap.sql", "migrations/pg19/001_lib.sql"]:
             result = local("psql", *opts, "-f", path, check=False)
             if result.returncode != 3 or "PostgreSQL 19 UTF8 required" not in result.stderr:
                 raise RuntimeError(f"guard failed in {path}")
