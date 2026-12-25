@@ -1,11 +1,13 @@
-"""Private, immutable artifacts. Publication by directory rename after full verification."""
+"""Private, immutable artifacts published via `ops.scratch.Scratch` and atomic rename."""
 
+import errno
 import os
 import re
-import tempfile
+import shutil
 from pathlib import Path
 
 from adapters.wire import encode, require, sha
+from ops.scratch import Scratch
 
 
 def component(name):
@@ -34,14 +36,14 @@ def sync(path):
 
 
 def publish(parent, name, files, *, interrupt=False):
-    """The root belongs to the trusted publisher. Readers only get selected read-only files."""
+    """Stage inside local `tmp/` via `Scratch()`, verify, and atomically publish into `parent/name`."""
     dest = parent / component(name)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     require(
         parent.resolve() == parent and not dest.is_symlink() and files,
         "unsafe artifact root",
     )
-    with tempfile.TemporaryDirectory(dir=parent) as tmp:
+    with Scratch() as tmp:
         stage = Path(tmp) / "staged"
         stage.mkdir(mode=0o700)
         for key, data in files.items():
@@ -54,8 +56,29 @@ def publish(parent, name, files, *, interrupt=False):
         if interrupt:
             raise InterruptedError("before publish")
         if not dest.exists():
-            stage.rename(dest)
-            sync(parent)
+            try:
+                stage.rename(dest)
+                sync(parent)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                sibling = parent / f".{dest.name}.{os.getpid()}.stage"
+                if sibling.exists():
+                    shutil.rmtree(sibling)
+                try:
+                    sibling.mkdir(mode=0o700)
+                    for key, data in files.items():
+                        with (sibling / component(key)).open("xb") as f:
+                            f.write(data)
+                            f.flush()
+                            os.fchmod(f.fileno(), 0o400)
+                            os.fsync(f.fileno())
+                    sync(sibling)
+                    sibling.rename(dest)
+                    sync(parent)
+                finally:
+                    if sibling.exists():
+                        shutil.rmtree(sibling)
         require({f.name for f in dest.iterdir()} == files.keys(), "inventory conflict")
         for key, data in files.items():
             verified(dest / key, sha(data))

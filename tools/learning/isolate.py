@@ -1,20 +1,21 @@
-"""One child, explicitly bound inputs and CPU only. No project, shell credentials or network."""
+"""Two-contour isolation: Contour A (CPU `bwrap`) and Contour B (air-gapped GPU container)."""
 
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
 import subprocess
 import time
-from pathlib import Path
+from typing import Any
 
-from adapters.wire import require, sha
+from adapters.wire import require
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/learning"
-TESS_BUILD = ROOT / "target/e05"
-TESS = TESS_BUILD / "tess/usr"
 HERE = ROOT / "tools/learning"
-BOX_SHA = "05095500cc08daf07783d6a79fbd7c76659c251dcd4142f3296b883bd97e01bd"
 PROCESSOR = {
-    "numbers": "tesseract-numbers",
-    "comma": "keras-comma",
+    "critic_v2": "multitask-critic-v2",
+    "l1_lora": "pp-ocrv6-lora",
     "tsr_edges": "tsr-edge-classifier",
 }
 
@@ -23,45 +24,38 @@ def resolve_runtime_paths(
     *,
     env_dir: Path | str | None = None,
     tess_dir: Path | str | None = None,
-    tesstrain_dir: Path | str | None = None,
     require_existing: bool = True,
 ) -> dict[str, Path]:
-    """Resolves pinned learning venv, CPU Tesseract, and tesstrain directories."""
+    """Resolve learning python environment (fallback to system python3 if pinned venv absent)."""
+    if env_dir is not None:
+        resolved_env = Path(env_dir)
+        if require_existing and not resolved_env.exists():
+            raise FileNotFoundError(f"missing learning python env: {resolved_env}")
+    else:
+        cand = WORK / "env"
+        resolved_env = cand if cand.exists() else Path("/usr")
 
-    def _pick(explicit: Path | str | None, candidates: tuple[Path, ...], label: str) -> Path:
-        if explicit is not None:
-            p = Path(explicit)
-            if require_existing and not p.exists():
-                raise FileNotFoundError(f"missing {label}: {p}")
-            return p
-        for cand in candidates:
-            if cand.exists():
-                return cand
-        if require_existing:
-            raise FileNotFoundError(f"missing {label}: checked {[str(c) for c in candidates]}")
-        return candidates[0]
-
-    resolved_env = _pick(env_dir, (WORK / "env", ROOT / "target/08/env"), "learning python env")
-    resolved_tess = _pick(
-        tess_dir,
-        (TESS, ROOT / "target/tesseract/tess/usr"),
-        "tesseract runtime",
-    )
-    resolved_tesstrain = _pick(
-        tesstrain_dir,
-        (WORK / "tesstrain", ROOT / "target/08/tesstrain"),
-        "tesstrain directory",
-    )
+    resolved_tess = Path(tess_dir) if tess_dir is not None else ROOT / "target/tesseract/tess/usr"
     return {
         "env_dir": resolved_env,
         "tess_dir": resolved_tess,
-        "tesstrain_dir": resolved_tesstrain,
     }
 
 
-def isolated(script, mode, out, mounts, timeout=120, *, env_dir=None):
-    out.mkdir(mode=0o700)
+def isolated(
+    script: str,
+    mode: str,
+    out: Path,
+    mounts: list[tuple[Path, str]],
+    timeout: int = 120,
+    *,
+    env_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Execute Contour A strictly on CPU inside `bwrap` with zero network and RO filesystem."""
+    out.mkdir(parents=True, mode=0o700, exist_ok=True)
     resolved_env = Path(env_dir) if env_dir is not None else resolve_runtime_paths(require_existing=False)["env_dir"]
+    use_system_py = resolved_env == Path("/usr")
+    py_bin = "/usr/bin/python3" if use_system_py else "/env/bin/python"
     cmd = [
         "bwrap",
         "--unshare-all",
@@ -90,47 +84,52 @@ def isolated(script, mode, out, mounts, timeout=120, *, env_dir=None):
         "--tmpfs",
         "/tmp",
         "--ro-bind",
-        resolved_env,
-        "/env",
+        str(ROOT / "adapters"),
+        "/app/adapters",
+        "--ro-bind",
+        str(ROOT / "tools"),
+        "/app/tools",
+        "--ro-bind",
+        str(ROOT / "engines"),
+        "/app/engines",
         "--bind",
-        out,
+        str(out),
         "/out",
         "--chdir",
-        "/out",
+        "/app",
     ]
-    for name in (script, "features.py", "tsr_edge_trainer.py"):
+    if not use_system_py:
+        cmd.extend(["--ro-bind", str(resolved_env), "/env"])
+    for name in (script, "features.py", "readiness.py", "tsr_edge_trainer.py"):
         p = HERE / name
         if p.is_file():
-            cmd.extend(["--ro-bind", p, "/" + name])
+            cmd.extend(["--ro-bind", str(p), "/" + name])
     for src, dst in mounts:
-        cmd.extend(["--ro-bind", src, dst])
+        cmd.extend(["--ro-bind", str(src), dst])
+
     env = {
-        "PATH": "/tess/bin:/usr/bin",
+        "PATH": "/tess/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "HOME": "/tmp",
-        "LD_LIBRARY_PATH": "/tess/lib/x86_64-linux-gnu",
-        "OMP_THREAD_LIMIT": "1",
-        "OPENBLAS_NUM_THREADS": "1",
-        "TF_NUM_INTRAOP_THREADS": "1",
-        "TF_NUM_INTEROP_THREADS": "1",
+        "PYTHONPATH": "/app",
         "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "OMP_THREAD_LIMIT": "1",
         "CUDA_VISIBLE_DEVICES": "-1",
-        "TF_ENABLE_ONEDNN_OPTS": "0",
-        "TESSDATA_PREFIX": "/base",
+        "PYTHONHASHSEED": "20261224",
     }
-    cmd.extend(
-        [
-            "/usr/bin/time",
-            "-o",
-            "/out/resources",
-            "-f",
-            "%e %U %S %M",
-            "/env/bin/python",
-            "-B",
-            "/" + script,
-            mode,
-        ]
-    )
+    cmd.extend([
+        "/usr/bin/time",
+        "-o",
+        "/out/resources",
+        "-f",
+        "%e %U %S %M",
+        py_bin,
+        "-B",
+        "/" + script,
+        mode,
+    ])
     start = time.monotonic()
     with (out / "log").open("wb") as log:
         proc = subprocess.run(
@@ -142,14 +141,11 @@ def isolated(script, mode, out, mounts, timeout=120, *, env_dir=None):
             check=False,
         )
     if proc.returncode != 0:
-        tail = ""
-        log_path = out / "log"
-        if log_path.is_file():
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:].strip()
-        detail = f"worker failed: {log_path}" + (f"\n{tail}" if tail else "")
-        raise ValueError(detail)
-    _wall, user, system, rss = (out / "resources").read_text().split()
+        tail = (out / "log").read_text(encoding="utf-8", errors="replace")[-1200:].strip()
+        raise ValueError(f"worker failed: {out / 'log'}" + (f"\n{tail}" if tail else ""))
+    _wall, user, system, rss = (out / "resources").read_text(encoding="utf-8").split()
     return {
+        "contour": "A",
         "wall_s": round(time.monotonic() - start, 4),
         "cpu_s": round(float(user) + float(system), 4),
         "peak_kib": int(rss),
@@ -159,48 +155,109 @@ def isolated(script, mode, out, mounts, timeout=120, *, env_dir=None):
 
 
 def train(
-    branch,
-    dataset,
-    out,
-    base=None,
+    branch: str,
+    dataset: Path,
+    out: Path,
+    base: Path | None = None,
     *,
-    authority,
-    env_dir=None,
-    tess_dir=None,
-    tesstrain_dir=None,
-):
+    authority: Any,
+    env_dir: Path | None = None,
+    tess_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Run Contour A CPU `bwrap` training after re-checking authority & cohort scope."""
+    del base, tess_dir
     require(branch in PROCESSOR, "branch")
     manifest = authority.open(dataset)
     require(manifest["processor"] == PROCESSOR[branch], "scope")
     require(any(r["split"] == "train" for r in manifest["rows"]), "empty train")
-    paths = resolve_runtime_paths(
-        env_dir=env_dir,
-        tess_dir=tess_dir,
-        tesstrain_dir=tesstrain_dir,
-        require_existing=False,
-    )
-    mounts = [(dataset, "/data")]
-    if branch == "numbers":
-        require(base is not None, "base traineddata required")
-        box = paths["tesstrain_dir"] / "generate_line_box.py"
-        require(sha(box.read_bytes()) == BOX_SHA, "tesstrain SHA")
-        tess_usr = paths["tess_dir"]
-        mounts.extend(
-            [
-                (tess_usr / "bin", "/tess/bin"),
-                (tess_usr / "lib", "/tess/lib"),
-                (box, "/box.py"),
-                (base, "/base/rus.traineddata"),
-                (
-                    tess_usr / "share/tesseract-ocr/5/tessdata/configs/lstm.train",
-                    "/base/configs/lstm.train",
-                ),
-            ]
-        )
-    return isolated("train.py", branch, out, mounts, timeout=360, env_dir=paths["env_dir"])
+    paths = resolve_runtime_paths(env_dir=env_dir, require_existing=False)
+    return isolated("train.py", branch, out, [(dataset, "/data")], timeout=360, env_dir=paths["env_dir"])
 
 
-def infer(op, model_dir, inputs, out, *, tess=False, timeout=120, env_dir=None, tess_dir=None):
+def verify_bit_exact_contour_a(
+    branch: str,
+    dataset: Path,
+    work_dir: Path,
+    *,
+    authority: Any,
+    artifact_name: str = "critic_v2.weights.bin",
+    env_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Run Contour A twice and verify bit-identical SHA-256 of the produced artifact."""
+    out1 = work_dir / "run1"
+    out2 = work_dir / "run2"
+    r1 = train(branch, dataset, out1, authority=authority, env_dir=env_dir)
+    r2 = train(branch, dataset, out2, authority=authority, env_dir=env_dir)
+    h1 = hashlib.sha256((out1 / artifact_name).read_bytes()).hexdigest()
+    h2 = hashlib.sha256((out2 / artifact_name).read_bytes()).hexdigest()
+    require(h1 == h2, "contour_a_non_deterministic")
+    return {"bit_exact": True, "sha256": h1, "run1": r1, "run2": r2}
+
+
+def build_contour_b_gpu_command(
+    base_v0_dir: Path | str,
+    dataset_dir: Path | str,
+    out_dir: Path | str,
+    *,
+    image: str = "unidock-train-gpu:local",
+    rank: int = 8,
+    use_rslora: bool = True,
+    ctc_backward_device: str = "cpu",
+    parent_lineage: str = "pp-ocrv6-v0",
+) -> list[str]:
+    """Construct air-gapped Contour B GPU container command (`--network=none`, CDI, fresh LoRA from v0)."""
+    if "lora" in parent_lineage.lower():
+        raise ValueError("lora_on_lora_forbidden")
+    if rank not in (8, 16):
+        raise ValueError(f"unsupported_lora_rank:{rank}")
+    if not use_rslora:
+        raise ValueError("rslora_required")
+    if ctc_backward_device not in ("cpu", "ar_nrtr"):
+        raise ValueError(f"unsupported_ctc_backward:{ctc_backward_device}")
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--network=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--device=nvidia.com/gpu=all",
+        "-e",
+        "CUBLAS_WORKSPACE_CONFIG=:4096:8",
+        "-e",
+        "CUDNN_DETERMINISTIC=1",
+        "-e",
+        "PYTHONHASHSEED=20261224",
+        "-e",
+        f"CTC_BACKWARD_DEVICE={ctc_backward_device}",
+        "-e",
+        "HF_HUB_OFFLINE=1",
+        "-v",
+        f"{Path(base_v0_dir).resolve()}:/base:ro",
+        "-v",
+        f"{Path(dataset_dir).resolve()}:/data:ro",
+        "-v",
+        f"{Path(out_dir).resolve()}:/out",
+        image,
+        "--branch",
+        "l1_lora",
+        "--rank",
+        str(rank),
+        "--rslora",
+    ]
+
+
+def infer(
+    op: str,
+    model_dir: Path,
+    inputs: Path,
+    out: Path,
+    *,
+    tess: bool = False,
+    timeout: int = 120,
+    env_dir: Path | None = None,
+    tess_dir: Path | None = None,
+) -> dict[str, Any]:
     paths = resolve_runtime_paths(env_dir=env_dir, tess_dir=tess_dir, require_existing=False)
     mounts = [(model_dir, "/model"), (inputs, "/inputs")]
     if tess:

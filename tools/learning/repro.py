@@ -1,4 +1,4 @@
-"""Offline reproducibility verifier for the isolated CPU learning environment."""
+"""Offline reproducibility and supply-chain verifier for the two-contour learning stack."""
 
 from __future__ import annotations
 
@@ -9,12 +9,18 @@ import re
 import subprocess
 from typing import Any
 
-from adapters.wire import sha
+from adapters.ocr.engines.paddle_runner import verify_paddle_manifests
+from tools.audit_stitching_deps import (
+    DEFAULT_FORBIDDEN_LICENSES,
+    audit_package_licenses,
+    audit_wheel_file,
+)
+
 from . import isolate
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_REQUIREMENTS = ROOT / "engines/learning/requirements.txt"
-DEFAULT_ENGINE_DIR = ROOT / "engines/tesseract"
+LEARNING_ENGINES_DIR = ROOT / "engines/learning"
+DEFAULT_REQUIREMENTS = LEARNING_ENGINES_DIR / "requirements-cpu.txt"
 
 _DIST_QUERY_SCRIPT = (
     "import importlib.metadata as m, json; "
@@ -28,7 +34,7 @@ def normalize_pkg_name(name: str) -> str:
 
 
 def parse_requirements(path: Path = DEFAULT_REQUIREMENTS) -> dict[str, str]:
-    """Parses strict `pkg==ver` pins, failing closed on any unpinned requirement."""
+    """Parse strict `pkg==ver` pins, failing closed on any unpinned requirement."""
     pins: dict[str, str] = {}
     for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
@@ -46,13 +52,80 @@ def parse_requirements(path: Path = DEFAULT_REQUIREMENTS) -> dict[str, str]:
     return pins
 
 
+def verify_learning_manifests(base_dir: Path = LEARNING_ENGINES_DIR) -> dict[str, str]:
+    """Verify `engines/learning/SHA256SUMS` against files on disk."""
+    sums_path = base_dir / "SHA256SUMS"
+    if not sums_path.is_file() or sums_path.is_symlink():
+        raise FileNotFoundError(f"missing {sums_path}")
+    verified: dict[str, str] = {}
+    for line in sums_path.read_text(encoding="utf-8").splitlines():
+        raw = line.strip()
+        if not raw:
+            continue
+        expected, rel = raw.split("  ", 1)
+        target = base_dir / rel
+        if not target.is_file() or target.is_symlink():
+            raise ValueError(f"missing manifest file: {rel}")
+        actual = hashlib.sha256(target.read_bytes()).hexdigest()
+        if actual != expected:
+            raise ValueError(f"sha256 mismatch for {rel}: {actual} != {expected}")
+        verified[rel] = actual
+    if not verified:
+        raise ValueError("empty learning SHA256SUMS")
+    return verified
+
+
+def audit_learning_wheels(
+    wheel_dir: Path | str,
+    *,
+    base_dir: Path = LEARNING_ENGINES_DIR,
+    expected_hashes: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Audit offline `.whl` files for SHA-256 integrity, forbidden `.pth` files, and licenses."""
+    verify_learning_manifests(base_dir)
+    pkg_doc = json.loads((base_dir / "packages.json").read_text(encoding="utf-8"))
+    policy = pkg_doc.get("supply_chain_policy") or {}
+    forbidden = tuple(policy.get("forbidden_licenses") or DEFAULT_FORBIDDEN_LICENSES)
+    reject_pth = bool(policy.get("reject_pth_files", True))
+    pkg_errors = audit_package_licenses(pkg_doc, forbidden)
+
+    hashes: dict[str, str] = dict(expected_hashes or {})
+    if expected_hashes is None:
+        for spec in (pkg_doc.get("packages") or {}).values():
+            for wname, digest in (spec.get("wheels") or {}).items():
+                hashes[wname] = digest
+
+    wdir = Path(wheel_dir)
+    results = []
+    for whl in sorted(wdir.glob("*.whl")):
+        exp = hashes.get(whl.name, "")
+        if not exp:
+            results.append({
+                "wheel_name": whl.name,
+                "passed": False,
+                "errors": ["unpinned_wheel_sha256"],
+            })
+            continue
+        res = audit_wheel_file(
+            whl,
+            expected_sha256=exp,
+            forbidden_licenses=forbidden,
+            reject_pth=reject_pth,
+        )
+        results.append(res.to_dict())
+    passed = not pkg_errors and all(r["passed"] for r in results)
+    return {"passed": passed, "package_errors": pkg_errors, "wheels": results}
+
+
 def check_python_env(
     env_dir: Path | str,
     requirements_path: Path = DEFAULT_REQUIREMENTS,
 ) -> dict[str, Any]:
-    """Checks installed distributions in `env_dir` against strict pins without needing pip."""
+    """Check installed distributions in `env_dir` against strict pins without needing pip."""
     env_path = Path(env_dir)
     py_bin = env_path / "bin/python"
+    if not py_bin.is_file():
+        py_bin = env_path / "bin/python3"
     req_bytes = requirements_path.read_bytes()
     req_sha = hashlib.sha256(req_bytes).hexdigest()
     pins = parse_requirements(requirements_path)
@@ -90,95 +163,20 @@ def check_python_env(
         for pkg, ver in sorted(pins.items())
         if installed.get(pkg) != ver
     }
-    extra = {
-        pkg: ver
-        for pkg, ver in sorted(installed.items())
-        if pkg not in pins
-    }
-    matched = len(pins) - len(mismatches)
+    extra = {pkg: ver for pkg, ver in sorted(installed.items()) if pkg not in pins}
     return {
         "ok": not mismatches,
         "env_dir": str(env_path),
         "requirements_sha256": req_sha,
-        "matched": matched,
+        "matched": len(pins) - len(mismatches),
         "total": len(pins),
         "mismatches": mismatches,
         "extra": extra,
     }
 
 
-def check_tesseract_env(
-    tess_root: Path | str | None = None,
-    engine_dir: Path = DEFAULT_ENGINE_DIR,
-) -> dict[str, Any]:
-    """Verifies `engines/tesseract/build.sh` syntax and `control.lock` SHA-256 digests."""
-    root = Path(tess_root) if tess_root is not None else isolate.TESS_BUILD
-    control_lock = engine_dir / "control.lock"
-    best_lock = engine_dir / "best.lock"
-    build_sh = engine_dir / "build.sh"
-    if not control_lock.is_file() or not build_sh.is_file():
-        return {
-            "ok": False,
-            "tess_root": str(root),
-            "checked": 0,
-            "mismatches": ["missing_engine_manifest"],
-            "build_sh_valid": False,
-            "control_lock_sha256": None,
-        }
-    syntax = subprocess.run(["bash", "-n", str(build_sh)], capture_output=True, text=True, timeout=15, check=False)
-    build_sh_valid = syntax.returncode == 0
-    control_raw = control_lock.read_bytes()
-    control_sha = hashlib.sha256(control_raw).hexdigest()
-    checked = 0
-    mismatches: list[str] = []
-    for line in control_raw.decode("utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        expected, rel = line.split(None, 1)
-        target = Path(rel) if rel.startswith("/") else (root / rel)
-        checked += 1
-        if not target.is_file():
-            mismatches.append(f"missing:{rel}")
-            continue
-        actual = sha(target.read_bytes())
-        if actual != expected:
-            mismatches.append(f"sha_mismatch:{rel}")
-    best_valid = False
-    if best_lock.is_file():
-        try:
-            best_data = json.loads(best_lock.read_text(encoding="utf-8"))
-            best_valid = bool(best_data.get("revision") and isinstance(best_data.get("sha256"), dict))
-        except ValueError:
-            best_valid = False
-    if not best_valid:
-        mismatches.append("invalid:best.lock")
-    return {
-        "ok": build_sh_valid and not mismatches and checked > 0,
-        "tess_root": str(root),
-        "checked": checked,
-        "mismatches": mismatches,
-        "build_sh_valid": build_sh_valid,
-        "control_lock_sha256": control_sha,
-    }
-
-
-def check_tesstrain_box(box_script: Path | str) -> dict[str, Any]:
-    """Verifies pinned SHA-256 of `tesstrain/generate_line_box.py`."""
-    path = Path(box_script)
-    if not path.is_file():
-        return {"ok": False, "path": str(path), "expected_sha256": isolate.BOX_SHA, "actual_sha256": None}
-    actual = sha(path.read_bytes())
-    return {
-        "ok": actual == isolate.BOX_SHA,
-        "path": str(path),
-        "expected_sha256": isolate.BOX_SHA,
-        "actual_sha256": actual,
-    }
-
-
 def check_bwrap() -> dict[str, Any]:
-    """Probes read-only unprivileged `bwrap` sandbox execution."""
+    """Probe read-only unprivileged `bwrap` sandbox execution."""
     cmd = [
         "bwrap",
         "--unshare-all",
@@ -209,26 +207,20 @@ def check_bwrap() -> dict[str, Any]:
 def verify_reproducibility(
     *,
     env_dir: Path | str | None = None,
-    tess_root: Path | str | None = None,
-    box_script: Path | str | None = None,
     requirements_path: Path = DEFAULT_REQUIREMENTS,
-    engine_dir: Path = DEFAULT_ENGINE_DIR,
-    require_tesstrain: bool = True,
+    require_python_pins: bool = True,
 ) -> dict[str, Any]:
-    """Aggregates reproducibility checks across venv, Tesseract, tesstrain, and bwrap."""
+    """Aggregate reproducibility checks across manifests, python pins, and bwrap."""
     paths = isolate.resolve_runtime_paths(env_dir=env_dir, require_existing=False)
-    resolved_tess_root = Path(tess_root) if tess_root is not None else isolate.TESS_BUILD
-    resolved_box = Path(box_script) if box_script is not None else (paths["tesstrain_dir"] / "generate_line_box.py")
-
+    learn_sums = verify_learning_manifests()
+    paddle_sums = verify_paddle_manifests()
     python_res = check_python_env(paths["env_dir"], requirements_path=requirements_path)
-    tess_res = check_tesseract_env(tess_root=resolved_tess_root, engine_dir=engine_dir)
-    box_res = check_tesstrain_box(resolved_box)
     bwrap_res = check_bwrap()
-    ok = python_res["ok"] and tess_res["ok"] and bwrap_res["ok"] and (box_res["ok"] or not require_tesstrain)
+    ok = bool(learn_sums and paddle_sums and bwrap_res["ok"] and (python_res["ok"] or not require_python_pins))
     return {
         "ok": ok,
+        "learning_manifests": {"ok": bool(learn_sums), "count": len(learn_sums)},
+        "paddle_manifests": {"ok": bool(paddle_sums), "count": len(paddle_sums)},
         "python": python_res,
-        "tesseract": tess_res,
-        "tesstrain_box": box_res,
         "bwrap": bwrap_res,
     }
