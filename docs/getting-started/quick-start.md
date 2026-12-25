@@ -7,7 +7,6 @@
 ```bash
 python3 -B ops/scratch.py status
 python3 -B -m tests.check_repo
-python3 -B -m tests.check_decisions
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 ```
 

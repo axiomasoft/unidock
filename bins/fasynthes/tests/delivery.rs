@@ -136,7 +136,7 @@ async fn late_subscription_and_revocation() -> Result<()> {
         );
     }
     sqlx::raw_sql(
-        "SELECT subscribe(1,'Z',2,ARRAY['head.promoted','revision.revoked','quality.changed']);
+        "SELECT subscribe(1,'Z',1,ARRAY['head.promoted','revision.revoked','quality.changed']);
         SELECT subscribe(1,'shadow',1,ARRAY['head.promoted','revision.revoked'])",
     )
     .execute(&mut l.db)

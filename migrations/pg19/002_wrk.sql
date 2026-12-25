@@ -110,11 +110,11 @@ CREATE TABLE wrk_verdict (
 );
 CREATE INDEX review_candidate ON wrk_verdict(candidate,ts);
 CREATE TABLE wrk_subscriber (
- consumer ident PRIMARY KEY, active boolean NOT NULL, wire_version smallint NOT NULL CHECK(wire_version IN (1,2)),
- shadow boolean GENERATED ALWAYS AS (wire_version=1) STORED,
+ consumer ident PRIMARY KEY, active boolean NOT NULL, wire_version smallint NOT NULL CHECK(wire_version=1),
+ shadow boolean GENERATED ALWAYS AS (NOT ('quality.changed'=ANY(event_kinds))) STORED,
  event_kinds text[] NOT NULL CHECK(cardinality(event_kinds)>0 AND array_position(event_kinds,NULL) IS NULL
  AND event_kinds <@ ARRAY['revision.added','revision.revoked','block.stored','snapshot.sealed','head.promoted','run.updated','quality.changed']
- AND 'revision.revoked'=ANY(event_kinds) AND (('quality.changed'=ANY(event_kinds))=(wire_version=2)))
+ AND 'revision.revoked'=ANY(event_kinds))
 );
 CREATE TABLE wrk_event (
  head_generation bigint,

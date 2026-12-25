@@ -123,3 +123,4 @@ End.proof     = SHA-256([part_proof_0, ..., part_proof_{m-1}])
 
 - Исходные миграции: `migrations/pg19/001..010` и [Схемы и миграции](../reference/schemas.md).
 - Формулы координат, уверенности, Conformal Risk Control и `set_IoU`: [Математика и инварианты](mathematics.md).
+- Представление форматов, сегментация строк и рабочие циклы: [Хранение сложных структур](document-representation.md) · [Процессы и механики](runtime-mechanics.md) · [Контуры обучения](learning-pipeline.md).

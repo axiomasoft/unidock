@@ -2,7 +2,7 @@
 
 Автономный **независимый от конкретных хостов** Docker-пакет для чистого разбора, анализа и компактного адресуемого хранения документов сложных форматов. Установка владеет собственной базой PostgreSQL 19 и томами. **Пакет не зависит ни от какого внешнего приложения и не содержит интеграций с ними**: любое хост-приложение (например, Agelto) подключает контейнер `fasynthes` через конфигурацию, передаёт файлы по протоколу D18, а затем считывает нормализованные наблюдения для собственного предметного анализа.
 
-[Документация](docs/README.md) · [Архитектура](docs/architecture/overview.md) · [Стандарт структуры](docs/architecture/repo-standard.md) · [Установка](docs/getting-started/installation.md) · [API хоста](docs/integration/host-api.md) · [Схемы](docs/reference/schemas.md) · [Решения](DECISIONS.md) · [Бэклог](backlog/README.md)
+[Документация](docs/README.md) · [Архитектура](docs/architecture/overview.md) · [Стандарт структуры](docs/architecture/repo-standard.md) · [Установка](docs/getting-started/installation.md) · [API хоста](docs/integration/host-api.md) · [Схемы](docs/reference/schemas.md) · [Бэклог](backlog/README.md)
 
 ## Зачем нужен пакет
 
@@ -14,7 +14,7 @@
 |---|---|
 | `crates/`, `bins/` | Rust workspace: библиотеки ядра и два бинарника (`fasynthes`, изолированный `reader-worker`) |
 | `migrations/` | Миграции PostgreSQL 19 (`pg19/001..011`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
-| `schemas/` | Единственный источник JSON Schema (`v1/`, `v2/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/`) и опись `SHA256SUMS` |
+| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) и опись `SHA256SUMS` |
 | `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), контракт плагинов D12 (`extensions/`), OCR (`ocr/`), пакетное чтение (`batch/`), провайдеры (`providers/`) |
 | `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`) со своими схемами, моделями и сидами вне ядра |
 | `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](engines/README.md) (`tesseract/`, `ocr/`, `learning/`) |
@@ -57,7 +57,6 @@ docker compose -f deploy/compose.yaml stop
 ```bash
 ./tests/verify.sh
 python3 -B -m tests.check_repo
-python3 -B -m tests.check_decisions
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 python3 -Bu -m benchmarks.corpus verify
 python3 -B ops/scratch.py status
@@ -67,4 +66,4 @@ python3 -B ops/scratch.py status
 
 ## Состояние и развитие
 
-Ключевые архитектурные решения (`D00–D18`) закреплены в [DECISIONS.md](DECISIONS.md), сводка готовности — в [docs/reference/readiness.md](docs/reference/readiness.md), открытые задачи — в [backlog/README.md](backlog/README.md).
+Ключевые архитектурные решения (`D00–D18`) закреплены в тематических разделах [документации](docs/architecture/overview.md#навигация-по-архитектурным-решениям-d00d18), сводка готовности — в [docs/reference/readiness.md](docs/reference/readiness.md), открытые задачи — в [backlog/README.md](backlog/README.md).

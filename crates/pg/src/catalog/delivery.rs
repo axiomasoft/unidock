@@ -86,11 +86,11 @@ pub async fn apply(
             Error::Denied
         );
     }
-    let event = json!({"v":2,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>(2),
+    let event = json!({"v":1,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>(2),
  "proof":hash(json!([eid,consumer,e.get::<Vec<u8>,_>(3)]).to_string())});
     ensure!(
         jsonschema::is_valid(
-            &serde_json::from_str(include_str!("../../../../schemas/v2/event.json"))?,
+            &serde_json::from_str(include_str!("../../../../schemas/v1/event.json"))?,
             &event
         ),
         "event schema"

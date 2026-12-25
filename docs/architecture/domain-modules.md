@@ -1,6 +1,6 @@
 # Универсальное ядро и подключаемые предметные модули (`D12`)
 
-Согласно `DECISIONS.md`, архитектура `fasynthes` строго разделена на **два независимых слоя**: предметно-независимый синтез документа в БД и переносимые предметные модули анализа поверх БД.
+Архитектура `fasynthes` строго разделена на **два независимых слоя**: предметно-независимый синтез документа в БД и переносимые предметные модули анализа поверх БД.
 
 ## Зачем разделять слои
 
@@ -45,20 +45,20 @@ flowchart TB
 
 Внутри ядра (`adapters/extensions/`) хранится **только предметно-независимый контракт плагинов**:
 
-- `base.py` — `NumericObservation` (1-в-1 с `fs.observation_number`), `DomainBlock`, `DomainDocument`, `DomainModelArtifact` (загрузка/сохранение внешнего `model.json` + указатель `weights_dir` на отдельные веса ИИ/Tesseract модуля), `DomainEscalationRequest`, `DomainModuleDescriptor`, `DomainModule`, `DomainAnalysisResult`, `guard_domain_training_cohort`;
+- `base.py` — `NumericObservation` (1-в-1 с `fs.srch_observation_number`), `DomainBlock`, `DomainDocument`, `DomainModelArtifact` (загрузка/сохранение внешнего `model.json` + указатель `weights_dir` на отдельные веса ИИ/Tesseract модуля), `DomainEscalationRequest`, `DomainModuleDescriptor`, `DomainModule`, `DomainAnalysisResult`, `guard_domain_training_cohort`;
 - `structural.py` — чистые структурные и математические примитивы без словарей и регулярных выражений (`parse_decimal_exact`, `column_type_signature`, `signature_similarity`, `discover_arithmetic_triples`, `order_pages_structurally`);
 - `registry.py` — `DomainOrchestrator`.
 
 Сами предметные модули вынесены **за пределы ядра** в отдельный корневой каталог `extensions/` (импорт `extensions` из `crates/`, `bins/`, `adapters/`, `ops/` и `benchmarks/` запрещён в `tests/unit/test_package_boundary.py`), не содержат зашитых предметных регулярных выражений и хранят все словари/пороги/схемы во внешних файлах:
 
-- **Модуль смет (`extensions/estimates/`):** `schema.json` (подлежит отдельному согласованию со схемами БД хост-приложений, включая Agelto), `model.json` (начальные токены и пороги + `weights_dir`), `module.py` (`EstimateExtension`: структурные сигнатуры колонок, поиск тройки `qty × price = total` через `Decimal`, склейка перепутанных страниц по `logical_page`, эскалация незнакомых таблиц через `DomainEscalationRequest` и дообучение через `tune()`).
-- **Модуль технических заданий (`extensions/tz/`):** `schema.json`, `model.json` (единицы измерения, словари оборудования, префиксы стандартов и `weights_dir`), `module.py` (`TechnicalSpecExtension`: работает поверх готовых числовых наблюдений `fs.observation_number`, синтезирует целевые таблицы оборудования и параметров с точными ссылками на источники).
+- **Модуль смет (`extensions/estimates/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json`, `seed.sql`); реализация разнесена по связным подпакетам `engine/` (`EstimateExtension`, разбор колонок и классификация), `normalization/` (нормализация единиц измерения), `verification/` (4-уровневый `Decimal`-верификатор, сверка БИМ/РИМ и налоговые режимы) и `training/` (линейные классификаторы и экспорт датасета под охраной `D15`).
+- **Модуль технических заданий (`extensions/tz/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json`, `seed.sql`); реализация вынесена в подпакет `engine/` (`extractor.py`, `parameters.py`), который работает поверх готовых числовых наблюдений `fs.srch_observation_number` и синтезирует таблицы оборудования и параметров с точными ссылками на источники.
 
 Оценка точности модулей поверх БД вынесена в `tools/eval/domain_eval.py`.
 
 ## Полные эталонные слепки (`reference-snapshot/1`)
 
-Схема закреплена в [schemas/eval/reference-snapshot-v1.json](../../schemas/eval/reference-snapshot-v1.json), хранение архива вне Git с `SHA256SUMS` и контролем разделения семейств `train`/`validation`/`holdout` (D15) реализовано в `tools/eval/snapshots.py`.
+Схема закреплена в [schemas/eval/v1/reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json), хранение архива вне Git с `SHA256SUMS` и контролем разделения семейств `train`/`validation`/`holdout` (D15) реализовано в `tools/eval/snapshots.py`.
 
 ### Конвейер создания эталона (`silver → gold`, `tools/eval/silver_to_gold.py`)
 

@@ -18,7 +18,7 @@ from extensions.estimates import (
     verify_estimate,
 )
 from extensions.estimates.training import LinearMultiClassHead
-from extensions.estimates.verifier import (
+from extensions.estimates.verification import (
     check_dual_rounding_equation,
     inspect_bim_rim_column_swap,
     resolve_authoritative_grand_total,

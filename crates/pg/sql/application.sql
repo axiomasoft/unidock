@@ -17,5 +17,5 @@ SELECT g.space::text, e.kind, e.epoch, e.proof::bytea, e.rev::text, e.snap::text
 FROM wrk_event e JOIN wrk_delivery d USING(eid) JOIN wrk_subscriber sub USING(consumer)
 JOIN lib_revision r USING(rev) JOIN host_refs x ON x.rev=r.rev
 LEFT JOIN lib_head h ON h.rev=r.rev CROSS JOIN lib_gate g
-WHERE sub.active AND sub.wire_version=2 AND e.kind=ANY(sub.event_kinds)
+WHERE sub.active AND sub.wire_version=1 AND NOT sub.shadow AND e.kind=ANY(sub.event_kinds)
   AND d.consumer=$1 AND e.eid=$2;

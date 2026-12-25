@@ -27,6 +27,9 @@ const sidebar = [
     text: 'Хранение и протоколы',
     items: [
       { text: 'Хранение в PostgreSQL 19', link: '/internals/database-storage' },
+      { text: 'Хранение сложных структур', link: '/internals/document-representation' },
+      { text: 'Процессы и механики', link: '/internals/runtime-mechanics' },
+      { text: 'Контуры обучения', link: '/internals/learning-pipeline' },
       { text: 'Математика и инварианты', link: '/internals/mathematics' },
       { text: 'Переходы G0–G17', link: '/internals/state-machine' },
       { text: 'Оценка и приёмка (D10/D15)', link: '/internals/evaluation-protocol' },
@@ -56,7 +59,7 @@ export default defineConfig({
   title: 'fasynthes',
   description: 'Автономный пакет приёма, универсального синтеза и адресуемого хранения документов в PostgreSQL 19.',
   base,
-  // Existing repo docs link to files outside docs/ (DECISIONS.md, backlog/, tests/, schemas/).
+  // Existing repo docs link to files outside docs/ (backlog/, tests/, schemas/).
   // Internal links inside docs/ remain strictly validated by both VitePress and tests/check_repo.py.
   ignoreDeadLinks: [/^(\.\/)?\.\.\//],
   themeConfig: {

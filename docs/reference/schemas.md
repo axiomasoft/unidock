@@ -1,6 +1,6 @@
 # Схемы и миграции
 
-[Документация](../README.md) · [Архитектура](../architecture/overview.md) · [API хоста](../integration/host-api.md) · [Действующие решения](../../DECISIONS.md)
+[Документация](../README.md) · [Архитектура](../architecture/overview.md) · [API хоста](../integration/host-api.md)
 
 Все поставляемые JSON Schema перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
 
@@ -14,18 +14,17 @@
 | [schemas/host/v1/host-response.json](../../schemas/host/v1/host-response.json) | Квитанция приёма и ответа статуса |
 | [schemas/host/v1/host-read.json](../../schemas/host/v1/host-read.json) | Запрос и ответы `host.read` (`pending`, `failed`, `page`, `item`) |
 | [schemas/host/v1/feedback.json](../../schemas/host/v1/feedback.json) | Регистрация исправления (G14–G17) |
-| [schemas/host/v1/evaluation-v1.json](../../schemas/host/v1/evaluation-v1.json) | Независимый обмен для оценки качества |
-| [schemas/host/v1/telemetry-v1.json](../../schemas/host/v1/telemetry-v1.json) | Агрегированная телеметрия эффективности хоста (`host-telemetry/1`) |
+| [schemas/host/v1/evaluation.json](../../schemas/host/v1/evaluation.json) | Независимый обмен для оценки качества |
+| [schemas/host/v1/telemetry.json](../../schemas/host/v1/telemetry.json) | Агрегированная телеметрия эффективности хоста (`host-telemetry/1`) |
 
 Четыре базовых контракта (`host-ingest.json`, `host-response.json`, `host-read.json`, `address.json`) дополнительно закреплены контрольными суммами в [tests/unit/test_package_boundary.py](../../tests/unit/test_package_boundary.py).
 
 ### События, адреса, OCR и оценка
 
-- **`schemas/v1/`**: `ack.json`, `address.json`, `answer.json`, `block.json`, `candidate.json`, `cell.json`, `envelope.json`, `gap.json`, `inventory.json`, `local-answer.json`, `receipt.json`, `response.json`, `task.json`, `transform.json`.
-- **`schemas/v2/`**: [event.json](../../schemas/v2/event.json) — актуальное событие публикации и доставки (для новых публикаций используется только v2).
+- **`schemas/v1/`**: `ack.json`, `address.json`, `answer.json`, `block.json`, `candidate.json`, `cell.json`, `envelope.json`, [event.json](../../schemas/v1/event.json), `gap.json`, `inventory.json`, `local-answer.json`, `receipt.json`, `response.json`, `task.json`, `transform.json`.
 - **`schemas/reader/v1/`**: `probe.json`, `selection.json`, `stream.json` — контракт взаимодействия с изолированным `reader-worker`.
 - **`schemas/ocr/v1/`**: [observation.json](../../schemas/ocr/v1/observation.json) — формат наблюдений OCR-слоя.
-- **`schemas/eval/`**: [protocol.json](../../schemas/eval/protocol.json) (машиночитаемый протокол D15) и [reference-snapshot-v1.json](../../schemas/eval/reference-snapshot-v1.json) (формат полных эталонных слепков страниц для `silver → gold` и двухуровневого компаратора).
+- **`schemas/eval/v1/`**: [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15) и [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json) (формат полных эталонных слепков страниц для `silver → gold` и двухуровневого компаратора).
 
 ## Миграции PostgreSQL 19
 
@@ -56,7 +55,7 @@
 
 ### SQL получателя
 
-- [migrations/consumer/inbox.sql](../../migrations/consumer/inbox.sql) — эталонная транзакция фиксации входящего события v2 и эффекта на стороне получателя (D08).
+- [migrations/consumer/inbox.sql](../../migrations/consumer/inbox.sql) — эталонная транзакция фиксации входящего события v1 и эффекта на стороне получателя (D08).
 - `migrations/consumer/revise.sql` — проверка и применение пересмотра (встраивается при компиляции в `crates/pg/src/catalog/delivery.rs`).
 
 ## Правила версионирования и совместимости

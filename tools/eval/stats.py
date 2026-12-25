@@ -2,7 +2,7 @@
 
 Implements:
   - Krippendorff's alpha (nominal, ordinal, interval) with bootstrap 95% CI (gate: ci_low >= 0.800)
-  - Stratified cluster bootstrap by family_id (default 10 000 iterations per schemas/eval/protocol.json)
+  - Stratified cluster bootstrap by family_id (default 10 000 iterations per schemas/eval/v1/protocol.json)
   - Exact Clopper-Pearson intervals via regularized incomplete beta (Lentz continued fraction + bisection)
   - Deterministic Needleman-Wunsch aligned F1
 """
@@ -382,7 +382,7 @@ def needleman_wunsch_aligned_f1(
 
 
 def run_d15_gate_suite(report_path: Path | None = None) -> dict[str, Any]:
-    protocol = json.loads((ROOT / "schemas/eval/protocol.json").read_text(encoding="utf-8"))
+    protocol = json.loads((ROOT / "schemas/eval/v1/protocol.json").read_text(encoding="utf-8"))
     strata: dict[str, int] = protocol["strata"]
     seed = int(protocol["seed"])
 

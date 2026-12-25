@@ -58,8 +58,8 @@ def _detached_body_table(row_id: str, qty: str, price: str, total: str) -> dict:
 class DomainExtensionsTests(unittest.TestCase):
     def test_zero_regex_hardcoding_and_clean_schemas(self) -> None:
         check_paths = [
-            *sorted((ROOT / "extensions/estimates").glob("*.py")),
-            ROOT / "extensions/tz/module.py",
+            *sorted((ROOT / "extensions/estimates").rglob("*.py")),
+            *sorted((ROOT / "extensions/tz").rglob("*.py")),
             ROOT / "adapters/extensions/structural.py",
         ]
         for mod_path in check_paths:

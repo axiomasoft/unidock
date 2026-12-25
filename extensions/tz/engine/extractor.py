@@ -19,20 +19,19 @@ from adapters.extensions.base import (
     DomainModelArtifact,
     DomainModule,
     DomainModuleDescriptor,
-    NumericObservation,
     guard_domain_training_cohort,
 )
 from adapters.extensions.structural import table_rows
 
-_DEFAULT_MODEL_PATH = Path(__file__).with_name("model.json")
+from extensions.tz.engine.parameters import (
+    extract_from_numbers,
+    extract_token_attributes,
+    merge_params,
+    norm_text,
+    norm_unit,
+)
 
-
-def _norm(text: str) -> str:
-    return " ".join((text or "").split()).casefold().replace("ё", "е")
-
-
-def _norm_unit(unit: str | None) -> str:
-    return (unit or "").strip().casefold().rstrip(".,;")
+_DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "model.json"
 
 
 class TechnicalSpecExtension(DomainModule):
@@ -51,86 +50,13 @@ class TechnicalSpecExtension(DomainModule):
         else:
             self.model = DomainModelArtifact.from_json_file(model_path or _DEFAULT_MODEL_PATH)
 
-    def _extract_from_numbers(self, numbers: Sequence[NumericObservation]) -> dict[str, list[str]]:
-        unit_map: Mapping[str, str] = self.model.weights["unit_to_parameter"]
-        extracted: dict[str, list[str]] = {}
-        grouped: dict[int, tuple[str, list[str]]] = {}
-
-        for obs in numbers:
-            unit_key = _norm_unit(obs.unit)
-            unit_key_dot = (obs.unit or "").strip().casefold()
-            param = unit_map.get(unit_key) or unit_map.get(unit_key_dot)
-            if not param:
-                continue
-            if obs.dimension_group is not None:
-                entry = grouped.setdefault(obs.dimension_group, (param, []))
-                entry[1].append(obs.raw_lexeme)
-            else:
-                extracted.setdefault(param, [])
-                if obs.raw_lexeme not in extracted[param]:
-                    extracted[param].append(obs.raw_lexeme)
-
-        for param, vals in grouped.values():
-            joined = "×".join(vals)
-            extracted.setdefault(param, [])
-            if joined not in extracted[param]:
-                extracted[param].append(joined)
-        return extracted
-
-    def _extract_token_attributes(self, text: str) -> dict[str, list[str]]:
-        rating_prefixes = tuple(_norm(p) for p in self.model.weights.get("rating_prefixes", ()))
-        std_tokens = tuple(_norm(t) for t in self.model.weights.get("standard_tokens", ()))
-        tokens = [tok.strip(",.;:()") for tok in text.split()]
-        out: dict[str, list[str]] = {}
-
-        for i, tok in enumerate(tokens):
-            low = _norm(tok)
-            if not low:
-                continue
-            for pref in rating_prefixes:
-                if low.startswith(pref) and len(low) > len(pref) and low[len(pref) :].isdigit():
-                    val = tok.upper()
-                    out.setdefault("rating", [])
-                    if val not in out["rating"]:
-                        out["rating"].append(val)
-            if low in std_tokens and i + 1 < len(tokens):
-                # Capture short standard identifier token sequence without regex.
-                parts = [tok]
-                j = i + 1
-                while j < len(tokens) and j <= i + 2:
-                    nxt = tokens[j]
-                    if any(ch.isdigit() for ch in nxt) or len(nxt) == 1:
-                        parts.append(nxt)
-                        j += 1
-                    else:
-                        break
-                if len(parts) >= 2:
-                    val = " ".join(parts)
-                    out.setdefault("standard", [])
-                    if val not in out["standard"]:
-                        out["standard"].append(val)
-        return out
-
-    def _merge_params(
-        self,
-        numbers: Sequence[NumericObservation],
-        text: str,
-    ) -> dict[str, list[str]]:
-        merged = self._extract_from_numbers(numbers)
-        for key, vals in self._extract_token_attributes(text).items():
-            target = merged.setdefault(key, [])
-            for v in vals:
-                if v not in target:
-                    target.append(v)
-        return merged
-
     def _has_equipment_token(self, text: str) -> bool:
-        low = _norm(text)
-        return any(_norm(kw) in low for kw in self.model.weights["equipment_tokens"])
+        low = norm_text(text)
+        return any(norm_text(kw) in low for kw in self.model.weights["equipment_tokens"])
 
     def _is_header_row(self, text: str) -> bool:
-        low = _norm(text)
-        return any(_norm(tok) in low for tok in self.model.weights["header_tokens"])
+        low = norm_text(text)
+        return any(norm_text(tok) in low for tok in self.model.weights["header_tokens"])
 
     def _record_equipment(
         self,
@@ -175,6 +101,7 @@ class TechnicalSpecExtension(DomainModule):
         gaps: list[dict[str, Any]] = []
         escalations: list[DomainEscalationRequest] = []
         threshold = float(self.model.weights.get("confidence_threshold", 0.5))
+        unit_map: Mapping[str, str] = self.model.weights["unit_to_parameter"]
 
         for b in document.blocks:
             if b.visibility in ("hidden", "ocg_off"):
@@ -194,7 +121,7 @@ class TechnicalSpecExtension(DomainModule):
                     if not row_vals:
                         continue
                     joined = " ; ".join(row_vals)
-                    row_attrs = self._extract_token_attributes(joined)
+                    row_attrs = extract_token_attributes(self.model.weights, joined)
                     has_eq = self._has_equipment_token(joined)
                     if not row_attrs and not has_eq and self._is_header_row(joined):
                         continue
@@ -209,7 +136,7 @@ class TechnicalSpecExtension(DomainModule):
                         )
                 if b.numbers and equipment_rows and equipment_rows[-1]["page"] == b.page:
                     # Attach structured DB numeric observations belonging to the table block.
-                    num_params = self._extract_from_numbers(b.numbers)
+                    num_params = extract_from_numbers(unit_map, b.numbers)
                     last = equipment_rows[-1]
                     for k, vals in num_params.items():
                         existing = last["all_values"].setdefault(k, [])
@@ -220,7 +147,7 @@ class TechnicalSpecExtension(DomainModule):
                         last["confidence"] = 0.9
                 continue
 
-            params = self._merge_params(b.numbers, b.text)
+            params = merge_params(self.model.weights, b.numbers, b.text)
             has_eq = self._has_equipment_token(b.text)
             if not has_eq and not params:
                 continue
@@ -264,11 +191,11 @@ class TechnicalSpecExtension(DomainModule):
         unit_map = dict(self.model.weights["unit_to_parameter"])
         for ex in examples:
             for tok in ex.get("equipment_tokens", ()):
-                norm = _norm(str(tok))
+                norm = norm_text(str(tok))
                 if norm and norm not in equipment_tokens:
                     equipment_tokens.append(norm)
             for unit, param in ex.get("unit_to_parameter", {}).items():
-                key = _norm_unit(str(unit))
+                key = norm_unit(str(unit))
                 if key:
                     unit_map[key] = str(param)
         new_weights = {

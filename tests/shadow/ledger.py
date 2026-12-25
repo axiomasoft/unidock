@@ -10,7 +10,7 @@ from tests.shadow.evidence import CONSUMERS, ROOT, command
 
 MIGRATION = ROOT / "tests/migration"
 APPLICATION = (ROOT / "crates/pg/sql/application.sql").read_text()
-EVENT = json.loads((ROOT / "schemas/v2/event.json").read_bytes())
+EVENT = json.loads((ROOT / "schemas/v1/event.json").read_bytes())
 ACK = json.loads((ROOT / "schemas/v1/ack.json").read_bytes())
 
 
@@ -57,7 +57,7 @@ def setup(project, recipient):
       END LOOP;
     END $$;
     INSERT INTO wrk_subscriber(consumer,active,wire_version,event_kinds)
-      SELECT c,true,2,ARRAY['head.promoted','revision.revoked','quality.changed']
+      SELECT c,true,1,ARRAY['head.promoted','revision.revoked','quality.changed']
       FROM unnest(ARRAY['alpha','beta']) c;
     """,
     )
@@ -235,7 +235,7 @@ def apply(project, recipient, delivery, row, *, lose=False):
         require(kind == "revision.revoked" and epoch == policy, "unexpected invalidation")
         key, value, gen = "invalidate-" + eid, kind, 1
     event = {
-        "v": 2,
+        "v": 1,
         "space": space,
         "eid": eid,
         "kind": kind,

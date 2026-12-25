@@ -9,7 +9,6 @@ inputs=$(python3 -B -m benchmarks.corpus prepare)
 export FS_INPUTS="$inputs"
 export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
 python3 -B -m tests.check_repo
-python3 -B -m tests.check_decisions
 python3 -B -m tests.reject_version
 sha256sum --quiet -c schemas/SHA256SUMS
 rustc -V

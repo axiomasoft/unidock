@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:fasynthes:v2:event",
+  "$id": "urn:fasynthes:v1:event",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "v": {
       "type": "integer",
-      "const": 2
+      "const": 1
     },
     "space": {
       "type": "string",

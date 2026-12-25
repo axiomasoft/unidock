@@ -21,8 +21,7 @@
 | Команда | Что проверяет |
 |---|---|
 | `./tests/verify.sh` | Полный офлайн-прогон ядра: структура, решения, схемы, Rust fmt/clippy/tests, БД и сценарии PostgreSQL 19 |
-| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, отсутствие запрещённых каталогов, ссылки и `SHA256SUMS` |
-| `python3 -B -m tests.check_decisions` | Реестр `D00–D18` и совпадение поставляемых схем с `schemas/SHA256SUMS` |
+| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем и `SHA256SUMS`, ссылки |
 | `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
 | `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
 | `python3 -Bu -m tests.verify.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |

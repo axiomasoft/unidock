@@ -6,7 +6,7 @@
 
 ## Контекст
 
-Сейчас в `extensions/estimates/` выделен каркас модуля (`schema.json`, `model.json`, `module.py`, `training.py`, `units.py`, `verifier.py`, `seed.sql`), а временный регрессионный стенд сметных правил по-прежнему лежит в `benchmarks/ocr/estimates.py`. По `DECISIONS.md` (`D12`) предметная логика и схемы должны оставаться строго внутри `extensions/estimates/` поверх нормализованных наблюдений БД.
+Сейчас в `extensions/estimates/` выделен каркас модуля (`schema.json`, `model.json`, `seed.sql`, подпакеты `engine/`, `normalization/`, `verification/`, `training/`), а временный регрессионный стенд сметных правил по-прежнему лежит в `benchmarks/ocr/estimates.py`. По [архитектуре предметных модулей](../../docs/architecture/domain-modules.md) (`D12`) предметная логика и схемы должны оставаться строго внутри `extensions/estimates/` поверх нормализованных наблюдений БД.
 
 ## Критерии приёмки
 
@@ -19,6 +19,6 @@
 
 - [ ] Изучить схемы БД, правила нормализации и краевые случаи смет в Agelto (без копирования зависимостей в ядро `fasynthes`).
 - [ ] Актуализировать `extensions/estimates/schema.json`, `model.json` и `seed.sql`.
-- [ ] Доработать `extensions/estimates/{module,units,verifier,training}.py` с проверками `Decimal` и ссылками `address/1`.
+- [ ] Доработать `extensions/estimates/{engine,normalization,verification,training}/` с проверками `Decimal` и ссылками `address/1`.
 - [ ] Проверить отсутствие утечек предметных правил в ядро (`python3 -B -m unittest tests.unit.test_package_boundary`).
 - [ ] Вывести временный сметный стенд из `benchmarks/ocr/estimates.py` или перевести его на контракт `extensions/estimates/`.

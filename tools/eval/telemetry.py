@@ -1,7 +1,7 @@
 """Aggregate host efficiency telemetry calculator & validator (Stage 21.7).
 
 Exports privacy-safe aggregate metrics (N, r_sha, r_fam, c_rev, disk_expansion_ratio)
-matching schemas/host/v1/telemetry-v1.json so external hosts can compute break-even r*
+matching schemas/host/v1/telemetry.json so external hosts can compute break-even r*
 and cost per accepted document (CPA) without exposing PII or raw document bytes.
 """
 
@@ -17,7 +17,7 @@ from typing import Any, Sequence
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = ROOT / "schemas/host/v1/telemetry-v1.json"
+SCHEMA_PATH = ROOT / "schemas/host/v1/telemetry.json"
 
 
 def compute_breakeven_r_star(

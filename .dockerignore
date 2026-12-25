@@ -10,3 +10,4 @@ plan/
 tmp/
 node_modules/
 docs/.vitepress/
+.agents/

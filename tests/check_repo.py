@@ -9,8 +9,21 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKLOG = ROOT / "backlog"
 DOCS = ROOT / "docs"
 BASELINE = ROOT / "benchmarks/baseline"
-SCHEMAS = ROOT / "schemas"
+SCHEMA_DIR = ROOT / "schemas"
 MIGRATIONS = ROOT / "migrations/pg19"
+
+CORE_SCHEMAS = (
+    "schemas/reader/v1/selection.json",
+    "schemas/reader/v1/probe.json",
+    "schemas/v1/event.json",
+    "schemas/host/v1/host-ingest.json",
+    "schemas/host/v1/host-response.json",
+    "schemas/host/v1/host-read.json",
+    *(
+        f"schemas/v1/{name}.json"
+        for name in "ack address answer block candidate cell envelope gap inventory receipt response task transform".split()
+    ),
+)
 
 
 def require(condition, detail):
@@ -24,11 +37,17 @@ def slug(text):
     ).replace(" ", "-")
 
 
-def verify_sha256sums(directory: Path, *, prefix_filter: str | None = None) -> int:
+def verify_sha256sums(
+    directory: Path,
+    *,
+    prefix_filter: str | None = None,
+    required_entries: tuple[str, ...] = (),
+) -> int:
     manifest = directory / "SHA256SUMS"
     require(manifest.is_file(), f"missing {manifest.relative_to(ROOT)}")
     lines = [ln for ln in manifest.read_text(encoding="utf-8").splitlines() if ln.strip()]
     require(lines, f"empty {manifest.relative_to(ROOT)}")
+    seen: dict[str, str] = {}
     for line in lines:
         expected, name = line.split("  ", 1)
         if prefix_filter is not None:
@@ -39,6 +58,9 @@ def verify_sha256sums(directory: Path, *, prefix_filter: str | None = None) -> i
         require(target.is_file() and not target.is_symlink(), f"missing manifest file: {name}")
         actual = hashlib.sha256(target.read_bytes()).hexdigest()
         require(actual == expected, f"SHA mismatch in {manifest.relative_to(ROOT)}: {name}")
+        seen[name] = expected
+    for rel in required_entries:
+        require(rel in seen, f"unlisted required entry in {manifest.relative_to(ROOT)}: {rel}")
     return len(lines)
 
 
@@ -107,20 +129,41 @@ def check_hygiene():
         require(not p.name.startswith("next-session-"), f"session handoff found in docs/: {p.relative_to(ROOT)}")
         require(not re.search(r"\d{2}\.md$", p.name), f"stage-numbered doc found in docs/: {p.relative_to(ROOT)}")
 
+    require(
+        not (ROOT / "DECISIONS.md").exists(),
+        "forbidden centralized DECISIONS.md exists; document decisions in docs/",
+    )
+
+    require(
+        not (ROOT / "schemas/v2").exists(),
+        "legacy schemas/v2/ must not exist; use v1/",
+    )
+
     n_base = verify_sha256sums(BASELINE)
     n_mig = verify_sha256sums(MIGRATIONS)
-    n_sch = verify_sha256sums(SCHEMAS, prefix_filter="schemas/")
-    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch}")
+    n_sch = verify_sha256sums(SCHEMA_DIR, prefix_filter="schemas/", required_entries=CORE_SCHEMAS)
+    listed_schemas = {
+        ln.split("  ", 1)[1]
+        for ln in (SCHEMA_DIR / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    }
+    all_schemas = {p.relative_to(ROOT).as_posix() for p in SCHEMA_DIR.rglob("*.json")}
+    require(
+        all_schemas == listed_schemas,
+        f"schemas/SHA256SUMS mismatch: {sorted(all_schemas ^ listed_schemas)}",
+    )
+    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)})")
 
 
 def check_links():
     doc_pages = sorted(p for p in DOCS.rglob("*.md") if ".vitepress" not in p.parts)
     backlog_pages = sorted(BACKLOG.rglob("*.md"))
     ext_readmes = sorted((ROOT / "extensions").glob("*/README.md"))
+    skill_pages = sorted((ROOT / ".agents/skills").rglob("*.md")) if (ROOT / ".agents/skills").is_dir() else []
     pages = [
         ROOT / "README.md",
-        ROOT / "DECISIONS.md",
         ROOT / "AGENTS.md",
+        *skill_pages,
         *doc_pages,
         *backlog_pages,
         BASELINE / "README.md",

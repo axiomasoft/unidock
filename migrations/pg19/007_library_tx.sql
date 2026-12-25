@@ -54,7 +54,7 @@ BEGIN
 END $$;
 CREATE TRIGGER fanout AFTER INSERT ON wrk_event FOR EACH ROW EXECUTE FUNCTION enqueue();
 -- Короткий барьер только для регистрации. Затем отдельные порции истории.
-CREATE FUNCTION subscribe(e bigint,c ident,v int DEFAULT 2,kinds text[] DEFAULT
+CREATE FUNCTION subscribe(e bigint,c ident,v int DEFAULT 1,kinds text[] DEFAULT
  ARRAY['revision.added','revision.revoked','snapshot.sealed','head.promoted','run.updated','quality.changed'])
 RETURNS void LANGUAGE plpgsql AS $$
 BEGIN

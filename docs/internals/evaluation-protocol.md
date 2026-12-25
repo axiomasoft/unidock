@@ -1,8 +1,8 @@
 # Протокол оценки и независимой приёмки (D10 / D15)
 
-[Математика и инварианты](mathematics.md) · [Предметные модули (D12)](../architecture/domain-modules.md) · [Действующие решения](../../DECISIONS.md) · [Бэклог D15](../../backlog/d15-independent-acceptance/README.md)
+[Математика и инварианты](mathematics.md) · [Предметные модули (D12)](../architecture/domain-modules.md) · [Бэклог D15](../../backlog/d15-independent-acceptance/README.md)
 
-Настоящий документ закрепляет методику приёмки качества (`D10`) и протокол закрытого сравнения на 50–100 сложных документах (`D15`). Машиночитаемые пороги и страты зафиксированы в [schemas/eval/protocol.json](../../schemas/eval/protocol.json), формат полных эталонных слепков — в [schemas/eval/reference-snapshot-v1.json](../../schemas/eval/reference-snapshot-v1.json).
+Настоящий документ закрепляет методику приёмки качества (`D10`) и протокол закрытого сравнения на 50–100 сложных документах (`D15`). Машиночитаемые пороги и страты зафиксированы в [schemas/eval/v1/protocol.json](../../schemas/eval/v1/protocol.json), формат полных эталонных слепков — в [schemas/eval/v1/reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json).
 
 ## 1. Разделение выборок (D10)
 
@@ -61,5 +61,5 @@
 ## 6. Стенд и автоматизация
 
 - Схема испытательного стенда: [tests/integration/sql/benchmark.sql](../../tests/integration/sql/benchmark.sql) (отдельная тестовая БД, не входит в основной контур `migrations/pg19/`).
-- Контракт обмена с внешним оценщиком: [schemas/host/v1/evaluation-v1.json](../../schemas/host/v1/evaluation-v1.json).
+- Контракт обмена с внешним оценщиком: [schemas/host/v1/evaluation.json](../../schemas/host/v1/evaluation.json).
 - Реализация планировщика, статистики и компаратора: `tools/eval/{study,stats,report,comparator,silver_to_gold,snapshots,domain_eval,table_audit}.py`.

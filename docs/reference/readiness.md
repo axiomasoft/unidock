@@ -1,6 +1,6 @@
 # Сводка готовности и ограничений (пред-альфа)
 
-[Документация](../README.md) · [Архитектура](../architecture/overview.md) · [Подключение хоста](../integration/host-integration.md) · [Телеметрия](../integration/telemetry.md) · [Решения D00–D18](../../DECISIONS.md)
+[Документация](../README.md) · [Архитектура](../architecture/overview.md) · [Подключение хоста](../integration/host-integration.md) · [Телеметрия](../integration/telemetry.md)
 
 > **Стадия:** ранняя **пред-альфа**. Выпуск `1.0` или публичная альфа **не объявлены**. Открытые блокеры ведутся в [backlog/](../../backlog/README.md).
 

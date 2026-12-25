@@ -35,7 +35,7 @@ pub async fn setup(
  INSERT INTO lib_resource_pool VALUES('lab',16777216,0);
  INSERT INTO wrk_wallet VALUES('wallet','USD-8',100,100);
  UPDATE lib_gate SET ready=true;
- SELECT subscribe(1,c,2,ARRAY['revision.revoked','quality.changed','head.promoted','run.updated']) FROM (VALUES('X'),('Y')) t(c)").execute(&mut *tx).await?;
+ SELECT subscribe(1,c,1,ARRAY['revision.revoked','quality.changed','head.promoted','run.updated']) FROM (VALUES('X'),('Y')) t(c)").execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(space)
 }

@@ -12,7 +12,7 @@ from typing import Any
 import jsonschema
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SCHEMA_PATH = _ROOT / "schemas/eval/reference-snapshot-v1.json"
+_SCHEMA_PATH = _ROOT / "schemas/eval/v1/reference-snapshot.json"
 _VALIDATOR = jsonschema.Draft202012Validator(json.loads(_SCHEMA_PATH.read_bytes()))
 
 
