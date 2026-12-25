@@ -127,7 +127,20 @@ jobs:
       - name: Repository standard (backlog, banned paths, docs, 19 schemas, links)
         run: python3 -B -m tests.check_repo
       - name: Package boundaries, D18 v1, method.lock, domain leaks, scratch
-        run: python3 -B -m unittest -v tests.unit.test_package_boundary tests.unit.test_scratch
+        run: python3 -B -m unittest -v tests.unit.test_package_boundary tests.unit.test_scratch tests.unit.test_security_audit tests.unit.test_spec_sync
+      - name: Formal spec synchronization (Quint/TLC/ITF vs migrations/pg19)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 -B -m tools.security.check_spec_sync
+          if [[ -n $BASE && ! $BASE =~ ^0+$ ]]; then
+            mig_changed=$(git diff --name-only "$BASE" HEAD -- migrations/pg19)
+            spec_changed=$(git diff --name-only "$BASE" HEAD -- specs/core_safety.qnt)
+            if [[ -n $mig_changed && -z $spec_changed ]]; then
+              echo "::error::migrations/pg19/ changed without updating specs/core_safety.qnt"
+              exit 1
+            fi
+          fi
       - name: SHA256SUMS (coreutils)
         run: |
           sha256sum --quiet -c schemas/SHA256SUMS
@@ -195,6 +208,9 @@ jobs:
       - name: Verify libarchive.so.13 linkage
         run: ldd target/debug/reader-worker | grep -E 'libarchive\.so\.13 => /'
       - run: cargo test --offline --locked -p unidock-core -p unidock-process -p unidock-pg -p unidock-reader-api -p unidock-reader-worker
+      - run: cargo test --offline --locked -p unidock-core --features failpoints
+      - run: cargo test --offline --locked -p unidock-readers --features office,pdf --test fuzz_surfaces
+      - run: cargo test --offline --locked -p unidock-cli --features failpoints --test formal_conformance --test dst_failpoints
       - run: cargo test --offline --locked -p unidock-cli --bin unidock
       - name: unidock-io portal (network blocked by stub proxy)
         env:
@@ -343,6 +359,8 @@ jobs:
             fi
             echo "== ${args:-default}"; grep -E '^(unidock-|zip |quick-xml |seccompiler )' <<<"$tree" | sort -u
           done
+      - name: reader-worker static call-graph and symbol audit
+        run: python3 -B -m tools.security.sandbox_cga
       - name: RustSec advisory-db clone
         shell: bash
         run: |

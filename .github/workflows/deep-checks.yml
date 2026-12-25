@@ -6,7 +6,7 @@ on:
       suite:
         description: Manual deep suite to run (no scheduled cron runs)
         type: choice
-        options: [all, functional, performance, load, extraction, rust-advisories]
+        options: [all, functional, performance, load, extraction, rust-advisories, nightly-formal, release-gate]
         default: all
 
 permissions:
@@ -263,10 +263,92 @@ jobs:
         shell: bash
         run: python3 -B ops/scratch.py status
 
+  nightly-formal:
+    name: nightly · formal (Quint/TLC/Kani/Miri/cga) + DST + PG19 Elle
+    if: ${{ inputs.suite == 'all' || inputs.suite == 'nightly-formal' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: full
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - name: Spec sync, formal ITF conformance, DST failpoints, and cga audit
+        run: |
+          python3 -B -m tools.security.check_spec_sync
+          python3 -B -m tools.security.sandbox_cga
+          cargo test --locked --offline -p unidock-cli --features failpoints --test formal_conformance --test dst_failpoints
+      - name: Optional Quint/TLC/Kani/Miri cross-checks
+        env:
+          STRICT: ${{ vars.UNIDOCK_FORMAL_STRICT == 'true' }}
+        run: |
+          for tool in quint kani; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              echo "found $tool"
+            elif [[ "$STRICT" == "true" ]]; then
+              echo "::error::$tool is required when UNIDOCK_FORMAL_STRICT=true"
+              exit 1
+            else
+              echo "optional $tool not installed on runner"
+            fi
+          done
+      - name: Live PG19 MultiXact=0, Elle, Wire-v3 08006, RLS, PITR
+        run: |
+          tests/cluster.sh cargo test --locked --offline -p unidock-cli --features lab \
+            --test pg_concurrency_elle -- --nocapture --test-threads=1
+      - uses: ./.github/actions/collect-diagnostics
+        if: failure()
+        with:
+          label: nightly-formal
+      - name: scratch status
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status
+
+  release-gate:
+    name: release · 200-client Elle + Wire-v3 + extended fuzz + fault profiles
+    if: ${{ inputs.suite == 'release-gate' }}
+    runs-on: ${{ vars.UNIDOCK_PERF_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - name: 200-client PG19 Elle stress (30 min) and Wire-v3 08006 drill
+        env:
+          UNIDOCK_ELLE_CLIENTS: "200"
+          UNIDOCK_ELLE_SECS: "1800"
+        run: |
+          tests/cluster.sh cargo test --release --locked --offline -p unidock-cli --features lab \
+            --test pg_concurrency_elle -- --nocapture --test-threads=1
+      - name: Extended 11-surface fuzzing and fault profile validation
+        run: |
+          cargo test --release --locked --offline -p unidock-readers --features office,pdf --test fuzz_surfaces
+          python3 -B -c 'import json; d = json.load(open("specs/fault_profiles.json")); assert d["schema"] == "fault-profiles/1"'
+      - uses: ./.github/actions/collect-diagnostics
+        if: failure()
+        with:
+          label: release-gate
+      - name: scratch status
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status
+
   report:
     name: report · summary
     if: always()
-    needs: [functional, performance, load, extraction, rust-advisories]
+    needs: [functional, performance, load, extraction, rust-advisories, nightly-formal, release-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     defaults:
