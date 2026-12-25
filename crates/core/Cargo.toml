@@ -11,6 +11,9 @@ serde_json.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 
+[features]
+failpoints = []
+
 [lints.rust.unexpected_cfgs]
 level = "warn"
 check-cfg = ['cfg(kani)']

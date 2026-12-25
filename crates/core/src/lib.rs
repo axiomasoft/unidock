@@ -86,9 +86,11 @@ pub async fn ingest(
         return Ok(receipt);
     }
     gate.require(c, "stage")?.check()?;
+    fail_point!("coord::before_ingest_stage");
     let token = db.allocate(c).await?;
     let staged = (|| {
         let bytes = store.stage(&token, input, c)?;
+        fail_point!("coord::after_ingest_stage_before_receive");
         let probe = worker.probe(&bytes)?;
         let supported = probe["result"] == "supported"
             && probe["format"]
@@ -147,6 +149,7 @@ pub mod blocks;
 pub mod build;
 pub mod cap_alloc;
 pub mod extensions;
+pub mod failpoints;
 pub mod hardening;
 pub mod local;
 pub mod net_policy;
@@ -155,6 +158,7 @@ pub mod ocr_plan;
 pub mod projection;
 pub mod routing;
 pub mod shredding;
+pub mod sim;
 
 #[cfg(test)]
 mod proptest_suite;

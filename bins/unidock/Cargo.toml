@@ -37,6 +37,10 @@ required-features = ["lab"]
 name = "db_throughput"
 required-features = ["lab"]
 
+[[test]]
+name = "pg_concurrency_elle"
+required-features = ["lab"]
+
 [dependencies]
 libc.workspace = true
 unidock-model.workspace = true
@@ -63,4 +67,5 @@ unidock-pg = { workspace = true, features = ["lab"] }
 [features]
 ocr-trial = []
 fault-injection = []
+failpoints = ["unidock-core/failpoints"]
 lab = ["unidock-pg/lab"]

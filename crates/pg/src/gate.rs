@@ -140,9 +140,11 @@ pub async fn halt_gate_on_pitr(db: &mut PgConnection, reason: &str) -> Result<()
 }
 
 pub async fn multixact_stats(db: &mut PgConnection) -> Result<MultiXactStats> {
-    let row = query("SELECT num_mxids::bigint, members::bigint FROM pg_catalog.pg_get_multixact_stats()")
-        .fetch_one(db)
-        .await?;
+    let row = query(
+        "SELECT num_mxids::bigint, num_members::bigint FROM pg_catalog.pg_get_multixact_stats()",
+    )
+    .fetch_one(db)
+    .await?;
     Ok(MultiXactStats {
         num_mxids: row.try_get(0)?,
         members: row.try_get(1)?,

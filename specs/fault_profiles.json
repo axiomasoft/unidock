@@ -1,0 +1,41 @@
+{
+  "schema": "fault-profiles/1",
+  "release_gate_profiles": {
+    "lazyfs": {
+      "requires_fuse": true,
+      "modes": ["clear-cache", "torn-op"],
+      "faults": [
+        {
+          "name": "anchor_torn_write_before_fsync",
+          "op": "torn-op",
+          "target": "/journal/anchor.json",
+          "expected": "previous_or_new_valid_json_never_partial"
+        },
+        {
+          "name": "wal_or_journal_clear_cache_crash",
+          "op": "clear-cache",
+          "target": "/journal",
+          "expected": "fail_closed_if_anchor_missing_or_divergent"
+        }
+      ]
+    },
+    "tmpfs_enospc": {
+      "mount_options": "tmpfs -o size=8M",
+      "targets": ["/scratch", "/originals"],
+      "expected": "unavailable_scratch_or_enospc_no_sigbus"
+    },
+    "dm_flakey": {
+      "requires_root": true,
+      "table_mode": "error_writes",
+      "cycle_up_seconds": 10,
+      "cycle_down_seconds": 2,
+      "expected": "zero_silent_corruption_and_fail_closed_recovery"
+    }
+  },
+  "wire_v3_proxy": {
+    "mode": "DropAfterCommitWal",
+    "trigger_backend_tag": "C:COMMIT\\0",
+    "expected_sqlstate": "08006",
+    "expected_recovery": "idempotent_reconcile_zero_double_effect"
+  }
+}

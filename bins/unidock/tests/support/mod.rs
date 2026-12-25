@@ -76,9 +76,10 @@ pub struct Lab {
 }
 impl Lab {
     pub async fn new(primary: bool) -> Result<Self> {
-        let tmp = tempfile::Builder::new()
-            .prefix("fs-")
-            .tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target"))?;
+        let base = env::var_os("FS_LAB_TMP")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")));
+        let tmp = tempfile::Builder::new().prefix("fs-").tempdir_in(base)?;
         let dir = tmp.path();
         for d in [
             "originals",

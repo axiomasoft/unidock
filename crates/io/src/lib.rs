@@ -1,3 +1,4 @@
+pub mod anchor;
 mod child;
 mod files;
 pub mod host;
