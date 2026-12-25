@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:ocr:calibration-certificate:1",
+  "title": "CalibrationCertificateV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "schema",
+    "acceptance_rule",
+    "stratum",
+    "pol_version",
+    "gate_epoch",
+    "verifier_sha",
+    "model_sha",
+    "calibrator_kind",
+    "method",
+    "alpha",
+    "delta",
+    "bound",
+    "threshold_lambda",
+    "threshold_review",
+    "narrowing_lambda",
+    "marginal_risk_ucb",
+    "selected_risk_ucb",
+    "empirical_marginal_risk",
+    "empirical_selected_risk",
+    "coverage",
+    "min_coverage",
+    "family_count",
+    "min_family_count",
+    "strata_count",
+    "krippendorff_alpha",
+    "cohort_isolated",
+    "status",
+    "drift_stage",
+    "fail_closed_reasons",
+    "loss_matrix_decimal"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "schema": {
+      "type": "string",
+      "const": "calibration-certificate/1"
+    },
+    "acceptance_rule": {
+      "type": "string",
+      "const": "strict_gt"
+    },
+    "stratum": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modality", "criticality"],
+      "properties": {
+        "modality": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+$"
+        },
+        "criticality": {
+          "type": "string",
+          "enum": ["critical_numeric", "non_critical_text"]
+        }
+      }
+    },
+    "pol_version": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "gate_epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "verifier_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "calibrator_kind": {
+      "type": "string",
+      "enum": ["beta", "ivap", "none"]
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "cluster_ltt_hb",
+        "cluster_ltt_cp",
+        "cluster_ltt_wsr",
+        "cluster_crc",
+        "fail_closed"
+      ]
+    },
+    "alpha": {
+      "type": "string",
+      "pattern": "^0\\.[0-9]+$"
+    },
+    "delta": {
+      "type": "string",
+      "pattern": "^0\\.[0-9]+$"
+    },
+    "bound": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "threshold_lambda": {
+      "type": "string",
+      "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+    },
+    "threshold_review": {
+      "type": "string",
+      "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+    },
+    "narrowing_lambda": {
+      "type": ["string", "null"],
+      "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+    },
+    "marginal_risk_ucb": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "selected_risk_ucb": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "empirical_marginal_risk": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "empirical_selected_risk": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "coverage": {
+      "type": "string",
+      "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+    },
+    "min_coverage": {
+      "type": "string",
+      "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+    },
+    "family_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "min_family_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "strata_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "krippendorff_alpha": {
+      "type": ["string", "null"],
+      "pattern": "^-?(0(\\.[0-9]+)?|1(\\.0+)?)$"
+    },
+    "cohort_isolated": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "amber", "fail_closed", "revoked"]
+    },
+    "drift_stage": {
+      "type": "string",
+      "enum": ["green", "amber", "red"]
+    },
+    "fail_closed_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "loss_matrix_decimal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exact", "cosmetic", "descriptive_typo", "critical_error"],
+      "properties": {
+        "exact": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+        "cosmetic": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+        "descriptive_typo": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+        "critical_error": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" }
+      }
+    }
+  }
+}
