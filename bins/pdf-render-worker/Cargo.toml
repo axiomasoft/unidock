@@ -1,0 +1,30 @@
+[package]
+name = "unidock-pdf-render-worker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "pdf-render-worker"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+hex.workspace = true
+libc.workspace = true
+seccompiler.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+unidock-model.workspace = true
+hayro = { version = "=0.7.1", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
+hayro-syntax.workspace = true
+png = "0.18"
+
+[dev-dependencies]
+lopdf = { version = "=0.48.0", default-features = false }
+
+[features]
+default = []
+pdfium-static = []

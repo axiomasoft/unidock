@@ -1,0 +1,204 @@
+//! Sandbox isolation and live subprocess end-to-end tests for `pdf-render-worker`.
+use lopdf::{Document, Stream as LStream, dictionary};
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use unidock_pdf_render_worker::sandbox::{X32_SYSCALL_BIT, apply_seccomp};
+
+fn make_sample_pdf() -> Vec<u8> {
+    let mut doc = Document::with_version("1.7");
+    let font = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type1",
+        "BaseFont" => "Helvetica",
+    });
+    let content = doc.add_object(LStream::new(
+        dictionary! {},
+        b"0 0 0 RG 2 w 40 40 200 100 re S BT /F1 18 Tf 60 90 Td (Hello 123) Tj ET".to_vec(),
+    ));
+    let sig_annot = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Widget",
+        "FT" => "Sig",
+        "Rect" => vec![40.into(), 40.into(), 120.into(), 80.into()],
+    });
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "MediaBox" => vec![0.into(), 0.into(), 300.into(), 200.into()],
+        "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+        "Contents" => content,
+        "Annots" => vec![sig_annot.into()],
+    });
+    let pages = doc.add_object(dictionary! {
+        "Type" => "Pages",
+        "Kids" => vec![page.into()],
+        "Count" => 1,
+    });
+    doc.objects
+        .get_mut(&page)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set("Parent", pages);
+    let catalog = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages,
+    });
+    doc.trailer.set("Root", catalog);
+    let mut raw = Vec::new();
+    doc.save_to(&mut raw).unwrap();
+    raw
+}
+
+fn call_worker(header: Value, pdf_bytes: &[u8]) -> (Value, Vec<u8>) {
+    let bin = env!("CARGO_BIN_EXE_pdf-render-worker");
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn pdf-render-worker");
+    let mut stdin = child.stdin.take().unwrap();
+    let hdr_bytes = serde_json::to_vec(&header).unwrap();
+    stdin
+        .write_all(&(hdr_bytes.len() as u32).to_be_bytes())
+        .unwrap();
+    stdin.write_all(&hdr_bytes).unwrap();
+    if !pdf_bytes.is_empty() {
+        stdin.write_all(pdf_bytes).unwrap();
+    }
+    drop(stdin);
+
+    let mut stdout = child.stdout.take().unwrap();
+    let mut len_buf = [0u8; 4];
+    stdout.read_exact(&mut len_buf).expect("read meta len");
+    let meta_len = u32::from_be_bytes(len_buf) as usize;
+    let mut meta_buf = vec![0u8; meta_len];
+    stdout.read_exact(&mut meta_buf).expect("read meta body");
+    let meta: Value = serde_json::from_slice(&meta_buf).expect("parse meta json");
+
+    stdout.read_exact(&mut len_buf).expect("read png len");
+    let png_len = u32::from_be_bytes(len_buf) as usize;
+    let mut png_buf = vec![0u8; png_len];
+    if png_len > 0 {
+        stdout.read_exact(&mut png_buf).expect("read png body");
+    }
+    let output = child.wait_with_output().expect("wait child");
+    assert!(
+        output.status.success(),
+        "pdf-render-worker failed: {:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (meta, png_buf)
+}
+
+fn fork_and_wait(child_fn: impl FnOnce() -> i32) -> (Option<i32>, Option<i32>) {
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork failed");
+    if pid == 0 {
+        let code = child_fn();
+        unsafe { libc::_exit(code) };
+    }
+    let mut status: libc::c_int = 0;
+    let rc = unsafe { libc::waitpid(pid, &mut status, 0) };
+    assert_eq!(rc, pid, "waitpid failed");
+    if libc::WIFSIGNALED(status) {
+        (None, Some(libc::WTERMSIG(status)))
+    } else if libc::WIFEXITED(status) {
+        (Some(libc::WEXITSTATUS(status)), None)
+    } else {
+        (None, None)
+    }
+}
+
+fn assert_killed_by_sigsys(f: impl FnOnce()) {
+    let (_exit, sig) = fork_and_wait(|| {
+        if apply_seccomp().is_err() {
+            return 99;
+        }
+        f();
+        0
+    });
+    assert_eq!(sig, Some(libc::SIGSYS), "expected SIGSYS, got sig={sig:?}");
+}
+
+#[test]
+fn seccomp_blocks_fs_net_exec_and_x32() {
+    assert_killed_by_sigsys(|| unsafe {
+        libc::syscall(
+            libc::SYS_openat,
+            libc::AT_FDCWD,
+            c"/etc/passwd".as_ptr(),
+            libc::O_RDONLY,
+            0,
+        );
+    });
+    assert_killed_by_sigsys(|| unsafe {
+        libc::syscall(libc::SYS_socket, libc::AF_INET, libc::SOCK_STREAM, 0);
+    });
+    assert_killed_by_sigsys(|| unsafe {
+        libc::syscall(libc::SYS_execve, 0, 0, 0);
+    });
+    assert_killed_by_sigsys(|| unsafe {
+        libc::syscall((X32_SYSCALL_BIT | (libc::SYS_getpid as u32)) as libc::c_long);
+    });
+}
+
+#[test]
+fn worker_describe_inventory_and_render_zero_fs() {
+    let bin = env!("CARGO_BIN_EXE_pdf-render-worker");
+    let desc_out = Command::new(bin).arg("describe").output().unwrap();
+    assert!(desc_out.status.success());
+    let desc: Value = serde_json::from_slice(&desc_out.stdout).unwrap();
+    assert_eq!(desc["protocol"], "pdf-render/1");
+    assert_eq!(desc["zero_fs_syscalls"], true);
+    assert_eq!(desc["font_provider"]["fontconfig_disabled"], true);
+
+    let pdf = make_sample_pdf();
+    let (inv, png_empty) = call_worker(json!({"op": "inventory", "pdf_bytes": pdf.len()}), &pdf);
+    assert_eq!(inv["ok"], true);
+    assert_eq!(inv["pages"], 1);
+    assert!(png_empty.is_empty());
+
+    // 150 DPI preview with ink_check, native audit, and annotation stripping
+    let (meta, png) = call_worker(
+        json!({
+            "op": "render",
+            "pdf_bytes": pdf.len(),
+            "page": 1,
+            "dpi": 150,
+            "strip_annotations": true,
+            "extract_native": true,
+            "ink_check": true,
+        }),
+        &pdf,
+    );
+    assert_eq!(meta["ok"], true);
+    assert_eq!(meta["stripped_sig_annots"], 1);
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!(meta["ink_check"]["dark_pixels"].as_u64().unwrap() > 0);
+    assert!(
+        meta["native"]["visible"]
+            .as_str()
+            .unwrap()
+            .contains("Hello 123")
+    );
+
+    // Bounded tile render
+    let (tile_meta, tile_png) = call_worker(
+        json!({
+            "op": "render",
+            "pdf_bytes": pdf.len(),
+            "page": 1,
+            "dpi": 150,
+            "tile": [10, 10, 128, 96],
+            "strip_annotations": false,
+            "extract_native": false,
+            "ink_check": true,
+        }),
+        &pdf,
+    );
+    assert_eq!(tile_meta["width"], 128);
+    assert_eq!(tile_meta["height"], 96);
+    assert!(tile_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+}

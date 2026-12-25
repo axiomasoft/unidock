@@ -23,6 +23,11 @@ case ${FS_FAULT_INJECTION:-0} in
     1) features+=(--features unidock-cli/fault-injection) ;;
     *) echo "Invalid FS_FAULT_INJECTION" >&2; exit 2 ;;
 esac
+if [[ -n ${FS_PDFIUM_STATIC_LIB:-} ]]; then
+    [[ -f "$FS_PDFIUM_STATIC_LIB" ]] || { echo "Missing FS_PDFIUM_STATIC_LIB: $FS_PDFIUM_STATIC_LIB" >&2; exit 2; }
+    export UNIDOCK_PDFIUM_STATIC_LIB="$FS_PDFIUM_STATIC_LIB"
+    features+=(--features unidock-pdf-render-worker/pdfium-static)
+fi
 cargo build --target-dir target --release --workspace --locked --offline "${features[@]}"
 # The outer directory remains private (mktemp). Shipped files must also be
 # readable by the unprivileged users in both images under a caller's umask 077.
@@ -35,12 +40,13 @@ chmod 750 "$stage/shared"
 cp deploy/Dockerfile "$stage/"
 install -m644 deploy/start.sh migrations/install/database.sql "$stage/pg/"
 target/release/migration-plan >"$stage/pg/install.sql"
-for bin in unidock reader-worker; do
+for bin in unidock reader-worker pdf-render-worker; do
     install -m755 "target/release/$bin" "$stage/runtime/"
     ldd "target/release/$bin" | awk '/=> not found/{exit 1} {for(i=1;i<=NF;i++) if($i ~ /^\//) print $i}' |
         while read -r lib; do install -D -m755 "$lib" "$stage/runtime/$lib"; done
 done
 sha256sum target/release/reader-worker | cut -d' ' -f1 >"$stage/runtime/reader.sha"
+sha256sum target/release/pdf-render-worker | cut -d' ' -f1 >"$stage/runtime/pdf-render-worker.sha"
 while read -r sha schema; do
     [[ "$schema" =~ ^schemas/[a-z0-9/-]+\.json$ && ! -L "$schema" ]]
     install -D -m644 "$schema" "$stage/runtime/$schema"

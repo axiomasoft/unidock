@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 PINNED_KEY_CRATES = (
     "lopdf",
+    "hayro-syntax",
+    "hayro",
     "zstd",
     "zstd-safe",
     "serde_json",
@@ -385,11 +387,29 @@ def _audit_system_libarchive() -> dict:
     }
 
 
+def _audit_no_gpl_poppler_in_ocr() -> dict:
+    """Ensure adapters/ocr/ has zero references to GPL Poppler binaries or fontconfig dirs."""
+    forbidden = ("/usr/bin/pdftoppm", "/usr/bin/pdfinfo", "/usr/share/poppler")
+    ocr_dir = ROOT / "adapters/ocr"
+    violations: list[str] = []
+    if ocr_dir.is_dir():
+        for py in sorted(ocr_dir.rglob("*.py")):
+            text = py.read_text(encoding="utf-8")
+            for pat in forbidden:
+                if pat in text:
+                    violations.append(f"{py.relative_to(ROOT).as_posix()}:{pat}")
+    return {
+        "poppler_gpl_free": len(violations) == 0,
+        "poppler_violations": violations,
+    }
+
+
 def run_audit(report_path: Path | None = None) -> dict:
     cargo_pkgs = _parse_cargo_lock(ROOT / "Cargo.lock")
     active_pkgs = _active_cargo_packages()
     lock_ok, lock_errors = audit_lockfile(ROOT / "lockfile.toml")
     deny_ok, deny_errors = audit_deny_toml(ROOT / "deny.toml")
+    poppler_info = _audit_no_gpl_poppler_in_ocr()
     db_root = Path.home() / ".cargo/advisory-dbs"
     adv_scanned, all_vuln_advs, informational_advs, adv_checked = _check_offline_advisories(
         cargo_pkgs, db_root
@@ -420,13 +440,15 @@ def run_audit(report_path: Path | None = None) -> dict:
 
     report = {
         "schema": "supply-chain-audit/1",
-        "ok": lock_ok and deny_ok and len(active_vuln_advs) == 0,
+        "ok": lock_ok and deny_ok and poppler_info["poppler_gpl_free"] and len(active_vuln_advs) == 0,
         "cargo_packages": len(cargo_pkgs),
         "active_cargo_packages": len(active_pkgs) if active_pkgs is not None else None,
         "deny_toml_ok": deny_ok,
         "deny_errors": deny_errors,
         "lockfile_ok": lock_ok,
         "lockfile_errors": lock_errors,
+        "poppler_gpl_free": poppler_info["poppler_gpl_free"],
+        "poppler_violations": poppler_info["poppler_violations"],
         "advisory_db_scanned": adv_scanned,
         "advisories_checked": adv_checked,
         "vulnerable_advisories_count": len(active_vuln_advs),

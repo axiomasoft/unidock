@@ -1,0 +1,383 @@
+//! Pure-Rust zero-FS PDF renderer backend built on `hayro 0.7.1` + `hayro-syntax 0.7.2` + `png 0.18`.
+use crate::{
+    backend::{InkCheckStats, InventoryResult, NativeGlyphAudit, PageRenderResult, RenderBackend},
+    protocol::{MAX_RENDER_PIXELS, RenderOptions},
+};
+use anyhow::{Context, Result, ensure};
+use hayro::{
+    RenderCache, RenderSettings,
+    hayro_interpret::InterpreterSettings,
+    hayro_syntax::{
+        Pdf,
+        content::UntypedIter,
+        object::{Array, Dict, Name, Object, String as PdfString},
+        page::{Page, Rotation},
+    },
+    render,
+    vello_cpu::color::palette::css::WHITE,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+pub struct HayroBackend;
+
+impl Default for HayroBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HayroBackend {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+fn page_rotate_deg(rot: Rotation) -> i64 {
+    match rot {
+        Rotation::None => 0,
+        Rotation::Horizontal => 90,
+        Rotation::Flipped => 180,
+        Rotation::FlippedHorizontal => 270,
+    }
+}
+
+fn page_geometry(page_num: usize, page: &Page<'_>) -> Value {
+    let mb = page.media_box();
+    let cb = page.intersected_crop_box();
+    let unit = page.raw().get::<f64>(b"UserUnit").unwrap_or(1.0);
+    let obj_id = page
+        .raw()
+        .obj_id()
+        .map_or([page_num as i32, 0], |o| [o.obj_number, o.gen_number]);
+    json!({
+        "object": obj_id,
+        "rotate": page_rotate_deg(page.rotation()),
+        "media": [mb.x0, mb.y0, mb.x1, mb.y1],
+        "crop": [cb.x0, cb.y0, cb.x1, cb.y1],
+        "unit": unit,
+    })
+}
+
+fn count_sig_annotations(page: &Page<'_>) -> usize {
+    let Some(annots) = page.raw().get::<Array<'_>>(b"Annots") else {
+        return 0;
+    };
+    let mut count = 0usize;
+    for d in annots.iter::<Dict<'_>>() {
+        let is_widget = d.get::<Name<'_>>(b"Subtype").as_deref() == Some(b"Widget");
+        let is_sig = d.get::<Name<'_>>(b"FT").as_deref() == Some(b"Sig");
+        if is_widget && is_sig {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn compute_ink_check(rgba: &[u8], width: u32, height: u32) -> InkCheckStats {
+    let total = u64::from(width).saturating_mul(u64::from(height));
+    let mut dark = 0u64;
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    for y in 0..height {
+        let row_off = (y as usize) * (width as usize) * 4;
+        for x in 0..width {
+            let i = row_off + (x as usize) * 4;
+            let r = u32::from(rgba[i]);
+            let g = u32::from(rgba[i + 1]);
+            let b = u32::from(rgba[i + 2]);
+            let lum = (r * 299 + g * 587 + b * 114) / 1000;
+            if lum < 245 {
+                dark += 1;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    let bbox = if dark > 0 {
+        Some([min_x, min_y, max_x + 1, max_y + 1])
+    } else {
+        None
+    };
+    let dark_ratio = if total > 0 {
+        dark as f64 / total as f64
+    } else {
+        0.0
+    };
+    InkCheckStats {
+        dark_pixels: dark,
+        total_pixels: total,
+        dark_ratio,
+        ink_bbox: bbox,
+    }
+}
+
+fn collect_font_audit(page: &Page<'_>) -> (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>) {
+    let mut type3_fonts = BTreeSet::new();
+    let mut missing_tounicode = BTreeSet::new();
+    if let Some(fonts_dict) = page
+        .raw()
+        .get::<Dict<'_>>(b"Resources")
+        .and_then(|r| r.get::<Dict<'_>>(b"Font"))
+    {
+        for (name, _) in fonts_dict.entries() {
+            if let Some(fdict) = fonts_dict.get::<Dict<'_>>(name.as_ref()) {
+                let subtype = fdict.get::<Name<'_>>(b"Subtype");
+                if subtype.as_deref() == Some(b"Type3") {
+                    type3_fonts.insert(name.as_ref().to_vec());
+                }
+                let is_standard_base = matches!(
+                    fdict.get::<Name<'_>>(b"BaseFont").as_deref(),
+                    Some(b"Helvetica" | b"Helvetica-Bold" | b"Times-Roman" | b"Courier")
+                );
+                if !fdict.contains_key(b"ToUnicode") && !is_standard_base {
+                    missing_tounicode.insert(name.as_ref().to_vec());
+                }
+            }
+        }
+    }
+    (type3_fonts, missing_tounicode)
+}
+
+fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
+    let (type3_fonts, missing_tounicode) = collect_font_audit(page);
+    let Some(stream) = page.page_stream() else {
+        return NativeGlyphAudit {
+            visible: String::new(),
+            hidden: String::new(),
+            glyph_count: 0,
+            unmapped_count: 0,
+            bad_unicode_count: 0,
+            type3_count: 0,
+            r_unmap: 0.0,
+            r_bad: 0.0,
+            r_type3: 0.0,
+        };
+    };
+    let mut iter = UntypedIter::new(stream);
+    let mut tr = 0i64;
+    let mut cur_font: Vec<u8> = Vec::new();
+    let mut visible = String::new();
+    let mut hidden = String::new();
+    let mut glyph_count = 0usize;
+    let mut unmapped_count = 0usize;
+    let mut bad_unicode_count = 0usize;
+    let mut type3_count = 0usize;
+
+    let mut consume_str = |s: &PdfString<'_>, tr_val: i64, font: &[u8]| {
+        let bytes = s.as_bytes();
+        let text = if bytes.starts_with(&[0xFE, 0xFF]) {
+            let u16s: Vec<u16> = bytes[2..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                .collect();
+            String::from_utf16_lossy(&u16s)
+        } else {
+            String::from_utf8_lossy(bytes).into_owned()
+        };
+        let n = text.chars().count();
+        glyph_count += n;
+        if missing_tounicode.contains(font) {
+            unmapped_count += n;
+        }
+        if type3_fonts.contains(font) {
+            type3_count += n;
+        }
+        for ch in text.chars() {
+            if ch == '\u{FFFD}'
+                || ('\u{E000}'..='\u{F8FF}').contains(&ch)
+                || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+            {
+                bad_unicode_count += 1;
+            }
+        }
+        if tr_val == 3 {
+            if !hidden.is_empty() {
+                hidden.push(' ');
+            }
+            hidden.push_str(&text);
+        } else {
+            if !visible.is_empty() {
+                visible.push(' ');
+            }
+            visible.push_str(&text);
+        }
+    };
+
+    while let Some(instr) = iter.next() {
+        let op: &[u8] = instr.operator;
+        match op {
+            b"Tr" => {
+                if let Some(Object::Number(n)) = instr.operands().next() {
+                    tr = n.as_i64();
+                }
+            }
+            b"Tf" => {
+                if let Some(Object::Name(n)) = instr.operands().next() {
+                    cur_font = n.as_ref().to_vec();
+                }
+            }
+            b"Tj" | b"'" | b"\"" => {
+                for o in instr.operands() {
+                    if let Object::String(s) = o {
+                        consume_str(s, tr, &cur_font);
+                    }
+                }
+            }
+            b"TJ" => {
+                for o in instr.operands() {
+                    if let Object::Array(arr) = o {
+                        for elem in arr.iter::<PdfString<'_>>() {
+                            consume_str(&elem, tr, &cur_font);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let denom = glyph_count.max(1) as f64;
+    NativeGlyphAudit {
+        visible,
+        hidden,
+        glyph_count,
+        unmapped_count,
+        bad_unicode_count,
+        type3_count,
+        r_unmap: unmapped_count as f64 / denom,
+        r_bad: bad_unicode_count as f64 / denom,
+        r_type3: type3_count as f64 / denom,
+    }
+}
+
+fn encode_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(rgba)?;
+    }
+    Ok(out)
+}
+
+fn crop_rgba(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+) -> (Vec<u8>, u32, u32) {
+    let x0 = x.min(src_w);
+    let y0 = y.min(src_h);
+    let cw = w.min(src_w.saturating_sub(x0)).max(1);
+    let ch = h.min(src_h.saturating_sub(y0)).max(1);
+    let mut out = vec![255u8; (cw as usize) * (ch as usize) * 4];
+    for row in 0..ch {
+        let sy = (y0 + row) as usize;
+        if sy >= src_h as usize {
+            break;
+        }
+        let s_start = (sy * (src_w as usize) + (x0 as usize)) * 4;
+        let len = (cw as usize) * 4;
+        if s_start + len <= src.len() {
+            let d_start = (row as usize) * len;
+            out[d_start..d_start + len].copy_from_slice(&src[s_start..s_start + len]);
+        }
+    }
+    (out, cw, ch)
+}
+
+impl RenderBackend for HayroBackend {
+    fn name(&self) -> &'static str {
+        "hayro-0.7.1-zero-fs"
+    }
+
+    fn inventory(&self, pdf_bytes: &[u8]) -> Result<InventoryResult> {
+        let pdf = Pdf::new(pdf_bytes.to_vec()).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
+        let pages = pdf.pages();
+        let first_geo = pages
+            .first()
+            .map(|p| page_geometry(1, p))
+            .unwrap_or(Value::Null);
+        Ok(InventoryResult {
+            pages: pages.len(),
+            first_page_geometry: first_geo,
+        })
+    }
+
+    fn render(&self, pdf_bytes: &[u8], opts: &RenderOptions) -> Result<PageRenderResult> {
+        let pdf = Pdf::new(pdf_bytes.to_vec()).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
+        let page = pdf
+            .pages()
+            .get(opts.page - 1)
+            .with_context(|| format!("page_out_of_range:{}", opts.page))?;
+        let scale = opts.dpi as f32 / 72.0;
+        let (pw, ph) = page.render_dimensions();
+        let full_w = (pw * scale).floor().max(1.0) as u32;
+        let full_h = (ph * scale).floor().max(1.0) as u32;
+        ensure!(
+            full_w <= u16::MAX as u32 && full_h <= u16::MAX as u32,
+            "render_dim_overflow"
+        );
+        let full_pixels = u64::from(full_w).saturating_mul(u64::from(full_h));
+        ensure!(full_pixels <= MAX_RENDER_PIXELS, "pixel_limit");
+
+        let stripped_sig_annots = if opts.strip_annotations {
+            count_sig_annotations(page)
+        } else {
+            0
+        };
+        let cache = RenderCache::new();
+        let interp = InterpreterSettings::default();
+        let pixmap = render(
+            page,
+            &cache,
+            &interp,
+            &RenderSettings {
+                x_scale: scale,
+                y_scale: scale,
+                width: Some(full_w as u16),
+                height: Some(full_h as u16),
+                bg_color: WHITE,
+            },
+        );
+        let raw_bytes = pixmap.data_as_u8_slice();
+        let (rgba, out_w, out_h) = if let Some([tx, ty, tw, th]) = opts.tile {
+            crop_rgba(raw_bytes, full_w, full_h, tx, ty, tw, th)
+        } else {
+            (raw_bytes.to_vec(), full_w, full_h)
+        };
+        let ink_check = if opts.ink_check {
+            Some(serde_json::to_value(compute_ink_check(
+                &rgba, out_w, out_h,
+            ))?)
+        } else {
+            None
+        };
+        let native = if opts.extract_native {
+            Some(serde_json::to_value(audit_native_text(page))?)
+        } else {
+            None
+        };
+        let png_bytes = encode_rgba_png(&rgba, out_w, out_h)?;
+        Ok(PageRenderResult {
+            width: out_w,
+            height: out_h,
+            png_bytes,
+            geometry: page_geometry(opts.page, page),
+            ink_check,
+            native,
+            stripped_sig_annots,
+        })
+    }
+}

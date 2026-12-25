@@ -52,3 +52,31 @@ fn cgroup_v2_limits_populated_zero_and_fail_closed() {
     }
     assert!(strict_err.is_err());
 }
+
+#[test]
+fn cgroup_v2_pdf_render_worker_preset_enforces_256mib_and_no_swap() {
+    let base = std::env::var("TMPDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp"))
+        .join(format!("fs-cg-render-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+    let limits = CgroupLimits {
+        memory_max: 256 << 20,
+        memory_swap_max: 0,
+        oom_group: true,
+        pids_max: 16,
+        cpu_max_us: Some((100_000, 100_000)),
+    };
+    let leaf = try_create_and_attach(&base, std::process::id(), limits).unwrap();
+    assert_eq!(
+        fs::read_to_string(leaf.join("memory.max")).unwrap(),
+        (256u64 << 20).to_string()
+    );
+    assert_eq!(
+        fs::read_to_string(leaf.join("memory.swap.max")).unwrap(),
+        "0"
+    );
+    assert_eq!(fs::read_to_string(leaf.join("pids.max")).unwrap(), "16");
+    let _ = fs::remove_dir_all(&base);
+}
