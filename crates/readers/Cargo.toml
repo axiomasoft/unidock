@@ -25,3 +25,7 @@ opc = ["archive", "markup"]
 xlsx = ["opc"]
 pdf = ["dep:lopdf", "unidock-reader-api/pdf"]
 office = ["xlsx", "dep:cfb", "dep:calamine", "dep:encoding_rs"]
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ['cfg(kani)']

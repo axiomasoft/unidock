@@ -73,6 +73,8 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
     ensure!(zip.len() <= 256, Error::Limit);
     ensure!(!zip.has_duplicate_names(), Error::Ambiguous);
     let mut dir = Vec::new();
+    dir.try_reserve(zip.len())
+        .map_err(|_| anyhow::anyhow!(Error::Limit))?;
     for i in 0..zip.len() {
         let f = zip.by_index_data(i)?;
         ensure!(!f.encrypted(), Error::Encrypted);

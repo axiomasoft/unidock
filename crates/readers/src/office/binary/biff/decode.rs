@@ -194,3 +194,25 @@ mod tests {
         assert_eq!(rk_lexeme(&rk_zero).unwrap().1, "0");
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn verify_rk_lexeme_total_on_4_bytes() {
+        let bytes: [u8; 4] = kani::any();
+        let _ = rk_lexeme(&bytes);
+    }
+
+    #[kani::proof]
+    fn verify_local_refs_bounded_no_panic() {
+        let len: usize = kani::any();
+        kani::assume(len <= 10);
+        let mut buf = [0u8; 10];
+        for b in &mut buf[..len] {
+            *b = kani::any();
+        }
+        let _ = local_refs(&buf[..len]);
+    }
+}

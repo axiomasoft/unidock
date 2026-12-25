@@ -145,6 +145,7 @@ pub fn check_scope(
 }
 pub mod blocks;
 pub mod build;
+pub mod cap_alloc;
 pub mod extensions;
 pub mod hardening;
 pub mod local;

@@ -1,5 +1,7 @@
 //! Pure extraction and normalization of NUMERIC values from Russian/international text & dimensions.
 
+const MAX_NUMBER_SCAN_CHARS: usize = 65_536;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractedNumber {
     pub raw_lexeme: String,
@@ -147,7 +149,12 @@ fn read_unit(chars: &[char], start: usize) -> Option<String> {
 
 /// Extracts Russian/international numbers and dimension tuples (`600×400`, `1 200,50`).
 pub fn extract_numbers(text: &str) -> Vec<ExtractedNumber> {
-    let chars: Vec<char> = text.chars().collect();
+    let mut chars: Vec<char> = Vec::new();
+    let max_chars = text.len().min(MAX_NUMBER_SCAN_CHARS);
+    if chars.try_reserve(max_chars).is_err() {
+        return Vec::new();
+    }
+    chars.extend(text.chars().take(MAX_NUMBER_SCAN_CHARS));
     let mut out = Vec::new();
     let mut i = 0;
     let mut next_dim_group = 1i32;
@@ -225,5 +232,23 @@ mod tests {
         let vals: Vec<&str> = items.iter().map(|n| n.value.as_str()).collect();
         assert_eq!(vals, vec!["2500.75", "12.34", "600", "400", "200"]);
         assert_eq!(items[2].dimension_group, items[4].dimension_group);
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn verify_normalize_token_no_panic() {
+        let len: usize = kani::any();
+        kani::assume(len <= 8);
+        let mut buf = String::new();
+        for _ in 0..len {
+            let b: u8 = kani::any();
+            kani::assume(b.is_ascii());
+            buf.push(b as char);
+        }
+        let _ = normalize_token(&buf);
     }
 }

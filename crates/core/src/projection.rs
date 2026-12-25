@@ -63,6 +63,10 @@ impl TextProjector {
         while start < text.len() {
             let end = text.floor_char_boundary((start + WIDTH).min(text.len()));
             let prefix = self.tail.len();
+            if self.tail.try_reserve(end - start).is_err() {
+                self.incomplete = true;
+                return;
+            }
             self.tail.push_str(&text[start..end]);
             let len = self.tail.len();
             self.ranges

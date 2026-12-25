@@ -114,8 +114,17 @@ impl SegmentAssembler {
                 && record["range"][0] == self.buffer.len(),
             Error::Corrupt
         );
+        let fragment = record["fragment"].as_str().context(Error::Corrupt)?;
+        let next_len = self
+            .buffer
+            .len()
+            .checked_add(fragment.len())
+            .ok_or_else(|| anyhow::anyhow!(Error::Limit))?;
+        ensure!(next_len <= MAX_SEGMENTED_BYTES, Error::Limit);
         self.buffer
-            .push_str(record["fragment"].as_str().context(Error::Corrupt)?);
+            .try_reserve(fragment.len())
+            .map_err(|_| anyhow::anyhow!(Error::Limit))?;
+        self.buffer.push_str(fragment);
         self.next_segment += 1;
         ensure!(
             record["range"][1] == self.buffer.len() && self.buffer.len() <= MAX_SEGMENTED_BYTES,
@@ -171,5 +180,31 @@ mod tests {
         let mut bad_asm = SegmentAssembler::default();
         assert!(bad_asm.push("sheet1", "row1", &s0, false).is_ok());
         assert!(bad_asm.push("sheet1", "row1-s1", &s0, false).is_err());
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn verify_segment_assembler_bounds() {
+        let mut asm = SegmentAssembler::default();
+        let seg: u8 = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 64);
+        let payload = "a".repeat(len);
+        let msg = json!({
+            "row": 1,
+            "segment": seg,
+            "record": "0".repeat(64),
+            "range": [0, len],
+            "fragment": payload,
+            "last": false
+        });
+        let res = asm.push("s1", "row1", &msg, false);
+        if seg != 0 {
+            assert!(res.is_err());
+        }
     }
 }

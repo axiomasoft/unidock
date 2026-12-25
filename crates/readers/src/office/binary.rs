@@ -105,14 +105,13 @@ fn pieces(doc: &[u8], table: &[u8]) -> Result<TextPart> {
                 .0
                 .into_owned()
         } else {
-            String::from_utf16(
-                &data
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|p| u16::from_le_bytes([p[0], p[1]]))
-                    .collect::<Vec<_>>(),
-            )?
+            let pairs = data.as_chunks::<2>().0;
+            let mut units = Vec::new();
+            units
+                .try_reserve_exact(pairs.len())
+                .map_err(|_| anyhow::anyhow!(Error::Limit))?;
+            units.extend(pairs.iter().map(|p| u16::from_le_bytes([p[0], p[1]])));
+            String::from_utf16(&units)?
         };
         part.add(json!({"range":[start,end],"cp":[a,b],"encoding":if compressed{"FcCompressed"}else{"UTF-16LE"},"text":value}))?;
     }

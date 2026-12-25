@@ -83,6 +83,9 @@ pub fn rows(
             }
             Token::Start("mergeCell", a) => {
                 ensure!(merges.len() < 100000, Error::Limit);
+                merges
+                    .try_reserve(1)
+                    .map_err(|_| anyhow::anyhow!(Error::Limit))?;
                 merges.push(Span::parse(field(&a, "ref")?)?);
             }
             Token::Start("c", a) => address = Some(a),
