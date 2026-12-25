@@ -1,0 +1,5 @@
+# Test dependencies for unidock Python unit and integration suites.
+jsonschema==4.26.0
+Pillow==10.2.0
+cryptography==41.0.7
+olefile==0.46

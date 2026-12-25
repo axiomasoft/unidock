@@ -165,6 +165,15 @@ class PackageBoundary(unittest.TestCase):
                 text = path.read_text(encoding="utf-8").casefold()
                 for lex in lexemes:
                     self.assertNotIn(lex, text, f"domain lexeme {lex!r} in core {rel}")
+        for top in ("crates", "bins"):
+            for path in (ROOT / top).rglob("*.rs"):
+                if "tests" in path.parts or path.name == "proptest_suite.rs":
+                    continue
+                rel = path.relative_to(ROOT).as_posix()
+                raw = path.read_text(encoding="utf-8")
+                prod = raw.split("#[cfg(test)]", 1)[0].casefold()
+                for lex in lexemes:
+                    self.assertNotIn(lex, prod, f"domain lexeme {lex!r} in Rust core {rel}")
 
     def test_adapter_module_size(self):
         for path in (ROOT / "adapters").rglob("*.py"):

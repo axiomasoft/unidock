@@ -1,0 +1,231 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        options: [all, functional, performance, load, extraction]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_OFFLINE: "true"
+  RUST_BACKTRACE: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PG_IMAGE: postgres:19.0-trixie
+  PG_IMAGE_DIGEST: sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+
+defaults:
+  run:
+    shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  ci:
+    name: ci (full tier + fresh advisory-db)
+    if: ${{ !inputs.suite || inputs.suite == 'all' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      full: true
+
+  functional:
+    name: functional · ${{ matrix.id }}
+    if: ${{ !inputs.suite || inputs.suite == 'all' || inputs.suite == 'functional' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: integration
+            cmd: tests/verify-integration.sh
+          - id: migration-pitr
+            cmd: tests/verify-migration.sh
+          - id: search
+            cmd: tests/verify-search.sh
+          - id: eval
+            cmd: tests/verify-eval.sh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: full
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - uses: ./.github/actions/run-suite
+        with:
+          group: functional
+          id: ${{ matrix.id }}
+          cmd: ${{ matrix.cmd }}
+      - name: scratch status
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status
+
+  performance:
+    name: performance · ${{ matrix.id }}
+    if: ${{ !inputs.suite || inputs.suite == 'all' || inputs.suite == 'performance' }}
+    runs-on: ${{ vars.UNIDOCK_PERF_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - id: storage
+            cmd: tests/verify-storage.sh
+          - id: combat-limits
+            cmd: cargo test --release --locked --offline -p unidock-readers --features office,pdf --test combat_limits -- --nocapture
+          - id: table-audit-and-d15
+            cmd: |
+              python3 -B -m tools.eval.table_audit --report target/reports/performance/table-audit.json
+              python3 -B -m tools.eval.stats --report target/reports/performance/d15-stats.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev bubblewrap poppler-utils
+          python-deps: "true"
+          sandbox: "true"
+      - uses: ./.github/actions/run-suite
+        with:
+          group: performance
+          id: ${{ matrix.id }}
+          cmd: ${{ matrix.cmd }}
+      - name: scratch status
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status
+
+  load:
+    name: load · ${{ matrix.id }}
+    if: ${{ !inputs.suite || inputs.suite == 'all' || inputs.suite == 'load' }}
+    runs-on: ${{ vars.UNIDOCK_PERF_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - id: db-throughput
+            cmd: |
+              cargo build --release --offline --locked --workspace
+              FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
+              tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
+                --test db_throughput -- --nocapture --test-threads=1
+          - id: exp1-hardening
+            cmd: |
+              cargo build --release --offline --locked --workspace
+              FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
+              tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
+                --test hardening_e14_dr -- --nocapture --test-threads=1
+          - id: e12-leases-load
+            cmd: |
+              cargo build --release --offline --locked --workspace
+              FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
+              tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
+                --test hardening_e12 -- --nocapture --test-threads=1
+          - id: corpus-batch
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m benchmarks.corpus batch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - uses: ./.github/actions/run-suite
+        with:
+          group: load
+          id: ${{ matrix.id }}
+          cmd: ${{ matrix.cmd }}
+      - name: scratch status
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status
+
+  extraction:
+    name: extraction · ${{ matrix.id }}
+    if: ${{ !inputs.suite || inputs.suite == 'all' || inputs.suite == 'extraction' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: physical-office-pdf
+            cmd: cargo test --locked --offline --release -p unidock-readers --features office,pdf --test physical -- --include-ignored
+          - id: host-read
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m tests.verify.verify_host_read
+          - id: host-sdk
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m tests.verify.verify_host_sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - uses: ./.github/actions/run-suite
+        with:
+          group: extraction
+          id: ${{ matrix.id }}
+          cmd: ${{ matrix.cmd }}
+      - name: scratch status
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status
+
+  report:
+    name: report · summary
+    if: always()
+    needs: [functional, performance, load, extraction]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: reports
+      - run: |
+          {
+            echo "## Nightly: log tails"
+            for f in reports/*/*/*.log reports/*/*.log; do
+              [[ -f $f ]] || continue
+              echo "<details><summary>$f</summary>"; echo; echo '```'; tail -n 30 "$f"; echo '```'; echo "</details>"
+            done
+          } >>"$GITHUB_STEP_SUMMARY"

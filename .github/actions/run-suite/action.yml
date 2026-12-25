@@ -1,0 +1,44 @@
+name: run-suite
+description: Run one heavy suite inside ops/scratch.py, capture log into target/reports/<group>/, and upload artifacts
+inputs:
+  group:
+    description: functional | performance | load | extraction
+    required: true
+  id:
+    description: Suite identifier
+    required: true
+  cmd:
+    description: Bash command executed in isolated $TMPDIR
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Prepare authenticated corpus inputs
+      shell: bash
+      run: |
+        inputs=$(python3 -B ops/scratch.py run python3 -B -m benchmarks.corpus prepare)
+        { echo "FS_INPUTS=$inputs"; echo "FS_FIXTURE=$inputs/common/MIX-XLSX-001.xlsx"; } >>"$GITHUB_ENV"
+
+    - name: Run suite
+      shell: bash
+      env:
+        SUITE_CMD: ${{ inputs.cmd }}
+        SUITE_ID: ${{ inputs.id }}
+        REPORT_DIR: target/reports/${{ inputs.group }}
+      run: |
+        mkdir -p "$REPORT_DIR"
+        start=$(date +%s)
+        python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail -c "$SUITE_CMD" 2>&1 | tee "$REPORT_DIR/$SUITE_ID.log"
+        echo "| $SUITE_ID | OK | $(( $(date +%s) - start )) s |" >>"$GITHUB_STEP_SUMMARY"
+
+    - name: Upload artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.group }}-${{ inputs.id }}
+        path: |
+          target/reports/${{ inputs.group }}/
+          target/p04-*.txt
+          target/e07-*/protocol.txt
+        if-no-files-found: ignore
+        retention-days: 14

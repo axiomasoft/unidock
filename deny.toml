@@ -1,7 +1,7 @@
 # Supply-chain & license policy for unidock (Stage 21.5).
 
 [advisories]
-db-path = "~/.cargo/advisory-dbs/advisory-db-3157b0e258782691"
+# Default db-path is $CARGO_HOME/advisory-dbs; cargo-deny creates the hashed subdirectory itself.
 yanked = "deny"
 ignore = []
 
@@ -20,6 +20,13 @@ allow = [
     "CC0-1.0",
 ]
 confidence-threshold = 0.8
+
+[licenses.private]
+ignore = true
+
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
 
 [bans]
 multiple-versions = "warn"

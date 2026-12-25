@@ -1,0 +1,436 @@
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run heavy verification tier (verify.sh, Docker e2e, corpus verify)
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_OFFLINE: "true"
+  RUST_BACKTRACE: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  RUFF_VERSION: "0.14.0"
+  PG_IMAGE: postgres:19.0-trixie
+  PG_IMAGE_DIGEST: sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+
+defaults:
+  run:
+    shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.f.outputs.rust }}
+      python: ${{ steps.f.outputs.python }}
+      docs: ${{ steps.f.outputs.docs }}
+      heavy: ${{ steps.f.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: f
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          HEAVY_ON_PR: ${{ vars.UNIDOCK_HEAVY_ON_PR == 'true' }}
+          FULL_INPUT: ${{ inputs.full }}
+        run: |
+          out() { echo "$1=$2" >>"$GITHUB_OUTPUT"; echo "$1=$2"; }
+          if [[ $EVENT != pull_request ]]; then
+            for k in rust python docs; do out "$k" true; done
+            case $EVENT in
+              workflow_dispatch|schedule|workflow_call) out heavy "${FULL_INPUT:-true}" ;;
+              *) out heavy true ;;
+            esac
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          has() { grep -Eq "$1" <<<"$files" && echo true || echo false; }
+          ci='^\.github/'
+          out rust   "$(has "$ci|^(crates|bins|migrations|schemas|tests|corpus|benchmarks|engines)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml|lockfile\.toml)$")"
+          out python "$(has "$ci|\.py$|^(schemas|corpus|migrations|engines|extensions|tests)/|^pyproject\.toml$")"
+          out docs   "$(has "$ci|^docs/|^package(-lock)?\.json$|\.md$")"
+          core=$(has '^(crates|bins|migrations|schemas|deploy|ops|tests|corpus|extensions)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml)$')
+          heavy=false
+          if [[ $DRAFT != true ]] && { [[ $FULL_LABEL == true ]] || [[ $HEAVY_ON_PR == true && $core == true ]]; }; then
+            heavy=true
+          fi
+          out heavy "$heavy"
+
+  hygiene:
+    name: hygiene · repo-standard, boundaries, SHA256SUMS, migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: scratch status (start)
+        shell: bash
+        run: python3 -B ops/scratch.py status
+      - name: Repository standard (backlog, banned paths, docs, 19 schemas, links)
+        run: python3 -B -m tests.check_repo
+      - name: Package boundaries, D18 v1, method.lock, domain leaks, scratch
+        run: python3 -B -m unittest -v tests.unit.test_package_boundary tests.unit.test_scratch
+      - name: SHA256SUMS (coreutils)
+        run: |
+          sha256sum --quiet -c schemas/SHA256SUMS
+          sha256sum --quiet -c engines/ocr/method.lock
+          (cd migrations/pg19 && sha256sum --quiet -c SHA256SUMS)
+          (cd benchmarks/baseline && sha256sum --quiet -c SHA256SUMS)
+      - name: Immutable pg19 migrations (append-only)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [[ -z $BASE || $BASE =~ ^0+$ ]]; then echo "no base commit for diff"; exit 0; fi
+          changed=$(git diff --name-only --diff-filter=DMRTC "$BASE" HEAD -- migrations/pg19 ':(exclude)migrations/pg19/SHA256SUMS')
+          if [[ -n $changed ]]; then
+            while read -r f; do echo "::error file=$f::published migration modified or deleted"; done <<<"$changed"
+            exit 1
+          fi
+          old=$(git show "$BASE:migrations/pg19/SHA256SUMS")
+          [[ "$(head -n "$(wc -l <<<"$old")" migrations/pg19/SHA256SUMS)" == "$old" ]] \
+            || { echo "::error::migrations/pg19/SHA256SUMS is append-only"; exit 1; }
+      - name: No tracked files matching .gitignore
+        run: |
+          bad=$(git ls-files -ci --exclude-standard)
+          [[ -z $bad ]] || { echo "::error::tracked+ignored: $bad"; exit 1; }
+      - name: scratch status + clean tree (end)
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  rust-lint:
+    name: rust · fmt + clippy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: lint
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  rust-test:
+    name: rust · unit tests + reader registry
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: test
+          apt: libarchive-dev
+      - name: reader-worker format registry ('' xlsx pdf office office,pdf)
+        run: tests/check-readers.sh
+      - name: Verify libarchive.so.13 linkage
+        run: ldd target/debug/reader-worker | grep -E 'libarchive\.so\.13 => /'
+      - run: cargo test --offline --locked -p unidock-core -p unidock-process -p unidock-pg -p unidock-reader-api -p unidock-reader-worker
+      - run: cargo test --offline --locked -p unidock-cli --bin unidock
+      - name: unidock-io portal (network blocked by stub proxy)
+        env:
+          HTTPS_PROXY: http://127.0.0.1:1
+          NO_PROXY: ""
+        run: cargo test --offline --locked -p unidock-io --features portal
+      - name: Readers office+pdf (XLSX/XLSM/DOCX/DOC/XLS/TXT/XML/RTF/GSFX/PDF)
+        run: cargo test --locked --offline -p unidock-readers --features office,pdf --lib
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  extraction:
+    name: extraction · corpus/archive -> physical + combat_limits (release)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev
+      - name: Prepare authenticated corpus inputs
+        run: |
+          inputs=$(python3 -B -m benchmarks.corpus prepare)
+          { echo "FS_INPUTS=$inputs"; echo "FS_FIXTURE=$inputs/common/MIX-XLSX-001.xlsx"; } >>"$GITHUB_ENV"
+      - name: Physical document text/table extraction (office, --include-ignored)
+        run: cargo test --locked --offline --release -p unidock-readers --features office --test physical -- --include-ignored
+      - name: Combat limits (disk SST arena >16 MiB, 500-page PDF scan)
+        run: cargo test --locked --offline --release -p unidock-readers --features office,pdf --test combat_limits -- --nocapture
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  python:
+    name: python ${{ matrix.python }} · unit (D12, projections, OCR, learning)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          rust: "false"
+          python-deps: "true"
+          python-version: ${{ matrix.python }}
+      - name: D12, projections, OCR cascade, learning, release gates
+        run: >-
+          python3 -B -m unittest -v
+          tests.unit.test_domain_modules
+          tests.unit.test_estimates_domain
+          tests.unit.test_docx_tables
+          tests.unit.test_xlsx_workbook
+          tests.unit.test_ocr_cascade
+          tests.unit.test_learning_contour
+          tests.unit.test_release_gates
+      - name: Full unit test suite
+        run: python3 -B -m unittest discover -s tests/unit -p 'test_*.py'
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  ruff:
+    name: python · ruff
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - continue-on-error: ${{ vars.UNIDOCK_RUFF_ENFORCED != 'true' }}
+        run: pipx run "ruff==${RUFF_VERSION}" check --output-format=github .
+
+  docs:
+    name: docs · VitePress
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - name: vitepress build (broken internal links fail)
+        env:
+          VITEPRESS_BASE: /unidock/
+        run: npm run docs:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-site
+          path: docs/.vitepress/dist
+          retention-days: 7
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  supply-chain:
+    name: supply-chain · offline audit + reader-worker isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: lint
+      - name: reader-worker isolation (default / all-features / no-default-features)
+        run: |
+          for args in "" "--all-features" "--no-default-features"; do
+            # shellcheck disable=SC2086
+            tree=$(cargo tree --locked --offline -p unidock-reader-worker -e normal --prefix none $args)
+            if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
+              echo "::error::unexpected dependency of reader-worker (${args:-default})"; exit 1
+            fi
+            echo "== ${args:-default}"; grep -E '^(unidock-|zip |quick-xml |seccompiler )' <<<"$tree" | sort -u
+          done
+      - name: RustSec advisory-db clone
+        shell: bash
+        run: |
+          db="$HOME/.cargo/advisory-dbs/advisory-db-3157b0e258782691"
+          git clone --quiet --depth 1 https://github.com/rustsec/advisory-db "$db"
+          git -C "$db" log -1 --format='advisory-db %H %cI' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: tools/security/audit.py (strictly before cargo-deny)
+        run: |
+          python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
+          python3 -B - <<'PY'
+          import json
+          r = json.load(open("target/reports/supply-chain.json"))
+          assert r["advisory_db_scanned"], "advisory-db not scanned"
+          assert r["active_cargo_packages"], "cargo tree --offline failed"
+          assert r["ok"], r
+          print("checked:", r["advisories_checked"], "vulnerable:", r["vulnerable_advisories_count"])
+          PY
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo-deny (bans, sources, licenses, advisories; offline)
+        continue-on-error: ${{ vars.UNIDOCK_DENY_ENFORCED != 'true' }}
+        run: cargo deny --offline --locked check bans sources licenses advisories
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: supply-chain-report
+          path: target/reports/supply-chain.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  verify-full:
+    name: heavy · ./tests/verify.sh (PG19, P04x2) + lab D12
+    needs: [changes, hygiene, rust-lint]
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: full
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - name: ./tests/verify.sh
+        run: ./tests/verify.sh
+      - name: lab tests outside verify.sh (D12, Russian search numbers, zstd blocks)
+        run: |
+          inputs=$(python3 -B -m benchmarks.corpus prepare)
+          export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
+          FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1); export FS_READER_SHA
+          tests/cluster.sh cargo test --offline --locked -p unidock-cli --features lab \
+            --test d12_extensions --test search_ru_num --test zstd_blocks -- --nocapture --test-threads=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p04-summaries
+          path: target/p04-*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  docker-e2e:
+    name: heavy · Docker images + Compose e2e + corpus verify
+    needs: [changes, hygiene, rust-lint]
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - name: ./ops/build.sh (rustc 1.99.1, docker build --network none)
+        run: ./ops/build.sh
+      - name: Compose e2e (standalone and host modes)
+        run: python3 -Bu -m tests.verify.verify_docker
+      - name: Corpus extraction verification (71 inputs)
+        run: |
+          mkdir -p target/reports
+          python3 -Bu -m benchmarks.corpus verify | tee target/reports/corpus-verify.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: corpus-regression
+          path: target/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Docker leftovers diagnostics
+        if: always()
+        shell: bash
+        run: docker ps -a --format '{{.Names}}\t{{.Status}}'; docker volume ls -q | head -50
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, hygiene, rust-lint, rust-test, extraction, python, ruff, docs, supply-chain, verify-full, docker-e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' >/dev/null

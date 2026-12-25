@@ -29,6 +29,16 @@
 | `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.corpus.regression`) |
 | `python3 -B -m benchmarks.corpus.regression "$REPORT"` | Сверка прогона с [контрольным baseline](../../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
 
+## CI (GitHub Actions)
+
+Пайплайны описаны в [.github/workflows/ci.yml](../../.github/workflows/ci.yml) и [.github/workflows/nightly.yml](../../.github/workflows/nightly.yml):
+
+- **Быстрый контур `ci.yml` (каждый PR/push):** `changes` → `hygiene` (`check_repo`, `test_package_boundary`, `SHA256SUMS`, append-only миграции `pg19`), `rust-lint` (`fmt`, `clippy`), `rust-test` (`check-readers.sh`, `libarchive.so.13`, `core`/`process`/`pg`/`io`/`readers`), `extraction` (физическое извлечение текста по `corpus/archive` + `combat_limits`), `python` (`3.11`/`3.12`), `ruff`, `docs` (VitePress), `supply-chain` (изоляция `reader-worker` в 3 режимах фич, `tools.security.audit` с проверкой `advisory_db_scanned`, `cargo-deny`).
+- **Тяжёлый контур `ci.yml` (`main`, `merge_group`, метка `ci:full`, либо `vars.UNIDOCK_HEAVY_ON_PR=true`):** `verify-full` (`./tests/verify.sh` + `d12_extensions`, `search_ru_num`, `zstd_blocks`) и `docker-e2e` (`./ops/build.sh`, `verify_docker`, `benchmarks.corpus verify`).
+- **Единый гейт branch protection:** `ci-ok`.
+- **Ночной и ручной контур `nightly.yml`:** `functional` (`verify-integration`, `verify-migration`, `verify-search`, `verify-eval` с `benchmark.sql`), `performance` (`verify-storage`, `combat_limits`, `table_audit`, `d15-stats`), `load` (`db_throughput`, `hardening_e14_dr`/EXP-1, `hardening_e12`, `benchmarks.corpus batch`), `extraction` (`physical` с `office,pdf`, `verify_host_read`, `verify_host_sdk`).
+- **Переменные репозитория:** `UNIDOCK_HEAVY_ON_PR`, `UNIDOCK_DENY_ENFORCED`, `UNIDOCK_RUFF_ENFORCED`, `UNIDOCK_HEAVY_RUNNER`, `UNIDOCK_PERF_RUNNER`.
+
 ## Временные файлы
 
 - Для временных файлов на хосте используйте **только локальный `tmp/`**, не пишите в общий `/tmp`.

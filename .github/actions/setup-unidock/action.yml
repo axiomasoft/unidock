@@ -1,0 +1,102 @@
+name: setup-unidock
+description: Pinned Rust from rust-toolchain.toml, apt packages, Cargo cache, one-time online fetch, Python deps, bwrap sandbox, and PG19 image
+inputs:
+  rust:
+    description: Install Rust from rust-toolchain.toml and run cargo fetch
+    default: "true"
+  cache-key:
+    description: shared-key for Swatinem/rust-cache (lint | test | release | full)
+    default: ""
+  apt:
+    description: Space-separated apt packages
+    default: ""
+  python-deps:
+    description: Install Python via actions/setup-python and tests/requirements.txt
+    default: "false"
+  python-version:
+    description: Python version
+    default: "3.12"
+  sandbox:
+    description: Enable bwrap userns, install PGDG psql 19 + PG18 (no TCP cluster), and pull pinned postgres:19.0-trixie
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: System packages
+      if: inputs.apt != ''
+      shell: bash
+      env:
+        APT_PACKAGES: ${{ inputs.apt }}
+      run: |
+        sudo apt-get update -qq
+        # shellcheck disable=SC2086
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $APT_PACKAGES
+
+    - name: Rust from rust-toolchain.toml
+      if: inputs.rust == 'true'
+      shell: bash
+      run: |
+        want=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+        [[ -n $want ]] || { echo "::error::channel not found in rust-toolchain.toml"; exit 1; }
+        rustup toolchain install "$want" --profile minimal --component rustfmt,clippy --no-self-update
+        [[ $(rustc -V) == "rustc $want "* ]] || { echo "::error::$(rustc -V) != $want"; exit 1; }
+        rustc -V && cargo -V
+
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.rust == 'true'
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - name: One-time online cargo fetch (everything after runs --offline --locked)
+      if: inputs.rust == 'true'
+      shell: bash
+      env:
+        CARGO_NET_OFFLINE: "false"
+      run: python3 -B ops/scratch.py run cargo fetch --locked
+
+    - uses: actions/setup-python@v5
+      if: inputs.python-deps == 'true'
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: tests/requirements.txt
+
+    - name: Pinned Python test dependencies
+      if: inputs.python-deps == 'true'
+      shell: bash
+      run: python3 -B ops/scratch.py run python3 -m pip install -r tests/requirements.txt
+
+    - name: bwrap sandbox (AppArmor userns on Ubuntu 24.04)
+      if: inputs.sandbox == 'true'
+      shell: bash
+      run: |
+        if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        fi
+        mkdir -p "$RUNNER_TEMP/bw"
+        bwrap --bind / / --dev /dev --proc /proc --size 4096 --tmpfs "$RUNNER_TEMP/bw" -- true
+        bwrap --version
+
+    - name: PGDG psql 19 client and PG18 binary (no TCP cluster)
+      if: inputs.sandbox == 'true'
+      shell: bash
+      run: |
+        sudo install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common/createcluster.d
+        sudo curl -fsSLo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        . /etc/os-release
+        echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+          | sudo tee /etc/apt/sources.list.d/pgdg-unidock.list >/dev/null
+        echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/00-unidock.conf >/dev/null
+        sudo apt-get update -qq
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-19 postgresql-18
+        psql --version
+        test -x /usr/lib/postgresql/18/bin/initdb
+
+    - name: Pinned PostgreSQL 19 image (cluster.sh runs with --pull=never)
+      if: inputs.sandbox == 'true'
+      shell: bash
+      run: |
+        docker pull "postgres@${PG_IMAGE_DIGEST}"
+        docker tag "postgres@${PG_IMAGE_DIGEST}" "${PG_IMAGE}"
+        docker run --rm --network none --entrypoint postgres "${PG_IMAGE}" -V | grep -E '^postgres \(PostgreSQL\) 19\.'
