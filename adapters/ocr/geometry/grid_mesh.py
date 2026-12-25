@@ -5,9 +5,10 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 import math
+import shutil
 import struct
+import subprocess
 from typing import Any
-import zlib
 
 DEWARP_CURVATURE_GATE = 0.004
 DET_RATIO_MIN = 0.35
@@ -131,8 +132,50 @@ class GridMesh:
             passed=passed,
         )
 
+    def forward_point(self, uv: tuple[float, float]) -> tuple[float, float]:
+        """Bilinear interpolation from normalized grid space `[0, cols-1] x [0, rows-1]` to mesh coords."""
+        u = max(0.0, min(float(self.cols - 1), uv[0]))
+        v = max(0.0, min(float(self.rows - 1), uv[1]))
+        c = min(int(math.floor(u)), self.cols - 2)
+        r = min(int(math.floor(v)), self.rows - 2)
+        s = u - c
+        t = v - r
+        p00 = self.at(r, c)
+        p10 = self.at(r, c + 1)
+        p01 = self.at(r + 1, c)
+        p11 = self.at(r + 1, c + 1)
+        x = (1.0 - s) * (1.0 - t) * p00[0] + s * (1.0 - t) * p10[0] + (1.0 - s) * t * p01[0] + s * t * p11[0]
+        y = (1.0 - s) * (1.0 - t) * p00[1] + s * (1.0 - t) * p10[1] + (1.0 - s) * t * p01[1] + s * t * p11[1]
+        return (x, y)
+
+    def inverse_point(self, target: tuple[float, float], *, max_iters: int = 12, tol: float = 1e-6) -> tuple[float, float]:
+        """Newton inverse mapping from mesh coords back to grid space `[0, cols-1] x [0, rows-1]`."""
+        u = 0.5 * (self.cols - 1)
+        v = 0.5 * (self.rows - 1)
+        for _ in range(max_iters):
+            px, py = self.forward_point((u, v))
+            ex, ey = target[0] - px, target[1] - py
+            if math.hypot(ex, ey) <= tol:
+                break
+            c = max(0, min(self.cols - 2, int(math.floor(u))))
+            r = max(0, min(self.rows - 2, int(math.floor(v))))
+            s = max(0.0, min(1.0, u - c))
+            t = max(0.0, min(1.0, v - r))
+            p00, p10 = self.at(r, c), self.at(r, c + 1)
+            p01, p11 = self.at(r + 1, c), self.at(r + 1, c + 1)
+            j00 = (1.0 - t) * (p10[0] - p00[0]) + t * (p11[0] - p01[0])
+            j10 = (1.0 - t) * (p10[1] - p00[1]) + t * (p11[1] - p01[1])
+            j01 = (1.0 - s) * (p01[0] - p00[0]) + s * (p11[0] - p10[0])
+            j11 = (1.0 - s) * (p01[1] - p00[1]) + s * (p11[1] - p10[1])
+            det = j00 * j11 - j01 * j10
+            if abs(det) < 1e-12:
+                break
+            u = max(0.0, min(float(self.cols - 1), u + (j11 * ex - j01 * ey) / det))
+            v = max(0.0, min(float(self.rows - 1), v + (-j10 * ex + j00 * ey) / det))
+        return (u, v)
+
     def encode_delta_b64(self) -> tuple[list[int], str, int, int]:
-        """Encode control points as 2D-delta `local_deci_mpt_i32` (zlib fallback when zstd CLI absent)."""
+        """Encode control points as 2D-delta `local_deci_mpt_i32` compressed with real `zstd1`."""
         ox = round(self.points_pt[0][0] * 10_000.0)
         oy = round(self.points_pt[0][1] * 10_000.0)
         buf = bytearray()
@@ -156,5 +199,15 @@ class GridMesh:
                 buf.extend(struct.pack("<ii", qx - pr[0], qy - pr[1]))
                 left = (qx, qy)
                 prev_row[c] = (qx, qy)
-        packed = zlib.compress(bytes(buf), level=6)
+        zstd_bin = shutil.which("zstd")
+        if not zstd_bin:
+            raise RuntimeError("zstd_unavailable")
+        res = subprocess.run(
+            [zstd_bin, "-q", "-3", "--stdout"],
+            input=bytes(buf),
+            capture_output=True,
+            timeout=15,
+            check=True,
+        )
+        packed = res.stdout
         return [ox, oy], base64.b64encode(packed).decode("ascii"), len(buf), len(packed)

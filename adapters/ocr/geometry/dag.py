@@ -275,6 +275,8 @@ class TransformNode:
             return self.affine_fwd.apply(pt)
         if self.kind == "projective" and self.homography_fwd is not None:
             return self.homography_fwd.apply(pt)
+        if self.kind == "grid_mesh" and self.mesh is not None:
+            return self.mesh.forward_point(pt)
         return pt
 
     def inverse(self, pt: tuple[float, float]) -> tuple[float, float]:
@@ -282,6 +284,8 @@ class TransformNode:
             return self.affine_fwd.inverse().apply(pt)
         if self.kind == "projective" and self.homography_fwd is not None:
             return self.homography_fwd.inverse().apply(pt)
+        if self.kind == "grid_mesh" and self.mesh is not None:
+            return self.mesh.inverse_point(pt)
         return pt
 
     def to_dict(self) -> dict[str, Any]:

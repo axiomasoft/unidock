@@ -17,7 +17,7 @@ from adapters.ocr.geometry.onnx_runtime import build_deterministic_session_optio
 from adapters.ocr.pipeline.headers import text_similarity, tokenize_num_slots
 from adapters.ocr.pipeline.incremental import GraphLink, PartGapRecord
 from adapters.ocr.pipeline.summary import PageStructuralSummary
-from tools.audit_stitching_deps import STITCHING_ENGINES_DIR, verify_stitching_manifests
+from adapters.ocr.pipeline.manifests import STITCHING_ENGINES_DIR, verify_stitching_manifests
 
 DEFAULT_HG_CRC_N_MIN = 30
 DEFAULT_HG_CRC_ALPHA = 0.005

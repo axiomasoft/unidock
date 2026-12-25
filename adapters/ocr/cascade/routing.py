@@ -358,6 +358,18 @@ def _lexeme_matches_candidates(parsed_val: Decimal | None, raw_lexeme: str | Non
     return False
 
 
+_NORMALIZED_SLOT_KEYS = frozenset({
+    "slot_id", "status", "state_4", "decimal", "raw_lexeme",
+    "visual_quality", "cell_state", "uncertainty_reason", "gap_reason",
+})
+
+
+def _normalize_slot(slot_result: dict[str, Any]) -> dict[str, Any]:
+    if type(slot_result) is dict and set(slot_result.keys()) == _NORMALIZED_SLOT_KEYS:
+        return slot_result
+    return validate_observation_first_slot(slot_result)
+
+
 def reconcile_blind_reading(
     slot_result: dict[str, Any],
     *,
@@ -368,7 +380,7 @@ def reconcile_blind_reading(
     arbiter_slot_result: dict[str, Any] | None = None,
 ) -> ReconciliationOutcome:
     """Deterministic core reconciliation of Blind-First Observation-First reading(s)."""
-    primary = validate_observation_first_slot(slot_result)
+    primary = _normalize_slot(slot_result)
     eq_addrs = tuple(dict(a) for a in equation_addresses)
     if primary["status"] == "gap":
         return ReconciliationOutcome(
@@ -388,7 +400,7 @@ def reconcile_blind_reading(
 
     arb: dict[str, Any] | None = None
     if arbiter_slot_result is not None:
-        arb = validate_observation_first_slot(arbiter_slot_result)
+        arb = _normalize_slot(arbiter_slot_result)
         if arb["status"] == "gap":
             return ReconciliationOutcome(
                 "gap", arb["gap_reason"] or "cross_family_conflict", "gap", None,

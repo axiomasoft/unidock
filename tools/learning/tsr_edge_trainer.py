@@ -42,12 +42,19 @@ def _sigmoid(z: float) -> float:
 
 
 def _check_cohorts(rows: Sequence[dict[str, Any]]) -> dict[str, int]:
-    """Enforce D15 cohort isolation (only `synthetic` and `development` permitted)."""
+    """Enforce D15 cohort isolation (only `synthetic` and `development` permitted, zero family overlap)."""
     counts: dict[str, int] = {}
+    family_cohorts: dict[str, set[str]] = {}
     for row in rows:
         cohort = str(row.get("cohort") or "").strip().lower()
         if cohort not in ALLOWED_COHORTS:
             raise ValueError(f"cohort_leak:{cohort or 'missing'}")
+        fid = str(row.get("family_id") or "").strip()
+        if fid:
+            seen = family_cohorts.setdefault(fid, set())
+            seen.add(cohort)
+            if len(seen) > 1:
+                raise ValueError(f"family_cohort_overlap:{fid}:{sorted(seen)}")
         counts[cohort] = counts.get(cohort, 0) + 1
     return counts
 

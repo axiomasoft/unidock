@@ -228,10 +228,12 @@ class VlmGpuEngine:
                 self.spec.engine_id, self.spec.version, "GPU_UNAVAILABLE",
                 confidence=0.0, gaps=("gpu_unavailable",),
             )
+        assert_no_forbidden_keys(request.metadata or {})
         start = time.monotonic_ns()
         try:
-            assert_no_forbidden_keys(request.metadata or {})
             raw = self._runner(request) if self._runner is not None else self._call_endpoint(request)
+        except AnchorLeakError:
+            raise
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(

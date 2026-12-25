@@ -93,7 +93,7 @@ pub(crate) async fn snapshot(
             "polygon":[{"x":0,"y":0},{"x":w*1000000,"y":0},{"x":w*1000000,"y":h*1000000},{"x":0,"y":h*1000000}]}),
         };
         let m = addr("transform", 100, 100);
-        let img = addr("poppler", width, 8);
+        let img = addr("raster", width, 8);
         let ticket = pages::take(&mut l.db, &snap, &part, "read", 1).await?;
         let mut tx = l.db.begin().await?;
         pages::store(&mut tx,&ticket,&[

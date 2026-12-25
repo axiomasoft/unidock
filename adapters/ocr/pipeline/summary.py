@@ -46,7 +46,7 @@ def parse_exact_decimal(text: str) -> Decimal | None:
         return None
     if n_dot == 1 and n_comma == 0 and "." in raw:
         left, right = cleaned.split(".")
-        if len(right) == 3 and (left == "0" or len(left) == 1):
+        if len(right) == 3 and len(left) == 1 and left != "0":
             return None
     try:
         val = Decimal(cleaned)

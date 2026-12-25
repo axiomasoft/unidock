@@ -32,6 +32,7 @@ ignore = ["E501"]
 "adapters/ocr/**" = ["TID251"]
 "adapters/batch/**" = ["TID251"]
 "adapters/providers/**" = ["TID251"]
+"adapters/wire.py" = ["TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "re".msg = "Regex engines are forbidden in extensions/ and adapters/extensions/."

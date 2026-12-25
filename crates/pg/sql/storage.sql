@@ -3,7 +3,7 @@
 WITH layers AS (
     SELECT CASE
                WHEN p.locator->>'format' IN
-                    ('xls','xlsb','xlsx','xlsm','ods','doc','docx','rtf','txt','xml','gge','gsfx','pdf','jpg','png')
+                    ('xls','xlsb','xlsx','xlsm','ods','doc','docx','rtf','txt','xml','gsfx','pdf','jpg','png')
                    THEN p.locator->>'format'
                WHEN p.locator ? 'page' THEN 'page'
                WHEN p.locator ? 'entry' THEN 'attachment'
@@ -11,7 +11,7 @@ WITH layers AS (
            END AS format,
            CASE
                WHEN b.bounds->>'layer' IN
-                    ('paddle','tesseract','darkline','poppler','transform','page',
+                    ('paddle','tesseract','transform','page',
                      'raster','operators','annotations','visible','hidden')
                    THEN b.bounds->>'layer'
                WHEN b.bounds ? 'layer' THEN 'other'

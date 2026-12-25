@@ -281,10 +281,16 @@ impl ProofAndCoverageGate {
             output.provenance_dag.dag_merkle_sha256 == expected_merkle,
             Error::BadSchema
         );
+        ensure!(
+            !output.provenance_dag.was_derived_from.is_empty(),
+            Error::Denied
+        );
         for edge in &output.provenance_dag.was_derived_from {
-            if let Some(ref rev) = edge.source_rev {
-                ensure!(scope.allowed_revs.contains(rev), Error::Denied);
-            }
+            let rev = edge.source_rev.as_deref().unwrap_or("");
+            ensure!(
+                !rev.is_empty() && scope.allowed_revs.contains(rev),
+                Error::Denied
+            );
         }
         ensure!(
             output.provenance_dag.was_invalidated_by.is_empty(),

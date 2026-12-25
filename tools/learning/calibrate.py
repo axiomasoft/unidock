@@ -64,6 +64,7 @@ def _assert_row_cohorts(
     krippendorff_alpha: float | Decimal | None = None,
 ) -> None:
     eval_fams = {str(f) for f in evaluation_family_ids}
+    family_cohorts: dict[str, set[str]] = {}
     for r in rows:
         cohort = str(r.get("cohort", "unknown"))
         if cohort in FORBIDDEN_CALIBRATION_COHORTS or cohort not in ALLOWED_CALIBRATION_COHORTS:
@@ -71,6 +72,10 @@ def _assert_row_cohorts(
         fid = str(r["family_id"])
         if fid in eval_fams:
             raise ValueError(f"evaluation_family_overlap:{fid}")
+        seen = family_cohorts.setdefault(fid, set())
+        seen.add(cohort)
+        if len(seen) > 1:
+            raise ValueError(f"family_cohort_overlap:{fid}:{sorted(seen)}")
     if krippendorff_alpha is not None and _dec(krippendorff_alpha) < Decimal("0.800"):
         raise ValueError(f"krippendorff_below_0_800:{krippendorff_alpha}")
 

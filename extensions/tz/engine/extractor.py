@@ -211,20 +211,17 @@ class TechnicalSpecExtension(DomainModule):
                 escalations.append(esc)
                 resolved = agent_resolver(esc) if agent_resolver is not None else None
                 if resolved and isinstance(resolved.get("parameters"), dict):
-                    if "verbatim_quote" in resolved:
-                        ver = GroundedVerifier.verify_quote(resolved, block_texts)
-                        if ver["ok"]:
-                            params = {str(k): [str(v)] for k, v in resolved["parameters"].items()}
-                        else:
-                            ungrounded_rejects += 1
-                            gaps.append({
-                                "reason": "ungrounded_llm_reject",
-                                "page": b.page,
-                                "block_id": b.block_id,
-                                "address": b.address,
-                            })
-                    else:
+                    ver = GroundedVerifier.verify_quote(resolved, block_texts)
+                    if ver["ok"]:
                         params = {str(k): [str(v)] for k, v in resolved["parameters"].items()}
+                    else:
+                        ungrounded_rejects += 1
+                        gaps.append({
+                            "reason": "ungrounded_llm_reject",
+                            "page": b.page,
+                            "block_id": b.block_id,
+                            "address": b.address,
+                        })
             self._record_equipment(equipment_rows, conflicts, name, params, b.page, b.address)
             accountant.accept(bkey)
             ent_id = f"tz:{b.block_id}:{len(equipment_rows)}"
@@ -281,4 +278,5 @@ class TechnicalSpecExtension(DomainModule):
             new_weights,
             weights_dir=self.model.weights_dir,
         )
+        self._eq_matcher = AhoCorasickMatcher(equipment_tokens)
         return self.model

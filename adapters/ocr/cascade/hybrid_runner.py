@@ -78,6 +78,15 @@ class HybridExecutionReport:
         }
 
 
+def _invoke_bundle(adapter: AgentAdapter, bundle: Any) -> EngineResult:
+    slot_map = getattr(bundle, "slot_map", None) or {}
+    targets = tuple(slot_map.keys()) if slot_map else ("AA",)
+    try:
+        return adapter.run_bundle(bundle, targets=targets, response_mode="observation_first")
+    except TypeError:
+        return adapter.run_bundle(bundle)
+
+
 class HybridCascadeExecutor:
     """Runs CascadeRouter with max_retries=0, USD8Wallet reservation, GRC batches, and quarantine."""
 
@@ -115,7 +124,7 @@ class HybridCascadeExecutor:
             return base
         if self.wallet is not None and not self.wallet.reserve(f"arb:{dec.target_id}:{arb_route}", self.arbitration_call_cost_usd8, pool="arbitration"):
             return base
-        arb_res = self.arbitration_agents[arb_route].run_bundle(dec.bundle)
+        arb_res = _invoke_bundle(self.arbitration_agents[arb_route], dec.bundle)
         if arb_res.status == "TIMEOUT" and self.wallet is not None:
             self.wallet.freeze(f"arb:{dec.target_id}:{arb_route}", reason="unknown_outcome")
             return base
@@ -145,7 +154,7 @@ class HybridCascadeExecutor:
         last_status = "OK"
         total_paid = 0
         for vb in view_bundles:
-            res: EngineResult = adapter.run_bundle(vb)
+            res: EngineResult = _invoke_bundle(adapter, vb)
             total_ms += res.elapsed_ms
             meta = res.observations[0] if res.observations else {}
             if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
@@ -161,19 +170,18 @@ class HybridCascadeExecutor:
                 continue
             actual = meta.get("actual_usd8")
             paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
-            total_paid += min(paid, self.default_call_cost_usd8)
+            total_paid += paid
             ans = strip_verbalized_confidence(meta.get("answer") or {})
             slots = ans.get("slots") if isinstance(ans, dict) else None
             if isinstance(slots, list) and slots and isinstance(slots[0], dict):
                 slot_readings.append(slots[0])
 
         reserve_key = f"grc:{dec.target_id}:{dec.bundle.bundle_id}"
-        max_cost = dec.grc_k * self.default_call_cost_usd8
         if self.wallet is not None:
             if timed_out:
                 self.wallet.freeze(reserve_key, reason="unknown_outcome")
             elif slot_readings:
-                self.wallet.settle(reserve_key, min(total_paid, max_cost))
+                self.wallet.settle(reserve_key, total_paid)
 
         crit = dec.stratum[1] if dec.stratum else "critical_numeric"
         grc = evaluate_grc_readings(slot_readings, criticality=crit)
@@ -277,7 +285,7 @@ class HybridCascadeExecutor:
                 final_decisions.append(CascadeDecision(dec.target_id, "gap", "usd8_budget_exceeded", dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps + ("usd8_budget_exceeded",), stratum=dec.stratum, zone=dec.zone, grc_k=1))
                 continue
             sent += 1
-            res: EngineResult = adapter.run_bundle(dec.bundle)
+            res: EngineResult = _invoke_bundle(adapter, dec.bundle)
             meta = res.observations[0] if res.observations else {}
             answer = meta.get("answer") if res.status == "OK" else None
             if self.wallet is not None:
@@ -286,7 +294,7 @@ class HybridCascadeExecutor:
                 elif res.status == "OK":
                     actual = meta.get("actual_usd8")
                     paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
-                    self.wallet.settle(reserve_key, min(paid, self.default_call_cost_usd8))
+                    self.wallet.settle(reserve_key, paid)
             if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
                 self.identity_monitor.observe_reported_model(meta.get("reported_model"))
             recon_dict = None
@@ -333,7 +341,7 @@ class HybridCascadeExecutor:
             if self.wallet is not None and not self.wallet.reserve(rkey, self.default_call_cost_usd8, pool="primary"):
                 break
             probes_sent += 1
-            res = adapter.run_bundle(bundle)
+            res = _invoke_bundle(adapter, bundle)
             meta = res.observations[0] if res.observations else {}
             if self.wallet is not None:
                 if res.status == "TIMEOUT":
@@ -341,7 +349,7 @@ class HybridCascadeExecutor:
                 elif res.status == "OK":
                     actual = meta.get("actual_usd8")
                     paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
-                    self.wallet.settle(rkey, min(paid, self.default_call_cost_usd8))
+                    self.wallet.settle(rkey, paid)
             if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
                 self.identity_monitor.observe_reported_model(meta.get("reported_model"))
             ans = meta.get("answer") if res.status == "OK" else None

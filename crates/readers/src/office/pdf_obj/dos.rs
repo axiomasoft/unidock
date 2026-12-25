@@ -259,6 +259,131 @@ fn decode_run_length(input: &[u8], cap: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+fn decode_ascii85(input: &[u8], cap: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut group = [0u32; 5];
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < input.len() {
+        let b = input[i];
+        i += 1;
+        match b {
+            b' ' | b'\t' | b'\r' | b'\n' | 0x0C | 0x00 => continue,
+            b'~' => {
+                if input.get(i) == Some(&b'>') {
+                    break;
+                }
+                bail!(Error::Ambiguous);
+            }
+            b'z' => {
+                ensure!(count == 0 && out.len() + 4 <= cap, Error::Limit);
+                out.extend_from_slice(&[0, 0, 0, 0]);
+            }
+            b'!'..=b'u' => {
+                group[count] = u32::from(b - b'!');
+                count += 1;
+                if count == 5 {
+                    let mut acc: u64 = 0;
+                    for &d in &group {
+                        acc = acc * 85 + u64::from(d);
+                    }
+                    ensure!(acc <= u64::from(u32::MAX), Error::Ambiguous);
+                    ensure!(out.len() + 4 <= cap, Error::Limit);
+                    out.extend_from_slice(&(acc as u32).to_be_bytes());
+                    count = 0;
+                }
+            }
+            _ => bail!(Error::Ambiguous),
+        }
+    }
+    if count > 0 {
+        ensure!(count >= 2, Error::Ambiguous);
+        for slot in group.iter_mut().skip(count) {
+            *slot = 84;
+        }
+        let mut acc: u64 = 0;
+        for &d in &group {
+            acc = acc * 85 + u64::from(d);
+        }
+        let bytes = (acc.min(u64::from(u32::MAX)) as u32).to_be_bytes();
+        let emit = count - 1;
+        ensure!(out.len() + emit <= cap, Error::Limit);
+        out.extend_from_slice(&bytes[..emit]);
+    }
+    Ok(out)
+}
+
+fn decode_lzw_bounded(input: &[u8], cap: usize, early_change: bool) -> Result<Vec<u8>> {
+    struct BitReader<'a> {
+        data: &'a [u8],
+        bit_pos: usize,
+    }
+    impl BitReader<'_> {
+        fn read(&mut self, bits: usize) -> Option<usize> {
+            let mut val = 0usize;
+            for _ in 0..bits {
+                let byte_idx = self.bit_pos / 8;
+                let bit_idx = 7 - (self.bit_pos % 8);
+                let byte = *self.data.get(byte_idx)?;
+                val = (val << 1) | usize::from((byte >> bit_idx) & 1);
+                self.bit_pos += 1;
+            }
+            Some(val)
+        }
+    }
+    const CLEAR: usize = 256;
+    const EOD: usize = 257;
+    let mut reader = BitReader {
+        data: input,
+        bit_pos: 0,
+    };
+    let mut dict: Vec<Vec<u8>> = (0..=255u8).map(|b| vec![b]).collect();
+    dict.push(Vec::new()); // 256
+    dict.push(Vec::new()); // 257
+    let mut code_size = 9usize;
+    let mut prev: Option<Vec<u8>> = None;
+    let mut out = Vec::new();
+    let ec = usize::from(early_change);
+
+    while let Some(code) = reader.read(code_size) {
+        if code == EOD {
+            break;
+        }
+        if code == CLEAR {
+            dict.truncate(258);
+            code_size = 9;
+            prev = None;
+            continue;
+        }
+        let entry = if code < dict.len() {
+            dict[code].clone()
+        } else if code == dict.len() {
+            let mut e = prev
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
+            e.push(e[0]);
+            e
+        } else {
+            bail!(Error::Ambiguous);
+        };
+        ensure!(out.len() + entry.len() <= cap, Error::Limit);
+        out.extend_from_slice(&entry);
+        if let Some(p) = prev
+            && dict.len() < 4096
+        {
+            let mut ne = p;
+            ne.push(entry[0]);
+            dict.push(ne);
+            let threshold = (1usize << code_size) - ec;
+            if dict.len() >= threshold && code_size < 12 {
+                code_size += 1;
+            }
+        }
+        prev = Some(entry);
+    }
+    Ok(out)
+}
+
 /// Decodes a PDF stream enforcing filter chain depth, per-stream/per-doc size, and expansion ratio caps.
 pub(crate) fn decode_stream_bounded(
     stream: &Stream<'_>,
@@ -293,21 +418,27 @@ pub(crate) fn decode_stream_bounded(
             Filter::RunLengthDecode => {
                 current = decode_run_length(&current, cap)?;
             }
-            Filter::Ascii85Decode | Filter::LzwDecode => {
-                // Delegate only single-step bounded check after checking raw input size.
-                ensure!(current.len() <= cap, Error::Limit);
-                let decoded = stream
-                    .decoded()
-                    .map_err(|_| anyhow::anyhow!(Error::Ambiguous))?;
-                let bytes = decoded.into_owned();
-                ensure!(bytes.len() <= cap, Error::Limit);
+            Filter::Ascii85Decode => {
                 let baseline = current.len().max(64);
+                current = decode_ascii85(&current, cap)?;
                 ensure!(
-                    bytes.len() <= baseline.saturating_mul(max_ratio),
+                    current.len() <= baseline.saturating_mul(max_ratio),
                     Error::Limit
                 );
-                budget.consume(bytes.len())?;
-                return Ok(bytes);
+            }
+            Filter::LzwDecode => {
+                let baseline = current.len().max(64);
+                let early_change = params
+                    .get(idx)
+                    .and_then(|d| d.get::<i64>(b"EarlyChange"))
+                    .map(|v| v != 0)
+                    .unwrap_or(true);
+                let inflated = decode_lzw_bounded(&current, cap, early_change)?;
+                ensure!(
+                    inflated.len() <= baseline.saturating_mul(max_ratio),
+                    Error::Limit
+                );
+                current = apply_predictor(inflated, params.get(idx))?;
             }
             _ => bail!(Error::Unsupported),
         }

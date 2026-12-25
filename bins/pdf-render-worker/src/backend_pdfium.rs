@@ -27,13 +27,13 @@ impl Default for PdfiumBuildContract {
             full_relro: true,
             annot_oc_patch_required: true,
             zero_fs_font_provider: true,
-            linked_in_this_binary: cfg!(feature = "pdfium-static"),
+            linked_in_this_binary: cfg!(pdfium_linked),
             fallback_backend: "hayro-0.7.1-zero-fs".into(),
         }
     }
 }
 
-#[cfg(feature = "pdfium-static")]
+#[cfg(pdfium_linked)]
 pub mod ffi {
     use core::ffi::{c_char, c_int, c_void};
 

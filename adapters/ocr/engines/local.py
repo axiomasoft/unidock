@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from adapters.ocr.geometry.color import nick_binarize_lines_only, run_branch_a, run_branch_b
+from adapters.ocr.geometry.color import run_branch_a, run_branch_b
 from adapters.ocr.geometry.dag import Affine2D, GAP_TRANSFORM_INVALID
 from adapters.ocr.geometry.remap import fused_remap_single_pass
 from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
@@ -20,7 +20,7 @@ from adapters.ocr.layout import grid, ruled
 from adapters.ocr.cascade import retry
 from adapters.ocr.layout.align import align
 from adapters.ocr.cascade.confidence import arithmetic_by_cell, cell_confidence, region_confidence
-from adapters.ocr.layout.geometry import bounds, corners, decimals, transform, turn
+from adapters.ocr.layout.geometry import bounds, corners, decimals, device, transform, turn
 from adapters.ocr.layout.page import (
     ROOT,
     RenderFailedError,
@@ -30,6 +30,7 @@ from adapters.ocr.layout.page import (
     STATUS_OK,
     STATUS_RENDER_FAILED,
     chain,
+    clockwise,
     inverse,
     pt,
     read,
@@ -82,25 +83,23 @@ def table(path, n, primary, readings, rows):
     branch_a = run_branch_a(raw_rgb)
     branch_b = run_branch_b(raw_rgb, branch_a)
     q_cw = primary["correction_cw"] or 0
+    # Match page.py SO(2) order exactly: deskew -> quadrant, single-pass fused remap.
+    angle = grid.skew(branch_b.ocr_gray)
+    deskew_m = turn(-angle, raw_rgb.size, raw_rgb.size) if angle else (1, 0, 0, 1, 0, 0)
+    quad_m = clockwise(raw_rgb.size, q_cw)
     w, h = raw_rgb.size
-    q_size = (h, w) if q_cw in (90, 270) else (w, h)
-    # Single-pass orientation + full-range (-45°, +45°] deskew via RGB Branch B.
-    rot_m = turn(q_cw, raw_rgb.size, q_size)
-    upright = (
-        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(rot_m), q_size, fill=255)
-        if q_cw
-        else branch_b.ocr_gray
-    )
-    angle = grid.skew(upright)
-    deskew_m = turn(-angle, upright.size, upright.size) if angle else (1, 0, 0, 1, 0, 0)
-    fused_m = chain(rot_m, deskew_m)
+    out_size = (h, w) if q_cw in (90, 270) else (w, h)
+    fused_m = chain(deskew_m, quad_m)
     fixed = (
-        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), upright.size, fill=255)
+        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
         if (q_cw or angle)
         else branch_b.ocr_gray
     )
-    # Preserve RGB color through ruled.detect so Branch A/B stamp suppression runs before line extraction.
-    back = chain(inverse(deskew_m), primary["inverse"])
+    if primary.get("geometry") is not None:
+        _, matrix = device(primary["geometry"], dpi)
+        back = inverse(chain(matrix, fused_m))
+    else:
+        back = primary["inverse"]
     forward = inverse(back)
     raw_hits = [
         (row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
@@ -109,7 +108,7 @@ def table(path, n, primary, readings, rows):
         if w["text"].strip()
     ]
     xs, ys, cells, diag = ruled.detect(
-        fixed if branch_b.stamp_suppressed else nick_binarize_lines_only(fixed, window=15, k=-0.15),
+        fixed,
         tokens=raw_hits,
         dpi=dpi,
     )

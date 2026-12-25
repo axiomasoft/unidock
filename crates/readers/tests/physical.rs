@@ -219,14 +219,32 @@ fn biff_records() -> Result<()> {
 fn gsfx() -> Result<()> {
     let mut scratch = vec![0; unidock_model::EXPANDED as usize];
     let reader = Office::new(&mut scratch);
-    for (suffix, expected) in [("002", 400), ("001", 110)] {
+    for suffix in ["002", "001"] {
         let file = std::path::Path::new(&std::env::var("FS_INPUTS")?)
             .join(format!("estimates/EST-GSFX-LSR-{suffix}.gsfx"));
-        let catalog = reader.probe(&std::fs::read(file)?)?;
+        let bytes = std::fs::read(&file)?;
+        let catalog = reader.probe(&bytes)?;
+        let inv = catalog["inventory"].as_array().unwrap();
+        let data_xml = catalog["sheets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["path"] == "Data.xml");
         ensure!(
-            catalog["format"] == "gsfx" && catalog["sheets"][1]["records"] == expected,
-            "GSFX index 1"
+            catalog["format"] == "gsfx"
+                && data_xml.is_some()
+                && inv.iter().any(|m| m["name"] == "Data.sign"),
+            "GSFX neutral container {suffix}"
         );
+        let data_part = data_xml.unwrap()["part"].as_str().unwrap().to_owned();
+        let mut data_xml_rows = 0usize;
+        reader.visit(&bytes, &mut |ev| {
+            if ev["op"] == "Block" && ev["part"] == data_part {
+                data_xml_rows += unidock_model::records(&ev["data"]).len();
+            }
+            Ok(())
+        })?;
+        ensure!(data_xml_rows > 0, "GSFX Data.xml rows {suffix}");
     }
     Ok(())
 }

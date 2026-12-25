@@ -98,7 +98,7 @@ impl Library<'_> {
         } else {
             let bytes = pages::read(db, p, &c, a).await?;
             match a.selector["layer"].as_str() {
-                Some("darkline" | "poppler") => pixels::observe(i, grants, &bytes)?,
+                Some("raster" | "darkline" | "poppler") => pixels::observe(i, grants, &bytes)?,
                 Some("transform") if i.crop.is_none() => {
                     let raw: Value = serde_json::from_slice(&bytes)?;
                     let tr = &raw["records"][0];

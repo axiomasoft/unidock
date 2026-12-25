@@ -26,6 +26,8 @@ if __package__:
 else:
     from readiness import evaluate_canary_non_forgetting, l2_sp_penalty
 
+from adapters.extensions.base import guard_domain_training_cohort
+
 BASE = Path("/data")
 OUT = Path("/out")
 SEED = 20261224
@@ -52,6 +54,16 @@ def _load_manifest_rows(base_dir: Path, processor: str) -> tuple[dict[str, Any],
         if hashlib.sha256(image_path.read_bytes()).hexdigest() != row["target"]["crop_sha"]:
             raise ValueError("integrity")
         rows.append(dict(row))
+    guard_examples = [
+        {
+            "family_id": r.get("family_id") or r.get("family") or "",
+            "cohort": r.get("cohort") or (manifest.get("cohorts") or [""])[0],
+        }
+        for r in rows
+        if r.get("cohort") or manifest.get("cohorts")
+    ]
+    if guard_examples and any(e["family_id"] for e in guard_examples):
+        guard_domain_training_cohort([e for e in guard_examples if e["family_id"]])
     return manifest, rows
 
 

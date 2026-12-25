@@ -28,7 +28,7 @@ pub(crate) async fn cpu_route_and_specialist() -> Result<()> {
     assert!(
         layers
             .iter()
-            .any(|r| r["layer"] == "poppler" && r["codec"] == "json1" && r["blocks"] == 2)
+            .any(|r| r["layer"] == "raster" && r["codec"] == "json1" && r["blocks"] == 2)
     );
     assert!(
         layers

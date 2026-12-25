@@ -52,10 +52,16 @@ pub async fn persist_derived_artifact(
             && payload.is_object(),
         Error::BadSchema
     );
+    ensure!(
+        !lineage_edges.is_empty() || !parent_artifact_ids.is_empty(),
+        Error::Denied
+    );
     for edge in lineage_edges {
-        if let Some(ref rev) = edge.source_rev {
-            ensure!(scope.allowed_revs.contains(rev), Error::Denied);
-        }
+        let rev = edge.source_rev.as_deref().unwrap_or("");
+        ensure!(
+            !rev.is_empty() && scope.allowed_revs.contains(rev),
+            Error::Denied
+        );
     }
     let artifact_id: String = query_scalar(
         "INSERT INTO fs.pol_derived_artifact

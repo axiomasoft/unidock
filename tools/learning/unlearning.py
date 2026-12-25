@@ -230,10 +230,12 @@ class ExactUnlearningExecutor:
         if not families:
             families = (grant_or_family,)
         # 1. Append revocation covering both the grant key and every resolved family_id.
-        try:
-            self.journal.revoke(grant_or_family, actor=actor, grant_id=grant_or_family, family=families[0])
-        except TypeError:
-            self.journal.revoke(grant_or_family)
+        for fam in families:
+            try:
+                self.journal.revoke(grant_or_family, actor=actor, grant_id=grant_or_family, family=fam)
+            except TypeError:
+                self.journal.revoke(grant_or_family)
+                break
 
         # 2. Disable all impacted versions and transitive DAG descendants.
         disabled = tuple(self.registry.disable(grant_or_family, catalog))
@@ -265,7 +267,16 @@ class ExactUnlearningExecutor:
         # 6. Optional SISA slice retraining plan for large corpora (N >= 20 000).
         sisa_plan_dict: dict[str, Any] | None = None
         if strategy == "sisa" and self.sisa_partitioner is not None:
-            sisa_plan_dict = self.sisa_partitioner.plan_unlearning(families[0]).to_dict()
+            plans = [self.sisa_partitioner.plan_unlearning(fam).to_dict() for fam in families]
+            if len(plans) == 1:
+                sisa_plan_dict = plans[0]
+            else:
+                merged_slices = sorted({s for p in plans for s in p.get("affected_slices", [])})
+                sisa_plan_dict = {
+                    **plans[0],
+                    "affected_slices": merged_slices,
+                    "revoked_families": list(families),
+                }
 
         elapsed = round(time.monotonic() - start, 6)
         return ExactUnlearningReport(

@@ -13,6 +13,7 @@ from adapters.extensions.base import (
     guard_domain_training_cohort,
 )
 from adapters.extensions.calibration import calibrate_domain_module_crc
+from adapters.extensions.embeddings import ENCODER_DIM, OnnxTextEncoder, cosine_similarity
 from adapters.extensions.coverage import CoverageAccountant, compress_ignored_intervals
 from adapters.extensions.provenance import (
     DECIMAL_PREC,
@@ -57,7 +58,9 @@ __all__ = [
     "DomainModule",
     "DomainModuleDescriptor",
     "DomainOrchestrator",
+    "ENCODER_DIM",
     "NumericObservation",
+    "OnnxTextEncoder",
     "PROV_ROLES",
     "ProvDagBuilder",
     "ProvEdge",
@@ -70,6 +73,7 @@ __all__ = [
     "compress_ignored_intervals",
     "compute_dag_merkle_sha256",
     "compute_k_schema",
+    "cosine_similarity",
     "decimal_context_256",
     "delexicalize_tokens",
     "discover_arithmetic_triples",

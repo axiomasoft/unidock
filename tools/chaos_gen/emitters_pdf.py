@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import shutil
 from typing import Any
+import zlib
 
 from tools.chaos_gen.axes import AxisVector
 from tools.chaos_gen.ir import DocIR, PageIR
@@ -137,7 +139,15 @@ def emit_pdf_bytes(
         filt = "/DCTDecode" if is_jpeg else "/FlateDecode"
         w_px = max(64, int(round(warp_params.width_pt * 48 / 72.0)))
         h_px = max(64, int(round(warp_params.height_pt * 48 / 72.0)))
-        img_payload = img_bytes if is_jpeg else b"\x78\x9c\x03\x00\x00\x00\x00\x01"
+        if is_jpeg:
+            img_payload = img_bytes
+        else:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(img_bytes)) as im:
+                rgb = im.convert("RGB")
+                w_px, h_px = rgb.size
+                img_payload = zlib.compress(rgb.tobytes(), level=6)
         cached_image_id = add_obj(
             f"<< /Type /XObject /Subtype /Image /Width {w_px} /Height {h_px} "
             f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter {filt} /Length {len(img_payload)} >>\nstream\n".encode("ascii")

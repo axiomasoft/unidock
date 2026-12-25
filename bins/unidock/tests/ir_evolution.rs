@@ -76,7 +76,7 @@ async fn ir_graph_overlays_raster_refs_summaries_and_pg19_features() -> Result<(
     let mut tx = lab.db.begin().await?;
     let png_hex = "89504e470d0a1a0a0000000d4948445200000004000000040802000000269309290000001049444154789c6360f8ff1f8188e300002d311fe1371a73700000000049454e44ae426082";
     let png_bytes = hex::decode(png_hex)?;
-    let sel = json!({"page": 1, "layer": "poppler", "transform": hash("t"), "polygon": [{"x":0,"y":0},{"x":4000000,"y":0},{"x":4000000,"y":4000000},{"x":0,"y":4000000}]});
+    let sel = json!({"page": 1, "layer": "raster", "transform": hash("t"), "polygon": [{"x":0,"y":0},{"x":4000000,"y":0},{"x":4000000,"y":4000000},{"x":0,"y":4000000}]});
     pages::store(
         &mut tx,
         &ticket,

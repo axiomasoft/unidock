@@ -57,7 +57,13 @@ class OcrEngine(Protocol):
 
 @runtime_checkable
 class AgentAdapter(Protocol):
-    def run_bundle(self, bundle: Any, *, targets: tuple[str, ...] = ("value",)) -> EngineResult:
+    def run_bundle(
+        self,
+        bundle: Any,
+        *,
+        targets: tuple[str, ...] = ("value",),
+        response_mode: str = "targets",
+    ) -> EngineResult:
         ...
 
 

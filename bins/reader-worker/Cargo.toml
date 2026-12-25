@@ -9,7 +9,6 @@ name = "reader-worker"
 path = "src/main.rs"
 
 [dependencies]
-tempfile.workspace=true
 memmap2="0.9"
 seccompiler.workspace = true
 libc.workspace = true
@@ -18,6 +17,9 @@ unidock-reader-api.workspace = true
 unidock-readers.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [features]
 default = ["office"]

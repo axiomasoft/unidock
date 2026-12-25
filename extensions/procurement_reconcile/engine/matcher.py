@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from typing import Any
 
+from adapters.extensions.embeddings import OnnxTextEncoder, cosine_similarity
 from adapters.extensions.provenance import classify_discrepancy, decimal_context_256
-from extensions.estimates.engine.ml_stack import OnnxTextEncoder, cosine_similarity
 
 DOC_FAMILIES = frozenset({"VOR", "LSR", "TZ", "KS2", "KS3", "KP"})
 

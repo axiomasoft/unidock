@@ -113,7 +113,7 @@ def emit_xlsx_bytes(doc_ir: DocIR, axis_vec: AxisVector) -> bytes:
 def emit_ods_bytes(doc_ir: DocIR, axis_vec: AxisVector) -> bytes:
     """Emit minimal valid ODS with optional table:number-columns-repeated='1024' trap."""
     rows = _first_table_rows(doc_ir)
-    use_repeat = axis_vec.office_traps == "ods_repeated_1024" or True
+    use_repeat = axis_vec.office_traps == "ods_repeated_1024"
     row_xml: list[str] = []
     for row in rows:
         cells = [f'<table:table-cell office:value-type="string"><text:p>{escape(v)}</text:p></table:table-cell>' for v in row]

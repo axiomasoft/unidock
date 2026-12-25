@@ -1,5 +1,8 @@
 use super::*;
-use encoding_rs::{Encoding, WINDOWS_1251, WINDOWS_1252};
+use encoding_rs::{
+    Encoding, WINDOWS_1250, WINDOWS_1251, WINDOWS_1252, WINDOWS_1253, WINDOWS_1254, WINDOWS_1255,
+    WINDOWS_1256, WINDOWS_1257, WINDOWS_1258,
+};
 use unidock_model::Error;
 
 #[derive(Clone, Copy)]
@@ -8,7 +11,7 @@ struct Group {
     skip: bool,
     fonttbl: bool,
     uc: usize,
-    encoding: &'static Encoding,
+    encoding: Option<&'static Encoding>,
 }
 struct Paragraph {
     start: usize,
@@ -23,9 +26,11 @@ impl Paragraph {
             if c < 128 {
                 self.units.push(c as u16)
             } else {
+                let enc = g
+                    .encoding
+                    .ok_or_else(|| anyhow::anyhow!(Error::Unsupported))?;
                 self.units.extend(
-                    g.encoding
-                        .decode_without_bom_handling_and_without_replacement(&[c])
+                    enc.decode_without_bom_handling_and_without_replacement(&[c])
                         .context("encoding")?
                         .encode_utf16(),
                 )
@@ -41,7 +46,8 @@ impl Paragraph {
         g: Group,
     ) -> Result<()> {
         if !self.units.is_empty() {
-            parts.last_mut().unwrap().add(json!({"range":[self.start,end],"groups":stack.iter().map(|g|g.start).chain([g.start]).collect::<Vec<_>>(),"encoding":g.encoding.name(),"text":String::from_utf16(&self.units)?}))?;
+            let enc_name = g.encoding.unwrap_or(WINDOWS_1252).name();
+            parts.last_mut().unwrap().add(json!({"range":[self.start,end],"groups":stack.iter().map(|g|g.start).chain([g.start]).collect::<Vec<_>>(),"encoding":enc_name,"text":String::from_utf16(&self.units)?}))?;
             self.units.clear();
         }
         self.start = end;
@@ -55,9 +61,9 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
         skip: false,
         fonttbl: false,
         uc: 1,
-        encoding: WINDOWS_1252,
+        encoding: Some(WINDOWS_1252),
     };
-    let mut fonts: BTreeMap<i32, &'static Encoding> = BTreeMap::new();
+    let mut fonts: BTreeMap<i32, Option<&'static Encoding>> = BTreeMap::new();
     let mut cur_font: Option<i32> = None;
     let mut stack = vec![];
     let mut line = Paragraph {
@@ -145,9 +151,16 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                     b"fcharset" if g.fonttbl => {
                         if let (Some(f), Some(cs)) = (cur_font, num) {
                             let enc = match cs {
-                                0 | 1 => WINDOWS_1252,
-                                204 => WINDOWS_1251,
-                                _ => bail!(Error::Unsupported),
+                                0 | 1 => Some(WINDOWS_1252),
+                                161 => Some(WINDOWS_1253),
+                                162 => Some(WINDOWS_1254),
+                                163 => Some(WINDOWS_1258),
+                                177 => Some(WINDOWS_1255),
+                                178 => Some(WINDOWS_1256),
+                                186 => Some(WINDOWS_1257),
+                                204 => Some(WINDOWS_1251),
+                                238 => Some(WINDOWS_1250),
+                                _ => None,
                             };
                             fonts.insert(f, enc);
                         }
@@ -155,13 +168,20 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                     _ if g.skip => {}
                     b"f" => {
                         if let Some(enc) = num.and_then(|n| fonts.get(&n)) {
-                            g.encoding = enc;
+                            g.encoding = *enc;
                         }
                     }
                     b"ansicpg" => {
                         g.encoding = match num {
-                            Some(1251) => WINDOWS_1251,
-                            Some(1252) => WINDOWS_1252,
+                            Some(1250) => Some(WINDOWS_1250),
+                            Some(1251) => Some(WINDOWS_1251),
+                            Some(1252) => Some(WINDOWS_1252),
+                            Some(1253) => Some(WINDOWS_1253),
+                            Some(1254) => Some(WINDOWS_1254),
+                            Some(1255) => Some(WINDOWS_1255),
+                            Some(1256) => Some(WINDOWS_1256),
+                            Some(1257) => Some(WINDOWS_1257),
+                            Some(1258) => Some(WINDOWS_1258),
                             _ => bail!(Error::Unsupported),
                         }
                     }
@@ -204,6 +224,19 @@ mod tests {
             br"{\rtf1\ansi\ansicpg1252{\fonttbl{\f1\fcharset204 X;}}\f1 \'d1\'ec\'e5\'f2\'e0\par}";
         let parts = parse(raw)?;
         assert_eq!(parts[0].records[0]["text"], "Смета");
+        Ok(())
+    }
+
+    #[test]
+    fn rtf_multi_charset_fonttbl_and_unknown_charset_fail_closed() -> Result<()> {
+        let raw = br"{\rtf1\ansi\ansicpg1251{\fonttbl{\f0\fcharset0 A;}{\f1\fcharset161 G;}{\f2\fcharset238 E;}{\f3\fcharset128 J;}{\f4\fcharset204 C;}}\f4 \'d2\'e5\'f1\'f2\par}";
+        let parts = parse(raw)?;
+        assert_eq!(parts[0].records[0]["text"], "Тест");
+        let bad = br"{\rtf1\ansi\ansicpg1251{\fonttbl{\f3\fcharset128 J;}}\f3 \'81\par}";
+        assert_eq!(
+            Error::from_anyhow(&parse(bad).err().unwrap()),
+            Some(Error::Unsupported)
+        );
         Ok(())
     }
 }

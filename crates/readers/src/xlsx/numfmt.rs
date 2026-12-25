@@ -39,6 +39,7 @@ pub struct NumFmtSpec {
 }
 
 impl NumFmtSpec {
+    #[cfg_attr(not(feature = "office"), allow(dead_code))]
     pub fn is_date_or_time(&self) -> bool {
         matches!(self.kind, NumFmtKind::DateTime { .. })
     }

@@ -46,7 +46,7 @@ pub(crate) async fn pixel_evidence() -> Result<()> {
         selector: json!({"page":1,"layer":layer,"transform":hash(tr.to_string()),
         "polygon":[{"x":0,"y":0},{"x":n,"y":0},{"x":n,"y":n},{"x":0,"y":n}]}),
     };
-    let img = addr("poppler", 4000000);
+    let img = addr("raster", 4000000);
     let matrix = addr("transform", 100000000);
     let packets = [
         json!({"ref":matrix.anchor,"selector":matrix.selector,"codec":"json1","hex":hex::encode(data.to_string()),"sha":hash(data.to_string())}),
