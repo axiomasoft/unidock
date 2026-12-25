@@ -197,12 +197,18 @@ impl Office<'_> {
                 || path.ends_with(".bin")
                 || path.contains("/externalLinks/")
                 || path.contains("/drawings/")
-                || path.contains("/comments");
+                || path.contains("/comments")
+                || path.contains("/threadedComments/")
+                || path.contains("/pivotCache/")
+                || path.contains("/charts/");
             if !path.ends_with('/') && (regular || special) {
                 parts.push(json!({"grouped":true,"part":format!("member{}",item["index"]),"kind":"member","member":item,"path":path}));
             }
         }
-        let catalog = json!({"format":fmt,"inventory":pkg.inventory,"sheets":parts,"styles":book.styles,"strings":book.strings.len()});
+        let mut catalog = json!({"format":fmt,"inventory":pkg.inventory,"sheets":parts,"styles":book.styles,"strings":book.strings.len()});
+        if book.macro_present_unexecuted {
+            catalog["macro_present_unexecuted"] = json!(true);
+        }
         deliver(catalog, emit, |_, loc, blocks| {
             if loc["kind"] != "worksheet" {
                 #[cfg(feature = "office")]

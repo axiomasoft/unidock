@@ -4,9 +4,17 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use unidock_model::Error;
 use unidock_model::{anchor, column, coordinate};
+
+const MAX_SHARED_FORMULAS: usize = 65_536;
+
+struct SharedFormulaMeta {
+    master_cell: String,
+    master_anchor: String,
+    span: Span,
+}
 
 fn flag(v: &Value) -> bool {
     matches!(v.as_str(), Some("1" | "true"))
@@ -62,7 +70,7 @@ pub fn rows(
     mut emit: impl FnMut(Value) -> Result<()>,
 ) -> Result<()> {
     let mut hidden = [false; 16385];
-    let mut masters = BTreeMap::new();
+    let mut masters: HashMap<u32, SharedFormulaMeta> = HashMap::new();
     let mut merges = Vec::new();
     let mut address = None;
     let mut cols = vec![];
@@ -94,11 +102,18 @@ pub fn rows(
                 let (x, y) = coordinate(name)?;
                 let span = Span::parse(field(&a, "ref")?)?;
                 let si = field(&a, "si")?.parse::<u32>()?;
+                ensure!(masters.len() < MAX_SHARED_FORMULAS, Error::Limit);
                 ensure!(
                     span.has(x, y)
-                        && masters.len() < 100000
                         && masters
-                            .insert(si, (name.to_owned(), anchor(part, y), span))
+                            .insert(
+                                si,
+                                SharedFormulaMeta {
+                                    master_cell: name.to_owned(),
+                                    master_anchor: anchor(part, y),
+                                    span,
+                                }
+                            )
                             .is_none(),
                     Error::FormulaConflict
                 );
@@ -116,6 +131,8 @@ pub fn rows(
     let mut text = String::new();
     let (mut target, mut value, mut saw_is) = (None, None, false);
     let (mut phonetic, mut inside) = (false, false);
+    let mut cell_cm: Option<usize> = None;
+    let mut spill_anchors = serde_json::Map::new();
     let mut cost = 0usize;
     scan(data, MAIN, "worksheet", |t, pos| {
         match t {
@@ -178,6 +195,7 @@ pub fn rows(
                     matches!(kind, "n" | "b" | "s" | "e" | "str" | "inlineStr" | "d"),
                     "cell type"
                 );
+                cell_cm = a["cm"].as_str().map(str::parse::<usize>).transpose()?;
                 cell = json!({"v":1,"cell":addr,"type":kind,"style":style,"formula":null,"cache":null,"raw_ref":addr,
                     "visibility":{"sheet":sheet["visibility"],"row":block["hidden"],"col":hidden[col as usize]},
                     "master_cell":null,"master_anchor":null,"sst_index":null,"merge_origin":origin});
@@ -197,12 +215,12 @@ pub fn rows(
                 if tag == "f" {
                     ensure!(cell["formula"].is_null(), "duplicate formula");
                     if a["t"] == "shared" {
-                        let (master, key, span) = masters
+                        let meta = masters
                             .get(&field(&a, "si")?.parse::<u32>()?)
                             .context(Error::FormulaConflict)?;
-                        ensure!(span.has(col, row), Error::FormulaConflict);
-                        cell["master_cell"] = json!(master);
-                        cell["master_anchor"] = json!(key);
+                        ensure!(meta.span.has(col, row), Error::FormulaConflict);
+                        cell["master_cell"] = json!(meta.master_cell);
+                        cell["master_anchor"] = json!(meta.master_anchor);
                     }
                     cell["formula"] = json!({"source":"","attributes":a});
                 }
@@ -240,6 +258,15 @@ pub fn rows(
                     .take()
                     .or_else(|| (cell["type"] == "inlineStr" && saw_is).then(String::new));
                 saw_is = false;
+                if let Some(cm) = cell_cm.take()
+                    && book.cell_metadata.is_dynamic_array(cm)
+                {
+                    let fref = cell["formula"]["attributes"]["ref"].clone();
+                    spill_anchors.insert(
+                        addr.clone(),
+                        json!({"cm": cm, "dynamic_array": true, "ref": fref}),
+                    );
+                }
                 cell["cache"] = cache(field(&cell, "type")?, raw_val);
                 block["raw"][&addr] = json!(std::str::from_utf8(&data[start..pos])?);
                 block["ranges"][&addr] = json!([start, pos]);
@@ -247,6 +274,9 @@ pub fn rows(
             }
             Token::End("row") => {
                 ensure!(cell.is_null(), "row");
+                if !spill_anchors.is_empty() {
+                    block["spill_anchors"] = Value::Object(std::mem::take(&mut spill_anchors));
+                }
                 block["range"] = json!([row_start, pos]);
                 emit(block.take())?;
             }

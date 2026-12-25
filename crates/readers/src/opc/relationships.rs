@@ -86,6 +86,7 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
         ) => "xlsx",
         ("xl/workbook.xml", "application/vnd.ms-excel.sheet.macroEnabled.main+xml") => "xlsm",
+        ("xl/workbook.bin", "application/vnd.ms-excel.sheet.binary.macroEnabled.main") => "xlsb",
         (
             "word/document.xml",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
@@ -99,6 +100,9 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
 pub struct Workbook<'a> {
     pub sheets: Vec<Value>,
     pub styles: usize,
+    pub style_numfmts: Vec<crate::xlsx::numfmt::NumFmtSpec>,
+    pub cell_metadata: crate::xlsx::metadata::CellMetadataIndex,
+    pub macro_present_unexecuted: bool,
     pub strings: crate::opc::sst_arena::SstArena<'a>,
     pub ranges: Vec<(usize, usize)>,
     pub style_path: Option<String>,
@@ -181,19 +185,54 @@ pub fn workbook<'a>(
         match kind.as_str() {
             "styles" => {
                 let mut active = false;
+                let mut custom_fmts = BTreeMap::<u32, crate::xlsx::numfmt::NumFmtSpec>::new();
                 ensure!(
                     book.style_path.replace(key.clone()).is_none(),
                     Error::Ambiguous
                 );
                 scan(pkg.get(&key)?, MAIN, "styleSheet", |t, _| {
                     match t {
+                        Token::Start("numFmt", a) => {
+                            if let (Ok(id), Some(code)) = (
+                                field(&a, "numFmtId").and_then(|s| Ok(s.parse::<u32>()?)),
+                                a["formatCode"].as_str(),
+                            ) && let Ok(spec) = crate::xlsx::numfmt::parse_numfmt(id, code)
+                            {
+                                custom_fmts.insert(id, spec);
+                            }
+                        }
                         Token::Start("cellXfs", _) => active = true,
                         Token::End("cellXfs") => active = false,
-                        Token::Start("xf", _) if active => book.styles += 1,
+                        Token::Start("xf", a) if active => {
+                            book.styles += 1;
+                            let nf_id = a["numFmtId"]
+                                .as_str()
+                                .and_then(|s| s.parse::<u32>().ok())
+                                .unwrap_or(0);
+                            let spec = custom_fmts
+                                .get(&nf_id)
+                                .cloned()
+                                .or_else(|| crate::xlsx::numfmt::builtin_numfmt(nf_id))
+                                .unwrap_or(crate::xlsx::numfmt::NumFmtSpec {
+                                    id: nf_id,
+                                    code: "General".into(),
+                                    kind: crate::xlsx::numfmt::NumFmtKind::General,
+                                    sections: 1,
+                                });
+                            book.style_numfmts.push(spec);
+                        }
                         _ => {}
                     }
                     Ok(())
                 })?;
+            }
+            "sheetMetadata" | "metadata" => {
+                if let Ok(xml) = pkg.get(&key) {
+                    book.cell_metadata = crate::xlsx::metadata::parse_metadata(xml)?;
+                }
+            }
+            k if k.ends_with("vbaProject") => {
+                book.macro_present_unexecuted = true;
             }
             "sharedStrings" => {
                 ensure!(
@@ -232,6 +271,18 @@ pub fn workbook<'a>(
             }
             _ => {}
         }
+    }
+    if book.cell_metadata.is_empty()
+        && let Ok(meta_xml) = pkg.get("xl/metadata.xml")
+    {
+        book.cell_metadata = crate::xlsx::metadata::parse_metadata(meta_xml)?;
+    }
+    if pkg
+        .files
+        .keys()
+        .any(|k| k.eq_ignore_ascii_case("xl/vbaProject.bin"))
+    {
+        book.macro_present_unexecuted = true;
     }
     Ok(book)
 }

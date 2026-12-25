@@ -1,2 +1,5 @@
+pub mod metadata;
+pub mod numfmt;
+pub mod parts;
 mod sheet;
-pub(crate) use sheet::*;
+pub use sheet::rows;

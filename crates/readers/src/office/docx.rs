@@ -361,18 +361,46 @@ pub(crate) fn layer(
     out: &mut crate::dispatch::Blocks,
 ) -> Result<Option<&'static str>> {
     let path = loc["path"].as_str().context("member")?;
-    if !(path.starts_with("xl/drawings/")
-        && (path.ends_with(".xml") || path.ends_with(".rels") || path.ends_with(".vml"))
-        || path.starts_with("xl/comments") && path.ends_with(".xml"))
-    {
-        return Ok(Some("unsupported_layer"));
+    if path.eq_ignore_ascii_case("xl/vbaProject.bin") {
+        return Ok(Some("macro_present_unexecuted"));
     }
-    let Ok(parts) = xml(pkg.get(path)?, path, false) else {
+    let supplementary = if path.starts_with("xl/threadedComments/") && path.ends_with(".xml") {
+        crate::xlsx::parts::parse_threaded_comments(pkg.get(path)?, path)
+    } else if path.starts_with("xl/pivotCache/") && path.ends_with(".xml") {
+        crate::xlsx::parts::parse_pivot_cache(pkg.get(path)?, path)
+    } else if path.starts_with("xl/charts/") && path.ends_with(".xml") {
+        crate::xlsx::parts::parse_chart_labels(pkg.get(path)?, path)
+    } else if path.starts_with("xl/externalLinks/") && path.ends_with(".xml") {
+        let rels_path = path
+            .rsplit_once('/')
+            .map(|(dir, file)| format!("{dir}/_rels/{file}.rels"));
+        let rels_bytes = rels_path.as_deref().and_then(|p| pkg.get(p).ok());
+        crate::xlsx::parts::parse_external_link(pkg.get(path)?, rels_bytes, path)
+    } else {
+        if !(path.starts_with("xl/drawings/")
+            && (path.ends_with(".xml") || path.ends_with(".rels") || path.ends_with(".vml"))
+            || path.starts_with("xl/comments") && path.ends_with(".xml"))
+        {
+            return Ok(Some("unsupported_layer"));
+        }
+        let Ok(parts) = xml(pkg.get(path)?, path, false) else {
+            return Ok(Some("invalid_layer"));
+        };
+        for (i, mut record) in parts.into_iter().flat_map(|p| p.records).enumerate() {
+            record["row"] = json!(i + 1);
+            record["member"] = loc["member"]["index"].clone();
+            out.push(record)?;
+        }
+        return Ok(None);
+    };
+    let Ok(records) = supplementary else {
         return Ok(Some("invalid_layer"));
     };
-    for (i, mut record) in parts.into_iter().flat_map(|p| p.records).enumerate() {
+    for (i, mut record) in records.into_iter().enumerate() {
         record["row"] = json!(i + 1);
         record["member"] = loc["member"]["index"].clone();
+        record["cells"] = json!({});
+        record["strings"] = json!({});
         out.push(record)?;
     }
     Ok(None)
