@@ -16,6 +16,15 @@ from pathlib import Path
 from typing import Any
 
 _ALLOWED_TRAIN_COHORTS = frozenset({"train", "synthetic", "development"})
+_UNLABELED_FAMILIES = frozenset({"", "unknown"})
+
+
+def _checked_address(raw: Any) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    from adapters.host.sdk import validate_address
+
+    return validate_address(raw)
 
 
 @dataclass(frozen=True)
@@ -73,11 +82,12 @@ class DomainDocument:
                         page=pno,
                         role=str(b["role"]),
                         text=str(b.get("text", "")),
-                        address={"db_anchor": b.get("db_anchor"), "page": pno, "block_id": b["block_id"]},
+                        address=_checked_address(b.get("address")),
                         table=dict(b["table"]) if b.get("table") else None,
                         visibility=str(b.get("visibility", "visible")),
                         logical_page=logical,
                         numbers=nums,
+                        metadata={"db_anchor": b.get("db_anchor"), "page": pno, "block_id": b["block_id"]},
                     )
                 )
         return cls(
@@ -99,14 +109,14 @@ class DomainDocument:
     ) -> "DomainDocument":
         blocks: list[DomainBlock] = []
         for idx, item in enumerate(items, 1):
-            addr = dict(item.get("address") or {})
+            addr = _checked_address(item.get("address"))
             val = dict(item.get("value") or {})
             page = int(val.get("page") or idx)
             logical = int(val["logical_page"]) if val.get("logical_page") is not None else None
             nums = tuple(NumericObservation.from_mapping(n) for n in val.get("numbers", ()))
             blocks.append(
                 DomainBlock(
-                    block_id=str(val.get("block_id") or addr.get("ref") or f"b{idx}"),
+                    block_id=str(val.get("block_id") or (addr or {}).get("ref") or f"b{idx}"),
                     page=page,
                     role=str(val.get("role") or "paragraph"),
                     text=str(val.get("text") or ""),
@@ -238,20 +248,65 @@ class DomainAnalysisResult:
         }
 
 
-def guard_domain_training_cohort(examples: Sequence[Mapping[str, Any]]) -> None:
-    """Fail closed if domain tuning touches holdout/regression/unknown families (D15)."""
+def guard_family_cohorts(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    family_key: str,
+    allowed: frozenset[str],
+    reserved: frozenset[str] | set[str] = frozenset(),
+    error_prefix: str = "domain_cohort_leak",
+    conflict_prefix: str = "domain_family_conflict",
+) -> dict[str, int]:
+    """Fail closed if any family is missing/unknown, reserved, or overlaps cohorts (D15)."""
     seen_family: dict[str, str] = {}
-    for ex in examples:
-        family = str(ex.get("family_id", "")).strip()
-        cohort = str(ex.get("cohort", "unknown"))
-        if not family:
+    counts: dict[str, int] = {}
+    reserved_set = frozenset(reserved)
+    for row in rows:
+        family = str(row.get(family_key, "")).strip()
+        cohort = str(row.get("cohort", "unknown"))
+        if family in _UNLABELED_FAMILIES:
             raise ValueError("missing_family_id")
-        if cohort not in _ALLOWED_TRAIN_COHORTS:
-            raise ValueError(f"domain_cohort_leak:{family}:{cohort}")
+        if family in reserved_set:
+            raise ValueError(f"domain_family_reserved:{family}")
+        if cohort not in allowed:
+            raise ValueError(f"{error_prefix}:{family}:{cohort}")
         prev = seen_family.get(family)
         if prev is not None and prev != cohort:
-            raise ValueError(f"domain_family_conflict:{family}:{prev}!={cohort}")
+            raise ValueError(f"{conflict_prefix}:{family}:{prev}!={cohort}")
         seen_family[family] = cohort
+        counts[cohort] = counts.get(cohort, 0) + 1
+    return counts
+
+
+def guard_domain_training_cohort(
+    examples: Sequence[Mapping[str, Any]],
+    *,
+    reserved_families: frozenset[str] | set[str] | Sequence[str] = frozenset(),
+) -> None:
+    """Fail closed if domain tuning touches holdout/regression/unknown/reserved families (D15)."""
+    guard_family_cohorts(
+        examples,
+        family_key="family_id",
+        allowed=_ALLOWED_TRAIN_COHORTS,
+        reserved=frozenset(reserved_families),
+    )
+
+
+def with_training_lineage(
+    weights: Mapping[str, Any],
+    examples: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Records trained families and cohorts inside model weights for D15 eval verification."""
+    prev = weights.get("_lineage") or {}
+    families = set(prev.get("families") or ()) | {str(ex["family_id"]) for ex in examples if ex.get("family_id")}
+    cohorts = set(prev.get("cohorts") or ()) | {str(ex["cohort"]) for ex in examples if ex.get("cohort")}
+    return {
+        **weights,
+        "_lineage": {
+            "families": sorted(families),
+            "cohorts": sorted(cohorts),
+        },
+    }
 
 
 class DomainModule(ABC):

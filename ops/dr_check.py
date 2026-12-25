@@ -99,7 +99,7 @@ def run_dr_check(project: str, *, report_path: Path | None = None) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run unidock PostgreSQL 19 DR checklist.")
     parser.add_argument("--project", default=None, help="Existing compose project; omit for disposable check.")
-    parser.add_argument("--report", default="target/reports/stage21-3-dr.json")
+    parser.add_argument("--report", default="target/reports/dr.json")
     args = parser.parse_args(argv)
 
     disposable = args.project is None

@@ -132,7 +132,9 @@ async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
 }
 async fn process_one(settings: Settings) -> Result<bool> {
     let mut db = settings.connection("coordinator").await?;
-    let _ = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await?;
+    if let Err(e) = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await {
+        eprintln!("reap_expired skipped error={e}");
+    }
     if pg::queue::next(&mut db).await?.is_none() {
         return Ok(false);
     }

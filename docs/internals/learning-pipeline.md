@@ -37,8 +37,8 @@ flowchart LR
 Класс `Authority` выполняет дополнительную проверку поверх файлового хранилища перед запуском воркера:
 
 - **`partition(origins)`:** гарантирует, что вся семья `family` (версии, копии, шаблонные родственники) принадлежит ровно одной паре `(cohort, split)`.
-- **`check()` и `recheck()`:** заново сверяет подпись `proof`, отсутствие `grant.revoked`, срок действия, `cohort == 'synthetic'` (в текущем пробном контуре), целостность исходного PNG и SHA-256 вырезки (`crop_sha`).
-- **`export()`:** атомарно публикует каталог датасета с `manifest.json` (`v = 1`, `purpose`, `processor`, `rows`, `seed = 20261224`) и SHA-256 каждого PNG-фрагмента. Неподходящие записи не валят выгрузку, а учитываются в счётчике `skipped`.
+- **`check()` и `recheck()`:** заново сверяет подпись `proof`, отсутствие `grant.revoked`, срок действия (через внедряемый `clock`), принадлежность `origin["cohort"]` к разрешённому множеству (`synthetic`/`development`), целостность исходного PNG и SHA-256 вырезки (`crop_sha`).
+- **`export()`:** атомарно публикует каталог датасета с `manifest.json` (`v = 1`, `purpose`, `processor`, `cohorts`, `rows` с `grant_id`, `seed = 20261224`) и SHA-256 каждого PNG-фрагмента. Неподходящие записи не валят выгрузку, а учитываются в счётчике `skipped`.
 
 Для защиты от утечки в отчётах и при дообучении `tools/learning/offload.py` предоставляет `validate_training_cohort(origins)` (`ALLOWED = {'synthetic', 'development'}`, `PROTECTED = {'regression', 'evaluation', 'unknown'}`).
 
@@ -46,7 +46,8 @@ flowchart LR
 
 Обучение запускается **только явно** внутри песочницы `bwrap` (зависимости закреплены в [engines/learning/requirements.txt](../../engines/learning/requirements.txt)):
 
-- `--unshare-net`, `--unshare-pid`, `--die-with-parent`, `--new-session`;
+- `--unshare-all`, `--cap-drop ALL`, `--hostname sandbox`, `--die-with-parent`, `--new-session`;
+- перед запуском `bwrap` функция `train(..., *, authority)` повторно вызывает `authority.open(dataset)` и сверяет `processor` и наличие `split == 'train'`;
 - read-only бинды `/usr`, `/env`, `/data`, `train.py`, `features.py`; запись разрешена только в `/out`;
 - строго **CPU-only и 1 поток**: `CUDA_VISIBLE_DEVICES=-1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `TF_NUM_INTRAOP_THREADS=1`, `TF_NUM_INTEROP_THREADS=1`, фиксированный `SEED = 20261224`, `tf.config.experimental.enable_op_determinism()`;
 - учёт ресурсов (`wall_s`, `cpu_s`, `peak_kib`, `usd8 = 0`, `hardware_cost = None`).
@@ -65,7 +66,9 @@ flowchart LR
 - Каждая модель адресуется неизменяемым `Version(engine, task, sha256_manifest)` с полями `contract`, `lineage`, `license`, `source`, `parents[]` и ссылкой на `run.dataset`.
 - **`resolve(version)`** рекурсивно проверяет всю цепочку родителей, отсутствие циклов, статус `disabled`, права на датасет и SHA-256 файлов.
 - **`choose(policy, operation, address, budget)`** проверяет допуск области (`region in budget['allow']`), режим размещения (`local` / `worker`), малый контракт (`operation`, `RGB8`, `memory_mib`, `cpu_ms`, `usd8`, `gpu = False`) **до** загрузки весов и выбирает маршрут в порядке `region → document → operation`.
-- **`impacted(grant, catalog)`** находит все модели (включая потомков по графу `parents`), в обучении которых участвовал отозванный `grant`, без повторного открытия изображений или весов.
+- **`impacted(grant, catalog)`** находит все модели (включая потомков по графу `parents`), в обучении которых участвовал отозванный `grant` (по `grant` или SQL `grant_id`), без повторного открытия изображений или весов.
+- **`disable(grant, catalog)`** и **`rollback(version, catalog)`** отключают затронутые версии в реестре и выбирают первого безопасного родителя, проходящего `resolve()`.
+- Допуск `admission` выводится из фактических когорт манифеста: `synthetic-shadow` (только `synthetic`) или `reviewed-shadow` (с `development`).
 
 ## 5. Gradual Offloading и калибровка порогов
 
@@ -84,4 +87,4 @@ flowchart LR
   - `dataset.py` — `export_training_dataset()` выгружает разделы `columns.jsonl`, `rows.jsonl`, `totals.jsonl` и `dataset_manifest.json` с SHA-256 и списком `families`.
 - **`extensions/tz/engine/extractor.py`:** `tune()` пополняет словари `equipment_tokens` и `unit_to_parameter` в версионируемом артефакте `DomainModelArtifact`.
 
-Текущий статус: контур `tools/learning/` проверен на синтетике (`synthetic-shadow`); перевод на проверенные живые исправления отслеживается в [backlog/gradual-offloading-training](../../backlog/gradual-offloading-training/README.md).
+Текущий статус: контур `tools/learning/` поддерживает когорты `synthetic` (`synthetic-shadow`) и `development` (`reviewed-shadow`), повторную проверку гранта перед `bwrap` и откат `Registry.rollback()`; перевод на проверенные живые исправления отслеживается в [backlog/gradual-offloading-training](../../backlog/gradual-offloading-training/README.md).

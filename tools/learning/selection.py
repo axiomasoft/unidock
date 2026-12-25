@@ -1,4 +1,4 @@
-"""Admission is separate from review. This trial accepts only attested synthetic sources."""
+"""Admission is separate from review. Only attested training cohorts (synthetic/development) are allowed."""
 
 import json
 import time
@@ -6,17 +6,31 @@ from collections import Counter
 
 from adapters.wire import require, sha
 
+from .offload import ALLOWED_TRAINING_COHORTS
 from .store import artifact, component, verified
 
 
 class Authority:
-    def __init__(self, records, permissions, origins, journal, originals):
+    def __init__(
+        self,
+        records,
+        permissions,
+        origins,
+        journal,
+        originals,
+        *,
+        cohorts=ALLOWED_TRAINING_COHORTS,
+        clock=time.time,
+    ):
+        require(cohorts and frozenset(cohorts) <= ALLOWED_TRAINING_COHORTS, "cohorts")
         self.records = records
         self.permissions = permissions
         self.origins = origins
         partition(origins)
         self.journal = journal
         self.originals = originals
+        self.cohorts = frozenset(cohorts)
+        self.clock = clock
         self.denied = set()
 
     def revoked(self):
@@ -44,13 +58,13 @@ class Authority:
             "permission",
         )
         require(
-            key not in revoked and time.time() < grant["expires"], "expired or revoked"
+            key not in revoked and self.clock() < grant["expires"], "expired or revoked"
         )
         for b in record["basis"]:
             origin = self.origins.get(b["original"])
             require(
                 origin
-                and origin["cohort"] == "synthetic"
+                and origin["cohort"] in self.cohorts
                 and origin["family"] == record["family"]
                 and origin["split"] == record["split"]
                 and origin["address"] == sha(b),
@@ -104,9 +118,11 @@ class Authority:
                 name = component(issue) + ".png"
                 files[name] = resolve(r["target"])
                 require(sha(files[name]) == r["target"]["crop_sha"], "crop")
-                rows.append(
-                    dict(issue=issue, record=sha(r), grant=grant, file=name, **r)
-                )
+                row_entry = dict(issue=issue, record=sha(r), grant=grant, file=name, **r)
+                grant_obj = self.permissions.get(grant) or {}
+                if "grant_id" in grant_obj:
+                    row_entry["grant_id"] = grant_obj["grant_id"]
+                rows.append(row_entry)
             except (ValueError, FileNotFoundError) as e:
                 files.pop(issue + ".png", None)
                 skipped[
@@ -116,6 +132,9 @@ class Authority:
             "v": 1,
             "purpose": purpose,
             "processor": processor,
+            "cohorts": sorted(
+                {self.origins[b["original"]]["cohort"] for r in rows for b in r["basis"]}
+            ),
             "rows": rows,
             "seed": 20261224,
         }

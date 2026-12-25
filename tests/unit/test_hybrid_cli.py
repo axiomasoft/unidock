@@ -223,6 +223,50 @@ print(json.dumps({"type": "turn.completed"}))
             self.assertTrue(offload["admitted"])
             self.assertGreater(offload["offload_reduction_pp"], 0.0)
 
+    def test_multi_target_packet_and_unsafe_extra_args_rejected(self) -> None:
+        bundle = _make_bundle()
+        with Scratch() as tmp:
+            root = Path(tmp)
+            fake_codex = _make_fake_cli(
+                root,
+                "multi_codex",
+                """
+import json, sys
+args = sys.argv[1:]
+out_path = args[args.index("-o") + 1]
+task = json.loads(sys.stdin.read())
+targets = json.loads(task["instruction"])["targets"]
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump({k: "1" for k in targets}, fh)
+print(json.dumps({"type": "turn.completed"}))
+""",
+            )
+            codex = CodexDirectAdapter(
+                DirectCliConfig(
+                    codex_enabled=True,
+                    model="codex-test",
+                    binary_path=str(fake_codex),
+                    memory_limit_mb=0,
+                )
+            )
+            res = codex.run_bundle(bundle, targets=("qty", "price"))
+            self.assertEqual(res.status, "OK")
+            self.assertEqual(res.observations[0]["answer"], {"qty": "1", "price": "1"})
+            self.assertEqual(res.confidence, 0.0)
+
+            unsafe = AgyDirectAdapter(
+                DirectCliConfig(
+                    agy_enabled=True,
+                    model="m",
+                    binary_path=str(fake_codex),
+                    extra_args=("--sandbox=off",),
+                    memory_limit_mb=0,
+                )
+            )
+            u_res = unsafe.run_bundle(bundle)
+            self.assertEqual(u_res.status, "DISABLED")
+            self.assertIn("unsafe_extra_args", u_res.gaps)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,7 @@ fn resolve_and_validate(
         policy,
     )?;
     let raw_host = endpoint.host_str().context(Error::Denied)?;
+    ensure!(!raw_host.ends_with('.'), Error::Denied);
     let port = endpoint.port_or_known_default().context(Error::Denied)?;
     let resolved: Vec<SocketAddr> = if let Ok(ip) = host.parse::<IpAddr>() {
         vec![SocketAddr::new(ip, port)]
@@ -189,6 +190,7 @@ mod tests {
             "https://127.0.0.1:443/doc",
             "https://169.254.169.254/latest/meta-data",
             "https://[::ffff:127.0.0.1]/doc",
+            "https://allowed.example./doc",
             "http://93.184.216.34/doc",
         ] {
             let err = Direct::new(bad_url.parse()?, None).err().unwrap();

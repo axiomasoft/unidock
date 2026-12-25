@@ -115,7 +115,7 @@ def validate_telemetry(payload: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Emit sample host-telemetry/1 report.")
-    parser.add_argument("--report", default="target/reports/stage21-7-telemetry-sample.json")
+    parser.add_argument("--report", default="target/reports/telemetry-sample.json")
     args = parser.parse_args(argv)
     sample_events = [
         {"sha256": "a" * 64, "family_id": "f1", "revision_id": "r1", "bytes": 100000},

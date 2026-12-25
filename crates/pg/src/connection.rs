@@ -53,6 +53,10 @@ impl Timeouts {
             .options([
                 ("statement_timeout", self.statement_ms.to_string()),
                 ("lock_timeout", self.lock_ms.to_string()),
+                (
+                    "idle_in_transaction_session_timeout",
+                    self.statement_ms.to_string(),
+                ),
             ]);
         let mut db = PgConnection::connect_with(&opts).await?;
         let row = query(

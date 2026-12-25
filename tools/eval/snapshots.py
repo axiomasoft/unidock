@@ -53,6 +53,15 @@ def validate_family_splits(snapshots: Iterable[Mapping[str, Any]]) -> dict[str, 
     return counts
 
 
+def reserved_families(snapshots: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+    """Returns families assigned to validation or holdout cohorts (must never enter training)."""
+    items = list(snapshots)
+    validate_family_splits(items)
+    return frozenset(
+        str(s["family_id"]) for s in items if s.get("cohort") in ("validation", "holdout")
+    )
+
+
 def write_sha256sums(directory: Path) -> Path:
     entries = []
     for path in sorted(directory.glob("*.json")):

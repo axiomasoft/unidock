@@ -1,5 +1,6 @@
 """Read-only projection of DOCX OOXML tables from D18 v1 records. No files, labels or DB access."""
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 
@@ -76,41 +77,37 @@ def extract_tables(items):
     return tuple(tables)
 
 
-def is_estimate_header(row):
-    """Generic 6-column commercial estimate header check without document identifiers."""
-    if len(row) != 6:
+def match_header(row, columns: Sequence[Sequence[str]]) -> bool:
+    """Neutral positional header matcher driven by caller-supplied column keywords."""
+    if len(row) != len(columns):
         return False
     texts = [c.text.casefold() for c in row]
-    return (
-        ("№" in texts[0] or "позиц" in texts[0])
-        and "наименование" in texts[1]
-        and ("ед" in texts[2] or "изм" in texts[2])
-        and ("кол" in texts[3] or "объем" in texts[3] or "объём" in texts[3])
-        and ("цена" in texts[4] or "расцен" in texts[4] or "стоимость" in texts[4])
-        and ("стоимость" in texts[5] or "сумма" in texts[5] or "всего" in texts[5])
-    )
+    return all(any(k in text for k in keys) for text, keys in zip(texts, columns))
 
 
-def project_estimate_rows(tables):
-    """Extract item rows from any table matching the standard 6-column estimate header."""
+def project_rows(
+    tables,
+    *,
+    header: Sequence[Sequence[str]],
+    fields: Sequence[str],
+    index: re.Pattern[str] = re.compile(r"[1-9][0-9]*"),
+):
+    """Extract row dicts from any table matching caller-supplied header rules and field names."""
+    if len(header) != len(fields):
+        raise ValueError("header_fields_length_mismatch")
     items = []
+    width = len(fields)
     for table in tables:
-        if len(table.rows) < 2 or not is_estimate_header(table.rows[0]):
+        if len(table.rows) < 2 or not match_header(table.rows[0], header):
             continue
         for row in table.rows[1:]:
-            if len(row) != 6:
+            if len(row) != width:
                 continue
-            if not re.fullmatch(r"[1-9][0-9]*", row[0].text):
+            if not index.fullmatch(row[0].text):
                 continue
-            items.append(dict(
-                table=table.index,
-                row=row[0].row,
-                source_position_number=row[0].text,
-                name=row[1].text,
-                unit=row[2].text,
-                quantity=row[3].text,
-                unit_price_curr=row[4].text,
-                total_price_curr=row[5].text,
-                addresses=tuple(a for c in row for a in c.addresses),
-            ))
+            record = dict(zip(fields, (c.text for c in row)))
+            record["table"] = table.index
+            record["row"] = row[0].row
+            record["addresses"] = tuple(a for c in row for a in c.addresses)
+            items.append(record)
     return items

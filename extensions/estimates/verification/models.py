@@ -73,9 +73,10 @@ def detect_whole_ruble_mode(
     items: Sequence[Mapping[str, Any]],
     *,
     min_rows: int = 5,
-    ratio: float = 0.9,
+    ratio: Decimal = Decimal("0.9"),
 ) -> bool:
     """Detects whole-ruble printed estimates (>= 90% of >= 5 item totals are integers)."""
+    ratio_dec = ratio if isinstance(ratio, Decimal) else Decimal(str(ratio))
     total_count = 0
     whole_count = 0
     for it in items:
@@ -89,4 +90,4 @@ def detect_whole_ruble_mode(
         rounded = round_money(val)
         if rounded == rounded.to_integral_value():
             whole_count += 1
-    return total_count >= min_rows and (whole_count / total_count) >= ratio
+    return total_count >= min_rows and Decimal(whole_count) >= ratio_dec * total_count

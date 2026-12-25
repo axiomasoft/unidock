@@ -1,6 +1,8 @@
-"""Gradual Offloading evaluation protocol and cohort-leakage guard (18.6)."""
+"""Gradual Offloading evaluation protocol and cohort-leakage guard."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+
+from adapters.extensions.base import guard_family_cohorts
 
 ALLOWED_TRAINING_COHORTS = frozenset({"synthetic", "development"})
 PROTECTED_COHORTS = frozenset({"regression", "evaluation", "unknown"})
@@ -8,21 +10,13 @@ PROTECTED_COHORTS = frozenset({"regression", "evaluation", "unknown"})
 
 def validate_training_cohort(origins: Sequence[Mapping]) -> dict[str, int]:
     """Fail closed if any family overlaps regression, evaluation or unknown cohorts."""
-    family_cohort: dict[str, str] = {}
-    counts: dict[str, int] = {}
-    for row in origins:
-        cohort = str(row.get("cohort", "unknown"))
-        family = str(row.get("family", "")).strip()
-        if not family:
-            raise ValueError("missing_family_id")
-        if cohort in PROTECTED_COHORTS or cohort not in ALLOWED_TRAINING_COHORTS:
-            raise ValueError(f"cohort_leak:{family}:{cohort}")
-        prev = family_cohort.get(family)
-        if prev is not None and prev != cohort:
-            raise ValueError(f"family_cohort_conflict:{family}:{prev}!={cohort}")
-        family_cohort[family] = cohort
-        counts[cohort] = counts.get(cohort, 0) + 1
-    return counts
+    return guard_family_cohorts(
+        origins,
+        family_key="family",
+        allowed=ALLOWED_TRAINING_COHORTS,
+        error_prefix="cohort_leak",
+        conflict_prefix="family_cohort_conflict",
+    )
 
 
 @dataclass(frozen=True)

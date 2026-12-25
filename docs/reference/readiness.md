@@ -14,7 +14,7 @@
 
 ## Проверенные боевые пределы и механизмы
 
-- **Квоты (`D17`, `PackageQuota`):** раздельная политика `PackageQuota::training()` и `PackageQuota::production()`, дисковая SST-арена `E01` (>16 МиБ без удержания всех строк в RAM), структурное сканирование PDF на 500 страниц.
+- **Квоты (`D17`, `PackageQuota`):** раздельная политика `PackageQuota::training()` и `PackageQuota::production()`, дисковая SST-арена `E01` (>16 МиБ без удержания всех строк в RAM; интеграция в поток XLSX внутри `reader-worker` запланирована), структурное сканирование PDF на 500 страниц.
 - **Изоляция процессов:** `CgroupGuard` (`cgroup v2` с `cgroup.kill` и fallback на `killpg`) для дочерних воркеров и конвертеров.
 - **Очередь и наблюдаемость (`E12`):** периодический `reap_expired()` (освобождает только просроченные аренды без отправки далее `not_sent` согласно `D07`), приоритетный `LoadShedder` (`P0`–`P3`), метрики `observability/1` (`/unidock metrics`: `expired_leases`, `unlinked_open_fds`, `originals_du_bytes`, `df_minus_du_bytes`, `n_dead_tup`, `max_backend_xmin_age`, goodput/attempts, consumer lag).
 - **Хранение, права и DR (`E06`, `E14`, `EXP-1`):** конкурентное удержание/освобождение (`release_vote`, `retirement`, `original_hold`), `EXP-1` (16 потоков `put` + 100k событий), fail-closed при недоступности PDP (`E06`), опциональное per-object DEK crypto-shredding (Encrypt-then-MAC на базе HMAC-SHA256 + SHA-256 CTR с затиранием/fsync/unlink DEK), `DR-чеклист` (`checksum_failures == 0`, `amcheck`/`bt_index_check`, `verify-store`, `ready`, `metrics`).

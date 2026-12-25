@@ -1,7 +1,7 @@
-"""Generalized Decimal arithmetic critic for table rows, sums, products and percentages (18.7)."""
+"""Generalized Decimal arithmetic critic for table rows, sums, products and percentages."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+from decimal import Context, Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, localcontext
 import re
 
 _STRICT_DECIMAL = re.compile(r"([+−-]?)(?:([0-9]{1,3}(?: [0-9]{3})+)|([0-9]+))([.,][0-9]+)?")
@@ -39,11 +39,20 @@ def _matches_quantized(expected: Decimal, actual: Decimal) -> str:
     return "mismatch"
 
 
+def _exact_ctx():
+    return localcontext(Context(prec=256, traps=[Inexact]))
+
+
 def check_product(qty_text: str, price_text: str, total_text: str) -> str:
     qty, price, total = parse_decimal(qty_text), parse_decimal(price_text), parse_decimal(total_text)
     if qty is None or price is None or total is None:
         return "unparsed"
-    return _matches_quantized(qty * price, total)
+    try:
+        with _exact_ctx():
+            expected = qty * price
+    except Inexact:
+        return "unparsed"
+    return _matches_quantized(expected, total)
 
 
 def check_sum(part_texts: Sequence[str], total_text: str) -> str:
@@ -51,7 +60,11 @@ def check_sum(part_texts: Sequence[str], total_text: str) -> str:
     parts = [parse_decimal(t) for t in part_texts]
     if total is None or not parts or any(p is None for p in parts):
         return "unparsed"
-    acc = sum((p for p in parts if p is not None), Decimal(0))
+    try:
+        with _exact_ctx():
+            acc = sum((p for p in parts if p is not None), Decimal(0))
+    except Inexact:
+        return "unparsed"
     return _matches_quantized(acc, total)
 
 
@@ -61,7 +74,12 @@ def check_percentage(base_text: str, rate_pct_text: str, amount_text: str) -> st
     amount = parse_decimal(amount_text)
     if base is None or rate is None or amount is None:
         return "unparsed"
-    return _matches_quantized(base * rate / Decimal(100), amount)
+    try:
+        with _exact_ctx():
+            expected = base * rate / Decimal(100)
+    except Inexact:
+        return "unparsed"
+    return _matches_quantized(expected, amount)
 
 
 @dataclass(frozen=True)

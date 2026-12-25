@@ -70,11 +70,17 @@ _FORBIDDEN_NETS = (
     ipaddress.ip_network("224.0.0.0/4"),
     ipaddress.ip_network("240.0.0.0/4"),
     ipaddress.ip_network("::/128"),
+    ipaddress.ip_network("::/96"),
     ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+    ipaddress.ip_network("100::/64"),
+    ipaddress.ip_network("2001::/23"),
+    ipaddress.ip_network("2001:db8::/32"),
+    ipaddress.ip_network("2002::/16"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
     ipaddress.ip_network("ff00::/8"),
-    ipaddress.ip_network("2001:db8::/32"),
 )
 
 
@@ -82,7 +88,7 @@ def is_forbidden_ip(ip_str: str) -> bool:
     addr = ipaddress.ip_address(ip_str)
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         addr = addr.ipv4_mapped
-    return any(addr in net for net in _FORBIDDEN_NETS)
+    return (not addr.is_global) or any(addr in net for net in _FORBIDDEN_NETS)
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,7 @@ use unidock_model::Error;
 struct Group {
     start: usize,
     skip: bool,
+    fonttbl: bool,
     uc: usize,
     encoding: &'static Encoding,
 }
@@ -52,9 +53,12 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
     let mut g = Group {
         start: 0,
         skip: false,
+        fonttbl: false,
         uc: 1,
         encoding: WINDOWS_1252,
     };
+    let mut fonts: BTreeMap<i32, &'static Encoding> = BTreeMap::new();
+    let mut cur_font: Option<i32> = None;
     let mut stack = vec![];
     let mut line = Paragraph {
         start: 0,
@@ -129,9 +133,31 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                         parts.last_mut().unwrap().gap = Some("embedded_layer");
                         g.skip = true;
                     }
-                    b"fonttbl" | b"colortbl" | b"stylesheet" | b"info" | b"fldinst"
-                    | b"listtable" => g.skip = true,
+                    b"fonttbl" => {
+                        g.skip = true;
+                        g.fonttbl = true;
+                        cur_font = None;
+                    }
+                    b"colortbl" | b"stylesheet" | b"info" | b"fldinst" | b"listtable" => {
+                        g.skip = true;
+                    }
+                    b"f" if g.fonttbl => cur_font = num,
+                    b"fcharset" if g.fonttbl => {
+                        if let (Some(f), Some(cs)) = (cur_font, num) {
+                            let enc = match cs {
+                                0 | 1 => WINDOWS_1252,
+                                204 => WINDOWS_1251,
+                                _ => bail!(Error::Unsupported),
+                            };
+                            fonts.insert(f, enc);
+                        }
+                    }
                     _ if g.skip => {}
+                    b"f" => {
+                        if let Some(enc) = num.and_then(|n| fonts.get(&n)) {
+                            g.encoding = enc;
+                        }
+                    }
                     b"ansicpg" => {
                         g.encoding = match num {
                             Some(1251) => WINDOWS_1251,
@@ -166,4 +192,18 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
     }
     ensure!(stack.is_empty(), "rtf");
     Ok(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rtf_fcharset204_decodes_cyrillic() -> Result<()> {
+        let raw =
+            br"{\rtf1\ansi\ansicpg1252{\fonttbl{\f1\fcharset204 X;}}\f1 \'d1\'ec\'e5\'f2\'e0\par}";
+        let parts = parse(raw)?;
+        assert_eq!(parts[0].records[0]["text"], "Смета");
+        Ok(())
+    }
 }

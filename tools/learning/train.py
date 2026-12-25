@@ -13,7 +13,7 @@ SEED = 20261224
 
 def examples(processor):
     manifest = json.loads((BASE / "manifest.json").read_bytes())
-    if manifest["processor"] != processor or manifest["purpose"] != "general":
+    if manifest["processor"] != processor or not manifest.get("purpose"):
         raise ValueError("scope")
     for row in manifest["rows"]:
         if row["split"] != "train":

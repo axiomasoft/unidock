@@ -1,4 +1,4 @@
-"""Direct configurable CLI adapters for Antigravity CLI (AGY) and Codex CLI (Stage 20.3).
+"""Direct configurable CLI adapters for Antigravity CLI (AGY) and Codex CLI.
 
 No broker/AgentHub. Disabled by default; requires explicit opt-in config and feeds
 only a bounded EvidenceBundle inside an isolated local Scratch() directory.
@@ -6,6 +6,7 @@ only a bounded EvidenceBundle inside an isolated local Scratch() directory.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 import json
 import os
@@ -20,6 +21,9 @@ from adapters.ocr.cascade.evidence import EvidenceBundle
 from adapters.ocr.engines.registry import EngineRequest, EngineResult, EngineSpec, EngineTier
 from adapters.providers.protocol import schema as target_schema
 from ops.scratch import Scratch
+
+
+_UNSAFE_EXTRA = ("--sandbox", "--dangerously", "--yolo", "--full-auto", "--add-dir", "--web-search", "--mode")
 
 
 @dataclass(frozen=True)
@@ -43,19 +47,20 @@ class DirectCliConfig:
             return "model_not_configured"
         if self.timeout_s <= 0 or self.timeout_s > 600:
             return "invalid_timeout"
-        if self.max_calls_per_run < 0 or self.max_output_bytes <= 0:
+        if self.max_calls_per_run < 0 or self.max_output_bytes <= 0 or self.memory_limit_mb < 0:
             return "invalid_limits"
+        if any(a.split("=", 1)[0].startswith(_UNSAFE_EXTRA) for a in self.extra_args):
+            return "unsafe_extra_args"
         return None
 
 
 def _minimal_env(home: Path) -> dict[str, str]:
-    env = {
+    return {
         "HOME": str(home),
-        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
     }
-    return env
 
 
 def _read_bounded(path: Path, limit: int) -> bytes:
@@ -127,7 +132,9 @@ class DirectCliAdapter:
     ) -> tuple[int, bytes, bytes]:
         prlimit = shutil.which("prlimit")
         full_cmd = argv
-        if prlimit and self.config.memory_limit_mb > 0:
+        if self.config.memory_limit_mb > 0:
+            if not prlimit:
+                raise RuntimeError("prlimit_unavailable")
             mem_bytes = self.config.memory_limit_mb * 1024 * 1024
             full_cmd = [
                 prlimit,
@@ -137,27 +144,27 @@ class DirectCliAdapter:
                 "--",
                 *argv,
             ]
-        proc = subprocess.Popen(
-            full_cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=str(cwd),
-            env=_minimal_env(cwd),
-            start_new_session=True,
-        )
-        try:
-            out, err = proc.communicate(input=stdin_bytes, timeout=self.config.timeout_s)
-        except subprocess.TimeoutExpired:
+        stdout_path = cwd / "stdout.bin"
+        stderr_path = cwd / "stderr.bin"
+        with stdout_path.open("xb") as out_fh, stderr_path.open("xb") as err_fh:
+            proc = subprocess.Popen(
+                full_cmd,
+                stdin=subprocess.PIPE,
+                stdout=out_fh,
+                stderr=err_fh,
+                cwd=str(cwd),
+                env=_minimal_env(cwd),
+                start_new_session=True,
+            )
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.communicate()
-            raise
-        if len(out) > self.config.max_output_bytes:
-            raise ValueError("stdout_limit_exceeded")
-        return proc.returncode, out, err[:4096]
+                proc.communicate(input=stdin_bytes, timeout=self.config.timeout_s)
+            finally:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        out = _read_bounded(stdout_path, self.config.max_output_bytes)
+        err = stderr_path.read_bytes()[:4096]
+        return proc.returncode, out, err
 
     def run_bundle(
         self,
@@ -191,7 +198,7 @@ class DirectCliAdapter:
             )
 
         self.calls_used += 1
-        packet = bundle.to_provider_packet(targets[0] if len(targets) == 1 else "value")
+        packet = bundle.to_provider_packet(targets)
         schema_doc = target_schema(targets)
         task_payload = {
             "instruction": packet.instruction(),
@@ -267,6 +274,24 @@ class DirectCliAdapter:
                 ),
                 elapsed_ms=elapsed,
             )
+        except RuntimeError as exc:
+            if str(exc) == "prlimit_unavailable":
+                elapsed = (time.monotonic_ns() - start) // 1_000_000
+                return EngineResult(
+                    self.spec.engine_id,
+                    self.spec.version,
+                    "ENGINE_UNAVAILABLE",
+                    gaps=("prlimit_unavailable",),
+                    elapsed_ms=elapsed,
+                )
+            elapsed = (time.monotonic_ns() - start) // 1_000_000
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "INVALID_OUTPUT",
+                gaps=(f"{self.route}_invalid_output:{type(exc).__name__}",),
+                elapsed_ms=elapsed,
+            )
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
@@ -305,7 +330,7 @@ class DirectCliAdapter:
                     "answer": parsed,
                 },
             ),
-            confidence=1.0,
+            confidence=0.0,
             elapsed_ms=elapsed,
         )
 

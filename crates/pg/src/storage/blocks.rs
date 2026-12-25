@@ -48,7 +48,7 @@ pub fn decode_block(
         }
         "zstd1" => {
             let decoded =
-                zstd::bulk::decompress(body, MAX_RAW_BLOCK_BYTES).map_err(|_| Error::Corrupt)?;
+                zstd::bulk::decompress(body, raw_size as usize).map_err(|_| Error::Corrupt)?;
             ensure!(decoded.len() == raw_size as usize, Error::Corrupt);
             decoded
         }
@@ -287,6 +287,12 @@ pub async fn seal(
         .as_i64()
         .ok_or_else(|| anyhow::anyhow!("End"))?;
     let mut tx = db.begin().await?;
+    if !partial {
+        // Acquire FOR UPDATE upfront to avoid FOR SHARE -> FOR UPDATE lock-upgrade deadlocks.
+        query("SELECT 1 FROM lib_gate FOR UPDATE")
+            .execute(&mut *tx)
+            .await?;
+    }
     let proofs: Vec<Vec<u8>> =
         query_scalar("SELECT proof::bytea FROM lib_part WHERE snap=$1 ORDER BY ordinal")
             .bind(snap)

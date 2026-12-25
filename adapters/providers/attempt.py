@@ -296,6 +296,9 @@ def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uplo
         state = "revoked" if str(e) == "revoked" else ("received" if raw else "unknown")
         ledger.close(key, state, "invalid", raw)
         return "invalid"
+    except BaseException:
+        ledger.close(key, "unknown", "blocked")
+        raise
     finally:
         for i, f in enumerate(files):
             if peer.delete(f) == f:

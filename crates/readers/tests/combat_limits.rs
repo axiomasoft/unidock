@@ -7,7 +7,7 @@ use unidock_readers::SstArena;
 fn scratch_file(name: &str) -> PathBuf {
     let base = std::env::var("TMPDIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir());
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     base.join(format!("fs-combat-{}-{name}.bin", std::process::id()))
 }
 

@@ -1,6 +1,7 @@
 """Pluggable OCR/VLM/agent engine registry with explicit GPU/CPU capability checks."""
 from dataclasses import dataclass, field
 from enum import Enum
+import math
 import time
 from typing import Any, Protocol, runtime_checkable
 
@@ -51,6 +52,12 @@ class OcrEngine(Protocol):
     spec: EngineSpec
 
     def run(self, request: EngineRequest) -> EngineResult:
+        ...
+
+
+@runtime_checkable
+class AgentAdapter(Protocol):
+    def run_bundle(self, bundle: Any, *, targets: tuple[str, ...] = ("value",)) -> EngineResult:
         ...
 
 
@@ -203,6 +210,8 @@ class LiteRtCriticEngine:
             if isinstance(raw, EngineResult):
                 return raw
             score = float(raw["score"] if isinstance(raw, dict) else raw)
+            if not math.isfinite(score):
+                raise ValueError("non_finite_score")
             score = max(0.0, min(1.0, score))
             gaps = tuple(raw.get("gaps", ())) if isinstance(raw, dict) else ()
             obs = (dict(raw),) if isinstance(raw, dict) else ({"score": score},)
@@ -227,18 +236,26 @@ class LiteRtCriticEngine:
         )
 
 
+_VLM_STATUSES = frozenset({"OK", "GPU_UNAVAILABLE", "ENGINE_UNAVAILABLE", "OCR_EMPTY"})
+
+
 def parse_vlm_response(payload: dict[str, Any]) -> tuple[str, tuple[dict[str, Any], ...], float, tuple[str, ...]]:
     """Parse structured DeepSeek-OCR-2 / local VLM response payload."""
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or payload.get("status") not in _VLM_STATUSES:
         return "ENGINE_UNAVAILABLE", (), 0.0, ("invalid_vlm_response",)
-    status = str(payload.get("status", "OK"))
+    status = str(payload["status"])
     raw_obs = payload.get("observations") or ()
     observations = tuple(o for o in raw_obs if isinstance(o, dict))
     try:
-        conf = max(0.0, min(1.0, float(payload.get("confidence", 0.0))))
+        raw_conf = float(payload.get("confidence", 0.0))
     except (TypeError, ValueError):
-        conf = 0.0
+        raw_conf = float("nan")
+    if not math.isfinite(raw_conf):
+        return "ENGINE_UNAVAILABLE", (), 0.0, ("non_finite_confidence",)
+    conf = max(0.0, min(1.0, raw_conf))
     gaps = tuple(str(g) for g in (payload.get("gaps") or ()))
+    if status == "OK" and not observations:
+        return "OCR_EMPTY", (), 0.0, gaps + ("vlm_empty",)
     return status, observations, round(conf, 4), gaps
 
 
@@ -268,10 +285,23 @@ class DeepSeekGpuEngine:
 
     def _call_endpoint(self, request: EngineRequest) -> dict[str, Any]:
         import json
+        from urllib.parse import urlparse
         import urllib.request
 
-        if not self.endpoint or not self.endpoint.startswith(("http://127.0.0.1", "http://localhost", "https://")):
+        loopback = frozenset({"127.0.0.1", "::1", "localhost"})
+        parsed = urlparse(self.endpoint or "")
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname not in loopback
+            or parsed.username
+            or parsed.password
+        ):
             raise ValueError("unsafe_or_missing_endpoint")
+
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+
         body = json.dumps(
             dict(
                 model=self.spec.version,
@@ -289,8 +319,12 @@ class DeepSeekGpuEngine:
             headers={"Content-Type": "application/json", "Accept-Encoding": "identity"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            return json.loads(resp.read(1 << 20).decode("utf-8"))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+        with opener.open(req, timeout=self.timeout_s) as resp:
+            data = resp.read((1 << 20) + 1)
+        if len(data) > (1 << 20):
+            raise ValueError("response_too_large")
+        return json.loads(data.decode("utf-8"))
 
     def run(self, request: EngineRequest) -> EngineResult:
         if not self._gpu_available or (self._runner is None and not self.endpoint):

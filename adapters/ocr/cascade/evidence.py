@@ -114,7 +114,8 @@ class EvidenceBundle:
             neighbors=self.neighbors,
         )
 
-    def to_provider_packet(self, target_id: str = "value") -> Packet:
+    def to_provider_packet(self, targets: str | tuple[str, ...] = "value") -> Packet:
+        names = (targets,) if isinstance(targets, str) else tuple(targets)
         context_keys = []
         payload: dict[str, Any] = {
             "bundle_id": self.bundle_id,
@@ -134,7 +135,7 @@ class EvidenceBundle:
             context_keys.append("conflict_card")
             payload["conflict_card"] = self.conflict_card
         return Packet(
-            targets=(target_id,),
+            targets=names,
             context=tuple(context_keys),
             text=json.dumps(payload, sort_keys=True, ensure_ascii=False),
             png=self.png_bytes,

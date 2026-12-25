@@ -1,4 +1,4 @@
-"""Conservative page alignment adapted from Agelto f732da075 PdfPageTextReader::mixedText.
+"""Conservative page alignment across native and OCR text layers.
 
 Compare one page in reading order. An accepted alignment retains the source layer
 and one-based line number. It says nothing about the truth of OCR-only additions.

@@ -20,6 +20,7 @@ from adapters.extensions.base import (
     DomainModule,
     DomainModuleDescriptor,
     guard_domain_training_cohort,
+    with_training_lineage,
 )
 from adapters.extensions.structural import table_rows
 
@@ -114,6 +115,12 @@ class TechnicalSpecExtension(DomainModule):
                     "address": b.address,
                 })
                 continue
+            if b.address is None:
+                gaps.append({
+                    "reason": "missing_address",
+                    "page": b.page,
+                    "block_id": b.block_id,
+                })
 
             if b.table:
                 for _r, row in table_rows(b.table):
@@ -198,11 +205,14 @@ class TechnicalSpecExtension(DomainModule):
                 key = norm_unit(str(unit))
                 if key:
                     unit_map[key] = str(param)
-        new_weights = {
-            **self.model.weights,
-            "equipment_tokens": equipment_tokens,
-            "unit_to_parameter": unit_map,
-        }
+        new_weights = with_training_lineage(
+            {
+                **self.model.weights,
+                "equipment_tokens": equipment_tokens,
+                "unit_to_parameter": unit_map,
+            },
+            examples,
+        )
         self.model = DomainModelArtifact.create(
             self.descriptor.family,
             new_version,

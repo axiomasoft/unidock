@@ -21,13 +21,12 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
     command
         .env_clear()
         .current_dir(work)
+        .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     unsafe {
         command.pre_exec(|| {
-            // Isolate into its own process group so fallback killpg tears down the full tree.
-            let _ = libc::setpgid(0, 0);
             for (resource, n) in [
                 (libc::RLIMIT_AS, RSS),
                 (libc::RLIMIT_CPU, 30),

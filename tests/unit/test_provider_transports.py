@@ -71,9 +71,21 @@ class ProviderTransportsTests(unittest.TestCase):
             TransportPolicy(enabled=True, allowed_hosts=("api.openai.com",), max_retries=1)
         with self.assertRaisesRegex(ValueError, "transport_disabled"):
             OpenAIResponsesTransport("https://api.openai.com", "k", TransportPolicy())
-        for ip in ("127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.169.254", "::ffff:127.0.0.1"):
+        for ip in (
+            "127.0.0.1",
+            "10.0.0.1",
+            "100.64.0.1",
+            "169.254.169.254",
+            "::ffff:127.0.0.1",
+            "::a00:1",
+            "64:ff9b::a00:1",
+            "100::1",
+            "2001::1",
+            "2002:a00:1::1",
+        ):
             self.assertTrue(is_forbidden_ip(ip), ip)
         self.assertFalse(is_forbidden_ip("8.8.8.8"))
+        self.assertFalse(is_forbidden_ip("2606:4700:4700::1111"))
 
     def test_t02_to_t10_https_matrix_against_local_tls(self) -> None:
         seen: list[tuple[str, dict, dict]] = []
@@ -191,7 +203,17 @@ class ProviderTransportsTests(unittest.TestCase):
             rec.settle("a1", "inv-2", usd_to_usd8("0.26"))
         with self.assertRaises(BillingDiscrepancyError):
             rec.settle("a2", "inv-3", usd_to_usd8("0.50"))
+        # Locked discrepancy cannot be overwritten by a subsequent valid settle.
+        with self.assertRaises(BillingDiscrepancyError):
+            rec.settle("a2", "inv-4", usd_to_usd8("0.10"))
         self.assertEqual(rec.summary()["discrepancies"], 2)
+
+        with self.assertRaises(TypeError):
+            rec.reserve("bad-float", 10.5)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            rec.reserve("bad-bool", True)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            usd_to_usd8(0.1)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

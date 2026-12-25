@@ -6,8 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from adapters.ocr.cascade.cascade import CascadeDecision, CascadePolicy, CascadeReport, CascadeRouter
-from adapters.ocr.engines.registry import EngineRegistry, EngineResult
-from adapters.providers.transports.cli_live import DirectCliAdapter
+from adapters.ocr.engines.registry import AgentAdapter, EngineRegistry, EngineResult
 
 
 @dataclass(frozen=True)
@@ -62,7 +61,7 @@ class HybridCascadeExecutor:
         self,
         *,
         router: CascadeRouter | None = None,
-        agents: dict[str, DirectCliAdapter] | None = None,
+        agents: dict[str, AgentAdapter] | None = None,
         max_agent_calls_per_page: int = 16,
     ) -> None:
         self.router = router or CascadeRouter()
@@ -155,7 +154,7 @@ class HybridCascadeExecutor:
                         dec.target_id,
                         "escalate_agent",
                         "agent_resolved",
-                        res.confidence,
+                        dec.confidence,
                         engine_used=route,
                         bundle=dec.bundle,
                         gaps=dec.gaps,

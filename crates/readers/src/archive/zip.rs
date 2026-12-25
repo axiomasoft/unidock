@@ -115,7 +115,7 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
     let mut names = std::collections::BTreeSet::new();
     let mut files = BTreeMap::new();
     let mut inventory = vec![];
-    let mut remaining = EXPANDED;
+    let mut remaining = EXPANDED.min(scratch.len() as u64);
     // libarchive borrows input until the handle is freed. Header strings live only until next_header.
     unsafe {
         let a = Archive(archive_read_new());
@@ -196,6 +196,14 @@ mod tests {
             w.write_all(body)?;
         }
         Ok(w.finish()?.into_inner())
+    }
+
+    #[test]
+    fn small_scratch_is_limit_not_panic() -> Result<()> {
+        let raw = make_zip(&[("a.xml", &vec![b'a'; 1 << 20])])?;
+        let err = unpack(&raw, &mut vec![0u8; 65536]).err().unwrap();
+        assert_eq!(Error::from_anyhow(&err), Some(Error::Limit));
+        Ok(())
     }
 
     #[test]

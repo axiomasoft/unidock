@@ -40,6 +40,7 @@ pub fn credentials(s: &UnixStream) -> Result<(u32, u32)> {
     Ok((cred.uid, cred.gid))
 }
 pub fn send(s: &mut UnixStream, kind: u8, body: &[u8]) -> Result<()> {
+    ensure!(body.len() <= 1 << 20, Error::Limit);
     s.write_all(&[kind])?;
     s.write_all(&(body.len() as u32).to_be_bytes())?;
     s.write_all(body)?;
@@ -71,33 +72,58 @@ struct Body<'a> {
     socket: &'a mut UnixStream,
     expected: &'a HostCommand,
     deadline: Instant,
+    remaining: usize,
+    done: bool,
+}
+impl<'a> Body<'a> {
+    fn new(socket: &'a mut UnixStream, expected: &'a HostCommand, deadline: Instant) -> Self {
+        Self {
+            socket,
+            expected,
+            deadline,
+            remaining: 0,
+            done: false,
+        }
+    }
 }
 impl Read for Body<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let bad = || io::Error::other(Error::Corrupt);
+        if self.done {
+            return Ok(0);
+        }
         if Instant::now() >= self.deadline {
             return Err(bad());
         }
-        let mut head = [0; 5];
-        self.socket.read_exact(&mut head)?;
-        let n = u32::from_be_bytes(head[1..].try_into().unwrap()) as usize;
-        match (head[0], n) {
-            (2, 1..=65536) if n <= out.len() => {
-                self.socket.read_exact(&mut out[..n])?;
-                Ok(n)
-            }
-            (3, 40) => {
-                let mut end = [0; 40];
-                self.socket.read_exact(&mut end)?;
-                if end[..8] != self.expected.bytes.to_be_bytes()
-                    || hex::encode(&end[8..]) != self.expected.sha
-                {
-                    return Err(bad());
-                }
-                Ok(0)
-            }
-            _ => Err(bad()),
+        if out.is_empty() {
+            return Ok(0);
         }
+        if self.remaining == 0 {
+            let mut head = [0; 5];
+            self.socket.read_exact(&mut head)?;
+            let n = u32::from_be_bytes(head[1..].try_into().unwrap()) as usize;
+            match (head[0], n) {
+                (2, 1..=65536) => {
+                    self.remaining = n;
+                }
+                (3, 40) => {
+                    let mut end = [0; 40];
+                    self.socket.read_exact(&mut end)?;
+                    if end[..8] != self.expected.bytes.to_be_bytes()
+                        || hex::encode(&end[8..]) != self.expected.sha
+                    {
+                        return Err(bad());
+                    }
+                    self.done = true;
+                    return Ok(0);
+                }
+                _ => return Err(bad()),
+            }
+        }
+        let want = out.len().min(self.remaining);
+        self.socket.read_exact(&mut out[..want])?;
+        self.remaining -= want;
+        Ok(want)
     }
 }
 pub async fn serve(
@@ -149,11 +175,7 @@ pub async fn serve(
                     store,
                     worker,
                     &c,
-                    &mut Body {
-                        socket: &mut s,
-                        expected: &c,
-                        deadline,
-                    },
+                    &mut Body::new(&mut s, &c, deadline),
                 )
                 .await?,
             ),
@@ -295,4 +317,55 @@ pub fn exchange(
         );
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn send_rejects_oversized_frame() {
+        let (mut tx, _rx) = UnixStream::pair().unwrap();
+        let big = vec![0u8; (1 << 20) + 1];
+        assert_eq!(
+            Error::from_anyhow(&send(&mut tx, 2, &big).unwrap_err()),
+            Some(Error::Limit)
+        );
+    }
+
+    #[test]
+    fn body_supports_small_buffer_partial_reads() {
+        let (mut tx, mut rx) = UnixStream::pair().unwrap();
+        let payload = vec![b'x'; 65536];
+        let cmd: HostCommand = serde_json::from_value(json!({
+            "v": 1,
+            "delivery_key": "k1",
+            "external": {"kind": "document", "object_key": "o1", "version_key": "v1", "occurrence": "direct"},
+            "version_no": 1,
+            "origin": [],
+            "acl": "acl",
+            "bytes": payload.len() as u64,
+            "sha": hash(&payload),
+        }))
+        .unwrap();
+        let p_copy = payload.clone();
+        let writer = std::thread::spawn(move || {
+            send(&mut tx, 2, &p_copy).unwrap();
+            let mut end = (p_copy.len() as u64).to_be_bytes().to_vec();
+            end.extend_from_slice(&sha(&p_copy));
+            send(&mut tx, 3, &end).unwrap();
+        });
+        let mut body = Body::new(&mut rx, &cmd, Instant::now() + Duration::from_secs(5));
+        let mut out = Vec::new();
+        let mut small = [0u8; 1024];
+        loop {
+            let n = body.read(&mut small).unwrap();
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&small[..n]);
+        }
+        writer.join().unwrap();
+        assert_eq!(out, payload);
+    }
 }

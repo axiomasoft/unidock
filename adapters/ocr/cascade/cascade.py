@@ -1,6 +1,7 @@
 """5-level hybrid verification cascade router (cpu-only / cpu-hybrid-agent / gpu-hybrid)."""
 from dataclasses import dataclass, field
 from enum import Enum
+import math
 from typing import Any
 
 from adapters.ocr.cascade.confidence import ConformalCalibrator, region_confidence
@@ -26,8 +27,19 @@ class CascadePolicy:
     preferred_agent: str = "agy"
     evidence_dpi: int = 300
 
+    def __post_init__(self) -> None:
+        values = [self.threshold] + ([self.calibrator.threshold] if self.calibrator is not None else [])
+        for v in values:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0.0 <= v <= 1.0:
+                raise ValueError("invalid_threshold")
+
     def effective_threshold(self) -> float:
         return self.calibrator.threshold if self.calibrator is not None else self.threshold
+
+    def scoring_threshold(self) -> float:
+        # Mirrors ConformalCalibrator.should_accept(): lambda >= 1.0 rejects everything.
+        t = self.effective_threshold()
+        return math.inf if t >= 1.0 else t
 
 
 @dataclass(frozen=True)
@@ -163,6 +175,7 @@ class CascadeRouter:
         critic_scores: dict[int, float] | None = None,
     ) -> CascadeReport:
         threshold = policy.effective_threshold()
+        scoring = policy.scoring_threshold()
         resolved_critic = critic_scores
         if resolved_critic is None:
             resolved_critic = self._collect_critic_scores(
@@ -172,7 +185,7 @@ class CascadeRouter:
                 registry=registry,
                 address_base=address_base,
             ) or None
-        summary = region_confidence(records, critic_scores=resolved_critic, threshold=threshold)
+        summary = region_confidence(records, critic_scores=resolved_critic, threshold=scoring)
         page_status = summary["status"]
         page_gaps: list[str] = []
 
@@ -241,6 +254,10 @@ class CascadeRouter:
 
             if policy.scheme == CascadeScheme.GPU_HYBRID:
                 gpu_engine = registry.get(policy.preferred_gpu_engine) if registry is not None else None
+                if gpu_engine is not None and (
+                    not gpu_engine.spec.enabled or gpu_engine.spec.tier is not EngineTier.GPU_VLM
+                ):
+                    gpu_engine = None
                 gpu_gap: str | None = None
                 if gpu_engine is None:
                     gpu_gap = "gpu_unavailable"
@@ -326,7 +343,7 @@ class CascadeRouter:
             escalated += 1
 
         if not cells_by_row:
-            if summary["page_confidence"] >= threshold and not summary["layer_conflicts"]:
+            if summary["page_confidence"] >= scoring and not summary["layer_conflicts"]:
                 decisions.append(CascadeDecision("page", "accept_local", "page_confident", summary["page_confidence"]))
             elif policy.scheme != CascadeScheme.CPU_ONLY and policy.agent_grant:
                 decisions.append(

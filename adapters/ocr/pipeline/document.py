@@ -5,25 +5,25 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-_UNIT_RE = re.compile(r"(?:₽|%|руб\.?|р\.|тыс\.?\s*руб\.?|млн\.?\s*руб\.?|шт\.?|т|кг|г|м[²³23]?|км|л|ч|чел\.-ч|маш\.-ч)", re.I)
+_DEFAULT_UNIT_RE = re.compile(r"(?:%|шт\.?|кг|г|т|м[²³23]?|км|л|ч)", re.I)
 _INT_RE = re.compile(r"[+−-]?[0-9]{1,3}(?:[\s\u00a0][0-9]{3})*|[+−-]?[0-9]+")
 _DEC_RE = re.compile(r"[+−-]?[0-9]+(?:[\s\u00a0][0-9]{3})*[.,][0-9]+")
 _INDEX_RE = re.compile(r"[1-9][0-9]*\.?")
-
-_SCALE_PATTERNS = (
-    (re.compile(r"млн\.?\s*руб\.?", re.I), 1_000_000, "млн. руб."),
-    (re.compile(r"тыс\.?\s*руб\.?", re.I), 1_000, "тыс. руб."),
-)
-_VAT_PATTERNS = (
-    (re.compile(r"без\s+ндс", re.I), "vat_excluded"),
-    (re.compile(r"в\s+т\.?\s*ч\.?\s*ндс(?:\s*([0-9]+(?:[.,][0-9]+)?)\s*%)?", re.I), "vat_included"),
-    (re.compile(r"(?:с|включая)\s+ндс(?:\s*([0-9]+(?:[.,][0-9]+)?)\s*%)?", re.I), "vat_included"),
-    (re.compile(r"ндс\s*\(?\s*([0-9]+(?:[.,][0-9]+)?)\s*%", re.I), "vat_rate"),
-)
-_FOOTNOTE_RE = re.compile(r"^\s*(?:[*†‡]+|примечани[ея]\s*[:.]|сноска\s*[:.]|\(\d+\))\s*.+", re.I)
+_GENERIC_FOOTNOTE_RE = re.compile(r"^\s*(?:[*†‡]+|\(\d+\))\s*.+")
 
 
-def classify_cell_type(text: str | None) -> str:
+@dataclass(frozen=True)
+class ModifierRules:
+    """Optional external modifier rules supplied by a domain extension or caller."""
+
+    scale: tuple[tuple[re.Pattern[str], int, str], ...] = ()
+    vat: tuple[tuple[re.Pattern[str], str], ...] = ()
+    currency: tuple[tuple[re.Pattern[str], str], ...] = ()
+    footnote: re.Pattern[str] = _GENERIC_FOOTNOTE_RE
+    unit: re.Pattern[str] = _DEFAULT_UNIT_RE
+
+
+def classify_cell_type(text: str | None, *, unit: re.Pattern[str] | None = None) -> str:
     """Map a raw cell string to a coarse structural type for drift detection."""
     s = (text or "").strip().replace("\u00a0", " ")
     if not s:
@@ -36,13 +36,14 @@ def classify_cell_type(text: str | None) -> str:
         if _INDEX_RE.fullmatch(s) and len(s.rstrip(".")) <= 4:
             return "index"
         return "integer"
-    if _UNIT_RE.fullmatch(s):
+    unit_re = unit if unit is not None else _DEFAULT_UNIT_RE
+    if unit_re.fullmatch(s):
         return "unit"
     return "text"
 
 
-def row_signature(row_cells: Sequence[str | None]) -> tuple[str, ...]:
-    return tuple(classify_cell_type(c) for c in row_cells)
+def row_signature(row_cells: Sequence[str | None], *, unit: re.Pattern[str] | None = None) -> tuple[str, ...]:
+    return tuple(classify_cell_type(c, unit=unit) for c in row_cells)
 
 
 def hamming_distance(sig_a: Sequence[str], sig_b: Sequence[str]) -> float:
@@ -82,11 +83,12 @@ def detect_table_drift(
     *,
     baseline_rows: int = 3,
     threshold: float = 0.45,
+    unit: re.Pattern[str] | None = None,
 ) -> tuple[DriftAlert, ...]:
     """Detect column-schema shifts across a large table using Hamming drift."""
     if len(rows) <= baseline_rows or baseline_rows <= 0:
         return ()
-    sigs = [row_signature(r) for r in rows]
+    sigs = [row_signature(r, unit=unit) for r in rows]
     width = max(len(s) for s in sigs[:baseline_rows])
     baseline = tuple(
         Counter(s[col] if col < len(s) else "<missing>" for s in sigs[:baseline_rows]).most_common(1)[0][0]
@@ -124,8 +126,11 @@ class GlobalModifiers:
         )
 
 
-def collect_global_modifiers(pages: Sequence[dict[str, Any]]) -> GlobalModifiers:
-    """Pass 1 (tail-to-head): collect global scale, VAT, currency and footnotes from end to start."""
+def collect_global_modifiers(
+    pages: Sequence[dict[str, Any]],
+    rules: ModifierRules = ModifierRules(),
+) -> GlobalModifiers:
+    """Pass 1 (tail-to-head): collect global modifiers and footnotes using caller-supplied rules."""
     scale_multiplier = 1
     scale_label: str | None = None
     vat_mode: str | None = None
@@ -140,29 +145,27 @@ def collect_global_modifiers(pages: Sequence[dict[str, Any]]) -> GlobalModifiers
             stripped = line.strip()
             if not stripped:
                 continue
-            if _FOOTNOTE_RE.match(stripped) and stripped not in seen_notes:
+            if rules.footnote.match(stripped) and stripped not in seen_notes:
                 seen_notes.add(stripped)
                 footnotes.append(stripped)
             if scale_label is None:
-                for pat, mult, label in _SCALE_PATTERNS:
+                for pat, mult, label in rules.scale:
                     if pat.search(stripped):
                         scale_multiplier = mult
                         scale_label = label
                         break
             if vat_mode is None:
-                for pat, mode in _VAT_PATTERNS:
+                for pat, mode in rules.vat:
                     m = pat.search(stripped)
                     if m:
                         vat_mode = mode
                         vat_rate_pct = m.group(1).replace(",", ".") if m.lastindex else None
                         break
             if currency is None:
-                if re.search(r"(?:руб\.?|₽|RUB)", stripped, re.I):
-                    currency = "RUB"
-                elif re.search(r"(?:USD|\$)", stripped):
-                    currency = "USD"
-                elif re.search(r"(?:EUR|€)", stripped):
-                    currency = "EUR"
+                for pat, code in rules.currency:
+                    if pat.search(stripped):
+                        currency = code
+                        break
 
     footnotes.reverse()
     return GlobalModifiers(

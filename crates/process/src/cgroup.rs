@@ -19,14 +19,14 @@ impl Default for CgroupLimits {
         Self {
             memory_max: unidock_model::RSS,
             pids_max: 32,
-            cpu_max_us: Some((30_000_000, 100_000)),
+            cpu_max_us: Some((100_000, 100_000)),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CgroupMode {
-    V2 { path: PathBuf },
+    V2 { path: PathBuf, pgid: i32 },
     ProcessGroupFallback { pgid: i32 },
 }
 
@@ -34,6 +34,7 @@ pub enum CgroupMode {
 pub struct CgroupGuard {
     mode: CgroupMode,
     killed: bool,
+    removed: bool,
 }
 
 impl CgroupGuard {
@@ -44,13 +45,18 @@ impl CgroupGuard {
             && let Ok(path) = try_create_and_attach(&root, pid, limits)
         {
             return Self {
-                mode: CgroupMode::V2 { path },
+                mode: CgroupMode::V2 {
+                    path,
+                    pgid: pid as i32,
+                },
                 killed: false,
+                removed: false,
             };
         }
         Self {
             mode: CgroupMode::ProcessGroupFallback { pgid: pid as i32 },
             killed: false,
+            removed: false,
         }
     }
 
@@ -64,9 +70,17 @@ impl CgroupGuard {
         }
         self.killed = true;
         match &self.mode {
-            CgroupMode::V2 { path } => {
-                let _ = fs::write(path.join("cgroup.kill"), b"1\n");
-                let _ = fs::remove_dir(path);
+            CgroupMode::V2 { path, pgid } => {
+                let wrote = fs::OpenOptions::new()
+                    .write(true)
+                    .open(path.join("cgroup.kill"))
+                    .and_then(|mut f| std::io::Write::write_all(&mut f, b"1\n"))
+                    .is_ok();
+                if !wrote && *pgid > 0 {
+                    unsafe {
+                        libc::killpg(*pgid, libc::SIGKILL);
+                    }
+                }
             }
             CgroupMode::ProcessGroupFallback { pgid } => {
                 if *pgid > 0 {
@@ -77,11 +91,30 @@ impl CgroupGuard {
             }
         }
     }
+
+    /// Removes the leaf cgroup directory. Call only after the child has been reaped.
+    pub fn remove(&mut self) {
+        if self.removed {
+            return;
+        }
+        self.removed = true;
+        if let CgroupMode::V2 { path, .. } = &self.mode {
+            for _ in 0..50 {
+                match fs::remove_dir(path) {
+                    Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
+        }
+    }
 }
 
 impl Drop for CgroupGuard {
     fn drop(&mut self) {
         self.kill_tree();
+        self.remove();
     }
 }
 
@@ -126,9 +159,15 @@ fn try_create_and_attach(root: &Path, pid: u32, limits: CgroupLimits) -> std::io
 mod tests {
     use super::*;
 
+    fn test_tmp_root() -> PathBuf {
+        std::env::var("TMPDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp"))
+    }
+
     #[test]
     fn mock_cgroup_v2_writes_limits_and_kills_tree() {
-        let base = std::env::temp_dir().join(format!("fs-cg-test-{}", std::process::id()));
+        let base = test_tmp_root().join(format!("fs-cg-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join("cgroup.controllers"), "cpu memory pids\n").unwrap();
@@ -153,17 +192,55 @@ mod tests {
             "4242"
         );
 
-        // Verify kill_tree writes "1" into cgroup.kill (use a guard whose drop removes dir).
         let kill_file = leaf.join("cgroup.kill");
         fs::write(&kill_file, "").unwrap();
         let mut guard = CgroupGuard {
-            mode: CgroupMode::V2 { path: leaf.clone() },
+            mode: CgroupMode::V2 {
+                path: leaf.clone(),
+                pgid: 0,
+            },
             killed: false,
+            removed: false,
         };
-        // Simulate killing without removing dir first? Remove happens right after write.
         guard.kill_tree();
         assert!(guard.killed);
         assert_eq!(fs::read_to_string(&kill_file).unwrap(), "1\n");
+        assert!(leaf.exists());
+        guard.remove();
+        assert!(guard.removed);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cgroup_v2_without_kill_file_falls_back_to_killpg_and_removes() {
+        let base = test_tmp_root().join(format!("fs-cg-fallback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let leaf = base.join("leaf");
+        fs::create_dir_all(&leaf).unwrap();
+
+        let mut child = std::process::Command::new("sleep");
+        child
+            .arg("30")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        std::os::unix::process::CommandExt::process_group(&mut child, 0);
+        let mut child = child.spawn().unwrap();
+        let pgid = child.id() as i32;
+
+        let mut guard = CgroupGuard {
+            mode: CgroupMode::V2 {
+                path: leaf.clone(),
+                pgid,
+            },
+            killed: false,
+            removed: false,
+        };
+        // No cgroup.kill exists -> fs::write fails on ENOENT, fallback killpg kills the child.
+        guard.kill_tree();
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+        guard.remove();
+        assert!(!leaf.exists());
         let _ = fs::remove_dir_all(&base);
     }
 }

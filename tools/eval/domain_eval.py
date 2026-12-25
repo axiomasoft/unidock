@@ -23,7 +23,14 @@ def evaluate_domain_module(
     conflict_expected = 0
     details: list[dict[str, Any]] = []
 
+    lineage = module.model.weights.get("_lineage") or {}
+    trained_families = frozenset(str(f) for f in (lineage.get("families") or ()))
+
     for doc, expected in cases:
+        if doc.cohort not in ("validation", "holdout"):
+            raise ValueError(f"eval_cohort_invalid:{doc.family_id}:{doc.cohort}")
+        if doc.family_id in trained_families:
+            raise ValueError(f"eval_family_trained:{doc.family_id}")
         prev = seen_families.get(doc.family_id)
         if prev is not None and prev != doc.cohort:
             raise ValueError(f"family_split_leak:{doc.family_id}:{prev}!={doc.cohort}")

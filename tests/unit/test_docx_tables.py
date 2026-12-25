@@ -1,7 +1,24 @@
 """Unit checks for generic DOCX table projection over synthetic D18 records."""
 import unittest
 
-from adapters.host.projections.docx_tables import extract_tables, project_estimate_rows
+from adapters.host.projections.docx_tables import extract_tables, project_rows
+
+_HEADER = (
+    ("№", "позиц"),
+    ("наименование",),
+    ("ед", "изм"),
+    ("кол", "объем", "объём"),
+    ("цена", "расцен", "стоимость"),
+    ("стоимость", "сумма", "всего"),
+)
+_FIELDS = (
+    "source_position_number",
+    "name",
+    "unit",
+    "quantity",
+    "unit_price_curr",
+    "total_price_curr",
+)
 
 
 def _rec(row_num, path, text="", tag="t", part="part1", snap="s1"):
@@ -25,7 +42,7 @@ class DocxTables(unittest.TestCase):
         tables = extract_tables(recs)
         self.assertEqual(len(tables), 1)
         self.assertEqual(tables[0].column_count, 6)
-        items = project_estimate_rows(tables)
+        items = project_rows(tables, header=_HEADER, fields=_FIELDS)
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["quantity"], "2")
         self.assertEqual(items[0]["total_price_curr"], "201,00")
@@ -38,7 +55,7 @@ class DocxTables(unittest.TestCase):
             _rec(3, "/document[1]/body[1]/tbl[1]/tr[2]/tc[1]/p[1]/r[1]/t[1]", "1"),
             _rec(4, "/document[1]/body[1]/tbl[1]/tr[2]/tc[2]/p[1]/r[1]/t[1]", "Да"),
         ]
-        self.assertEqual(project_estimate_rows(extract_tables(recs)), [])
+        self.assertEqual(project_rows(extract_tables(recs), header=_HEADER, fields=_FIELDS), [])
 
     def test_mixed_snapshot_rejected(self):
         recs = [

@@ -143,12 +143,17 @@ impl Office<'_> {
         }
         parts[0]["package"] = json!(pkg.inventory);
         if let Some(path) = &book.style_path {
-            parts[0]["style_xml"] = json!(std::str::from_utf8(pkg.get(path)?)?);
+            let xml = pkg.get(path)?;
+            parts[0]["style_sha"] = json!(hash(xml));
+            if xml.len() <= 256 << 10 {
+                parts[0]["style_xml"] = json!(std::str::from_utf8(xml)?);
+            } else {
+                parts[0]["style_gap"] = json!("style_xml_limit");
+            }
         }
         for item in &pkg.inventory {
             let path = opc::field(item, "name")?;
-            if !path.ends_with('/')
-                && !path.ends_with(".rels")
+            let regular = !path.ends_with(".rels")
                 && !matches!(
                     path,
                     "[Content_Types].xml" | "xl/workbook.xml" | "xl/calcChain.xml"
@@ -157,14 +162,14 @@ impl Office<'_> {
                 && !path.starts_with("xl/theme/")
                 && book.string_path.as_deref() != Some(path)
                 && book.style_path.as_deref() != Some(path)
-                && !book.sheets.iter().any(|s| s["path"] == path)
-                || path.contains("/embeddings/")
+                && !book.sheets.iter().any(|s| s["path"] == path);
+            let special = path.contains("/embeddings/")
                 || path.contains("/media/")
                 || path.ends_with(".bin")
                 || path.contains("/externalLinks/")
                 || path.contains("/drawings/")
-                || path.contains("/comments")
-            {
+                || path.contains("/comments");
+            if !path.ends_with('/') && (regular || special) {
                 parts.push(json!({"grouped":true,"part":format!("member{}",item["index"]),"kind":"member","member":item,"path":path}));
             }
         }

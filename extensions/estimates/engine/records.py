@@ -8,7 +8,10 @@ from typing import Any
 
 from extensions.estimates.engine.classify import (
     classify_resource_type,
+    detect_calc_method,
+    detect_estimate_type,
     detect_section_level,
+    extract_after_symbol,
     extract_section_number,
     extract_tax_rate,
     is_child_total_label,
@@ -21,6 +24,65 @@ from extensions.estimates.engine.columns import (
     NR_SP_ROLE_MAP,
 )
 from extensions.estimates.normalization.units import normalize_unit
+
+
+def new_estimate(
+    weights: Mapping[str, Any],
+    ordinal: int,
+    title: str,
+    page: int,
+    address: dict[str, Any] | None,
+    conf: float,
+) -> dict[str, Any]:
+    est_type = detect_estimate_type(weights, title) if title else None
+    est_num = extract_after_symbol(title, "№") if title else None
+    passport: dict[str, Any] = {"unit_scale_rub": 1}
+    if est_type is not None:
+        passport["type"] = est_type
+    if est_num is not None:
+        passport["estimate_number"] = est_num
+    return {
+        "estimate_id": f"est_{ordinal}",
+        "ordinal": ordinal,
+        "estimate_number": est_num,
+        "title": title,
+        "currency": "RUB",
+        "base_year": None,
+        "price_level": None,
+        "regulatory_base": None,
+        "calc_method": detect_calc_method(weights, title) if title else None,
+        "tax_regime": None,
+        "tax_rate": None,
+        "total_amount": None,
+        "labor_hours_workers": None,
+        "labor_hours_machinists": None,
+        "document_number": None,
+        "document_date": None,
+        "period_start": None,
+        "period_end": None,
+        "source_sheet_name": None,
+        "source_row_start": None,
+        "source_row_end": None,
+        "source_page_start": page,
+        "source_page_end": page,
+        "start_page": page,
+        "pages": [page],
+        "rows_expected": None,
+        "rows_extracted": 0,
+        "detached_headers_linked": 0,
+        "confidence": round(conf, 4),
+        "source_address": address,
+        "validation_status": "valid",
+        "validation_notes": [],
+        "passport": passport,
+        "columns": [],
+        "sections": [],
+        "rows": [],
+        "items": [],
+        "totals": [],
+        "work_types": [],
+        "attributes": None,
+    }
 
 
 def record_returnable_row(
@@ -106,6 +168,7 @@ def record_section_header(
 
 
 def record_subtotal(
+    weights: Mapping[str, Any],
     est: dict[str, Any],
     sec_stack: list[tuple[str, str, int, str]],
     label: str,
@@ -120,13 +183,20 @@ def record_subtotal(
     active_sec_title = sec_stack[-1][3] if sec_stack else None
     active_heading_path = [entry[3] for entry in sec_stack]
     low_lbl = norm_text(label)
-    target_level: str | None = None
-    if "глав" in low_lbl:
-        target_level = "chapter"
-    elif "подраздел" in low_lbl:
-        target_level = "subsection"
-    elif "раздел" in low_lbl:
-        target_level = "section"
+    row_type_tokens = weights.get("row_type_tokens") or {}
+    levels = (
+        ("subsection", "subsection_header"),
+        ("chapter", "chapter_header"),
+        ("section", "section_header"),
+    )
+    target_level = next(
+        (
+            lvl
+            for lvl, key in levels
+            if any(norm_text(t) in low_lbl for t in row_type_tokens.get(key, ()))
+        ),
+        None,
+    )
     target_sec_id: str | None = active_sec_id
     if target_level is not None:
         for entry in reversed(sec_stack):

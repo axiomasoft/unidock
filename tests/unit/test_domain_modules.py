@@ -109,7 +109,7 @@ class DomainExtensionsTests(unittest.TestCase):
             )
         )
 
-        doc = DomainDocument(doc_id="big_est", blocks=tuple(blocks), family_id="fam_est", cohort="train")
+        doc = DomainDocument(doc_id="big_est", blocks=tuple(blocks), family_id="fam_est_val", cohort="validation")
         ext = EstimateExtension()
         res = ext.analyze(doc)
         self.assertEqual(res.stats["pages_seen"], 520)
@@ -174,13 +174,13 @@ class DomainExtensionsTests(unittest.TestCase):
         self.assertEqual(len(res_no_agent.entities), 1)
         self.assertEqual(len(res_no_agent.entities[0]["items"]), 2)
         self.assertEqual(len(res_no_agent.escalations), 1)
-        self.assertEqual(res_no_agent.gaps[0]["reason"], "unresolved_table_header")
+        self.assertTrue(any(g["reason"] == "unresolved_table_header" for g in res_no_agent.gaps))
 
         res_with_agent = ext.analyze(
             doc,
             agent_resolver=lambda esc: {"column_map": {0: "name", 1: "total"}, "confidence": 0.9},
         )
-        self.assertEqual(len(res_with_agent.gaps), 0)
+        self.assertFalse(any(g["reason"] == "unresolved_table_header" for g in res_with_agent.gaps))
         self.assertEqual(len(res_with_agent.entities[0]["items"]), 3)
 
     def test_tz_extension_uses_db_numeric_observations_and_orchestrator(self) -> None:

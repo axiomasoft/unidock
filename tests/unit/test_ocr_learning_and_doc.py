@@ -143,7 +143,23 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
             {"page": 1, "text": "Позиция 1\n100,00"},
             {"page": 2, "text": "Примечание: все цены указаны в тыс. руб., без НДС.\n* действует коэффициент 1,15"},
         ]
-        mods = collect_global_modifiers(pages)
+        import re as _re
+        from adapters.ocr.pipeline.document import ModifierRules
+
+        rules = ModifierRules(
+            scale=(
+                (_re.compile(r"млн\.?\s*руб\.?", _re.I), 1_000_000, "млн. руб."),
+                (_re.compile(r"тыс\.?\s*руб\.?", _re.I), 1_000, "тыс. руб."),
+            ),
+            vat=(
+                (_re.compile(r"без\s+ндс", _re.I), "vat_excluded"),
+            ),
+            currency=(
+                (_re.compile(r"(?:руб\.?|₽|RUB)", _re.I), "RUB"),
+            ),
+            footnote=_re.compile(r"^\s*(?:[*†‡]+|примечани[ея]\s*[:.]|\(\d+\))\s*.+", _re.I),
+        )
+        mods = collect_global_modifiers(pages, rules=rules)
         self.assertEqual(mods.scale_multiplier, 1000)
         self.assertEqual(mods.vat_mode, "vat_excluded")
         self.assertEqual(mods.currency, "RUB")

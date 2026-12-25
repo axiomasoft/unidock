@@ -23,6 +23,9 @@ class Version:
         )
 
 
+ADMISSIONS = frozenset({"synthetic-shadow", "reviewed-shadow"})
+
+
 class Registry:
     def __init__(self, root, authority, datasets):
         self.root = root
@@ -45,8 +48,11 @@ class Registry:
         require(source and license_id and lineage, "origin")
         for p in parents:
             self.resolve(p)
+        admission = "synthetic-shadow"
         if run:
-            self.authority.open(self.datasets[run["dataset"]])
+            manifest = self.authority.open(self.datasets[run["dataset"]])
+            cohorts = manifest.get("cohorts", ["synthetic"])
+            admission = "synthetic-shadow" if cohorts == ["synthetic"] else "reviewed-shadow"
         item = {
             "v": 1,
             "engine": engine,
@@ -57,7 +63,7 @@ class Registry:
             "source": source,
             "parents": [vars(p) for p in parents],
             "run": run,
-            "admission": "synthetic-shadow",
+            "admission": admission,
         }
         folder = artifact(self.root / component(engine) / component(task), item, files)
         return Version(engine, task, folder.name)
@@ -69,8 +75,9 @@ class Registry:
             verified(folder / "manifest.json", version.version).read_bytes()
         )
         require(
-            (meta["engine"], meta["task"], meta["v"], meta["admission"])
-            == (version.engine, version.task, 1, "synthetic-shadow"),
+            (meta["engine"], meta["task"], meta["v"])
+            == (version.engine, version.task, 1)
+            and meta["admission"] in ADMISSIONS,
             "incompatible version",
         )
         return meta
@@ -80,7 +87,10 @@ class Registry:
         affected = set()
         for digest, path in self.datasets.items():
             raw = verified(path / "manifest.json", digest).read_bytes()
-            if any(row["grant"] == grant for row in json.loads(raw)["rows"]):
+            if any(
+                row["grant"] == grant or row.get("grant_id") == grant
+                for row in json.loads(raw)["rows"]
+            ):
                 affected.add(digest)
 
         def depends(version, trail=()):
@@ -94,6 +104,25 @@ class Registry:
 
         return sorted(k for k, version in catalog.items() if depends(version))
 
+    def disable(self, grant, catalog):
+        """Marks every model depending on `grant` as disabled in this registry instance."""
+        names = self.impacted(grant, catalog)
+        for name in names:
+            self.disabled.add(catalog[name])
+        return names
+
+    def rollback(self, version, catalog):
+        """Returns the first resolvable parent version, failing closed if none is safe."""
+        meta = self._manifest(version)
+        for parent in meta["parents"]:
+            candidate = Version(**parent)
+            try:
+                self.resolve(candidate)
+                return candidate
+            except (ValueError, KeyError, FileNotFoundError):
+                continue
+        raise ValueError("no safe parent")
+
     def resolve(self, version, trail=()):
         require(version not in trail and version not in self.disabled, "disabled")
         meta = self._manifest(version)
@@ -104,9 +133,10 @@ class Registry:
             data = self.datasets[run["dataset"]]
             require(data.name == run["dataset"], "dataset version")
             manifest = self.authority.open(data)
+            expected_purpose = run.get("purpose", "general")
             require(
                 manifest["processor"] == run["processor"]
-                and manifest["purpose"] == "general",
+                and manifest["purpose"] == expected_purpose,
                 "wrong grant",
             )
         return meta, {

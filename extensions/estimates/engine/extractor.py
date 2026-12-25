@@ -15,7 +15,6 @@ live in external versioned `model.json` (plus optional per-module trainable `wei
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -28,21 +27,17 @@ from adapters.extensions.base import (
     DomainModule,
     DomainModuleDescriptor,
     guard_domain_training_cohort,
+    with_training_lineage,
 )
 from adapters.extensions.structural import (
-    column_type_signature,
     order_pages_structurally,
     parse_decimal_exact,
-    signature_similarity,
     table_rows,
 )
 
 from extensions.estimates.engine.classify import (
     classify_row_type,
     classify_total_kind,
-    detect_calc_method,
-    detect_estimate_type,
-    extract_after_symbol,
     extract_tax_rate,
     is_resource_row,
     is_returnable_label,
@@ -50,12 +45,9 @@ from extensions.estimates.engine.classify import (
     norm_text,
     update_passport_from_text,
 )
-from extensions.estimates.engine.columns import (
-    build_column_definitions,
-    map_by_structure_and_math,
-    map_header_row,
-)
+from extensions.estimates.engine.columns import resolve_table
 from extensions.estimates.engine.records import (
+    new_estimate,
     record_item_row,
     record_resource_row,
     record_returnable_row,
@@ -66,7 +58,6 @@ from extensions.estimates.engine.records import (
 from extensions.estimates.training.classifiers import LinearMultiClassHead, train_estimate_classifiers
 from extensions.estimates.verification import (
     VerificationDiagnostic,
-    inspect_bim_rim_column_swap,
     verify_estimate,
 )
 
@@ -97,172 +88,6 @@ class EstimateExtension(DomainModule):
             LinearMultiClassHead.from_dict(cw.get("total_kind_classifier") or {}),
         )
 
-    def _new_estimate(
-        self,
-        ordinal: int,
-        title: str,
-        page: int,
-        address: dict[str, Any] | None,
-        conf: float,
-    ) -> dict[str, Any]:
-        weights = self.model.weights
-        est_type = detect_estimate_type(weights, title) if title else None
-        est_num = extract_after_symbol(title, "№") if title else None
-        passport: dict[str, Any] = {"unit_scale_rub": 1}
-        if est_type is not None:
-            passport["type"] = est_type
-        if est_num is not None:
-            passport["estimate_number"] = est_num
-        return {
-            "estimate_id": f"est_{ordinal}",
-            "ordinal": ordinal,
-            "estimate_number": est_num,
-            "title": title,
-            "currency": "RUB",
-            "base_year": None,
-            "price_level": None,
-            "regulatory_base": None,
-            "calc_method": detect_calc_method(weights, title) if title else None,
-            "tax_regime": None,
-            "tax_rate": None,
-            "total_amount": None,
-            "labor_hours_workers": None,
-            "labor_hours_machinists": None,
-            "document_number": None,
-            "document_date": None,
-            "period_start": None,
-            "period_end": None,
-            "source_sheet_name": None,
-            "source_row_start": None,
-            "source_row_end": None,
-            "source_page_start": page,
-            "source_page_end": page,
-            "start_page": page,
-            "pages": [page],
-            "rows_expected": None,
-            "rows_extracted": 0,
-            "detached_headers_linked": 0,
-            "confidence": round(conf, 4),
-            "source_address": address,
-            "validation_status": "valid",
-            "validation_notes": [],
-            "passport": passport,
-            "columns": [],
-            "sections": [],
-            "rows": [],
-            "items": [],
-            "totals": [],
-            "work_types": [],
-            "attributes": None,
-        }
-
-    def _resolve_table(
-        self,
-        block: Any,
-        logical_page: int,
-        rows: Sequence[tuple[int, Mapping[int, str]]],
-        active_header: tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None,
-        col_head: LinearMultiClassHead,
-        agent_resolver: AgentResolver | None,
-        escalations: list[DomainEscalationRequest],
-        gaps: list[dict[str, Any]],
-    ) -> tuple[
-        dict[int, str],
-        int | None,
-        dict[int, str],
-        list[dict[str, Any]],
-        float,
-        bool,
-        list[VerificationDiagnostic],
-        str | None,
-        tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None,
-    ] | None:
-        weights = self.model.weights
-        conf_threshold = float(weights.get("confidence_threshold", 0.6))
-        sig_threshold = float(weights.get("signature_similarity_threshold", 0.75))
-        tolerance = Decimal(str(weights.get("arithmetic_tolerance", "0.01")))
-        disambig_cfg: Mapping[str, Sequence[str]] = weights.get("bim_rim_disambiguation") or {}
-        verif_policy: Mapping[str, Any] | None = weights.get("verification_policy")
-
-        header_map, header_row, header_texts, conf = map_header_row(
-            rows, weights["column_role_tokens"], col_head, conf_threshold
-        )
-        body_sig = column_type_signature(block.table, skip_rows=(header_row,) if header_row is not None else ())
-        linked_detached = False
-        swap_diags: list[VerificationDiagnostic] = []
-        detected_mode: str | None = None
-        custom_keys: dict[int, str] = {}
-        col_defs: list[dict[str, Any]] = []
-
-        if header_map:
-            header_map, detected_mode, swap_diags = inspect_bim_rim_column_swap(
-                rows,
-                header_map,
-                header_texts,
-                disambig_cfg,
-                skip_rows=(header_row,) if header_row is not None else (),
-                tolerance=Decimal(str((verif_policy or {}).get("line_rounding_tolerance_rub", "0.02"))),
-            )
-            col_defs, custom_keys = build_column_definitions(
-                block.table, header_map, header_texts, f"p{logical_page}:{block.block_id}"
-            )
-            active_header = (header_map, body_sig, custom_keys)
-        elif active_header is not None and signature_similarity(active_header[1], body_sig) >= sig_threshold:
-            header_map = active_header[0]
-            custom_keys = active_header[2]
-            conf = signature_similarity(active_header[1], body_sig)
-            linked_detached = True
-        else:
-            inferred, inferred_conf = map_by_structure_and_math(rows, body_sig, tolerance)
-            if inferred and inferred_conf >= conf_threshold:
-                header_map = inferred
-                conf = inferred_conf
-                col_defs, custom_keys = build_column_definitions(
-                    block.table, header_map, {}, f"p{logical_page}:{block.block_id}"
-                )
-                active_header = (header_map, body_sig, custom_keys)
-            else:
-                esc = DomainEscalationRequest(
-                    target_id=f"table:{logical_page}:{block.block_id}",
-                    reason="low_confidence_table_mapping",
-                    page=logical_page,
-                    block_id=block.block_id,
-                    confidence=inferred_conf,
-                    payload={"signature": list(body_sig), "rows_preview": rows[:3]},
-                    address=block.address,
-                )
-                resolved = agent_resolver(esc) if agent_resolver is not None else None
-                if resolved and isinstance(resolved.get("column_map"), dict):
-                    header_map = {int(k): str(v) for k, v in resolved["column_map"].items()}
-                    conf = float(resolved.get("confidence", 0.9))
-                    col_defs, custom_keys = build_column_definitions(
-                        block.table, header_map, {}, f"p{logical_page}:{block.block_id}"
-                    )
-                    active_header = (header_map, body_sig, custom_keys)
-                    escalations.append(esc)
-                else:
-                    escalations.append(esc)
-                    gaps.append({
-                        "reason": "unresolved_table_header",
-                        "page": logical_page,
-                        "block_id": block.block_id,
-                        "confidence": round(inferred_conf, 4),
-                        "address": block.address,
-                    })
-                    return None
-
-        return (
-            header_map,
-            header_row,
-            custom_keys,
-            col_defs,
-            conf,
-            linked_detached,
-            swap_diags,
-            detected_mode,
-            active_header,
-        )
-
     def analyze(
         self,
         document: DomainDocument,
@@ -290,7 +115,7 @@ class EstimateExtension(DomainModule):
 
         def open_estimate(title: str, page: int, address: dict[str, Any] | None, conf: float) -> dict[str, Any]:
             nonlocal current, current_idx, active_header
-            est = self._new_estimate(len(estimates) + 1, title, page, address, conf)
+            est = new_estimate(weights, len(estimates) + 1, title, page, address, conf)
             estimates.append(est)
             est_extra_diags.append([])
             est_flags.append([False, False])
@@ -314,6 +139,8 @@ class EstimateExtension(DomainModule):
 
             for b in page_blocks:
                 if b.role in ("title", "header") and is_title(weights, b.text):
+                    if b.address is None:
+                        gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id})
                     open_estimate(" ".join(b.text.split()), logical_page, b.address, 1.0)
                     continue
                 if b.role == "unreadable":
@@ -335,9 +162,11 @@ class EstimateExtension(DomainModule):
                             current["passport"]["vat_rate"] = tax
                     continue
 
+                if b.address is None:
+                    gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id})
                 rows = table_rows(b.table)
-                resolved = self._resolve_table(
-                    b, logical_page, rows, active_header, col_head, agent_resolver, escalations, gaps
+                resolved = resolve_table(
+                    weights, b, logical_page, rows, active_header, col_head, agent_resolver, escalations, gaps
                 )
                 if resolved is None:
                     continue
@@ -393,7 +222,7 @@ class EstimateExtension(DomainModule):
                         continue
                     if row_type == "subtotal" and total_dec is not None:
                         record_subtotal(
-                            current, sec_stack, label, total_raw, total_dec, logical_page, r, src_loc, b.address
+                            weights, current, sec_stack, label, total_raw, total_dec, logical_page, r, src_loc, b.address
                         )
                         continue
 
@@ -490,12 +319,15 @@ class EstimateExtension(DomainModule):
             self.model.weights.get("classifier_weights"),
             examples,
         )
-        new_weights = {
-            **self.model.weights,
-            "column_role_tokens": updated_roles,
-            "title_tokens": updated_titles,
-            "classifier_weights": updated_classifiers,
-        }
+        new_weights = with_training_lineage(
+            {
+                **self.model.weights,
+                "column_role_tokens": updated_roles,
+                "title_tokens": updated_titles,
+                "classifier_weights": updated_classifiers,
+            },
+            examples,
+        )
         self.model = DomainModelArtifact.create(
             self.descriptor.family,
             new_version,

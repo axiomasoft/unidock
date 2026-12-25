@@ -26,7 +26,7 @@ fn relationships(data: &[u8]) -> Result<BTreeMap<String, (String, String)>> {
                 ensure!(
                     a["TargetMode"].as_str().is_none_or(|m| m == "Internal")
                         && !path.contains([':', '%', '\\'])
-                        && !path.split('/').any(|p| matches!(p, "." | "..")),
+                        && !path.split('/').any(|p| p == "."),
                     Error::Ambiguous
                 );
                 ensure!(
@@ -74,7 +74,10 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
         .filter(|(k, _)| k == "officeDocument")
         .map(|(_, v)| v.trim_start_matches('/'));
     let path = paths.next().context(Error::Ambiguous)?;
-    ensure!(paths.next().is_none(), Error::Ambiguous);
+    ensure!(
+        paths.next().is_none() && !path.split('/').any(|p| p == ".."),
+        Error::Ambiguous
+    );
     pkg.get(path)?;
     let ty = types.get(&format!("/{path}")).context(Error::Ambiguous)?;
     let fmt = match (path, ty.as_str()) {
@@ -103,11 +106,23 @@ pub struct Workbook<'a> {
     pub date1904: bool,
 }
 
-fn path(target: &str) -> String {
-    target
+fn path(target: &str) -> Result<String> {
+    let joined = target
         .strip_prefix('/')
         .map(str::to_owned)
-        .unwrap_or_else(|| format!("xl/{target}"))
+        .unwrap_or_else(|| format!("xl/{target}"));
+    let mut out = vec![];
+    for seg in joined.split('/') {
+        match seg {
+            "" | "." => anyhow::bail!(Error::Ambiguous),
+            ".." => {
+                out.pop().context(Error::Ambiguous)?;
+            }
+            s => out.push(s),
+        }
+    }
+    ensure!(!out.is_empty(), Error::Ambiguous);
+    Ok(out.join("/"))
 }
 pub fn workbook<'a>(
     pkg: &'a Package,
@@ -128,7 +143,7 @@ pub fn workbook<'a>(
                 }
                 let id = field(&a, "r:id")?;
                 let (kind, target) = parts.get(id).context(Error::Ambiguous)?;
-                let path = path(target);
+                let path = path(target)?;
                 let name = field(&a, "name")?;
                 let visibility = a["state"].as_str().unwrap_or("visible");
                 let sheet_id = field(&a, "sheetId")?.parse::<u32>()?;
@@ -154,11 +169,11 @@ pub fn workbook<'a>(
             && parts
                 .values()
                 .filter(|(k, _)| k == "worksheet")
-                .all(|(_, v)| used.contains(&path(v))),
+                .all(|(_, v)| path(v).is_ok_and(|p| used.contains(&p))),
         Error::Ambiguous
     );
     for (kind, target) in parts.values() {
-        let key = path(target);
+        let key = path(target)?;
         match kind.as_str() {
             "styles" => {
                 let mut active = false;
@@ -223,4 +238,23 @@ pub fn workbook<'a>(
         }
     }
     Ok(book)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path;
+
+    #[test]
+    fn normalizes_parent_segments_within_package_only() {
+        assert_eq!(
+            path("../customXml/item1.xml").unwrap(),
+            "customXml/item1.xml"
+        );
+        assert_eq!(
+            path("worksheets/sheet1.xml").unwrap(),
+            "xl/worksheets/sheet1.xml"
+        );
+        assert!(path("../../etc/passwd").is_err());
+        assert!(path("/../escape.xml").is_err());
+    }
 }

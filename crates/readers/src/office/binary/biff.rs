@@ -132,90 +132,106 @@ pub(super) fn read(
         json!({"format":"xls","inventory":inventory,"sheets":parts}),
         emit,
         |i, loc, out| {
-            let name = loc["name"].as_str().context("sheet")?;
-            let Ok(range) = xls.worksheet_range(name) else {
-                return Ok(Some("unsupported_sheet"));
-            };
-            let formulas = xls.worksheet_formula(name).ok();
             let sheet = Sheet::parse(raw, offsets[i], &merges[i])?;
-            let mut gap = if biff8 {
-                sheet.gap
-            } else {
-                Some("biff_projection")
-            };
-            let mut rows = sheet.cells.into_iter().peekable();
-            while let Some(&((y, _), _)) = rows.peek() {
-                let hidden = sheet.hidden.contains(&y);
-                let mut row = json!({"row":y+1,"hidden":hidden,"cells":{},"raw":{},"strings":{},"ranges":{},"display":{}});
-                while let Some(((_, x), (pos, xf))) = rows.next_if(|((r, _), _)| *r == y) {
-                    let rec = record(raw, pos)?;
-                    let addr = address(y, x)?;
-                    let style = u16_at(rec.body, xf)?;
-                    let fmt = styles.format_ids.get(style as usize).copied();
-                    if fmt.is_none() {
-                        gap.get_or_insert("invalid_style");
-                    }
-                    let projected = range.get_value((y, x));
-                    let (kind, cache) = value(&rec, xf, fmt, projected)?;
-                    let formula = if rec.id == 6 {
-                        if matches!(gap, None | Some("biff_display")) {
-                            gap = Some("biff_formula_projection");
+            let mut transport_err = None;
+            let res = (|| -> Result<Option<&'static str>> {
+                let name = loc["name"].as_str().context("sheet")?;
+                let Ok(range) = xls.worksheet_range(name) else {
+                    return Ok(Some("unsupported_sheet"));
+                };
+                let formulas = xls.worksheet_formula(name).ok();
+                let mut gap = if biff8 {
+                    sheet.gap
+                } else {
+                    Some("biff_projection")
+                };
+                let mut rows = sheet.cells.into_iter().peekable();
+                while let Some(&((y, _), _)) = rows.peek() {
+                    let hidden = sheet.hidden.contains(&y);
+                    let mut row = json!({"row":y+1,"hidden":hidden,"cells":{},"raw":{},"strings":{},"ranges":{},"display":{}});
+                    while let Some(((_, x), (pos, xf))) = rows.next_if(|((r, _), _)| *r == y) {
+                        let rec = record(raw, pos)?;
+                        let addr = address(y, x)?;
+                        let style = u16_at(rec.body, xf)?;
+                        let fmt = styles.format_ids.get(style as usize).copied();
+                        if fmt.is_none() {
+                            gap.get_or_insert("invalid_style");
                         }
-                        let n = u16_at(rec.body, 20)? as usize;
-                        let tokens = rec.body.get(22..22 + n).context("formula")?;
-                        if biff8 && let Some(refs) = local_refs(tokens) {
-                            row["local_refs"][&addr] = json!(refs);
+                        let projected = range.get_value((y, x));
+                        let (kind, cache) = value(&rec, xf, fmt, projected)?;
+                        let formula = if rec.id == 6 {
+                            if matches!(gap, None | Some("biff_display")) {
+                                gap = Some("biff_formula_projection");
+                            }
+                            let n = u16_at(rec.body, 20)? as usize;
+                            let tokens = rec.body.get(22..22 + n).context("formula")?;
+                            if biff8 && let Some(refs) = local_refs(tokens) {
+                                row["local_refs"][&addr] = json!(refs);
+                            }
+                            let source = formulas
+                                .as_ref()
+                                .and_then(|f| f.get_value((y, x)))
+                                .filter(|f| !f.starts_with("Unrecognised formula"))
+                                .map(String::as_str)
+                                .unwrap_or("");
+                            Some(
+                                json!({"source":source,"attributes":{"projection":"BIFF","tokens":hex::encode(tokens)}}),
+                            )
+                        } else {
+                            None
+                        };
+                        if cache["state"] == "absent" && kind != "blank" {
+                            gap = Some("biff_missing_value");
                         }
-                        let source = formulas
-                            .as_ref()
-                            .and_then(|f| f.get_value((y, x)))
-                            .filter(|f| !f.starts_with("Unrecognised formula"))
-                            .map(String::as_str)
-                            .unwrap_or("");
-                        Some(
-                            json!({"source":source,"attributes":{"projection":"BIFF","tokens":hex::encode(tokens)}}),
-                        )
-                    } else {
-                        None
-                    };
-                    if cache["state"] == "absent" && kind != "blank" {
-                        gap = Some("biff_missing_value");
-                    }
-                    if rec.id == 6 && rec.body[6] == 0 && rec.body[12..14] == [255, 255] {
-                        let next = record(raw, rec.end)?;
-                        if next.id == 0x207 {
-                            row["string_cache"][&addr] = json!({"range":[rec.end,next.end],"raw":hex::encode(&raw[rec.end..next.end])});
+                        if rec.id == 6 && rec.body[6] == 0 && rec.body[12..14] == [255, 255] {
+                            let next = record(raw, rec.end)?;
+                            if next.id == 0x207 {
+                                row["string_cache"][&addr] = json!({"range":[rec.end,next.end],"raw":hex::encode(&raw[rec.end..next.end])});
+                            }
                         }
+                        let sst = if rec.id == 0xfd {
+                            Some(number(rec.body, 6)?)
+                        } else {
+                            None
+                        };
+                        let display = display_text(
+                            kind,
+                            &cache,
+                            fmt.and_then(|id| styles.zero_masks.get(&id).copied()),
+                        );
+                        if display.is_none() && kind != "blank" {
+                            gap.get_or_insert("biff_display");
+                        }
+                        row["display"][&addr] = json!(display);
+                        let origin = sheet
+                            .origins
+                            .get(&(y, x))
+                            .map(|&(r, c)| address(r, c))
+                            .transpose()?;
+                        row["cells"][&addr] = json!({"v":1,"cell":addr,"type":kind,"style":style,
+                        "formula":formula,"cache":cache,"raw_ref":addr,
+                        "visibility":{"sheet":loc["visibility"],"row":hidden,"col":sheet.cols[x as usize]},
+                        "master_cell":null,"master_anchor":null,"sst_index":sst,"merge_origin":origin});
+                        row["ranges"][&addr] = json!([pos, rec.end, rec.id, style]);
+                        row["raw"][&addr] = json!(hex::encode(&raw[pos..rec.end]));
                     }
-                    let sst = if rec.id == 0xfd {
-                        Some(number(rec.body, 6)?)
-                    } else {
-                        None
-                    };
-                    let display = display_text(
-                        kind,
-                        &cache,
-                        fmt.and_then(|id| styles.zero_masks.get(&id).copied()),
-                    );
-                    if display.is_none() && kind != "blank" {
-                        gap.get_or_insert("biff_display");
+                    if let Err(e) = out.push(row) {
+                        transport_err = Some(e);
+                        bail!("transport");
                     }
-                    row["display"][&addr] = json!(display);
-                    let origin = sheet
-                        .origins
-                        .get(&(y, x))
-                        .map(|&(r, c)| address(r, c))
-                        .transpose()?;
-                    row["cells"][&addr] = json!({"v":1,"cell":addr,"type":kind,"style":style,
-                    "formula":formula,"cache":cache,"raw_ref":addr,
-                    "visibility":{"sheet":loc["visibility"],"row":hidden,"col":sheet.cols[x as usize]},
-                    "master_cell":null,"master_anchor":null,"sst_index":sst,"merge_origin":origin});
-                    row["ranges"][&addr] = json!([pos, rec.end, rec.id, style]);
-                    row["raw"][&addr] = json!(hex::encode(&raw[pos..rec.end]));
                 }
-                out.push(row)?;
+                Ok(gap)
+            })();
+            if let Some(e) = transport_err {
+                return Err(e);
             }
-            Ok(gap)
+            Ok(match res {
+                Ok(g) => g,
+                Err(e) => Some(match Error::from_anyhow(&e) {
+                    Some(Error::Limit) => "limit",
+                    _ => "invalid_sheet",
+                }),
+            })
         },
     )
 }
@@ -271,7 +287,7 @@ impl Sheet {
                     let col = u16_at(d, 2)? as u32;
                     let stride = if r.id == 0xbd { 6 } else { 2 };
                     let last = if matches!(r.id, 0xbd | 0xbe) {
-                        let last = u16_at(d, d.len() - 2)? as u32;
+                        let last = u16_at(d, d.len().checked_sub(2).context("MUL record")?)? as u32;
                         ensure!(
                             last >= col && d.len() == 6 + stride * (last - col + 1) as usize,
                             "MUL record"
@@ -355,14 +371,31 @@ fn display_text(kind: &str, cache: &Value, width: Option<usize>) -> Option<Strin
 
 // Decode RK before applying the XF. A scaled integer and a scaled double
 // both use the low bit, but only the former needs sign extension.
-fn rk(b: &[u8]) -> Result<f64> {
+// Integer RKs are formatted exactly without going through f64.
+fn rk_lexeme(b: &[u8]) -> Result<(bool, String)> {
     let n = number(b, 0)? as u32;
-    let v = if n & 2 != 0 {
-        ((n as i32) >> 2) as f64
-    } else {
-        f64::from_bits(((n & !3) as u64) << 32)
-    };
-    Ok(if n & 1 != 0 { v / 100.0 } else { v })
+    if n & 2 != 0 {
+        let i = (n as i32) >> 2;
+        if n & 1 != 0 {
+            let sign = if i < 0 { "-" } else { "" };
+            let abs = (i as i64).unsigned_abs();
+            let whole = abs / 100;
+            let frac = abs % 100;
+            let s = if frac == 0 {
+                format!("{sign}{whole}")
+            } else if frac.is_multiple_of(10) {
+                format!("{sign}{whole}.{}", frac / 10)
+            } else {
+                format!("{sign}{whole}.{frac:02}")
+            };
+            return Ok((i != 0, s));
+        }
+        return Ok((true, i.to_string()));
+    }
+    let v = f64::from_bits(((n & !3) as u64) << 32);
+    let v = if n & 1 != 0 { v / 100.0 } else { v };
+    ensure!(v.is_finite(), "non-finite");
+    Ok((true, v.to_string()))
 }
 
 fn value(
@@ -397,11 +430,14 @@ fn value(
             Ok(("b", json!({"state":"present","lexeme":v.to_string()})))
         }
     };
-    let n = match r.id {
+    let lexeme = match r.id {
         0xbe | 0x201 => return Ok(("blank", absent)),
         0xfd | 0x204 => return Ok(text()),
         0x205 if b.len() == 2 && b[1] <= 1 => return flag(b[1] == 1, b[0]),
-        0xbd | 0x27e => rk(b)?,
+        0xbd | 0x27e => {
+            let (_, s) = rk_lexeme(b)?;
+            s
+        }
         6 if b.get(6..8) == Some(&[255, 255]) => {
             return match b[0] {
                 0 => Ok(text()),
@@ -410,15 +446,18 @@ fn value(
                 _ => bail!("formula cache"),
             };
         }
-        6 | 0x203 => f64::from_le_bytes(b.get(..8).context("Xnum")?.try_into()?),
+        6 | 0x203 => {
+            let n = f64::from_le_bytes(b.get(..8).context("Xnum")?.try_into()?);
+            ensure!(n.is_finite(), "non-finite");
+            n.to_string()
+        }
         _ => bail!("cell type"),
     };
-    ensure!(n.is_finite(), "non-finite");
     let date =
         matches!(fmt, Some(14..=22 | 45..=47)) || matches!(projected, Some(Data::DateTime(_)));
     Ok((
         if date { "d" } else { "n" },
-        json!({"state":"present","lexeme":n.to_string()}),
+        json!({"state":"present","lexeme":lexeme}),
     ))
 }
 
@@ -481,4 +520,29 @@ fn local_reference_boundaries() {
     ] {
         assert!(local_refs(invalid).is_none());
     }
+}
+
+#[test]
+fn biff_short_mul_record_is_error_not_panic() {
+    let mut raw = vec![];
+    // BOF worksheet (0x0809, len 4, vers 0x0600, type 0x0010)
+    raw.extend_from_slice(&0x0809u16.to_le_bytes());
+    raw.extend_from_slice(&4u16.to_le_bytes());
+    raw.extend_from_slice(&0x0600u16.to_le_bytes());
+    raw.extend_from_slice(&0x0010u16.to_le_bytes());
+    // Truncated MULRK (0x00bd, len 1 < 2)
+    raw.extend_from_slice(&0x00bdu16.to_le_bytes());
+    raw.extend_from_slice(&1u16.to_le_bytes());
+    raw.push(0);
+    assert!(Sheet::parse(&raw, 0, &[]).is_err());
+}
+
+#[test]
+fn rk_integer_scaling_is_exact() {
+    let rk_pos = (((12345i32 << 2) | 3) as u32).to_le_bytes();
+    assert_eq!(rk_lexeme(&rk_pos).unwrap().1, "123.45");
+    let rk_neg = (((-50i32 << 2) | 3) as u32).to_le_bytes();
+    assert_eq!(rk_lexeme(&rk_neg).unwrap().1, "-0.5");
+    let rk_zero = 3u32.to_le_bytes();
+    assert_eq!(rk_lexeme(&rk_zero).unwrap().1, "0");
 }

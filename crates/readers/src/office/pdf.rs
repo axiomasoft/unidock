@@ -4,8 +4,10 @@ use super::*;
 use lopdf::{Dictionary, Document, ObjectId};
 use std::collections::BTreeSet;
 
-#[path = "pdf_objects.rs"]
+#[path = "pdf_obj/mod.rs"]
 mod objects;
+
+const DOC_OPS_BUDGET: usize = 64 << 20;
 
 fn resources(doc: &Document, dict: &Dictionary) -> Result<Vec<Value>> {
     let mut images = vec![];
@@ -29,6 +31,8 @@ fn resources(doc: &Document, dict: &Dictionary) -> Result<Vec<Value>> {
 
 struct Tree<'a> {
     doc: &'a Document,
+    oc: objects::OcConfig,
+    ops_budget: usize,
     seen: BTreeSet<ObjectId>,
     parts: Vec<TextPart>,
     bytes: usize,
@@ -73,10 +77,15 @@ impl<'a> Tree<'a> {
             b"Page" if parent.is_some() => {
                 ensure!(self.parts.len() < 1024 && !d.has(b"Kids"), Error::Limit);
                 let page = self.parts.len() + 1;
-                let images = dict
-                    .map(|r| resources(self.doc, r))
-                    .transpose()?
-                    .unwrap_or_default();
+                let mut image_gap = None;
+                let images = match dict.map(|r| resources(self.doc, r)).transpose() {
+                    Ok(v) => v.unwrap_or_default(),
+                    Err(e) if Error::from_anyhow(&e) == Some(Error::Limit) => return Err(e),
+                    Err(_) => {
+                        image_gap = Some("invalid_resources");
+                        vec![]
+                    }
+                };
                 let contents = self.doc.get_page_contents(id);
                 ensure!(contents.len() <= 4096, Error::Limit);
                 for stream in &contents {
@@ -84,17 +93,31 @@ impl<'a> Tree<'a> {
                 }
                 let mut part = TextPart::new(&format!("/pages/{page}"));
                 let mut row = json!({"page":page,"object":id,"rotate":rotate,"contents":contents,"image_resources":images});
+                if let Some(g) = image_gap {
+                    row["image_gap"] = json!(g);
+                }
                 if let Some(geo) = objects::geometry(self.doc, id)? {
                     row["geometry"] = geo;
                 }
-                match objects::operator_summary(self.doc, id) {
+                match objects::operator_summary_with_budget(
+                    self.doc,
+                    id,
+                    &self.oc,
+                    &mut self.ops_budget,
+                ) {
                     Ok(Some(ops)) => row["operators"] = ops,
                     Ok(None) => {}
+                    Err(e) if Error::from_anyhow(&e) == Some(Error::Limit) => {
+                        row["operator_gap"] = json!("limit");
+                    }
                     Err(_) => row["operator_gap"] = json!("invalid_content_stream"),
                 }
-                match objects::annotations(self.doc, id) {
+                match objects::annotations_with_oc(self.doc, id, &self.oc) {
                     Ok(Some(annots)) => row["annotations"] = annots,
                     Ok(None) => {}
+                    Err(e) if Error::from_anyhow(&e) == Some(Error::Limit) => {
+                        row["annotation_gap"] = json!("limit");
+                    }
                     Err(_) => row["annotation_gap"] = json!("invalid_annotations"),
                 }
                 self.bytes += serde_json::to_vec(&row)?.len();
@@ -111,16 +134,25 @@ impl<'a> Tree<'a> {
 
 pub(super) fn read(input: &[u8], mut inventory: Value, emit: Option<&mut Emit>) -> Result<Value> {
     let doc = Document::load_mem(input).map_err(|_| anyhow::anyhow!(Error::Unsupported))?;
-    ensure!(!doc.trailer.has(b"Encrypt"), Error::Unsupported);
+    ensure!(!doc.trailer.has(b"Encrypt"), Error::Encrypted);
+    if doc.was_encrypted()
+        && let Some(first) = inventory.get_mut(0)
+        && let Some(obj) = first.as_object_mut()
+    {
+        obj.insert("pdf_encryption".into(), json!("empty_user_password"));
+    }
     if let Ok(pdf_meta) = objects::inventory(&doc)
         && let Some(first) = inventory.get_mut(0)
         && let Some(obj) = first.as_object_mut()
     {
         obj.insert("pdf".into(), pdf_meta);
     }
+    let oc = objects::oc_config(&doc).unwrap_or_default();
     let root = doc.catalog()?.get(b"Pages")?.as_reference()?;
     let mut tree = Tree {
         doc: &doc,
+        oc,
+        ops_budget: DOC_OPS_BUDGET,
         seen: BTreeSet::new(),
         parts: vec![],
         bytes: 0,
@@ -136,6 +168,8 @@ mod tests {
     fn tree(doc: &Document) -> Tree<'_> {
         Tree {
             doc,
+            oc: objects::OcConfig::default(),
+            ops_budget: DOC_OPS_BUDGET,
             seen: BTreeSet::new(),
             parts: vec![],
             bytes: 0,

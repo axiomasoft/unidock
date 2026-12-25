@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
@@ -12,14 +12,23 @@ use std::{
 use unidock_core::OriginalStore;
 use unidock_model::*;
 pub fn record(path: &Path, data: &[u8]) -> Result<()> {
+    let parent = path.parent().context(Error::BadSchema)?;
     let mut f = OpenOptions::new()
         .create_new(true)
         .write(true)
         .mode(0o600)
         .open(path)?;
-    f.write_all(data)?;
-    f.sync_all()?;
-    File::open(path.parent().unwrap())?.sync_all()?;
+    let res = (|| -> Result<()> {
+        f.write_all(data)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    drop(f);
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    File::open(parent)?.sync_all()?;
     Ok(())
 }
 #[derive(Clone)]
@@ -61,20 +70,27 @@ impl Files {
             .write(true)
             .mode(0o400)
             .open(&p)?;
-        let mut buf = vec![0; 65536];
-        let mut len = 0;
-        loop {
-            let n = r.read(&mut buf)?;
-            if n == 0 {
-                break;
+        let write_res = (|| -> Result<()> {
+            let mut buf = vec![0; 65536];
+            let mut len = 0;
+            loop {
+                let n = r.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                len += n as u64;
+                ensure!(len <= c.bytes, Error::Corrupt);
+                f.write_all(&buf[..n])?;
             }
-            len += n as u64;
-            ensure!(len <= c.bytes, Error::Corrupt);
-            f.write_all(&buf[..n])?;
-        }
-        ensure!(len == c.bytes, Error::Corrupt);
-        f.sync_all()?;
+            ensure!(len == c.bytes, Error::Corrupt);
+            f.sync_all()?;
+            Ok(())
+        })();
         drop(f);
+        if let Err(e) = write_res {
+            let _ = std::fs::remove_file(&p);
+            return Err(e);
+        }
         File::open(&self.root)?.sync_all()?;
         self.open_bounded(token, c, limit)
     }

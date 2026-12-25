@@ -6,11 +6,28 @@ import json
 from pathlib import Path
 import re
 
-from adapters.host.projections.docx_tables import extract_tables, project_estimate_rows
+from adapters.host.projections.docx_tables import extract_tables, project_rows
 from adapters.host.projections.tables import decimal
 from benchmarks.storage import batch
 from benchmarks.corpus import ARCHIVE, VERSION, check, documents, scan
 from ops.volumes import digest
+
+_ESTIMATE_HEADER = (
+    ("№", "позиц"),
+    ("наименование",),
+    ("ед", "изм"),
+    ("кол", "объем", "объём"),
+    ("цена", "расцен", "стоимость"),
+    ("стоимость", "сумма", "всего"),
+)
+_ESTIMATE_FIELDS = (
+    "source_position_number",
+    "name",
+    "unit",
+    "quantity",
+    "unit_price_curr",
+    "total_price_curr",
+)
 
 
 def _matches(field, observed, expected):
@@ -46,7 +63,7 @@ def measure(folder):
                     if p.startswith("part"):
                         by_part.setdefault(p, []).append(it)
         tables = [t for p in sorted(by_part, key=lambda x: int(x[4:])) for t in extract_tables(by_part[p])]
-        projected = project_estimate_rows(tables)
+        projected = project_rows(tables, header=_ESTIMATE_HEADER, fields=_ESTIMATE_FIELDS)
         counts = Counter(tables=len(tables), projected_items=len(projected))
         if code not in fixtures:
             details[code] = dict(counts, negative=code.startswith(("NEG-", "TERM-")),

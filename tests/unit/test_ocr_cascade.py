@@ -317,6 +317,45 @@ class EvidenceAndCascadeTests(unittest.TestCase):
             self.assertEqual(term.decisions[0].action, "gap")
             self.assertEqual(term.decisions[0].reason, status.lower())
 
+    def test_router_fail_closed_threshold_one_and_nan(self):
+        cal = ConformalCalibrator.fit([(0.99, 0.0)] * 5, alpha=0.02)
+        self.assertEqual(cal.threshold, 1.0)
+        recs = [
+            {"kind": "word", "text": "100", "confidence": 100.0},
+            {
+                "kind": "cell",
+                "box": [1, 1, 50, 20],
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "readings": {"best": {"text": "100", "words": [1]}},
+                "cross_engine": True,
+            },
+        ]
+        rep = CascadeRouter().route_page(recs, policy=CascadePolicy(calibrator=cal))
+        self.assertEqual([d.action for d in rep.decisions], ["gap"])
+
+        with self.assertRaises(ValueError):
+            CascadePolicy(threshold=float("nan"))
+        with self.assertRaises(ValueError):
+            CascadePolicy(
+                calibrator=ConformalCalibrator.from_dict(
+                    {"threshold": "nan", "alpha": 0.02, "sample_count": 1}
+                )
+            )
+
+    def test_vlm_and_critic_reject_nan_and_empty_ok(self):
+        from adapters.ocr.engines.registry import LiteRtCriticEngine, parse_vlm_response
+
+        self.assertNotEqual(parse_vlm_response({})[0], "OK")
+        self.assertEqual(parse_vlm_response({"status": "OK", "observations": []})[0], "OCR_EMPTY")
+        self.assertEqual(
+            parse_vlm_response({"status": "OK", "observations": [{"text": "1"}], "confidence": "nan"})[0],
+            "ENGINE_UNAVAILABLE",
+        )
+        critic = LiteRtCriticEngine(scorer=lambda _r: float("nan"))
+        res = critic.run(EngineRequest("s", 1, None, 300, None, _blank_image()))
+        self.assertEqual(res.status, "ENGINE_UNAVAILABLE")
+
 
 if __name__ == "__main__":
     unittest.main()

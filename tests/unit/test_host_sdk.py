@@ -245,6 +245,59 @@ class HostSdkTests(unittest.TestCase):
             with self.assertRaises(PolicyDeniedError):
                 fn()
 
+    def test_read_all_rejects_snapshot_change_and_address_mismatch(self):
+        receipt = {"state": "accepted", "doc": "doc-1", "rev": "rev-1", "request_sha": "a" * 64, "replica_alive": True}
+        reader_sha = "a" * 64
+        checksum = "b" * 64
+        addr = {
+            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
+            "part": "sheet1", "ref": "sheet1-row1", "selector": {"cell": "A1"},
+        }
+        other_addr = {**addr, "ref": "sheet1-row2"}
+        stub = _StubTransport()
+        stub.pages = [
+            {
+                "state": "page", "space": "sp1", "rev": "rev-1", "snap": "sn1", "reader": reader_sha,
+                "inventory": "complete", "expected": 2, "reason": None,
+                "part": {
+                    "id": "sheet1", "ordinal": 0, "state": "stored", "blocks": 1,
+                    "reason": None, "name": "Sheet1", "visibility": "visible",
+                    "format": "xlsx", "date1904": False,
+                },
+                "items": [{"address": addr, "value": {"row": 1}}],
+                "next": {"snap": "sn1", "ordinal": 1, "block": 0, "index": 0, "checksum": checksum},
+            },
+            {
+                "state": "page", "space": "sp1", "rev": "rev-1", "snap": "sn2", "reader": reader_sha,
+                "inventory": "complete", "expected": 2, "reason": None,
+                "part": {
+                    "id": "sheet2", "ordinal": 1, "state": "stored", "blocks": 0,
+                    "reason": None, "name": "Sheet2", "visibility": "visible",
+                    "format": "xlsx", "date1904": False,
+                },
+                "items": [],
+                "next": None,
+            },
+        ]
+        client = HostClient(stub, policy=AllowAllPolicyHook())
+        with self.assertRaisesRegex(ReceiptConflictError, "snapshot_changed_mid_read"):
+            client.read_all(receipt, CollectingResultConsumer(), poll_interval_s=0.0)
+
+        class _MismatchTransport(_StubTransport):
+            def read(self, receipt, query):
+                return {
+                    "v": 1, "id": "read", "epoch": 1, "retry": "none", "status": "ok", "error": None,
+                    "data": {
+                        "state": "item", "space": "sp1", "snap": "sn1", "rev": "rev-1",
+                        "reader": reader_sha, "inventory": "complete", "reason": None, "expected": 1,
+                        "item": {"address": other_addr, "value": {"row": 2}},
+                    },
+                }
+
+        client2 = HostClient(_MismatchTransport(), policy=AllowAllPolicyHook())
+        with self.assertRaisesRegex(ReceiptConflictError, "address_mismatch"):
+            client2.read_address(receipt, addr)
+
 
 if __name__ == "__main__":
     unittest.main()

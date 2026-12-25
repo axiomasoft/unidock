@@ -329,7 +329,7 @@ def run_audit(report_path: Path | None = None) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run supply-chain, license, and 152-FZ audit.")
-    parser.add_argument("--report", default="target/reports/stage21-5-supply-chain.json")
+    parser.add_argument("--report", default="target/reports/supply-chain.json")
     args = parser.parse_args(argv)
     report = run_audit(ROOT / args.report)
     print(json.dumps(report, ensure_ascii=False))

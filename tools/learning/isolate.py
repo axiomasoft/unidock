@@ -8,18 +8,22 @@ from adapters.wire import require, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/learning"
-E05 = ROOT / "target/e05"
-TESS = E05 / "tess/usr"
+TESS_BUILD = ROOT / "target/tesseract"
+TESS = TESS_BUILD / "tess/usr"
 HERE = ROOT / "tools/learning"
 BOX_SHA = "05095500cc08daf07783d6a79fbd7c76659c251dcd4142f3296b883bd97e01bd"
+PROCESSOR = {"numbers": "tesseract-numbers", "comma": "keras-comma"}
 
 
 def isolated(script, mode, out, mounts, timeout=120):
     out.mkdir(mode=0o700)
     cmd = [
         "bwrap",
-        "--unshare-net",
-        "--unshare-pid",
+        "--unshare-all",
+        "--cap-drop",
+        "ALL",
+        "--hostname",
+        "sandbox",
         "--die-with-parent",
         "--new-session",
         "--ro-bind",
@@ -101,7 +105,11 @@ def isolated(script, mode, out, mounts, timeout=120):
     }
 
 
-def train(branch, dataset, out, base=None):
+def train(branch, dataset, out, base=None, *, authority):
+    require(branch in PROCESSOR, "branch")
+    manifest = authority.open(dataset)
+    require(manifest["processor"] == PROCESSOR[branch], "scope")
+    require(any(r["split"] == "train" for r in manifest["rows"]), "empty train")
     mounts = [(dataset, "/data")]
     if branch == "numbers":
         box = WORK / "tesstrain/generate_line_box.py"
@@ -119,3 +127,10 @@ def train(branch, dataset, out, base=None):
             ]
         )
     return isolated("train.py", branch, out, mounts, timeout=360)
+
+
+def infer(op, model_dir, inputs, out, *, tess=False, timeout=120):
+    mounts = [(model_dir, "/model"), (inputs, "/inputs")]
+    if tess:
+        mounts.extend([(TESS / "bin", "/tess/bin"), (TESS / "lib", "/tess/lib")])
+    return isolated("infer.py", op, out, mounts, timeout=timeout)

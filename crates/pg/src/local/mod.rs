@@ -484,7 +484,7 @@ fn scaled(value: &str) -> Option<i128> {
     let s = value.trim().replace(',', ".");
     let (a, b) = s.split_once('.').unwrap_or((&s, ""));
     let units = a.parse::<i128>().ok()?.checked_mul(1_000_000_000)?;
-    if b.len() > 9 {
+    if b.len() > 9 || !b.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let fraction = format!("{b:0<9}").parse::<i128>().ok()?;
@@ -493,4 +493,17 @@ fn scaled(value: &str) -> Option<i128> {
     } else {
         fraction
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scaled;
+
+    #[test]
+    fn scaled_rejects_sign_in_fraction() {
+        assert_eq!(scaled("1.-5"), None);
+        assert_eq!(scaled("1.+5"), None);
+        assert_eq!(scaled("1.5"), Some(1_500_000_000));
+        assert_eq!(scaled("-1,25"), Some(-1_250_000_000));
+    }
 }

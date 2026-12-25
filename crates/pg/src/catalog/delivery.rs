@@ -1,6 +1,29 @@
 use crate::*;
+use std::sync::OnceLock;
 use unidock_core::PolicyGate;
 use unidock_model::Error;
+
+fn event_validator() -> &'static jsonschema::Validator {
+    static V: OnceLock<jsonschema::Validator> = OnceLock::new();
+    V.get_or_init(|| {
+        jsonschema::validator_for(
+            &serde_json::from_str(include_str!("../../../../schemas/v1/event.json"))
+                .expect("event schema"),
+        )
+        .expect("event validator")
+    })
+}
+
+fn ack_validator() -> &'static jsonschema::Validator {
+    static V: OnceLock<jsonschema::Validator> = OnceLock::new();
+    V.get_or_init(|| {
+        jsonschema::validator_for(
+            &serde_json::from_str(include_str!("../../../../schemas/v1/ack.json"))
+                .expect("ack schema"),
+        )
+        .expect("ack validator")
+    })
+}
 pub async fn events(db: &mut PgConnection, consumer: &str, resync: bool) -> Result<Vec<String>> {
     if !resync {
         return Ok(query_scalar("SELECT eid::text FROM wrk_delivery WHERE consumer=$1 AND ack IS NULL AND due<=clock_timestamp() ORDER BY eid LIMIT 1000").bind(consumer).fetch_all(db).await?);
@@ -86,15 +109,9 @@ pub async fn apply(
             Error::Denied
         );
     }
-    let event = json!({"v":1,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>(2),
- "proof":hash(json!([eid,consumer,e.get::<Vec<u8>,_>(3)]).to_string())});
-    ensure!(
-        jsonschema::is_valid(
-            &serde_json::from_str(include_str!("../../../../schemas/v1/event.json"))?,
-            &event
-        ),
-        "event schema"
-    );
+    let event = json!({"v":1,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>("epoch"),
+ "proof":hash(json!([eid,consumer,e.get::<Vec<u8>,_>("proof")]).to_string())});
+    ensure!(event_validator().is_valid(&event), "event schema");
     let event_sha = digest(&event);
     let (status, key, result, generation) = match kind {
         "head.promoted" if current => (
@@ -170,13 +187,7 @@ pub async fn apply(
             .await?;
     }
     let confirmation = confirmation(&outcome);
-    ensure!(
-        jsonschema::is_valid(
-            &serde_json::from_str(include_str!("../../../../schemas/v1/ack.json"))?,
-            &confirmation
-        ),
-        "ACK schema"
-    );
+    ensure!(ack_validator().is_valid(&confirmation), "ACK schema");
     let ack = digest(&confirmation);
 
     if current && applicable {

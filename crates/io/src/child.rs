@@ -26,6 +26,7 @@ impl Drop for Session {
         self.cgroup.kill_tree();
         let _ = self.child.kill();
         let _ = self.child.wait();
+        self.cgroup.remove();
     }
 }
 impl Worker {
@@ -123,10 +124,12 @@ impl Session {
         write(&mut self.input, &json!({"ack":n,"part":part}))
     }
     pub fn finish(&mut self) -> Result<()> {
-        ensure!(
-            self.output.read(&mut [0])? == 0 && self.child.wait()?.success(),
-            Error::Unavailable
-        );
+        let eof = self.output.read(&mut [0])? == 0;
+        // Kill the tree while the child is still unreaped and owns the PGID.
+        self.cgroup.kill_tree();
+        let ok = self.child.wait()?.success();
+        self.cgroup.remove();
+        ensure!(eof && ok, Error::Unavailable);
         Ok(())
     }
 }

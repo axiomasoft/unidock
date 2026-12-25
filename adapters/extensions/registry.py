@@ -10,6 +10,7 @@ from adapters.extensions.base import (
     DomainDocument,
     DomainModelArtifact,
     DomainModule,
+    guard_domain_training_cohort,
 )
 
 
@@ -59,5 +60,7 @@ class DomainOrchestrator:
         examples: Sequence[Mapping],
         *,
         new_version: str,
+        reserved_families: frozenset[str] | set[str] | Sequence[str] = frozenset(),
     ) -> DomainModelArtifact:
+        guard_domain_training_cohort(examples, reserved_families=reserved_families)
         return self.get(family).tune(examples, new_version=new_version)

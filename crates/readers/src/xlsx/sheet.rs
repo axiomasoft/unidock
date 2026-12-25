@@ -111,7 +111,7 @@ pub fn rows(
     let (mut row, mut col, mut start, mut row_start) = (0u32, 0u32, 0, 0);
     let (mut cell, mut block) = (Value::Null, Value::Null);
     let mut text = String::new();
-    let (mut target, mut value) = (None, None);
+    let (mut target, mut value, mut saw_is) = (None, None, false);
     let (mut phonetic, mut inside) = (false, false);
     let mut cost = 0usize;
     scan(data, MAIN, "worksheet", |t, pos| {
@@ -181,6 +181,9 @@ pub fn rows(
             }
             Token::Start("rPh", _) => phonetic = true,
             Token::End("rPh") => phonetic = false,
+            Token::Start("is", _) if !cell.is_null() && !phonetic => {
+                saw_is = true;
+            }
             Token::Start(tag @ ("v" | "t" | "f"), a) if !cell.is_null() && !phonetic => {
                 ensure!(
                     target.is_none() && (tag != "v" || value.is_none()),
@@ -230,7 +233,11 @@ pub fn rows(
                     block["sst"][&addr] = json!(book.ranges[idx]);
                     cell["sst_index"] = json!(idx);
                 }
-                cell["cache"] = cache(field(&cell, "type")?, value.take());
+                let raw_val = value
+                    .take()
+                    .or_else(|| (cell["type"] == "inlineStr" && saw_is).then(String::new));
+                saw_is = false;
+                cell["cache"] = cache(field(&cell, "type")?, raw_val);
                 block["raw"][&addr] = json!(std::str::from_utf8(&data[start..pos])?);
                 block["ranges"][&addr] = json!([start, pos]);
                 block["cells"][addr] = cell.take();

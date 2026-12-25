@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|
 | `crates/` | Библиотеки Rust: `model`, `reader-api`, `core` (чистая логика без I/O/SQL/HTTP: `blocks`, `build`, `extensions`, `local`, `net_policy`, `numbers`, `ocr_plan`, `projection`, `routing`), `pg` (`storage/`, `catalog/`, `policy/`, `search/`, `local/`, `lab/`), `process`, `io`, `readers` | Да (через бинарники) |
 | `bins/` | Исполняемые цели: `unidock` (сервис и CLI), `reader-worker` (изолированный читатель) | Да |
-| `migrations/` | Чистые DDL-миграции PostgreSQL 19 (`pg19/001..011`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Да (`pg19/`, `install/`) |
+| `migrations/` | Чистые DDL-миграции PostgreSQL 19 (`pg19/001..010`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Да (`pg19/`, `install/`) |
 | `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) и опись `SHA256SUMS` | Да (из `schemas/SHA256SUMS`) |
 | `adapters/` | Чистые Python-пакеты: клиент и SDK хоста (`host/`, проекции в `host/projections/`), предметно-независимый контракт плагинов D12 (`extensions/`), OCR (`ocr/{engines,layout,cascade,pipeline}/`), пакетное чтение (`batch/`), провайдеры (`providers/{protocol,attempt,billing}.py`, `providers/transports/`) и `adapters/wire.py` | Нет |
 | `extensions/` | Автономные подключаемые предметные модули D12 (`estimates/`, `tz/`) со своими `schema.json`, `model.json`, `seed.sql` и отдельными весами (`weights_dir`) вне ядра | Нет |

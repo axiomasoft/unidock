@@ -134,3 +134,52 @@ class PackageBoundary(unittest.TestCase):
         for name in ("adapters", "ops", "benchmarks", "tests", "tools", "extensions"):
             for path in (ROOT / name).rglob("*.py"):
                 self.assertIsNone(legacy.search(path.read_text()), f"legacy reports/ path in {path}")
+
+    def test_core_adapters_have_no_domain_lexicon(self):
+        lexemes = (
+            "ндс",
+            "руб",
+            "наименование",
+            "расцен",
+            "чел.-ч",
+            "маш.-ч",
+            "estimate_header",
+            "estimate_rows",
+            "agelto",
+        )
+        # Only ruled.py stays temporarily excluded until its OCR method.lock migration.
+        excluded = {"adapters/ocr/layout/ruled.py"}
+        for path in (ROOT / "adapters").rglob("*.py"):
+            rel = path.relative_to(ROOT).as_posix()
+            if rel in excluded:
+                continue
+            text = path.read_text(encoding="utf-8").casefold()
+            for lex in lexemes:
+                self.assertNotIn(lex, text, f"domain lexeme {lex!r} in core {rel}")
+
+    def test_adapter_module_size(self):
+        for path in (ROOT / "adapters").rglob("*.py"):
+            lines = len(path.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(lines, 500, f"{path.relative_to(ROOT)} has {lines} lines (>500)")
+
+    def test_extensions_no_regex(self):
+        for base_name in ("extensions", "adapters/extensions"):
+            base = ROOT / base_name
+            if not base.exists():
+                continue
+            for path in base.rglob("*.py"):
+                tree = ast.parse(path.read_bytes(), filename=str(path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        for alias in node.names:
+                            self.assertNotIn(
+                                alias.name.split(".")[0],
+                                ("re", "regex"),
+                                f"regex import forbidden in {path.relative_to(ROOT)}",
+                            )
+                    elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                        self.assertNotIn(
+                            node.module.split(".")[0],
+                            ("re", "regex"),
+                            f"regex import forbidden in {path.relative_to(ROOT)}",
+                        )

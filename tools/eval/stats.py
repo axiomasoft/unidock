@@ -449,7 +449,7 @@ def run_d15_gate_suite(report_path: Path | None = None) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run D15 statistical rigor gates.")
-    parser.add_argument("--report", default="target/reports/stage21-6-d15-stats.json")
+    parser.add_argument("--report", default="target/reports/d15-stats.json")
     args = parser.parse_args(argv)
     report = run_d15_gate_suite(ROOT / args.report)
     print(json.dumps({

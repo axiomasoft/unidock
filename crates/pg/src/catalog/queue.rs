@@ -42,13 +42,27 @@ pub async fn reap_expired(db: &mut PgConnection, proof: &[u8]) -> Result<u64> {
     .fetch_all(&mut *tx)
     .await?;
     let mut reaped = 0u64;
-    for job_id in candidates {
-        query("SELECT fs.reap($1, $2)")
-            .bind(&job_id)
+    for (i, job_id) in candidates.iter().enumerate() {
+        let sp = format!("reap_{i}");
+        query(&format!("SAVEPOINT {sp}")).execute(&mut *tx).await?;
+        match query("SELECT fs.reap($1, $2)")
+            .bind(job_id)
             .bind(proof)
             .execute(&mut *tx)
-            .await?;
-        reaped += 1;
+            .await
+        {
+            Ok(_) => {
+                query(&format!("RELEASE SAVEPOINT {sp}"))
+                    .execute(&mut *tx)
+                    .await?;
+                reaped += 1;
+            }
+            Err(_) => {
+                query(&format!("ROLLBACK TO SAVEPOINT {sp}"))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
     }
     tx.commit().await?;
     Ok(reaped)

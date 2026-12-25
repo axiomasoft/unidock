@@ -295,7 +295,7 @@ def verify_estimate(
     line_tol_pct = Decimal(str(cfg.get("line_rounding_tolerance_pct", "0.001")))
     section_tol_pct = Decimal(str(cfg.get("section_tolerance_pct", "0.001")))
     whole_min_rows = int(cfg.get("whole_ruble_min_rows", 5))
-    whole_ratio = float(cfg.get("whole_ruble_ratio", 0.9))
+    whole_ratio = Decimal(str(cfg.get("whole_ruble_ratio", "0.9")))
     allowed_vat_rates = tuple(str(r) for r in cfg.get("allowed_vat_rates", ("22", "20", "10", "7", "5", "0")))
     order_209_date = str(cfg.get("order_209_effective_date", "2026-10-20"))
     banned_nr_items = {int(x) for x in cfg.get("order_209_banned_nr_items", (109, 110, 112, 113))}

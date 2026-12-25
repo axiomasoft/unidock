@@ -1,9 +1,9 @@
 //! Separate per-object DEK keystore for legal erasure without rewriting WORM backups.
 use anyhow::{Result, ensure};
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    fs::{self, DirBuilder, File, OpenOptions},
+    io::{ErrorKind, Read, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::PathBuf,
 };
 use unidock_core::shredding::{Dek, ShredEnvelope, open, seal};
@@ -15,7 +15,10 @@ pub struct DekKeyStore {
 
 impl DekKeyStore {
     pub fn new(root: PathBuf) -> Result<Self> {
-        fs::create_dir_all(&root)?;
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&root)?;
         Ok(Self { root })
     }
 
@@ -24,12 +27,18 @@ impl DekKeyStore {
         Ok(self.root.join(format!("{object_id}.dek")))
     }
 
+    fn tombstone_path(&self, object_id: &str) -> Result<PathBuf> {
+        ensure!(id(object_id), Error::BadSchema);
+        Ok(self.root.join(format!("{object_id}.shredded")))
+    }
+
     fn sync_dir(&self) -> Result<()> {
         File::open(&self.root)?.sync_all()?;
         Ok(())
     }
 
     pub fn create_dek(&self, object_id: &str) -> Result<Dek> {
+        ensure!(!self.tombstone_path(object_id)?.exists(), Error::Denied);
         let path = self.key_path(object_id)?;
         let mut raw = [0u8; 32];
         File::open("/dev/urandom")?.read_exact(&mut raw)?;
@@ -60,9 +69,10 @@ impl DekKeyStore {
         Ok(dek)
     }
 
-    /// Overwrites key material with zeros, fsyncs, unlinks, and fsyncs the parent directory.
+    /// Overwrites key material with zeros, fsyncs, unlinks, records a tombstone, and fsyncs the parent directory.
     pub fn shred_dek(&self, object_id: &str) -> Result<bool> {
         let path = self.key_path(object_id)?;
+        let tomb = self.tombstone_path(object_id)?;
         if !path.exists() {
             return Ok(false);
         }
@@ -74,14 +84,36 @@ impl DekKeyStore {
         f.sync_all()?;
         drop(f);
         fs::remove_file(&path)?;
+        let tf = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tomb)?;
+        tf.sync_all()?;
+        drop(tf);
         self.sync_dir()?;
         Ok(true)
     }
 
     pub fn seal_object(&self, object_id: &str, plaintext: &[u8]) -> Result<ShredEnvelope> {
-        let dek = match self.load_dek(object_id) {
-            Ok(d) => d,
-            Err(_) => self.create_dek(object_id)?,
+        ensure!(!self.tombstone_path(object_id)?.exists(), Error::Denied);
+        let path = self.key_path(object_id)?;
+        let dek = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                let mut raw = [0u8; 32];
+                f.read_exact(&mut raw)
+                    .map_err(|_| anyhow::anyhow!(Error::Corrupt))?;
+                let d = Dek(raw);
+                ensure!(!d.is_zeroized(), Error::Denied);
+                d
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => self.create_dek(object_id)?,
+            Err(_) => anyhow::bail!(Error::Denied),
         };
         let mut nonce = [0u8; 16];
         File::open("/dev/urandom")?.read_exact(&mut nonce)?;
@@ -109,6 +141,10 @@ mod tests {
         assert!(!store.shred_dek("doc_152fz").unwrap());
         assert_eq!(
             Error::from_anyhow(&store.open_object(&env).unwrap_err()),
+            Some(Error::Denied)
+        );
+        assert_eq!(
+            Error::from_anyhow(&store.seal_object("doc_152fz", data).unwrap_err()),
             Some(Error::Denied)
         );
     }

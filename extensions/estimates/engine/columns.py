@@ -6,10 +6,19 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
-from adapters.extensions.structural import discover_arithmetic_triples
+from adapters.extensions.base import AgentResolver, DomainEscalationRequest
+from adapters.extensions.structural import (
+    column_type_signature,
+    discover_arithmetic_triples,
+    signature_similarity,
+)
 
 from extensions.estimates.engine.classify import norm_text
 from extensions.estimates.training.classifiers import LinearMultiClassHead
+from extensions.estimates.verification import (
+    VerificationDiagnostic,
+    inspect_bim_rim_column_swap,
+)
 
 COST_BREAKDOWN_ROLES = (
     "ozp_base",
@@ -172,3 +181,123 @@ def build_column_definitions(
             "table_id": table_id,
         })
     return defs, custom_keys
+
+
+def resolve_table(
+    weights: Mapping[str, Any],
+    block: Any,
+    logical_page: int,
+    rows: Sequence[tuple[int, Mapping[int, str]]],
+    active_header: tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None,
+    col_head: LinearMultiClassHead,
+    agent_resolver: AgentResolver | None,
+    escalations: list[DomainEscalationRequest],
+    gaps: list[dict[str, Any]],
+) -> tuple[
+    dict[int, str],
+    int | None,
+    dict[int, str],
+    list[dict[str, Any]],
+    float,
+    bool,
+    list[VerificationDiagnostic],
+    str | None,
+    tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None,
+] | None:
+    conf_threshold = float(weights.get("confidence_threshold", 0.6))
+    sig_threshold = float(weights.get("signature_similarity_threshold", 0.75))
+    tolerance = Decimal(str(weights.get("arithmetic_tolerance", "0.01")))
+    disambig_cfg: Mapping[str, Sequence[str]] = weights.get("bim_rim_disambiguation") or {}
+    verif_policy: Mapping[str, Any] | None = weights.get("verification_policy")
+    allowed_roles = frozenset(weights["column_role_tokens"].keys())
+
+    header_map, header_row, header_texts, conf = map_header_row(
+        rows, weights["column_role_tokens"], col_head, conf_threshold
+    )
+    body_sig = column_type_signature(block.table, skip_rows=(header_row,) if header_row is not None else ())
+    linked_detached = False
+    swap_diags: list[VerificationDiagnostic] = []
+    detected_mode: str | None = None
+    custom_keys: dict[int, str] = {}
+    col_defs: list[dict[str, Any]] = []
+
+    if header_map:
+        header_map, detected_mode, swap_diags = inspect_bim_rim_column_swap(
+            rows,
+            header_map,
+            header_texts,
+            disambig_cfg,
+            skip_rows=(header_row,) if header_row is not None else (),
+            tolerance=Decimal(str((verif_policy or {}).get("line_rounding_tolerance_rub", "0.02"))),
+        )
+        col_defs, custom_keys = build_column_definitions(
+            block.table, header_map, header_texts, f"p{logical_page}:{block.block_id}"
+        )
+        active_header = (header_map, body_sig, custom_keys)
+    elif active_header is not None and signature_similarity(active_header[1], body_sig) >= sig_threshold:
+        header_map = active_header[0]
+        custom_keys = active_header[2]
+        conf = signature_similarity(active_header[1], body_sig)
+        linked_detached = True
+    else:
+        inferred, inferred_conf = map_by_structure_and_math(rows, body_sig, tolerance)
+        if inferred and inferred_conf >= conf_threshold:
+            header_map = inferred
+            conf = inferred_conf
+            col_defs, custom_keys = build_column_definitions(
+                block.table, header_map, {}, f"p{logical_page}:{block.block_id}"
+            )
+            active_header = (header_map, body_sig, custom_keys)
+        else:
+            esc = DomainEscalationRequest(
+                target_id=f"table:{logical_page}:{block.block_id}",
+                reason="low_confidence_table_mapping",
+                page=logical_page,
+                block_id=block.block_id,
+                confidence=inferred_conf,
+                payload={"signature": list(body_sig), "rows_preview": rows[:3]},
+                address=block.address,
+            )
+            resolved = agent_resolver(esc) if agent_resolver is not None else None
+            ncols = int(block.table.get("cols", 0))
+            narrowed_map: dict[int, str] = {}
+            if resolved and isinstance(resolved.get("column_map"), dict):
+                for k, v in resolved["column_map"].items():
+                    ks = str(k)
+                    vs = str(v)
+                    if ks.isdigit() and int(ks) < ncols and vs in allowed_roles:
+                        narrowed_map[int(ks)] = vs
+            if narrowed_map:
+                header_map = narrowed_map
+                try:
+                    raw_conf = float(resolved.get("confidence", 0.0)) if isinstance(resolved, dict) else 0.0
+                except (TypeError, ValueError):
+                    raw_conf = 0.0
+                conf = max(0.0, min(1.0, raw_conf))
+                col_defs, custom_keys = build_column_definitions(
+                    block.table, header_map, {}, f"p{logical_page}:{block.block_id}"
+                )
+                active_header = (header_map, body_sig, custom_keys)
+                escalations.append(esc)
+            else:
+                escalations.append(esc)
+                gaps.append({
+                    "reason": "unresolved_table_header",
+                    "page": logical_page,
+                    "block_id": block.block_id,
+                    "confidence": round(inferred_conf, 4),
+                    "address": block.address,
+                })
+                return None
+
+    return (
+        header_map,
+        header_row,
+        custom_keys,
+        col_defs,
+        conf,
+        linked_detached,
+        swap_diags,
+        detected_mode,
+        active_header,
+    )
