@@ -1,0 +1,60 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [4 0 R 5 0 R] /D << /BaseState /OFF /ON [4 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 11 0 R /Resources << /Font << /F1 9 0 R >> /Properties << /LVis 6 0 R /LHid 7 0 R >> /XObject << /FLeak 8 0 R >> >> /Annots [10 0 R] >>
+endobj
+4 0 obj
+<< /Type /OCG /Name (LayerOn) >>
+endobj
+5 0 obj
+<< /Type /OCG /Name (LayerOff) >>
+endobj
+6 0 obj
+<< /Type /OCMD /VE [/And 4 0 R [/Not 5 0 R]] >>
+endobj
+7 0 obj
+<< /Type /OCMD /VE [/And 4 0 R 5 0 R] >>
+endobj
+8 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /Properties << /LOff 5 0 R >> >> /Length 33 >>
+stream
+/OC /LOff BDC (hidden_in_form) Tj
+endstream
+endobj
+9 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /FreeText /OC 7 0 R /Contents (hidden_note) /Rect [10 10 100 30] >>
+endobj
+11 0 obj
+<<  /Length 107 >>
+stream
+BT /F1 12 Tf /OC /LVis BDC (visible_ve) Tj EMC /OC /LHid BDC (hidden_ve) Tj EMC /FLeak Do (parent_ok) Tj ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000015 00000 n 
+0000000141 00000 n 
+0000000198 00000 n 
+0000000412 00000 n 
+0000000460 00000 n 
+0000000509 00000 n 
+0000000572 00000 n 
+0000000628 00000 n 
+0000000808 00000 n 
+0000000878 00000 n 
+0000000987 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+1147
+%%EOF

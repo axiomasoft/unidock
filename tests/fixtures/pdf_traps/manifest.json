@@ -1,0 +1,68 @@
+{
+  "schema": "pdf-traps-manifest/1",
+  "cohort": "synthetic",
+  "excluded_from_evaluation": true,
+  "count": 10,
+  "traps": [
+    {
+      "file": "01_flate_bomb.pdf",
+      "category": "dos_flate_bomb",
+      "bytes": 82827,
+      "sha256": "d56275c67ecaa27ae95725611427e273e760c7e16f7eacae55126aab22986247"
+    },
+    {
+      "file": "02_xobject_cycle_dag.pdf",
+      "category": "dos_xobject_cycle",
+      "bytes": 804,
+      "sha256": "14c8b859a6eeb9bf8008934ff0092c5e8b15b5486f43477a86c53bfa239121f1"
+    },
+    {
+      "file": "03_jbig2_lossy_and_bomb.pdf",
+      "category": "jbig2_lossy_risk",
+      "bytes": 724,
+      "sha256": "c128444bc98daed382507ad5219568814df79e317de2aa66e0ee4b0a22033142"
+    },
+    {
+      "file": "04_ocmd_ve_hidden_layer.pdf",
+      "category": "ocmd_ve_and_bdc_isolation",
+      "bytes": 1453,
+      "sha256": "add951d1aac994fb5b0c1f54409c15ed7474f12ea66818688b1dda0e16777221"
+    },
+    {
+      "file": "05_broken_tounicode_cmap.pdf",
+      "category": "broken_cmap_untrusted",
+      "bytes": 603,
+      "sha256": "dd9dc3fff1ea6c604f66c180cd69f3f3fc27eb6b96cb19d498d3e1d8fa300788"
+    },
+    {
+      "file": "06_vector_table_grid.pdf",
+      "category": "channel_a_vector_grid",
+      "bytes": 704,
+      "sha256": "a490246ca678389c670e90222b5a6660b56e9fc4fe96a2cf57e07dc971271684"
+    },
+    {
+      "file": "07_cad_vector_overflow_and_shx.pdf",
+      "category": "channel_a_overflow_and_shx",
+      "bytes": 1050808,
+      "sha256": "ce81c4f02e8d82f5a3d416c55fc3ea82d95c0eb045f967ead7d3ce56b219380c"
+    },
+    {
+      "file": "08_attachments_and_external_ref.pdf",
+      "category": "four_channel_attachments",
+      "bytes": 1516,
+      "sha256": "c1d4b74836bc38af914f61af8ad49eb6ffb60afbe25d3c7b30ff231fd2564246"
+    },
+    {
+      "file": "09_sig_shadow_attack_acroform_xfa.pdf",
+      "category": "sig_acroform_xfa_xxe",
+      "bytes": 967,
+      "sha256": "50b87dd6a0229464382a8cc422babcac7dedb856bb75688ed72310348c164705"
+    },
+    {
+      "file": "10_oversized_a1_and_tr3_injection.pdf",
+      "category": "smart_dpi_tiling_and_tr3",
+      "bytes": 727,
+      "sha256": "aee2703b7510a2dd593c75ca989a6285fd1336cdfaefd0c44453d6b5bb23d654"
+    }
+  ]
+}

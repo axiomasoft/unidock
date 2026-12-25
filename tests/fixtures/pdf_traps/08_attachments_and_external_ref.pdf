@@ -1,0 +1,78 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(data.bin) 5 0 R] >> >> /Collection << /D 11 0 R >> /AF [7 0 R] >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [13 0 R 14 0 R] >>
+endobj
+4 0 obj
+<<  /Length 9 >>
+stream
+payload-1
+endstream
+endobj
+5 0 obj
+<< /Type /Filespec /F (../../evil/data.bin) /EF << /F 4 0 R >> >>
+endobj
+6 0 obj
+<<  /Length 15 >>
+stream
+PKzip-archive
+endstream
+endobj
+7 0 obj
+<< /Type /Filespec /F (bundle.zip) /AFRelationship /Source /EF << /F 6 0 R >> >>
+endobj
+8 0 obj
+<<  /Length 10 >>
+stream
+annot-file
+endstream
+endobj
+9 0 obj
+<< /Type /Filespec /F (note.txt) /EF << /F 8 0 R >> >>
+endobj
+10 0 obj
+<<  /Length 14 >>
+stream
+portfolio-item
+endstream
+endobj
+11 0 obj
+<< /Type /Filespec /F (cover.txt) /EF << /F 10 0 R >> >>
+endobj
+12 0 obj
+<< /Type /Filespec /F (http://blocked.invalid/x.pdf) /FS /URL >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /FileAttachment /FS 9 0 R /Rect [10 10 30 30] >>
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /FileAttachment /FS 12 0 R /Rect [40 10 60 30] >>
+endobj
+xref
+0 15
+0000000000 65535 f 
+0000000015 00000 n 
+0000000164 00000 n 
+0000000221 00000 n 
+0000000316 00000 n 
+0000000375 00000 n 
+0000000456 00000 n 
+0000000522 00000 n 
+0000000618 00000 n 
+0000000679 00000 n 
+0000000749 00000 n 
+0000000815 00000 n 
+0000000888 00000 n 
+0000000969 00000 n 
+0000001059 00000 n 
+trailer
+<< /Size 15 /Root 1 0 R >>
+startxref
+1150
+%%EOF
