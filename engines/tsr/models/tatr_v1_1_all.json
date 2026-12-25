@@ -1,0 +1,33 @@
+{
+  "schema": "tsr-model-manifest/1",
+  "model_id": "tatr_v1_1_all",
+  "model_name": "TATR-v1.1-All",
+  "family": "TableTransformer",
+  "task": "table_structure_recognition",
+  "role": "primary",
+  "complexity": "O(R+C)",
+  "params_millions": 28.8,
+  "license": "MIT",
+  "format": "onnx",
+  "quantization": "int8",
+  "approx_size_mib": 30.3,
+  "strip_tiling": {
+    "trigger_rows": 35,
+    "strip_rows": 22,
+    "overlap_rows": 5,
+    "prepend_header": true
+  },
+  "profiles": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"],
+  "input": {
+    "layout": "NCHW",
+    "dtype": "float32",
+    "max_side_px": 1000,
+    "color": "RGB"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "TATR-v1.1-All-q8.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

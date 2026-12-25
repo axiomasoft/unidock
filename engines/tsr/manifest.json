@@ -1,0 +1,70 @@
+{
+  "schema": "tsr-engine-manifest/1",
+  "engine_id": "tsr_hybrid_onnx",
+  "onnxruntime_version": "1.32.0",
+  "network_mode": "none",
+  "max_retries": 0,
+  "paid_fallback_allowed": false,
+  "weights_policy": {
+    "in_git": false,
+    "integrity": "sha256_pinned_external",
+    "fallback_status": "WEIGHTS_UNAVAILABLE",
+    "fallback_gap": "tsr_weights_unavailable"
+  },
+  "determinism": {
+    "use_deterministic_compute": true,
+    "execution_mode": "ORT_SEQUENTIAL",
+    "intra_op_num_threads": 1,
+    "inter_op_num_threads": 1,
+    "no_tf32": true,
+    "graph_optimization_level": "ORT_ENABLE_EXTENDED"
+  },
+  "solver": {
+    "package": "highspy",
+    "license": "MIT",
+    "threads": 1,
+    "time_limit_s": 1.5,
+    "fallback": "dcel_fallback",
+    "fallback_flag": "degraded_grid"
+  },
+  "thresholds": {
+    "channel_a_max_segments": 50000,
+    "channel_a_snap_pt": 1.5,
+    "channel_a_join_pt": 2.5,
+    "channel_a_max_thickness_pt": 3.5,
+    "channel_a_min_aspect": 4.0,
+    "channel_a_min_opacity": 0.1,
+    "p_vec": 0.98,
+    "cv_max_cols": 128,
+    "cv_max_rows": 512,
+    "cv_cluster_tol_px": 3.5,
+    "cv_span_gap_factor": 1.8,
+    "cv_span_psi_cut_max": 0.25,
+    "tatr_strip_trigger_rows": 35,
+    "tatr_strip_rows": 22,
+    "tatr_strip_overlap_rows": 5,
+    "borderless_banner_width_ratio": 0.60,
+    "borderless_river_min_factor": 1.8,
+    "borderless_mad_max_factor": 0.4,
+    "borderless_wrap_dy_factor": 1.25,
+    "axis_min_spacing_pt": 4.0,
+    "narrow_col_min_px": 12.0,
+    "narrow_col_min_fraction": 0.15,
+    "token_slice_reject_ratio": 0.20,
+    "beta_tok": 7.0,
+    "gamma_cont": 0.8,
+    "assign_max_cost": 2.4,
+    "assign_min_margin": 0.45,
+    "unary_wall_threshold": 0.5,
+    "uir_global_max": 0.08,
+    "empty_cell_ink_max": 0.015,
+    "empty_cell_cc_min_px": 25,
+    "max_nested_depth": 3
+  },
+  "models": [
+    "models/pp_doclayout_v3.json",
+    "models/docling_layout_heron.json",
+    "models/tatr_v1_1_all.json",
+    "models/lore.json"
+  ]
+}

@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:ocr:tsr-grid:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "schema",
+    "page",
+    "table_id",
+    "archetype",
+    "dpi",
+    "x_axes_px",
+    "y_axes_px",
+    "x_axes_mpt",
+    "y_axes_mpt",
+    "channels",
+    "solver",
+    "nested_depth",
+    "cells",
+    "unassigned_gaps",
+    "invariants",
+    "gaps"
+  ],
+  "properties": {
+    "v": {"const": 1},
+    "schema": {"const": "tsr-grid/1"},
+    "page": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "table_id": {"type": "string", "minLength": 1, "maxLength": 160},
+    "archetype": {
+      "enum": [
+        "corner_title_block",
+        "boxed_metadata_kv",
+        "signature_block",
+        "auxiliary_table",
+        "data_grid"
+      ]
+    },
+    "dpi": {"type": "integer", "minimum": 72, "maximum": 1200},
+    "x_axes_px": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 128,
+      "items": {"type": "number"}
+    },
+    "y_axes_px": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 512,
+      "items": {"type": "number"}
+    },
+    "x_axes_mpt": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 128,
+      "items": {"type": "integer"}
+    },
+    "y_axes_mpt": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 512,
+      "items": {"type": "integer"}
+    },
+    "channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vector", "cv_lsd", "tsr_onnx", "borderless"],
+      "properties": {
+        "vector": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "segments_used"],
+          "properties": {
+            "status": {"enum": ["ok", "unobserved"]},
+            "segments_used": {"type": "integer", "minimum": 0}
+          }
+        },
+        "cv_lsd": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "segments_used"],
+          "properties": {
+            "status": {"enum": ["ok", "skipped", "unobserved"]},
+            "segments_used": {"type": "integer", "minimum": 0},
+            "branch_b_stamp_suppressed": {"type": "boolean"}
+          }
+        },
+        "tsr_onnx": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model_id", "status", "tiled_strips"],
+          "properties": {
+            "model_id": {"type": "string", "minLength": 1, "maxLength": 80},
+            "status": {"type": "string", "minLength": 1, "maxLength": 80},
+            "tiled_strips": {"type": "integer", "minimum": 0}
+          }
+        },
+        "borderless": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "rivers_count"],
+          "properties": {
+            "status": {"enum": ["ok", "skipped", "rejected"]},
+            "rivers_count": {"type": "integer", "minimum": 0},
+            "passed_alignment_test": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "solver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend", "time_ms", "time_limit_s", "threads", "degraded_grid", "objective"],
+      "properties": {
+        "backend": {"enum": ["highs", "dcel_fallback"]},
+        "time_ms": {"type": "number", "minimum": 0},
+        "time_limit_s": {"type": "number", "exclusiveMinimum": 0},
+        "threads": {"type": "integer", "const": 1},
+        "degraded_grid": {"type": "boolean"},
+        "objective": {"type": "number"}
+      }
+    },
+    "nested_depth": {"type": "integer", "minimum": 0, "maximum": 3},
+    "cells": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cell_id",
+          "rows",
+          "columns",
+          "rowspan",
+          "colspan",
+          "box_px",
+          "pdf_mpt",
+          "state",
+          "text",
+          "decimal_value",
+          "token_ids",
+          "gap_code",
+          "evidence_bundle_id",
+          "address"
+        ],
+        "properties": {
+          "cell_id": {"type": "string", "minLength": 1, "maxLength": 160},
+          "rows": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {"type": "integer", "minimum": 0}
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {"type": "integer", "minimum": 0}
+          },
+          "rowspan": {"type": "integer", "minimum": 1},
+          "colspan": {"type": "integer", "minimum": 1},
+          "box_px": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {"type": "number"}
+          },
+          "pdf_mpt": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {"type": "integer"}
+            }
+          },
+          "state": {"enum": ["value", "empty", "absent", "gap"]},
+          "text": {"type": "string"},
+          "decimal_value": {"type": ["string", "null"]},
+          "token_ids": {
+            "type": "array",
+            "items": {"type": ["integer", "string"]}
+          },
+          "gap_code": {"type": ["string", "null"]},
+          "evidence_bundle_id": {"type": ["string", "null"]},
+          "address": {"type": "object"},
+          "nested_tables": {
+            "type": "array",
+            "items": {"$ref": "#"}
+          }
+        }
+      }
+    },
+    "unassigned_gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "token_id",
+          "text",
+          "box_px",
+          "best_cost",
+          "runner_up_cost",
+          "reason",
+          "evidence_bundle_id"
+        ],
+        "properties": {
+          "token_id": {"type": ["integer", "string"]},
+          "text": {"type": "string"},
+          "box_px": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {"type": "number"}
+          },
+          "best_cost": {"type": ["number", "null"]},
+          "runner_up_cost": {"type": ["number", "null"]},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 160},
+          "evidence_bundle_id": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "invariants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "uir", "checks", "violations"],
+      "properties": {
+        "passed": {"type": "boolean"},
+        "uir": {"type": "number", "minimum": 0, "maximum": 1},
+        "checks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tiling",
+            "monotonic_axes",
+            "span_balance",
+            "token_conservation",
+            "uir_check",
+            "four_states"
+          ],
+          "properties": {
+            "tiling": {"type": "boolean"},
+            "monotonic_axes": {"type": "boolean"},
+            "span_balance": {"type": "boolean"},
+            "token_conservation": {"type": "boolean"},
+            "uir_check": {"type": "boolean"},
+            "four_states": {"type": "boolean"}
+          }
+        },
+        "violations": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema": "tsr-model-manifest/1",
+  "model_id": "docling_layout_heron",
+  "model_name": "docling-layout-heron",
+  "family": "Docling",
+  "task": "page_layout_detection",
+  "role": "fallback",
+  "license": "Apache-2.0",
+  "format": "onnx",
+  "approx_size_mib": 165.0,
+  "includes_seal_class": false,
+  "profiles": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"],
+  "input": {
+    "layout": "NCHW",
+    "dtype": "float32",
+    "size_hw": [640, 640],
+    "color": "RGB"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "docling-layout-heron.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}

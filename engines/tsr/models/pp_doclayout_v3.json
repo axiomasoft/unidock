@@ -1,0 +1,25 @@
+{
+  "schema": "tsr-model-manifest/1",
+  "model_id": "pp_doclayout_v3",
+  "model_name": "PP-DocLayoutV3",
+  "family": "PaddleOCR 3.0",
+  "task": "page_layout_detection",
+  "role": "primary",
+  "license": "Apache-2.0",
+  "format": "onnx",
+  "approx_size_mib": 123.0,
+  "includes_seal_class": true,
+  "profiles": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"],
+  "input": {
+    "layout": "NCHW",
+    "dtype": "float32",
+    "size_hw": [640, 640],
+    "color": "RGB"
+  },
+  "weights": {
+    "in_git": false,
+    "filename": "PP-DocLayoutV3.onnx",
+    "sha256": null,
+    "integrity": "sha256_pinned_external"
+  }
+}
