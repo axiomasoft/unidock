@@ -1,0 +1,24 @@
+# Offline vLLM GPU worker image template for PaddleOCR-VL-1.6/1.8 + Qwen3-VL-4B/8B-Instruct.
+# Build only on a discrete NVIDIA host (L4 24 GiB recommended); mount SHA-256-verified weights at /weights.
+FROM nvidia/cuda:12.4.1-runtime-ubuntu24.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    VLLM_NO_USAGE_STATS=1 \
+    DO_NOT_TRACK=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-pip pciutils \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home vlmworker
+
+WORKDIR /opt/vlm-gpu
+COPY manifest.json check_gpu.sh serve.py ./
+COPY models/ ./models/
+RUN chmod 0555 check_gpu.sh serve.py
+
+# Install pinned offline vLLM/torch/pillow wheels prior to air-gapped execution.
+USER 10001:10001
+ENTRYPOINT ["python3", "-B", "/opt/vlm-gpu/serve.py", "--host", "127.0.0.1", "--port", "8091", "--weights-dir", "/weights"]

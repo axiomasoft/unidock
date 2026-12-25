@@ -430,11 +430,64 @@ def default_registry(
     critic_scorer=None,
     critic_model=None,
     paddle_runner=None,
+    paddleocr_vl_runner=None,
+    paddleocr_vl_endpoint: str | None = None,
 ) -> EngineRegistry:
+    from adapters.ocr.engines.vlm_gpu import VlmGpuEngine
+
     registry = EngineRegistry()
     registry.register(TesseractEngine())
     registry.register(PaddleEngine(runner=paddle_runner))
     if critic_scorer is not None or critic_model is not None:
         registry.register(MultiTaskCriticV2Engine(scorer=critic_scorer, model=critic_model))
-    registry.register(DeepSeekGpuEngine(runner=gpu_runner, gpu_available=gpu_available, endpoint=gpu_endpoint))
+    registry.register(
+        VlmGpuEngine(
+            runner=paddleocr_vl_runner,
+            gpu_available=gpu_available,
+            endpoint=paddleocr_vl_endpoint,
+            engine_id="paddleocr_vl",
+            model="PaddlePaddle/PaddleOCR-VL-1.8",
+            role="l3a_structural",
+        )
+    )
+    registry.register(
+        VlmGpuEngine(
+            runner=gpu_runner,
+            gpu_available=gpu_available,
+            endpoint=gpu_endpoint,
+            engine_id="vlm_gpu",
+            model="Qwen/Qwen3-VL-8B-Instruct",
+            role="l3b_arbiter",
+        )
+    )
     return registry
+
+
+from adapters.ocr.engines.vlm_gpu import (  # noqa: E402
+    VlmGpuConfig,
+    VlmGpuEngine,
+    detect_ngram_repetition,
+    dynamic_max_tokens,
+    is_forbidden_thinking_model,
+)
+
+__all__ = [
+    "AgentAdapter",
+    "DeepSeekGpuEngine",
+    "EngineRegistry",
+    "EngineRequest",
+    "EngineResult",
+    "EngineSpec",
+    "EngineTier",
+    "MultiTaskCriticV2Engine",
+    "OcrEngine",
+    "PaddleEngine",
+    "TesseractEngine",
+    "VlmGpuConfig",
+    "VlmGpuEngine",
+    "default_registry",
+    "detect_ngram_repetition",
+    "dynamic_max_tokens",
+    "is_forbidden_thinking_model",
+    "parse_vlm_response",
+]

@@ -1,4 +1,4 @@
-# Overlay для deploy/compose.yaml: профиль gpu-hybrid с опциональным GPU-движком (DeepSeek-OCR-2).
+# Overlay для deploy/compose.yaml: профиль gpu-hybrid с офлайн vLLM-стеком (PaddleOCR-VL-1.6/1.8 + Qwen3-VL-4B/8B-Instruct).
 # При отсутствии GPU возвращается gpu_unavailable и каскад штатно откатывается к разрешённой ветке.
 # Запуск:
 #   docker compose --env-file deploy/profiles/gpu-hybrid.env \
@@ -9,7 +9,7 @@ services:
     environment:
       FS_CASCADE_SCHEME: ${FS_CASCADE_SCHEME:-gpu-hybrid}
       FS_GPU_ENABLED: ${FS_GPU_ENABLED:-false}
-      FS_GPU_ENGINE: ${FS_GPU_ENGINE:-deepseek_ocr_2}
+      FS_GPU_ENGINE: ${FS_GPU_ENGINE:-vlm_gpu}
       FS_AGENT_ROUTE: ${FS_AGENT_ROUTE:-agy}
       FS_AGENT_GRANT: ${FS_AGENT_GRANT:-false}
       FS_AGENT_TIMEOUT_S: ${FS_AGENT_TIMEOUT_S:-120}
@@ -17,9 +17,15 @@ services:
       FS_TOOL_TESSERACT_ENABLED: ${FS_TOOL_TESSERACT_ENABLED:-false}
       FS_TOOL_PADDLE_ENABLED: ${FS_TOOL_PADDLE_ENABLED:-false}
       FS_TOOL_MULTITASK_CRITIC_V2_ENABLED: ${FS_TOOL_MULTITASK_CRITIC_V2_ENABLED:-false}
+      FS_TOOL_VLM_GPU_ENABLED: ${FS_TOOL_VLM_GPU_ENABLED:-false}
+      FS_TOOL_VLM_GPU_MODEL: ${FS_TOOL_VLM_GPU_MODEL:-Qwen/Qwen3-VL-8B-Instruct}
+      FS_TOOL_VLM_GPU_ENDPOINT: ${FS_TOOL_VLM_GPU_ENDPOINT:-http://127.0.0.1:8091/v1/ocr}
+      FS_TOOL_VLM_GPU_TIMEOUT_S: ${FS_TOOL_VLM_GPU_TIMEOUT_S:-30}
+      FS_TOOL_PADDLEOCR_VL_ENABLED: ${FS_TOOL_PADDLEOCR_VL_ENABLED:-false}
+      FS_TOOL_PADDLEOCR_VL_MODEL: ${FS_TOOL_PADDLEOCR_VL_MODEL:-PaddlePaddle/PaddleOCR-VL-1.8}
+      FS_TOOL_PADDLEOCR_VL_ENDPOINT: ${FS_TOOL_PADDLEOCR_VL_ENDPOINT:-http://127.0.0.1:8092/v1/ocr}
+      FS_TOOL_PADDLEOCR_VL_TIMEOUT_S: ${FS_TOOL_PADDLEOCR_VL_TIMEOUT_S:-30}
       FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
-      FS_TOOL_DEEPSEEK_OCR_ENDPOINT: ${FS_TOOL_DEEPSEEK_OCR_ENDPOINT:-http://127.0.0.1:8091/v1/ocr}
-      FS_TOOL_DEEPSEEK_OCR_TIMEOUT_S: ${FS_TOOL_DEEPSEEK_OCR_TIMEOUT_S:-30}
       FS_TOOL_AGY_ENABLED: ${FS_TOOL_AGY_ENABLED:-false}
       FS_TOOL_CODEX_ENABLED: ${FS_TOOL_CODEX_ENABLED:-false}
       FS_TOOL_OPENAI_ENABLED: ${FS_TOOL_OPENAI_ENABLED:-false}
@@ -27,16 +33,16 @@ services:
       FS_TOOL_VLLM_ENABLED: ${FS_TOOL_VLLM_ENABLED:-false}
       FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
       FS_TOOL_PHYSICAL_DELETION_ENABLED: ${FS_TOOL_PHYSICAL_DELETION_ENABLED:-false}
-  gpu-ocr:
+  gpu-vlm:
     profiles: [gpu]
-    image: unidock/gpu-ocr:${FS_GPU_IMAGE_TAG:-current}
+    image: unidock/vlm-gpu:${FS_GPU_IMAGE_TAG:-current}
     pull_policy: never
     network_mode: none
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
-      FS_GPU_ENGINE: ${FS_GPU_ENGINE:-deepseek_ocr_2}
+      FS_GPU_ENGINE: ${FS_GPU_ENGINE:-vlm_gpu}
     deploy:
       resources:
         reservations:

@@ -3,7 +3,7 @@
   "cascade_scheme": "cpu-only",
   "agent_grant": false,
   "preferred_agent": "agy",
-  "preferred_gpu_engine": "deepseek_ocr_2",
+  "preferred_gpu_engine": "vlm_gpu",
   "gates": {
     "pdf_ocr_enabled": false,
     "physical_deletion_enabled": false
@@ -31,6 +31,24 @@
       "enabled": false,
       "model": "",
       "endpoint": null,
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "vlm_gpu": {
+      "enabled": false,
+      "model": "Qwen/Qwen3-VL-8B-Instruct",
+      "endpoint": "http://127.0.0.1:8091/v1/ocr",
+      "allowed_hosts": [],
+      "timeout_s": 30.0,
+      "max_calls_per_run": 16,
+      "auth_home": null
+    },
+    "paddleocr_vl": {
+      "enabled": false,
+      "model": "PaddlePaddle/PaddleOCR-VL-1.8",
+      "endpoint": "http://127.0.0.1:8092/v1/ocr",
       "allowed_hosts": [],
       "timeout_s": 30.0,
       "max_calls_per_run": 16,

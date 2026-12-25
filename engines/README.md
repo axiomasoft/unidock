@@ -13,7 +13,8 @@
 | `stitching/` | `manifest.json`, `packages.json`, `models/*.json`, `SHA256SUMS`, [README.md](stitching/README.md) — закреплённые офлайн-манифесты межстраничной сборки, горизонтальной склейки и PSS (SHA-256 колёс, запрет `.pth`, лицензионный фильтр против AGPL) |
 | `paddle-ocr/` | `manifest.json`, `cyrillic_dict.txt`, `models/*.json`, `SHA256SUMS`, [README.md](paddle-ocr/README.md) — закреплённые офлайн-манифесты `PP-OCRv6` (`OpenVINO FP32`/`ORT`), `eslav_PP-OCRv5_mobile_rec`, `PARSeq-Russian ONNX`, `MultiTaskCellCriticV2` и кириллического словаря без латинских гомоглифов (без весов в Git) |
 | `learning/` | `requirements-cpu.txt`, `requirements.txt`, `packages.json`, `Dockerfile.train-gpu`, `SHA256SUMS`, [README.md](learning/README.md) — закреплённые зависимости Контура A (`bwrap` CPU: `torch`/`openvino`/`augraphy`/`lightgbm`) и шаблон Контура B (`--network=none` GPU LoRA от `v0`) |
-| `deepseek-ocr/` | `manifest.json`, `check_gpu.sh`, `README.md` — манифест опционального GPU-профиля (`DeepSeek-OCR-2`), требования CUDA/VRAM и офлайн-диагностика `gpu_unavailable` (без весов в Git) |
+| `vlm-gpu/` | `manifest.json`, `models/*.json`, `serve.py`, `Dockerfile.gpu`, `check_gpu.sh`, `SHA256SUMS`, [README.md](vlm-gpu/README.md) — целевой офлайн vLLM GPU-стек (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`, `network_mode: none`, `enabled_by_default: false`, без `-Thinking` и весов в Git) |
+| `deepseek-ocr/` | `manifest.json`, `check_gpu.sh`, `README.md` — устаревший опциональный GPU-профиль (`DeepSeek-OCR-2`, оставлен выключенным для обратной совместимости) |
 
 ## Опциональные будущие движки
 

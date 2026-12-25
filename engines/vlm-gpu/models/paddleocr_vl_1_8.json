@@ -1,0 +1,22 @@
+{
+  "schema": "vlm-gpu-model-manifest/1",
+  "model_id": "paddleocr_vl_1_8",
+  "role": "l3a_structural",
+  "family": "PaddleOCR-VL-1.6/1.8",
+  "hf_repo_reference": "PaddlePaddle/PaddleOCR-VL-1.8",
+  "params": "0.9B",
+  "license": "Apache-2.0",
+  "precision": "fp16",
+  "vram_gib_with_kv": [4, 8],
+  "layout_companion": "PP-DocLayoutV3",
+  "languages_count": 109,
+  "cyrillic_supported": true,
+  "seal_recognition": true,
+  "thinking_forbidden": true,
+  "max_pixels": 1003520,
+  "weights": {
+    "in_git": false,
+    "integrity": "sha256_pinned_external",
+    "sha256": null
+  }
+}

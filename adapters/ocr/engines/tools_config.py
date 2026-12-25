@@ -16,6 +16,8 @@ from adapters.ocr.engines.registry import (
     MultiTaskCriticV2Engine,
     PaddleEngine,
     TesseractEngine,
+    VlmGpuEngine,
+    is_forbidden_thinking_model,
 )
 from adapters.providers.transports.cli_live import AgyDirectAdapter, CodexDirectAdapter, DirectCliConfig
 from adapters.providers.transports.transport import TransportPolicy
@@ -26,6 +28,8 @@ _TOOL_NAMES = (
     "tesseract",
     "paddle",
     "multitask_critic_v2",
+    "vlm_gpu",
+    "paddleocr_vl",
     "deepseek_ocr_2",
     "agy",
     "codex",
@@ -119,6 +123,16 @@ class ToolsConfig:
     tesseract: ToolSwitch = ToolSwitch()
     paddle: ToolSwitch = ToolSwitch()
     multitask_critic_v2: ToolSwitch = ToolSwitch()
+    vlm_gpu: ToolSwitch = ToolSwitch(
+        model="Qwen/Qwen3-VL-8B-Instruct",
+        endpoint="http://127.0.0.1:8091/v1/ocr",
+        timeout_s=30.0,
+    )
+    paddleocr_vl: ToolSwitch = ToolSwitch(
+        model="PaddlePaddle/PaddleOCR-VL-1.8",
+        endpoint="http://127.0.0.1:8092/v1/ocr",
+        timeout_s=30.0,
+    )
     deepseek_ocr_2: ToolSwitch = ToolSwitch(endpoint="http://127.0.0.1:8091/v1/ocr", timeout_s=30.0)
     agy: ToolSwitch = ToolSwitch(timeout_s=120.0, max_calls_per_run=16)
     codex: ToolSwitch = ToolSwitch(timeout_s=120.0, max_calls_per_run=16)
@@ -130,7 +144,13 @@ class ToolsConfig:
     cascade_scheme: CascadeScheme = CascadeScheme.CPU_ONLY
     agent_grant: bool = False
     preferred_agent: str = "agy"
-    preferred_gpu_engine: str = "deepseek_ocr_2"
+    preferred_gpu_engine: str = "vlm_gpu"
+
+    def __post_init__(self) -> None:
+        for sw_name in ("vlm_gpu", "paddleocr_vl"):
+            model = getattr(self, sw_name).model
+            if model and is_forbidden_thinking_model(model):
+                raise ValueError(f"thinking_model_forbidden:{sw_name}:{model}")
 
     def get(self, name: str) -> ToolSwitch:
         if name not in _TOOL_NAMES:
@@ -232,11 +252,14 @@ class ToolsConfig:
             val = env[key].strip()
             return val or None
 
-        gpu_env_enabled = cfg.deepseek_ocr_2.enabled
-        if "FS_TOOL_DEEPSEEK_OCR_ENABLED" in env:
-            gpu_env_enabled = parse_bool(env["FS_TOOL_DEEPSEEK_OCR_ENABLED"])
+        vlm_env_enabled = cfg.vlm_gpu.enabled
+        if "FS_TOOL_VLM_GPU_ENABLED" in env:
+            vlm_env_enabled = parse_bool(env["FS_TOOL_VLM_GPU_ENABLED"])
         elif "FS_GPU_ENABLED" in env:
-            gpu_env_enabled = parse_bool(env["FS_GPU_ENABLED"])
+            vlm_env_enabled = parse_bool(env["FS_GPU_ENABLED"])
+
+        ds_env_enabled = opt_bool("FS_TOOL_DEEPSEEK_OCR_ENABLED", cfg.deepseek_ocr_2.enabled)
+        pv_env_enabled = opt_bool("FS_TOOL_PADDLEOCR_VL_ENABLED", cfg.paddleocr_vl.enabled)
 
         scheme = CascadeScheme(opt_str("FS_CASCADE_SCHEME", cfg.cascade_scheme.value))
         preferred_agent = opt_str("FS_AGENT_ROUTE", cfg.preferred_agent)
@@ -252,9 +275,23 @@ class ToolsConfig:
                 cfg.multitask_critic_v2,
                 enabled=opt_bool("FS_TOOL_MULTITASK_CRITIC_V2_ENABLED", cfg.multitask_critic_v2.enabled),
             ),
+            vlm_gpu=replace(
+                cfg.vlm_gpu,
+                enabled=vlm_env_enabled,
+                model=opt_str("FS_TOOL_VLM_GPU_MODEL", cfg.vlm_gpu.model),
+                endpoint=opt_opt_str("FS_TOOL_VLM_GPU_ENDPOINT", cfg.vlm_gpu.endpoint),
+                timeout_s=opt_float("FS_TOOL_VLM_GPU_TIMEOUT_S", cfg.vlm_gpu.timeout_s),
+            ),
+            paddleocr_vl=replace(
+                cfg.paddleocr_vl,
+                enabled=pv_env_enabled,
+                model=opt_str("FS_TOOL_PADDLEOCR_VL_MODEL", cfg.paddleocr_vl.model),
+                endpoint=opt_opt_str("FS_TOOL_PADDLEOCR_VL_ENDPOINT", cfg.paddleocr_vl.endpoint),
+                timeout_s=opt_float("FS_TOOL_PADDLEOCR_VL_TIMEOUT_S", cfg.paddleocr_vl.timeout_s),
+            ),
             deepseek_ocr_2=replace(
                 cfg.deepseek_ocr_2,
-                enabled=gpu_env_enabled,
+                enabled=ds_env_enabled,
                 endpoint=opt_opt_str("FS_TOOL_DEEPSEEK_OCR_ENDPOINT", cfg.deepseek_ocr_2.endpoint),
                 timeout_s=opt_float("FS_TOOL_DEEPSEEK_OCR_TIMEOUT_S", cfg.deepseek_ocr_2.timeout_s),
             ),
@@ -326,6 +363,29 @@ class ToolsConfig:
                 MultiTaskCriticV2Engine(scorer=critic_scorer, enabled=self.multitask_critic_v2.enabled)
             )
         registry.register(
+            VlmGpuEngine(
+                runner=gpu_runner,
+                gpu_available=gpu_available and self.vlm_gpu.enabled,
+                endpoint=self.vlm_gpu.endpoint if self.vlm_gpu.enabled else None,
+                engine_id="vlm_gpu",
+                model=self.vlm_gpu.model or "Qwen/Qwen3-VL-8B-Instruct",
+                role="l3b_arbiter",
+                timeout_s=self.vlm_gpu.timeout_s,
+                enabled=self.vlm_gpu.enabled,
+            )
+        )
+        registry.register(
+            VlmGpuEngine(
+                gpu_available=gpu_available and self.paddleocr_vl.enabled,
+                endpoint=self.paddleocr_vl.endpoint if self.paddleocr_vl.enabled else None,
+                engine_id="paddleocr_vl",
+                model=self.paddleocr_vl.model or "PaddlePaddle/PaddleOCR-VL-1.8",
+                role="l3a_structural",
+                timeout_s=self.paddleocr_vl.timeout_s,
+                enabled=self.paddleocr_vl.enabled,
+            )
+        )
+        registry.register(
             DeepSeekGpuEngine(
                 runner=gpu_runner,
                 gpu_available=gpu_available and self.deepseek_ocr_2.enabled,
@@ -346,10 +406,13 @@ class ToolsConfig:
         agent_enabled = False
         if self.preferred_agent in ("agy", "codex"):
             agent_enabled = getattr(self, self.preferred_agent).enabled
+        gpu_enabled = False
+        if self.preferred_gpu_engine in ("vlm_gpu", "paddleocr_vl", "deepseek_ocr_2"):
+            gpu_enabled = getattr(self, self.preferred_gpu_engine).enabled
         return CascadePolicy(
             scheme=self.cascade_scheme,
             threshold=threshold,
-            gpu_available=gpu_available and self.deepseek_ocr_2.enabled,
+            gpu_available=gpu_available and gpu_enabled,
             agent_grant=self.agent_grant and agent_enabled,
             preferred_gpu_engine=self.preferred_gpu_engine,
             preferred_agent=self.preferred_agent,

@@ -27,7 +27,7 @@ flowchart TD
 |---|---|---|
 | `cpu-only` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → явный `gap` (`cpu_only_unresolved`) | Работает без GPU, 0 внешних вызовов |
 | `cpu-hybrid-agent` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → спорный хвост в AGY/Codex (при `agent_grant=True`) | Работает без GPU |
-| `gpu-hybrid` | Уровень 0 → CPU OCR → LiteRT + `Decimal` → сложные области в `DeepSeek-OCR-2`/VLM → остаток в AGY/Codex | Возвращает `gpu_unavailable` и штатно продолжает по ветке агента (или явного `gap`) |
+| `gpu-hybrid` | Уровень 0 → CPU OCR → Critic v2 + `Decimal` → `vlm_gpu` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) → остаток в AGY/Codex | Возвращает `gpu_unavailable` и штатно продолжает по ветке агента (или явного `gap`) |
 
 ## Реестр движков (`EngineRegistry`)
 
@@ -36,7 +36,8 @@ flowchart TD
 | `TesseractEngine` | `cpu_ocr` | Нет | Изолированный запуск Tesseract 5 LSTM |
 | `PaddleEngine` | `cpu_ocr` | Нет | **`PP-OCRv6`** (`OpenVINO FP32`/`ORT`, CTC-логиты, `eslav_PP-OCRv5_mobile_rec` fallback, условный 2-й голос `PARSeq-RU`/`Tesseract 5.5.5`) |
 | `MultiTaskCriticV2Engine` | `local_critic` | Нет | FP32 критик уверенности и 8 дефектов (`48×192×3` RGB + 16 мета-признаков + FiLM + 3 головы, `< 5 мс/кроп`) |
-| `DeepSeekGpuEngine` | `gpu_vlm` | Да | Opt-in адаптер GPU VLM (`max_retries=0`, безопасный `GPU_UNAVAILABLE`) |
+| `VlmGpuEngine` | `gpu_vlm` | Да | Целевой офлайн vLLM-стек (`PaddleOCR-VL-1.6/1.8` L3a + `Qwen3-VL-4B/8B-Instruct` L3b, `max_retries=0`, безопасный `GPU_UNAVAILABLE`, запрет `-Thinking`, детектор повторений n-грамм) |
+| `DeepSeekGpuEngine` | `gpu_vlm` | Да | Устаревший opt-in адаптер (не регистрируется в `default_registry`, оставлен для совместимости) |
 
 Реестр запрещает дублирование `engine_id` без `replace=True` и тихую подмену незарегистрированным движком.
 
@@ -75,4 +76,8 @@ flowchart TD
 - **Gradual Offloading (`tools/learning/`)**: единый CLI `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` связывает проверку воспроизводимости (`engines/learning/requirements-cpu.txt`, `engines/paddle-ocr/SHA256SUMS`, `bwrap`, аудит `.whl`), экспорт проверенных исправлений (`development`/`synthetic`), 2-контурное обучение (`MultiTaskCellCriticV2` в Контуре A CPU `bwrap` с побитовым SHA-256 и свежая LoRA от `v0` в Контуре B GPU `--network=none`), `Readiness Gate` (Kish `DEFF`, `n_eff ≥ 30`), `Exact Unlearning` по `family_id` (`catalog_epoch++`, `tenant-LoRA`/`v0`/`SISA`) и статгейт Холма–Бонферрони по 5 защищённым классам (`n_eff ≥ 200`, `FWER ≤ 0.05`, `shadow → canary_5 → canary_20 → promoted`). Штатное включение PDF/OCR по умолчанию по-прежнему закрыто до независимой приёмки D15.
 - **SSRF-безопасный HTTP (`crates/io/src/portal.rs`)**: `DirectPolicy` (по умолчанию `enabled = false`), проверка allowlist доменов, DNS-пиннинг IP через `resolve_to_addrs`, блокировка loopback, RFC 1918, CGNAT, link-local (`169.254.169.254`), ULA, IPv4-mapped IPv6 и NAT64, обязательный `Accept-Encoding: identity`.
 - **Единый конфиг включения/выключения каждого инструмента (`adapters/ocr/engines/tools_config.py`)**: `ToolsConfig` задаёт явный `enabled: bool` (все внешние/GPU/опциональные инструменты по умолчанию `false`) через `deploy/tools.example.json` (`FS_TOOLS_CONFIG`) и переменные `FS_TOOL_*_ENABLED` в `deploy/profiles/*.{env,yaml}`; отключение любого движка немедленно возвращает `DISABLED` без сетевых и платных вызовов.
+- **Blind-First `EvidenceBundle`, `Contact-Sheet 3×3` и `Two-Scale Same-Turn CPI`** (`adapters/ocr/cascade/{evidence,packing}.py`): запрет сериализации `ocr_candidates`/`neighbors`/`conflict_card` (`FORBIDDEN_KEYS`), нецифровой SoM (`ACDEFGHJKMNPQRTUVWXY`), маскирование посторонних чисел `#E5E7EB`, асимметричный padding и детектор `border_ink_contact`.
+- **Схема `Observation-First`** (`schemas/ocr/v1/vlm-slot.json`): порядок `slot_id → visual_quality → cell_state → raw_lexeme → uncertainty_reason → decimal_check_str`, без JSON `number`/`float`; расхождения отбраковываются в `gap (self_inconsistent_vlm)`.
+- **`2-Pass VoI-MCKP`, `ADP-HT` и `USD8Wallet`** (`adapters/ocr/cascade/routing.py`, `adapters/providers/billing.py`): глобальное планирование эскалаций с буфером 80% / 20% (арбитраж), потоковый fallback для длинных PDF и протокол `source_arithmetic_mismatch`.
+- **3-уровневый `RouteIdentityMonitor`** (`adapters/providers/identity_monitor.py`): биекция SoM, патч-калькулятор токенов `±8%`, 4-канальный `CUSUM` и асинхронный `Visual-KBF` + мартингальный `e-process` (карантин через `lib_gate.epoch` / `pol_*`).
 - **HTTPS-транспорты моделей и учёт `USD-8` (`adapters/providers/transports/transport.py`, `billing.py`)**: `OpenAIResponsesTransport` (`store=False`), `AnthropicTransport`, `CompatibleVllmTransport` (`max_retries=0`, DNS-пиннинг, без редиректов), `VisionCanary` (`T-05`) и `BillingReconciler` (точная целочисленная арифметика `USD-8`, заморозка резервов при неопределённости, неизвестная цена остаётся `None`, отделение контрольных проб от рабочих заданий).

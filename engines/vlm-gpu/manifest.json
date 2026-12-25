@@ -1,0 +1,85 @@
+{
+  "schema": "vlm-gpu-engine-manifest/1",
+  "engine_id": "vlm_gpu",
+  "version": "vlm-gpu-vllm-1",
+  "tier": "gpu_vlm",
+  "enabled_by_default": false,
+  "network_mode": "none",
+  "max_retries": 0,
+  "paid_fallback_allowed": false,
+  "target_requirements": {
+    "gpu_vendor": "nvidia",
+    "cuda_min": "12.1",
+    "compute_capability_min": "8.0",
+    "min_vram_mib": 16384,
+    "recommended_vram_mib": 24576,
+    "recommended_gpu": "NVIDIA L4 24 GiB",
+    "docker_runtime": "nvidia"
+  },
+  "stack": {
+    "l3a_structural": {
+      "model_id": "paddleocr_vl_1_8",
+      "family": "PaddleOCR-VL-1.6/1.8",
+      "params": "0.9B",
+      "license": "Apache-2.0",
+      "vram_gib_range": [4, 8],
+      "layout_model": "PP-DocLayoutV3",
+      "seal_recognition": true,
+      "languages_count": 109
+    },
+    "l3b_arbiter": {
+      "models": [
+        "qwen3_vl_4b_instruct",
+        "qwen3_vl_8b_instruct"
+      ],
+      "family": "Qwen3-VL-Instruct",
+      "license": "Apache-2.0",
+      "strictly_instruct_only": true,
+      "thinking_models_forbidden": true
+    }
+  },
+  "decoding_defaults": {
+    "temperature": 0,
+    "seed": 42,
+    "logprobs": 5,
+    "guided_json": true,
+    "max_pixels_fixed": true,
+    "max_pixels": 1003520,
+    "dynamic_max_tokens": "15 + 65 * n_slots",
+    "ngram_repetition_guard": {
+      "n": 4,
+      "max_repeats": 3
+    }
+  },
+  "runtime_contract": {
+    "network_mode": "none",
+    "endpoint_policy": "loopback_http_only",
+    "max_retries": 0,
+    "fallback_status": "GPU_UNAVAILABLE",
+    "fallback_gap": "gpu_unavailable",
+    "paid_fallback_allowed": false,
+    "timeout_s": 30
+  },
+  "weights": {
+    "in_git": false,
+    "integrity": "sha256_pinned_external",
+    "expected_files": []
+  },
+  "rejected_models": [
+    "DeepSeek-OCR-2",
+    "MinerU2.5",
+    "Qwen2.5-VL-3B",
+    "olmOCR-2-7B",
+    "SmolDocling",
+    "Granite-Docling-258M",
+    "MonkeyOCR-v1",
+    "Surya-2",
+    "Marker"
+  ],
+  "models": [
+    "models/paddleocr_vl_1_8.json",
+    "models/qwen3_vl_4b_instruct.json",
+    "models/qwen3_vl_8b_instruct.json"
+  ],
+  "compose_overlay": "deploy/profiles/gpu-hybrid.yaml"
+}
