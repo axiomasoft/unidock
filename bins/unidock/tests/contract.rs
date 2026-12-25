@@ -3,7 +3,42 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use support::*;
 use unidock_model::*;
-use unidock_pg::{Cut, connect, version};
+use unidock_pg::{Cut, blocks::decode_block, connect, version};
+
+async fn decoded_blocks(db: &mut sqlx::PgConnection, part: Option<&str>) -> Result<Vec<Value>> {
+    use sqlx::Row;
+    let rows = match part {
+        Some(p) => {
+            sqlx::query(
+                "SELECT codec, body, raw_size, raw_sha::bytea, packed_sha::bytea
+                 FROM lib_block WHERE part=$1 ORDER BY n",
+            )
+            .bind(p)
+            .fetch_all(db)
+            .await?
+        }
+        None => {
+            sqlx::query(
+                "SELECT codec, body, raw_size, raw_sha::bytea, packed_sha::bytea
+                 FROM lib_block ORDER BY part, n",
+            )
+            .fetch_all(db)
+            .await?
+        }
+    };
+    rows.into_iter()
+        .map(|r| {
+            let raw = decode_block(
+                r.try_get::<&str, _>(0)?,
+                r.try_get::<&[u8], _>(1)?,
+                r.try_get::<i32, _>(2)?,
+                r.try_get::<&[u8], _>(3)?,
+                r.try_get::<&[u8], _>(4)?,
+            )?;
+            Ok(serde_json::from_slice(&raw)?)
+        })
+        .collect()
+}
 #[test]
 fn contracts() -> Result<()> {
     let mut c = command(false);
@@ -37,7 +72,7 @@ async fn roles_and_ready() -> Result<()> {
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','pol_tenant_gate','wrk_ocr_staging','srch_entry_stage')")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','pol_tenant_gate','wrk_ocr_staging','srch_entry_stage','lib_ir_node','lib_ir_edge','lib_ir_overlay','lib_ir_raster_ref','lib_summary_blob','lib_page_summary','srch_entry_tech_ext','srch_number_si_ext') AND tablename !~ '^lib_ir_(node|edge|overlay|raster_ref)_p[0-9]{2}$'")
             .await?,
         48
     );
@@ -56,6 +91,14 @@ async fn roles_and_ready() -> Result<()> {
         "pol_tenant_gate",
         "wrk_ocr_staging",
         "srch_entry_stage",
+        "lib_ir_node",
+        "lib_ir_edge",
+        "lib_ir_overlay",
+        "lib_ir_raster_ref",
+        "lib_summary_blob",
+        "lib_page_summary",
+        "srch_entry_tech_ext",
+        "srch_number_si_ext",
     ] {
         assert!(
             sqlx::query(&format!("SELECT * FROM {table}"))
@@ -114,10 +157,7 @@ async fn shared_and_cache() -> Result<()> {
     }
     .build(&c, &receipt, false)
     .await?;
-    let data: Vec<Value> =
-        sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM lib_block ORDER BY n")
-            .fetch_all(&mut l.db)
-            .await?;
+    let data: Vec<Value> = decoded_blocks(&mut l.db, None).await?;
     let cells = &data[0]["cells"];
     for (name, state) in [
         ("A1", "present"),
@@ -223,10 +263,7 @@ async fn empty_gap_and_shifted_cells() -> Result<()> {
                 .await?;
         assert_eq!((actual.as_str(), why.as_str()), (state, reason));
         if state == "stored" {
-            let row: Value =
-                sqlx::query_scalar("SELECT convert_from(body,'utf8')::jsonb FROM lib_block")
-                    .fetch_one(&mut l.db)
-                    .await?;
+            let row: Value = decoded_blocks(&mut l.db, None).await?.remove(0);
             assert_eq!(row["cells"]["Z1"]["cache"]["lexeme"], "1.250");
             assert_eq!(row["cells"]["AA1"]["cache"]["lexeme"], "0");
             assert!(row["cells"].get("AB1").is_none());
@@ -270,11 +307,7 @@ async fn nested_docx() -> Result<()> {
     .build(&c, &r, false)
     .await?;
     assert_eq!(l.count("SELECT count(*) FROM lib_part WHERE locator->>'path'='word/embeddings/data.bin' AND state='gap' AND reason='unsupported_layer'").await?,1);
-    let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT convert_from(body,'utf8')::jsonb FROM lib_block ORDER BY part,n",
-    )
-    .fetch_all(&mut l.db)
-    .await?;
+    let rows: Vec<Value> = decoded_blocks(&mut l.db, None).await?;
     assert_eq!(records(&rows[0])[0]["text"], "outer");
     assert_eq!(records(&rows[1])[0]["text"], "Header");
     let inner = records(&rows[0])
@@ -340,12 +373,8 @@ async fn typed_projection() -> Result<()> {
             assert_eq!(loc["name"], *title);
             let range = book.worksheet_range(title)?;
             let formulas = book.worksheet_formula(title)?;
-            let rows: Vec<Value> = sqlx::query_scalar(
-                "SELECT convert_from(body,'utf8')::jsonb FROM lib_block WHERE part=$1 ORDER BY n",
-            )
-            .bind(format!("sheet{}", i + 1))
-            .fetch_all(&mut l.db)
-            .await?;
+            let rows: Vec<Value> =
+                decoded_blocks(&mut l.db, Some(&format!("sheet{}", i + 1))).await?;
             for row in rows.iter().flat_map(records) {
                 for (key, cell) in row["cells"].as_object().unwrap() {
                     let (x, y) = coordinate(key)?;

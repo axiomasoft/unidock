@@ -13,10 +13,22 @@ pub(crate) async fn cpu_route_and_specialist() -> Result<()> {
     let (_, mut plan, g) = snapshot(&mut l, "policy").await?;
     let usage = unidock_pg::storage::usage(&mut l.db).await?;
     let layers = usage["layers"].as_array().unwrap();
+    // New png1 payloads are stored out-of-line in lib_ir_raster_ref + lib_blob;
+    // lib_block retains only a lightweight (<512 B) inline json1 blob_ref descriptor.
+    assert_eq!(
+        l.count("SELECT count(*) FROM lib_block WHERE codec='png1'")
+            .await?,
+        0
+    );
+    assert_eq!(
+        l.count("SELECT count(*) FROM fs.lib_ir_raster_ref WHERE media_type='image/png'")
+            .await?,
+        2
+    );
     assert!(
         layers
             .iter()
-            .any(|r| r["layer"] == "poppler" && r["codec"] == "png1" && r["blocks"] == 2)
+            .any(|r| r["layer"] == "poppler" && r["codec"] == "json1" && r["blocks"] == 2)
     );
     assert!(
         layers

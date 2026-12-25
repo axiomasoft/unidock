@@ -102,6 +102,13 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
     .bind(&snap_json)
     .fetch_one(&mut lab.db)
     .await?;
+    let json_auto_zstd_stats: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*)::bigint, coalesce(sum(raw_size),0)::bigint, coalesce(sum(octet_length(body)),0)::bigint
+         FROM lib_block WHERE snap=$1 AND codec='zstd1'",
+    )
+    .bind(&snap_json)
+    .fetch_one(&mut lab.db)
+    .await?;
     let zstd_stats: (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*)::bigint, coalesce(sum(raw_size),0)::bigint, coalesce(sum(octet_length(body)),0)::bigint
          FROM lib_block WHERE snap=$1 AND codec='zstd1'",
@@ -109,8 +116,11 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
     .bind(&snap_zstd)
     .fetch_one(&mut lab.db)
     .await?;
-    assert_eq!(json_stats.0, zstd_stats.0);
-    assert_eq!(json_stats.1, zstd_stats.1);
+    // Policy enforces inline json1 <= 2000 B; larger blocks requested as json1 auto-upgrade to zstd1.
+    assert!(json_stats.0 > 0);
+    assert!(json_auto_zstd_stats.0 > 0);
+    assert_eq!(json_stats.0 + json_auto_zstd_stats.0, zstd_stats.0);
+    assert_eq!(json_stats.1 + json_auto_zstd_stats.1, zstd_stats.1);
     assert_eq!(json_stats.1, json_stats.2);
 
     // Read both legacy json1 and new zstd1 snapshots via blocks::row, blocks::read, blocks::search.
@@ -218,7 +228,10 @@ async fn zstd1_coexists_with_json1_and_measures_exp5() -> Result<()> {
     let total_blocks: i64 = query_scalar("SELECT count(*) FROM lib_block")
         .fetch_one(&mut lab.db)
         .await?;
-    assert_eq!(total_blocks, json_stats.0 + zstd_stats.0);
+    assert_eq!(
+        total_blocks,
+        json_stats.0 + json_auto_zstd_stats.0 + zstd_stats.0
+    );
     query("SELECT 1").execute(&mut admin).await?;
     Ok(())
 }

@@ -151,7 +151,27 @@ async fn corpus() -> Result<()> {
         8
     );
     let blocks:Vec<String>=sqlx::query_scalar("SELECT h.occurrence||'/'||a.ref||'/'||encode(b.raw_sha,'hex') FROM lib_block b JOIN lib_anchor a USING(snap,part,n) JOIN lib_snapshot s USING(snap) JOIN host_refs h USING(rev) ORDER BY h.occurrence,b.part,b.n").fetch_all(&mut l.db).await?;
-    assert_eq!(l.count("SELECT count(*) FROM lib_block WHERE convert_from(body,'utf8')::jsonb->'merges'='[\"A1:F1\"]'::jsonb").await?,4);
+    let raw_rows = sqlx::query(
+        "SELECT codec, body, raw_size, raw_sha::bytea, packed_sha::bytea FROM lib_block",
+    )
+    .fetch_all(&mut l.db)
+    .await?;
+    let mut merge_hits = 0usize;
+    for r in raw_rows {
+        use sqlx::Row;
+        let dec = unidock_pg::blocks::decode_block(
+            r.try_get::<&str, _>(0)?,
+            r.try_get::<&[u8], _>(1)?,
+            r.try_get::<i32, _>(2)?,
+            r.try_get::<&[u8], _>(3)?,
+            r.try_get::<&[u8], _>(4)?,
+        )?;
+        let val: serde_json::Value = serde_json::from_slice(&dec)?;
+        if val["merges"] == json!(["A1:F1"]) {
+            merge_hits += 1;
+        }
+    }
+    assert_eq!(merge_hits, 4);
     let sets = hash(json!([blocks, events]).to_string());
     assert_eq!(
         sets,

@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde_json::json;
 use sqlx::{query, query_scalar};
 use support::*;
-use unidock_model::ExtensibleObservation;
+use unidock_model::{ExtensibleObservation, canonicalize_jcs};
 
 #[tokio::test]
 async fn unlogged_staging_partitioned_search_stage_and_not_valid_constraint() -> Result<()> {
@@ -62,15 +62,17 @@ async fn unlogged_staging_partitioned_search_stage_and_not_valid_constraint() ->
     .await?;
     assert!(validated);
 
-    // 4. Forward-compatible #[serde(flatten)] round-trip preserves unknown keys.
+    // 4. Versioned schema_v + ext round-trip and RFC 8785 JCS canonicalization (no flatten).
     let raw = json!({
-        "v": 2,
-        "layer": "ocr",
+        "schema_v": 2,
+        "layer": "ocr_tesseract",
         "state": "present",
         "text": "600,00",
-        "future_field": {"nested": true}
+        "ext": {"future_field": {"nested": true}}
     });
     let obs: ExtensibleObservation = serde_json::from_value(raw.clone())?;
-    assert_eq!(serde_json::to_value(obs)?, raw);
+    assert_eq!(serde_json::to_value(&obs)?, raw);
+    let jcs = canonicalize_jcs(&raw)?;
+    assert!(jcs.contains("\"schema_v\":2"));
     Ok(())
 }

@@ -166,7 +166,27 @@ async fn kill_during_inventory_and_shared_string() -> Result<()> {
     .build(&c, &receipt, false)
     .await?;
     assert_eq!(built, snap);
-    assert_eq!(l.count("SELECT count(*) FROM lib_block WHERE convert_from(body,'utf8')::jsonb->'strings'->>'XFD7'='test'").await?,1);
+    let raw_rows = sqlx::query(
+        "SELECT codec, body, raw_size, raw_sha::bytea, packed_sha::bytea FROM lib_block",
+    )
+    .fetch_all(&mut l.db)
+    .await?;
+    let mut found_xfd7 = 0usize;
+    for r in raw_rows {
+        use sqlx::Row;
+        let dec = unidock_pg::blocks::decode_block(
+            r.try_get::<&str, _>(0)?,
+            r.try_get::<&[u8], _>(1)?,
+            r.try_get::<i32, _>(2)?,
+            r.try_get::<&[u8], _>(3)?,
+            r.try_get::<&[u8], _>(4)?,
+        )?;
+        let val: Value = serde_json::from_slice(&dec)?;
+        if val["strings"]["XFD7"] == "test" {
+            found_xfd7 += 1;
+        }
+    }
+    assert_eq!(found_xfd7, 1);
     Ok(())
 }
 

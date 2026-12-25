@@ -41,6 +41,10 @@ required-features = ["lab"]
 name = "pg_concurrency_elle"
 required-features = ["lab"]
 
+[[test]]
+name = "ir_evolution"
+required-features = ["lab"]
+
 [dependencies]
 libc.workspace = true
 unidock-model.workspace = true
