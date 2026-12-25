@@ -95,6 +95,7 @@ pub async fn apply(
         Error::Denied
     );
     let space: String = e.get("space");
+    let incarnation_id: String = e.get("incarnation_id");
     let kind: &str = e.get("kind");
     let doc: String = e.get("doc");
     let prior: Option<Vec<u8>> = e.get("ack");
@@ -109,7 +110,7 @@ pub async fn apply(
             Error::Denied
         );
     }
-    let event = json!({"v":1,"space":space,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>("epoch"),
+    let event = json!({"v":1,"space":space,"incarnation_id":incarnation_id,"eid":eid,"kind":kind,"epoch":e.get::<i64,_>("epoch"),
  "proof":hash(json!([eid,consumer,e.get::<Vec<u8>,_>("proof")]).to_string())});
     ensure!(event_validator().is_valid(&event), "event schema");
     let event_sha = digest(&event);
@@ -153,17 +154,19 @@ pub async fn apply(
             "reconcile ACK"
         );
     }
-    let outcome: String = query_scalar("SELECT sink.apply($1::text::uuid,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(&space)
-        .bind(consumer)
-        .bind(eid)
-        .bind(&event_sha)
-        .bind(status)
-        .bind(key)
-        .bind(result)
-        .bind(generation)
-        .fetch_one(&mut *recipient)
-        .await?;
+    let outcome: String =
+        query_scalar("SELECT sink.apply($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9::text::uuid)")
+            .bind(&space)
+            .bind(consumer)
+            .bind(eid)
+            .bind(&event_sha)
+            .bind(status)
+            .bind(key)
+            .bind(result)
+            .bind(generation)
+            .bind(&incarnation_id)
+            .fetch_one(&mut *recipient)
+            .await?;
     if let Some(old) = projection
         && current
     {

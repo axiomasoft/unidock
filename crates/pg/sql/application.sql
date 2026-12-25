@@ -1,4 +1,4 @@
-SELECT g.space::text, e.kind, e.epoch, e.proof::bytea, e.rev::text, e.snap::text,
+SELECT g.space::text, g.incarnation_id::text, e.kind, e.epoch, e.proof::bytea, e.rev::text, e.snap::text,
        d.ack::bytea, r.doc::text, e.head_generation,
        h.snap=e.snap AND path_ok(e.rev) AND readable(e.snap)
        AND (e.kind <> 'head.promoted' OR e.head_generation=(

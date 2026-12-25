@@ -88,7 +88,8 @@ async fn tick(listener: &UnixListener, settings: Settings, shedder: &SharedShedd
     // Resolve uncertain G1 under the writer lock. Never unlink a known replica,
     // including lost or disputed copies. Account for space only after unlink.
     let mut tx = sqlx::Connection::begin(&mut db).await?;
-    sqlx::query("SELECT epoch FROM lib_gate FOR UPDATE")
+    pg::gate::lock_global_exclusive(&mut tx).await?;
+    sqlx::query("SELECT epoch FROM lib_gate")
         .execute(&mut *tx)
         .await?;
     let orphans: Vec<String> = query_scalar(

@@ -237,10 +237,8 @@ pub async fn seal(
         .ok_or_else(|| anyhow::anyhow!("End"))?;
     let mut tx = db.begin().await?;
     if !partial {
-        // Acquire FOR UPDATE upfront to avoid FOR SHARE -> FOR UPDATE lock-upgrade deadlocks.
-        query("SELECT 1 FROM lib_gate FOR UPDATE")
-            .execute(&mut *tx)
-            .await?;
+        // Acquire global advisory lock upfront to avoid shared -> exclusive upgrade deadlocks.
+        crate::gate::lock_global_exclusive(&mut tx).await?;
     }
     let proofs: Vec<Vec<u8>> =
         query_scalar("SELECT proof::bytea FROM lib_part WHERE snap=$1 ORDER BY ordinal")

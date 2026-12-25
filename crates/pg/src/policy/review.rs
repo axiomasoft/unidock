@@ -25,7 +25,8 @@ impl Review<'_> {
         let p = self.library.permit;
         p.check()?;
         ensure!(id(self.actor), "actor");
-        query("SELECT 1 FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2 FOR UPDATE")
+        crate::gate::lock_global_exclusive(db).await?;
+        query("SELECT 1 FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2")
             .bind(p.epoch)
             .bind(&p.watermark)
             .fetch_one(db)
@@ -389,7 +390,8 @@ impl Review<'_> {
         let section = self.authorize(db, &[issue.to_owned()]).await?;
         let mut tx = db.begin().await?;
         let p = self.library.permit;
-        query("SELECT 1 FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2 FOR SHARE")
+        crate::gate::lock_global_shared(&mut tx).await?;
+        query("SELECT 1 FROM lib_gate WHERE ready AND epoch=$1 AND watermark=$2")
             .bind(p.epoch)
             .bind(&p.watermark)
             .fetch_one(&mut *tx)

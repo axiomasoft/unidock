@@ -39,9 +39,7 @@ pub async fn initialize(
     pools: &[Pool],
 ) -> Result<String> {
     let mut tx = db.begin().await?;
-    query("SELECT pg_advisory_xact_lock(192003)")
-        .execute(&mut *tx)
-        .await?;
+    crate::gate::lock_global_exclusive(&mut tx).await?;
     if let Some(space) = query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1")
         .bind(digest(config))
         .fetch_optional(&mut *tx)

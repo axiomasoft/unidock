@@ -44,4 +44,8 @@ psql_lab -d postgres -c "CREATE DATABASE recipient_seed TEMPLATE recipient"
 psql_lab -d postgres -c 'SHOW server_version' -t
 mkdir "$root/full"
 export FS_FULL="$root/full"
-bwrap --bind / / --dev /dev --proc /proc --size 4096 --tmpfs "$FS_FULL" -- "$@"
+socket_bind=()
+if (( ${#FS_SOCKET} > 90 )); then
+  socket_bind=(--tmpfs /tmp --dir /tmp/unidock-ipc --bind "$FS_SOCKET" /tmp/unidock-ipc --setenv FS_SOCKET /tmp/unidock-ipc --setenv FS_SOCKET_HOST "$FS_SOCKET")
+fi
+bwrap --bind / / --dev /dev --proc /proc "${socket_bind[@]}" --size 4096 --tmpfs "$FS_FULL" -- "$@"

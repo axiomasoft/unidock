@@ -10,6 +10,7 @@ use unidock_model::*;
 
 mod catalog;
 mod connection;
+pub mod gate;
 #[cfg(feature = "lab")]
 mod lab;
 pub mod local;

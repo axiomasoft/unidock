@@ -189,7 +189,8 @@ impl Library<'_> {
         ensure!(tag.iter().all(|v| id(v)) && id(key), Error::BadSchema);
         let approved = self.authorize_search(db).await?;
         let mut tx = db.begin().await?;
-        query("SELECT epoch FROM lib_gate FOR UPDATE")
+        crate::gate::lock_global_exclusive(&mut tx).await?;
+        query("SELECT epoch FROM lib_gate")
             .execute(&mut *tx)
             .await?;
         let scope = self.scope(&mut tx, &approved, None).await?;

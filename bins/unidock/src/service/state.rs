@@ -69,7 +69,8 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
         lock.try_lock().context(Error::Writer)?;
         ensure!(journal().barrier()? == current, Error::Journal);
         let mut tx = sqlx::Connection::begin(&mut db).await?;
-        let space:String=query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3 FOR UPDATE")
+        pg::gate::lock_global_exclusive(&mut tx).await?;
+        let space:String=query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3")
             .bind(digest(&config()?)).bind(current.0).bind(&current.1).fetch_one(&mut *tx).await?;
         ensure!(
             space == fs::read_to_string("/journal/space")?

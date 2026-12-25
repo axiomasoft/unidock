@@ -37,7 +37,7 @@ async fn roles_and_ready() -> Result<()> {
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','wrk_ocr_staging','srch_entry_stage')")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','pol_tenant_gate','wrk_ocr_staging','srch_entry_stage')")
             .await?,
         48
     );
@@ -53,6 +53,7 @@ async fn roles_and_ready() -> Result<()> {
         "lib_tenant_blob",
         "pol_extension_registration",
         "pol_history",
+        "pol_tenant_gate",
         "wrk_ocr_staging",
         "srch_entry_stage",
     ] {
