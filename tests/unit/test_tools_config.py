@@ -9,7 +9,7 @@ import unittest
 from PIL import Image
 
 from adapters.ocr.cascade.cascade import CascadeScheme
-from adapters.ocr.engines.registry import DeepSeekGpuEngine, EngineRequest
+from adapters.ocr.engines.registry import DeepSeekGpuEngine, EngineRequest, VlmGpuEngine
 from adapters.ocr.engines.tools_config import ToolsConfig, parse_bool
 from ops.scratch import Scratch
 
@@ -19,6 +19,16 @@ ROOT = Path(__file__).resolve().parents[2]
 def _load_serve():
     spec = importlib.util.spec_from_file_location(
         "deepseek_ocr_serve_test", ROOT / "engines/deepseek-ocr/serve.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _load_vlm_gpu_serve():
+    spec = importlib.util.spec_from_file_location(
+        "vlm_gpu_serve_test", ROOT / "engines/vlm-gpu/serve.py"
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -44,8 +54,8 @@ class ToolsConfigTests(unittest.TestCase):
         cfg = ToolsConfig.from_env(
             {
                 "FS_CASCADE_SCHEME": "gpu-hybrid",
-                "FS_TOOL_DEEPSEEK_OCR_ENABLED": "true",
-                "FS_TOOL_DEEPSEEK_OCR_ENDPOINT": "http://127.0.0.1:8091/v1/ocr",
+                "FS_TOOL_VLM_GPU_ENABLED": "true",
+                "FS_TOOL_VLM_GPU_ENDPOINT": "http://127.0.0.1:8091/v1/ocr",
                 "FS_AGENT_GRANT": "true",
                 "FS_AGENT_ROUTE": "codex",
                 "FS_TOOL_CODEX_ENABLED": "false",
@@ -53,12 +63,28 @@ class ToolsConfigTests(unittest.TestCase):
                 "FS_TOOL_OPENAI_HOSTS": "api.openai.com",
             }
         )
-        self.assertTrue(cfg.deepseek_ocr_2.enabled)
+        self.assertTrue(cfg.vlm_gpu.enabled)
+        self.assertEqual(cfg.preferred_gpu_engine, "vlm_gpu")
         self.assertFalse(cfg.codex.enabled)
         # agent_grant stays false when selected agent tool is disabled.
         pol = cfg.build_cascade_policy(gpu_available=True)
         self.assertTrue(pol.gpu_available)
         self.assertFalse(pol.agent_grant)
+
+        # Rejects -Thinking model variants fail-closed.
+        with self.assertRaisesRegex(ValueError, "thinking_model_forbidden"):
+            ToolsConfig.from_env({"FS_TOOL_VLM_GPU_MODEL": "Qwen/Qwen3-VL-8B-Thinking"})
+
+        # Legacy DeepSeek engine switch still works explicitly when selected.
+        ds_cfg = ToolsConfig.from_env(
+            {
+                "FS_CASCADE_SCHEME": "gpu-hybrid",
+                "FS_GPU_ENGINE": "deepseek_ocr_2",
+                "FS_TOOL_DEEPSEEK_OCR_ENABLED": "true",
+            }
+        )
+        self.assertTrue(ds_cfg.deepseek_ocr_2.enabled)
+        self.assertTrue(ds_cfg.build_cascade_policy(gpu_available=True).gpu_available)
 
         # Disabled engines return DISABLED immediately without calling worker/network.
         reg = cfg.build_registry(gpu_available=True)
@@ -108,6 +134,29 @@ class ToolsConfigTests(unittest.TestCase):
             self.assertEqual(res.status, "OK")
             self.assertEqual(res.observations[0]["text"], "probe_ok")
             self.assertEqual(len(res.observations[0]["image_sha"]), 64)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_vlm_gpu_loopback_serve_probe_and_rejections(self) -> None:
+        vlm_serve = _load_vlm_gpu_serve()
+        with self.assertRaisesRegex(ValueError, "non_loopback_bind_forbidden"):
+            vlm_serve.make_server("0.0.0.0", 0, backend="probe")
+        with self.assertRaisesRegex(ValueError, "thinking_model_forbidden"):
+            vlm_serve.make_server("127.0.0.1", 0, backend="probe", model_id="Qwen/Qwen3-VL-8B-Thinking")
+        server = vlm_serve.make_server("127.0.0.1", 0, backend="probe", probe_echo=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            endpoint = f"http://127.0.0.1:{server.server_port}/v1/ocr"
+            img = Image.new("RGB", (64, 32), "white")
+            eng = VlmGpuEngine(gpu_available=True, endpoint=endpoint, enabled=True)
+            res = eng.run(EngineRequest("c" * 64, 1, (0, 0, 64, 32), 400, None, img))
+            self.assertEqual(res.status, "OK")
+            self.assertEqual(res.observations[0]["temperature"], 0)
+            self.assertEqual(res.observations[0]["seed"], 42)
+            self.assertEqual(res.observations[0]["logprobs"], 5)
+            self.assertTrue(res.observations[0]["guided_json"])
         finally:
             server.shutdown()
             server.server_close()

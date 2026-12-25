@@ -16,6 +16,7 @@ from adapters.ocr.engines.registry import (
     EngineResult,
     EngineSpec,
     EngineTier,
+    VlmGpuEngine,
     default_registry,
 )
 
@@ -149,29 +150,31 @@ class EngineRegistryTests(unittest.TestCase):
         cpu_specs = reg.available(gpu_available=False)
         self.assertEqual([s.engine_id for s in cpu_specs], ["paddle", "tesseract"])
         gpu_specs = reg.available(EngineTier.GPU_VLM, gpu_available=True)
-        self.assertEqual([s.engine_id for s in gpu_specs], ["deepseek_ocr_2"])
+        self.assertEqual([s.engine_id for s in gpu_specs], ["paddleocr_vl", "vlm_gpu"])
 
-        gpu = reg.require("deepseek_ocr_2")
+        gpu = reg.require("vlm_gpu")
         res = gpu.run(EngineRequest("abc", 1, None, 300, None, _blank_image()))
         self.assertEqual(res.status, "GPU_UNAVAILABLE")
         self.assertIn("gpu_unavailable", res.gaps)
 
         with self.assertRaises(ValueError):
-            reg.register(DeepSeekGpuEngine())
+            reg.register(VlmGpuEngine())
         reg.register(
-            DeepSeekGpuEngine(
+            VlmGpuEngine(
                 gpu_available=True,
-                runner=lambda req: EngineResult("deepseek_ocr_2", "v1", "OK", confidence=0.99),
+                runner=lambda req: EngineResult("vlm_gpu", "Qwen/Qwen3-VL-8B-Instruct", "OK", confidence=0.99),
             ),
             replace=True,
         )
-        ok = reg.require("deepseek_ocr_2").run(EngineRequest("abc", 1, None, 300, None, _blank_image()))
+        ok = reg.require("vlm_gpu").run(EngineRequest("abc", 1, None, 300, None, _blank_image()))
         self.assertEqual(ok.status, "OK")
         self.assertAlmostEqual(ok.confidence, 0.99)
 
-        reg.unregister("deepseek_ocr_2")
+        reg.register(DeepSeekGpuEngine())
+        self.assertIsNotNone(reg.get("deepseek_ocr_2"))
+        reg.unregister("vlm_gpu")
         with self.assertRaises(KeyError):
-            reg.require("deepseek_ocr_2")
+            reg.require("vlm_gpu")
         self.assertIsInstance(EngineRegistry().list_specs(), tuple)
 
 
@@ -248,6 +251,8 @@ class EvidenceAndCascadeTests(unittest.TestCase):
         self.assertEqual(packet.png, png)
         self.assertIn("header", packet.context)
         self.assertIn("footnotes", packet.context)
+        self.assertNotIn("ocr_candidates", packet.text)
+        self.assertNotIn("20,00", packet.text)
         self.assertEqual(bundle.to_metadata_dict()["dpi"], 300)
 
     def test_cascade_schemes_and_gpu_unavailable_fallback(self):
@@ -293,10 +298,10 @@ class EvidenceAndCascadeTests(unittest.TestCase):
         self.assertIn("gpu_unavailable", rep_gpu_fallback.gaps)
         self.assertEqual(rep_gpu_fallback.decisions[1].action, "escalate_agent")
 
-        # gpu-hybrid with GPU available routes to deepseek_ocr_2
+        # gpu-hybrid with GPU available routes to vlm_gpu
         reg_gpu = default_registry(
             gpu_available=True,
-            gpu_runner=lambda req: EngineResult("deepseek_ocr_2", "2", "OK", confidence=0.97),
+            gpu_runner=lambda req: EngineResult("vlm_gpu", "Qwen/Qwen3-VL-8B-Instruct", "OK", confidence=0.97),
         )
         rep_gpu = router.route_page(
             recs,
@@ -306,7 +311,7 @@ class EvidenceAndCascadeTests(unittest.TestCase):
             address_base={"page": 1, "source_sha": "a" * 64},
         )
         self.assertEqual(rep_gpu.decisions[1].action, "escalate_gpu")
-        self.assertEqual(rep_gpu.decisions[1].engine_used, "deepseek_ocr_2")
+        self.assertEqual(rep_gpu.decisions[1].engine_used, "vlm_gpu")
 
         # Terminal states handled at level 0
         for status in ("EMPTY_RENDER", "RENDER_FAILED", "OCR_EMPTY"):
