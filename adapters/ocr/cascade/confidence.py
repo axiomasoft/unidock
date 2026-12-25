@@ -122,7 +122,7 @@ def cell_confidence(
             signals.append("critic_low_confidence")
 
     if arithmetic_status == "mismatch":
-        # Per DECISIONS.md ed. 8: arithmetic mismatch zeros confidence unconditionally.
+        # Arithmetic mismatch zeros confidence unconditionally (docs/internals/mathematics.md).
         base = 0.0
         conflict = True
         signals.append("arithmetic_mismatch")

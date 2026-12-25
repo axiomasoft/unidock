@@ -1,7 +1,7 @@
 """Ruled table hypotheses at 300 dpi. Coordinates are deskewed pixel edges."""
 
 from collections import defaultdict
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 import re
 
 from PIL import Image
@@ -258,8 +258,12 @@ def products(cells):
                 if i+1 in row and i+2 in row:
                     b, y = row[i+1]
                     c, z = row[i+2]
-                    status = "exact" if x*y == z else "mismatch"
-                    if status == "mismatch" and (x*y).quantize(z, rounding=ROUND_HALF_UP) == z:
-                        status = "rounded"
+                    try:
+                        prod = x * y
+                        status = "exact" if prod == z else "mismatch"
+                        if status == "mismatch" and prod.quantize(z, rounding=ROUND_HALF_UP) == z:
+                            status = "rounded"
+                    except InvalidOperation:
+                        status = "mismatch"
                     checks.append(dict(cells=[a, b, c], status=status))
     return checks

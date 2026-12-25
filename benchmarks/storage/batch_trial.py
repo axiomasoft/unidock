@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from benchmarks.storage import batch
-from benchmarks.corpus import ROOT, check, prepare
+from benchmarks.corpus import check, prepare
 from benchmarks.corpus.run import PROJECT, app, output
 from ops.scratch import Scratch
 from ops.volumes import compose, fresh

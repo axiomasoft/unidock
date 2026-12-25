@@ -2,7 +2,6 @@
 import argparse
 from collections import Counter
 import gzip
-import hashlib
 import io
 import json
 import os

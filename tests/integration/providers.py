@@ -4,7 +4,6 @@ import secrets
 import sqlite3
 import ssl
 import subprocess
-import tempfile
 import threading
 import unittest
 from dataclasses import replace
@@ -14,6 +13,7 @@ from pathlib import Path
 from adapters.providers.attempt import Ledger, execute
 from adapters.providers.protocol import CHANNELS, Hub, Packet, sha, strict
 from adapters.providers.transports.transport import Loopback
+from ops.scratch import Scratch
 
 from .layers import false_layer, grid_result, inspect_pdf, tail_packet
 from .provider_fixtures import Authority, cli, marker, profile
@@ -26,9 +26,9 @@ __all__ = ["Authority", "Peer", "Probe", "cli", "marker", "profile"]
 
 class Probe(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=ROOT / "target")
-        self.addCleanup(tmp.cleanup)
-        self.dir = Path(tmp.name)
+        scratch = Scratch()
+        self.dir = Path(scratch.__enter__())
+        self.addCleanup(scratch.__exit__, None, None, None)
         self.ledger = Ledger(self.dir / "attempts")
         self.journal = sqlite3.connect(self.dir / "physical", isolation_level=None)
         self.journal.execute(

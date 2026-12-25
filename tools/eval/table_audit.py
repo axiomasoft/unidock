@@ -24,7 +24,7 @@ from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from tools.eval.blake3 import BLAKE3_OFFICIAL_VECTORS, blake3_hex, verify_blake3_vectors
+from tools.eval.blake3 import blake3_hex, verify_blake3_vectors
 
 # ---------------------------------------------------------------------------
 # 4-way table audit

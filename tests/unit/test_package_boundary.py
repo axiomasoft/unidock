@@ -176,6 +176,15 @@ class PackageBoundary(unittest.TestCase):
             lines = len(path.read_text(encoding="utf-8").splitlines())
             self.assertLessEqual(lines, 500, f"{path.relative_to(ROOT)} has {lines} lines (>500)")
 
+    def test_python_module_size_bounds(self):
+        for top in ("adapters", "extensions", "tools", "ops", "benchmarks"):
+            base = ROOT / top
+            if not base.exists():
+                continue
+            for path in base.rglob("*.py"):
+                lines = len(path.read_text(encoding="utf-8").splitlines())
+                self.assertLessEqual(lines, 500, f"{path.relative_to(ROOT)} has {lines} lines (>500)")
+
     def test_no_hardcoded_doc_ids_or_coordinate_tables_in_code(self):
         doc_id_re = re.compile(
             r"\b(?:EST|NEG|MIX|SPEC|RATE|ARC)-(?:PDF|XLSX|XLS|DOCX|DOC|GSFX|ZIP|RTF)-[A-Z0-9-]+\b"

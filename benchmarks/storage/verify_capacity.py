@@ -1,4 +1,4 @@
-"""Stage 12. No project argument: never attach to an existing installation."""
+"""Capacity verification. No project argument: never attach to an existing installation."""
 from collections import defaultdict
 import json
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 
 from ops.scratch import Scratch
-from benchmarks.corpus import RUNS, check, encode, prepare, private, sha
+from benchmarks.corpus import RUNS, check, encode, private, sha
 from benchmarks.corpus.fixture import load_fixture_bytes
 from benchmarks.corpus.run import PROJECT, app, memory, output, sql
 from benchmarks.storage.storage_history import GIB, SAMPLES, capacity, execute, history, queue, sizes, stats, wal

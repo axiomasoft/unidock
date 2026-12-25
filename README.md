@@ -13,7 +13,7 @@
 | Каталог | Назначение |
 |---|---|
 | `crates/`, `bins/` | Rust workspace: библиотеки ядра и два бинарника (`unidock`, изолированный `reader-worker`) |
-| `migrations/` | Миграции PostgreSQL 19 (`pg19/001..011`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
+| `migrations/` | Миграции PostgreSQL 19 (`pg19/001..010`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
 | `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `eval/v1/`) и опись `SHA256SUMS` |
 | `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), контракт плагинов D12 (`extensions/`), OCR (`ocr/`), пакетное чтение (`batch/`), провайдеры (`providers/`) |
 | `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`) со своими схемами, моделями и сидами вне ядра |

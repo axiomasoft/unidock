@@ -38,5 +38,5 @@
 
 Инварианты этого стандарта проверяются в офлайн-режиме при каждом запуске `./tests/verify.sh`:
 
-- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов/файлов (включая централизованный `DECISIONS.md`) и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, чистота корня `docs/`, отсутствие `test_stage*`, наличие и целостность 19 поставляемых базовых схем в `schemas/SHA256SUMS`, валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`) и всех локальных Markdown-ссылок и якорей.
+- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов/файлов (включая централизованный `DECISIONS.md`) и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, чистота корня `docs/`, отсутствие `test_stage*`, наличие и целостность 19 базовых схем (всего 27 схем в `schemas/SHA256SUMS`), валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`) и всех локальных Markdown-ссылок и якорей.
 - `python3 -B -m unittest tests.unit.test_package_boundary` — неизменность контрольных сумм D18 v1, отсутствие `sys.path.insert`, инвертированных импортов, доменных утечек и валидность `engines/ocr/method.lock`.

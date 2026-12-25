@@ -412,6 +412,36 @@ class EvidenceAndCascadeTests(unittest.TestCase):
         self.assertEqual(rep_nt.decisions[0].action, "gap")
         self.assertEqual(rep_nt.decisions[0].reason, "gpu_unavailable")
 
+    def test_degenerate_cell_box_skipped_safely_for_critic(self):
+        img = _drawing_image()
+        recs = [
+            {"kind": "region", "status": "OK", "gaps": []},
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "box": [50, 50, 10, 10],
+                "readings": {"prepared": {"text": "10,00"}},
+            },
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [1, 2],
+                "box": [20, 20, 80, 60],
+                "readings": {"prepared": {"text": "20,00"}},
+            },
+        ]
+        router = CascadeRouter()
+        reg = default_registry(gpu_available=False)
+        rep = router.route_page(
+            recs,
+            page_image=img,
+            policy=CascadePolicy(scheme=CascadeScheme.CPU_ONLY),
+            registry=reg,
+            address_base={"page": 1, "source_sha": "c" * 64},
+        )
+        self.assertEqual(len(rep.decisions), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

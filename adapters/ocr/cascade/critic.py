@@ -34,8 +34,11 @@ def _matches_quantized(expected: Decimal, actual: Decimal) -> str:
         ctx.prec = 256
         if expected == actual:
             return "exact"
-        if expected.quantize(actual, rounding=ROUND_HALF_UP) == actual:
-            return "rounded"
+        try:
+            if expected.quantize(actual, rounding=ROUND_HALF_UP) == actual:
+                return "rounded"
+        except InvalidOperation:
+            return "mismatch"
     return "mismatch"
 
 

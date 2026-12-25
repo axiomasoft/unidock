@@ -36,6 +36,7 @@ def apply_seeds(
     db: str = "fs",
     user: str = "postgres",
     extensions: list[str] | None = None,
+    timeout: float = 60.0,
 ) -> list[Path]:
     files = collect_seed_files(extensions or [])
     for path in files:
@@ -58,6 +59,7 @@ def apply_seeds(
             input=sql,
             text=True,
             capture_output=True,
+            timeout=timeout,
         )
         if result.returncode != 0:
             raise RuntimeError(f"seed failed ({path}): {result.stderr.strip()}")

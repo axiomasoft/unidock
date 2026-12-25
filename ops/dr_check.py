@@ -1,4 +1,4 @@
-"""DR integrity checklist for a running unidock Docker Compose project (21.3).
+"""DR integrity checklist for a running unidock Docker Compose project.
 
 Checks:
   - pg_stat_database.checksum_failures == 0 (explicitly records data_checksums setting)
@@ -64,11 +64,25 @@ def run_dr_check(project: str, *, report_path: Path | None = None) -> dict:
 
     rd = _compose(project, "exec", "-T", "app", "/unidock", "ready")
     ready_ok = rd.returncode == 0
-    ready_payload = json.loads(rd.stdout) if ready_ok else {"error": rd.stderr.strip()}
+    if ready_ok:
+        try:
+            ready_payload = json.loads(rd.stdout)
+        except json.JSONDecodeError:
+            ready_ok = False
+            ready_payload = {"error": "invalid_json", "raw": rd.stdout[:200]}
+    else:
+        ready_payload = {"error": rd.stderr.strip()}
 
     mt = _compose(project, "exec", "-T", "app", "/unidock", "metrics")
     metrics_ok = mt.returncode == 0
-    metrics_payload = json.loads(mt.stdout) if metrics_ok else {"error": mt.stderr.strip()}
+    if metrics_ok:
+        try:
+            metrics_payload = json.loads(mt.stdout)
+        except json.JSONDecodeError:
+            metrics_ok = False
+            metrics_payload = {"error": "invalid_json", "raw": mt.stdout[:200]}
+    else:
+        metrics_payload = {"error": mt.stderr.strip()}
 
     overall_ok = (
         checksum_failures == 0

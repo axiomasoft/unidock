@@ -125,6 +125,29 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
         self.assertEqual(cs.score, 0.0)
         self.assertIn("arithmetic_mismatch", cs.signals)
 
+    def test_extreme_decimal_quantize_overflow_returns_mismatch(self):
+        from decimal import Decimal
+        from adapters.ocr.cascade.critic import _matches_quantized
+        from adapters.ocr.layout import ruled
+
+        huge_a = "9" * 60
+        huge_b = "9" * 60
+        tiny_q = "0." + "0" * 180 + "1"
+        self.assertEqual(_matches_quantized(Decimal(huge_a) * Decimal(huge_b), Decimal(tiny_q)), "mismatch")
+        self.assertEqual(check_product(huge_a, huge_b, tiny_q), "unparsed")
+        self.assertEqual(check_product("9" * 75, "9" * 75, "0." + "0" * 70 + "1"), "mismatch")
+        self.assertEqual(check_sum(["9" * 75, "9" * 75], "0." + "0" * 70 + "1"), "mismatch")
+        self.assertEqual(check_percentage("9" * 75, "50%", "0." + "0" * 70 + "1"), "mismatch")
+
+        cells = [
+            {"rows": [0, 1], "columns": [0, 1], "conflict": False, "readings": {"prepared": {"value": huge_a, "unit": None}}},
+            {"rows": [0, 1], "columns": [1, 2], "conflict": False, "readings": {"prepared": {"value": huge_b, "unit": None}}},
+            {"rows": [0, 1], "columns": [2, 3], "conflict": False, "readings": {"prepared": {"value": tiny_q, "unit": None}}},
+        ]
+        checks = ruled.products(cells)
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(checks[0]["status"], "mismatch")
+
     def test_hamming_drift_and_two_pass_modifiers(self):
         self.assertEqual(row_signature(["1", "Монтаж", "шт", "2,50"]), ("index", "text", "unit", "decimal"))
         self.assertAlmostEqual(hamming_distance(("index", "text"), ("index", "decimal")), 0.5)

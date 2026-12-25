@@ -20,7 +20,7 @@ def summary(control, current, baseline_path=ROOT / "benchmarks/baseline/regressi
     )
     check(old["images"] == expected_images, "unexpected control images")
     for key in ("inventory_sha256", "observations_sha256"):
-        check(before[key] == prior[key], "stage 09 " + key)
+        check(before[key] == prior[key], "baseline " + key)
     for key in ("protocol", "inventory_sha256", "tools_sha256"):
         check(before[key] == after[key], f"different {key}")
     check(old["independent"] == new["independent"], "XLSX physical inventory")

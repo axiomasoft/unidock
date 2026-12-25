@@ -147,6 +147,18 @@ class CascadeRouter:
         scores: dict[int, float] = {}
         for idx, _, cell in _cell_records(records):
             box = tuple(cell["box"]) if cell.get("box") else None
+            if box is not None:
+                if len(box) != 4:
+                    continue
+                x0, y0, x1, y1 = box
+                w, h = page_image.size
+                x0 = max(0, min(w, x0))
+                y0 = max(0, min(h, y0))
+                x1 = max(0, min(w, x1))
+                y1 = max(0, min(h, y1))
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                box = (x0, y0, x1, y1)
             req = EngineRequest(
                 source_sha=str((address_base or {}).get("source_sha", "")),
                 page=int((address_base or {}).get("page", 1)),

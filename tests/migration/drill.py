@@ -5,13 +5,13 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 
 from adapters.wire import encode, require, sha
+from ops.scratch import Scratch
 
 from .cluster import Cluster
 from .recovery import Effects, Versions, Witness, durable, unavailable
@@ -453,7 +453,7 @@ def run(pg, root):
 if __name__ == "__main__":
     os.umask(0o077)
     pg = Cluster()
-    with tempfile.TemporaryDirectory(dir="target") as d:
+    with Scratch() as d:
         try:
             result = run(pg, Path(d).resolve())
         finally:
@@ -462,4 +462,6 @@ if __name__ == "__main__":
         pg.sql("SELECT pg_reload_conf()")
         result["capacity"] = capacity(pg)
         print(json.dumps(result, indent=2))
-        Path("target/08/recovery.json").write_text(json.dumps(result, indent=2) + "\n")
+        report_path = Path("target/reports/recovery.json")
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(result, indent=2) + "\n")

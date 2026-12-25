@@ -2,7 +2,6 @@
 from collections import Counter, defaultdict
 from decimal import Decimal
 import json
-from pathlib import Path
 
 from benchmarks.corpus import ROOT, check, encode, scan, sha, summary
 

@@ -2,7 +2,6 @@
 
 import subprocess
 import sys
-import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -10,6 +9,7 @@ import jsonschema
 
 from tests.integration.evaluation import score
 from adapters.providers.protocol import CHANNELS, encode, sha, strict
+from ops.scratch import Scratch
 from tools.eval.report import markdown, report
 from tools.eval.study import POLICY, ROOT, collect, plan, rescore, schedule
 
@@ -283,7 +283,7 @@ def main(directory):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("use Python without -O")
-    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+    with Scratch() as tmp:
         folder = Path(tmp)
         main(folder)
         summary_raw = (folder / "summary.json").read_bytes()

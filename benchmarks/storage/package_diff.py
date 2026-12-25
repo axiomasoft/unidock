@@ -1,4 +1,4 @@
-"""Reconcile D18 exports and stage 17 observations without publishing values."""
+"""Reconcile D18 exports and baseline observations without publishing values."""
 import json
 from pathlib import Path
 import sys
