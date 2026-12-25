@@ -9,16 +9,6 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from adapters.ocr.engines.critic_v2 import (
-    DEFECT_HEAD_NAMES,
-    MultiTaskCellCriticV2Model,
-    compute_auroc,
-    compute_ece,
-    fit_temperature_a,
-    focal_bce_loss,
-    kendall_gal_cipolla_loss,
-)
-
 if __package__:
     from .readiness import evaluate_canary_non_forgetting, l2_sp_penalty
 else:
@@ -77,6 +67,15 @@ def train_critic_v2_contour_a(
 ) -> dict[str, Any]:
     """Contour A (CPU-only, bit-exact): train FP32 MultiTaskCellCriticV2 from frozen `v0`."""
     from PIL import Image
+    from adapters.ocr.engines.critic_v2 import (
+        DEFECT_HEAD_NAMES,
+        MultiTaskCellCriticV2Model,
+        compute_auroc,
+        compute_ece,
+        fit_temperature_a,
+        focal_bce_loss,
+        kendall_gal_cipolla_loss,
+    )
 
     del seed
     manifest, all_rows = _load_manifest_rows(base_dir, "multitask-critic-v2")
