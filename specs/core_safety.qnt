@@ -1,9 +1,9 @@
 // -*- mode: Bluespec; -*-
 // Formal specification for unidock core safety (7 invariants) and liveness (2 properties).
-// Synchronized with migrations/pg19/001..013 via tools/security/check_spec_sync.py.
+// Synchronized with migrations/pg19/001..014 via tools/security/check_spec_sync.py.
 
 module core_safety {
-  const SPEC_MIGRATION_VERSION: int = 13
+  const SPEC_MIGRATION_VERSION: int = 14
 
   type JobState = "ready" | "leased" | "reconcile" | "done" | "cancelled" | "failed"
   type AttemptState = "reserved" | "armed" | "accepted" | "unknown" | "received" | "terminal" | "not_sent"
