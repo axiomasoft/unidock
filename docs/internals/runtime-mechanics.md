@@ -52,8 +52,8 @@ sequenceDiagram
 ## 4. Аренды, сброс нагрузки и наблюдаемость (`E12`)
 
 - **Heartbeat и `reap_expired()`:** периодически освобождает только просроченные аренды заданий, которые **ещё не дошли** до внешней отправки (`not_sent`, `D07`; правило `max_retries=0` относится к внешним отправкам, локальные повторы сборки ограничены `reader_attempts`). Воркер со старым `fence` получает отказ.
-- **Приоритетный `LoadShedder`:** реализован и протестирован в `crates/core/src/hardening.rs` (разделение нагрузки по классам `P0–P3`, сохранение критичных проверок под пиковой нагрузкой); подключение к циклу `tick()` координатора запланировано.
-- **Метрики (`observability/1`, `/unidock metrics`):** `expired_leases`, `unlinked_open_fds`, `originals_du_bytes`, `df_minus_du_bytes`, `n_dead_tup`, `max_backend_xmin_age`, `goodput/attempts`, `consumer lag`.
+- **Приоритетный `LoadShedder`:** интегрирован в координатор (`tick()`, `host::serve_with_admission()` и `process_one()`); сохраняет критичные проверки/reap `P0` и `host.status`/`host.read` (`P1`) при сбросе `P2`-нагрузки без нарушения `D07` (`not_sent`, `max_retries=0`).
+- **Метрики (`observability/1`, `/unidock metrics`):** `expired_leases`, `unlinked_open_fds`, `originals_du_bytes`, `df_minus_du_bytes`, `n_dead_tup`, `max_backend_xmin_age`, `goodput/attempts`, `consumer lag`, `load_shedder` (`admitted`/`shed`/`total_admitted`/`total_shed`/`pressure`/`max_pressure`).
 
 ## 5. Построение поискового индекса и полный обход (`D05`)
 

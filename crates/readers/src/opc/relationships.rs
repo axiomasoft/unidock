@@ -99,7 +99,7 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
 pub struct Workbook<'a> {
     pub sheets: Vec<Value>,
     pub styles: usize,
-    pub strings: Vec<std::borrow::Cow<'a, str>>,
+    pub strings: crate::opc::sst_arena::SstArena<'a>,
     pub ranges: Vec<(usize, usize)>,
     pub style_path: Option<String>,
     pub string_path: Option<String>,
@@ -125,12 +125,16 @@ fn path(target: &str) -> Result<String> {
     Ok(out.join("/"))
 }
 pub fn workbook<'a>(
-    pkg: &'a Package,
+    pkg: &Package,
     types: &BTreeMap<String, String>,
+    sst: crate::opc::sst_arena::SstArena<'a>,
     mut checkpoint: impl FnMut(&str, usize) -> Result<()>,
 ) -> Result<Workbook<'a>> {
     let parts = relationships(pkg.get("xl/_rels/workbook.xml.rels")?)?;
-    let mut book = Workbook::default();
+    let mut book = Workbook {
+        strings: sst,
+        ..Workbook::default()
+    };
     let (mut used, mut names, mut ids) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     scan(pkg.get("xl/workbook.xml")?, MAIN, "workbook", |t, pos| {
         match t {
@@ -219,15 +223,7 @@ pub fn workbook<'a>(
                                 checkpoint("sst", pos)?;
                             }
                             book.ranges.push((start, pos));
-                            // Plain strings borrow the mapped SST. Rich text retains its source range.
-                            let raw = std::str::from_utf8(&xml[start..pos])?;
-                            book.strings.push(if buf.is_empty() {
-                                "".into()
-                            } else if let Some(i) = raw.find(&buf) {
-                                (&raw[i..i + buf.len()]).into()
-                            } else {
-                                std::mem::take(&mut buf).into()
-                            });
+                            book.strings.push(&buf)?;
                         }
                         _ => {}
                     }

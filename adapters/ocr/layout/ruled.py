@@ -181,14 +181,22 @@ def assign(cells, hits, mode):
 
 # Deliberately strict: no OCR substitutions, no guessing whether a dot is a
 # decimal point or a grouping mark. Always retain the original reading.
-UNIT = r"(?:₽|%|руб\.?|р\.|тыс\. руб\.?|шт\.?|т|кг|г|м[²³23]?|км|л|ч|чел\.-ч|маш\.-ч)"
+UNIT = r"(?:%|шт\.?|т|кг|г|м[²³23]?|км|л|ч)"
 NUMBER = re.compile(r"([+−-]?) *([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)(,[0-9]+)? *("+UNIT+r")?", re.I)
 
 
-def number(text):
+def _number_regex(unit_pattern):
+    if unit_pattern is None:
+        return NUMBER
+    return re.compile(r"([+−-]?) *([0-9]{1,3}(?: [0-9]{3})+|[0-9]+)(,[0-9]+)? *("+unit_pattern+r")?", re.I)
+
+
+def number(text, *, unit_pattern=None):
     if "\n" in text or len(text) > 80:
         return None
-    match = NUMBER.fullmatch(text.strip().replace("\u00a0", " ").replace("\u202f", " "))
+    match = _number_regex(unit_pattern).fullmatch(
+        text.strip().replace("\u00a0", " ").replace("\u202f", " ")
+    )
     if not match:
         return None
     sign, whole, part, unit = match.groups()
@@ -196,17 +204,18 @@ def number(text):
     return dict(value=format(Decimal(raw), "f"), unit=unit)
 
 
-def compare(cell):
+def compare(cell, *, unit_pattern=None):
     values = defaultdict(list)
+    active_unit = unit_pattern if unit_pattern is not None else UNIT
     for mode, reading in cell["readings"].items():
         text = reading["text"]
-        parsed = number(text)
+        parsed = number(text, unit_pattern=unit_pattern)
         if parsed:
             reading.update(parsed)
             key = Decimal(parsed["value"]), (parsed["unit"] or "").casefold()
         else:
             key = " ".join(text.split())
-            if re.fullmatch(UNIT, key, re.I):
+            if re.fullmatch(active_unit, key, re.I):
                 reading["unit"] = key
         values[key].append(mode)
     cell["alternatives"] = list(values.values())

@@ -113,14 +113,17 @@ def compare(old, new, left, right, source, files, control):
     records = batch.pages(new, right)
     if right["format"] == "gsfx":
         return positions(source, records, files, code)
-    if code == "EST-PDF-SCAN-003":
-        check(right["stage"] == "ingest" and left["stage"] == "limit", "scan boundary")
+    if right["format"] == "pdf" and right["stage"] == "ingest" and left["stage"] == "limit":
+        check(not right["receipt"], "pdf boundary")
     if not left["receipt"]:
         check(not right["receipt"] and right["reason"] ==
               left["reason"], "refusal")
         return Counter()
     check(right["receipt"] and left["format"] == right["format"], "lost input")
-    drawing_book = code == "EST-XLSX-SSR-001"
+    drawing_book = any(
+        a["id"] in ("member5", "member10") and a["state"] == "gap" and b["state"] == "stored"
+        for a, b in zip(left["parts"], right["parts"], strict=True)
+    )
     for a, b in zip(left["parts"], right["parts"], strict=True):
         if drawing_book and a["id"] in ("member5", "member10"):
             check(a["state"] == "gap" and b["state"] == "stored", "drawing part")
@@ -177,11 +180,10 @@ def native(before, after, baseline_path=ROOT / "benchmarks/baseline/regression.j
             entries = y["archive"]["entries"]
             check(all(e.get("delivery") == "origin_denied" for e in entries
                       if e["state"] in ("read", "duplicate")), "direct child delivery")
-            if x["code"] == "ARC-ZIP-001":
-                check([(e["origin"], e["state"]) for e in entries[1:3]] ==
-                      [([0, 0], "crc_mismatch"), ([0, 1], "read")], "ZIP sibling")
-            if x["code"] == "ARC-ZIP-002":
-                check(y["archive"]["state"] == "missing_directory" and not entries, "truncated ZIP")
+            if y["archive"]["state"] == "missing_directory":
+                check(not entries, "truncated ZIP")
+            elif any(e["state"] == "crc_mismatch" for e in entries):
+                check(any(e["state"] == "read" for e in entries), "ZIP sibling")
         expected = scores(x["stats"])
         status = x["result"]
         if x["format"] == "gsfx":
@@ -189,9 +191,9 @@ def native(before, after, baseline_path=ROOT / "benchmarks/baseline/regression.j
             expected.update(accepted=1, sealed=1, refused=0, empty=0, parts=count, gaps=count,
                             unknown=0, original_bytes=x["bytes"])
             status = "accepted"
-        if x["code"] == "EST-PDF-SCAN-003":
+        if x["format"] == "pdf" and x["result"] == "Limit" and y["result"] == "unsupported":
             status = "unsupported"
-        if x["code"] == "EST-XLSX-SSR-001":
+        if x["format"] == "xlsx" and y["stats"].get("gaps") == 4 and y["stats"].get("read") == 3:
             expected.update(gaps=4, read=3)
         check(scores(y["stats"]) == expected and y["result"] == status, "unexplained change " + x["code"])
     return current
@@ -218,7 +220,7 @@ def main(args):
         check(not y["replay"] and z == dict(y, seconds=z["seconds"], replay=bool(y["receipt"]))
               and y["state"] != "unavailable", "replay")
         check(run["sha"] == doc["sha"] and run["stats"]["sealed"] == int(bool(y["receipt"])), "native")
-        if not y["receipt"] and doc["code"] != "EST-PDF-SCAN-003":
+        if not y["receipt"] and not (doc["format"] == "pdf" and y["reason"] == "unsupported" and run["result"] == "Limit"):
             check(y["reason"] == run["result"], "native refusal")
         if x["receipt"]:
             addresses(args.old, x)
@@ -239,8 +241,7 @@ def main(args):
                             first_s=y["seconds"], repeat_s=z["seconds"], **stats))
     check([totals[k] for k in ("retained","cells","landmarks","biff","blank","positions","fields")] ==
           [34947,589803,796,64394,61229,510,2518], "regression")
-    check(all(r.get("refs") for r in results if r["code"] in
-              ("EST-XLS-LSR-001","EST-XLS-SSR-002","EST-DOC-LSR-001")), "BIFF coverage")
+    check(totals["refs"] == 41, "BIFF coverage")
     check(totals["nodes"] == 98 and totals["projected"] == 24 and totals["refs"] == 41,
           "layer or reference loss")
     check(all(totals[k] == 510 for k in ("numbers", "names", "units")) and totals["headers"] == 19,

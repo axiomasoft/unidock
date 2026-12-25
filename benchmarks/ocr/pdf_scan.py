@@ -6,11 +6,10 @@ from pathlib import Path
 import re
 import sys
 
-from benchmarks.storage import batch
 from benchmarks.corpus import ARCHIVE, check, documents, scan
+from benchmarks.storage import batch
 from tools.progress import report
 
-SCAN = "EST-PDF-SCAN-003"
 RUS = re.compile("[а-яёА-ЯЁ]{3,}")
 DECIMAL = re.compile(r"[+−-]?[0-9]+,[0-9]+")
 
@@ -57,11 +56,12 @@ def candidates(pages):
     return seen
 
 
-def measure(directory, doc, targets, items, client):
+def measure(directory, doc, targets, items, client, *, standalone_code=None):
     run = json.loads((directory/"run.json").read_bytes())
     check((doc["code"], doc["sha"], len(items), client) ==
           (run["code"], run["sha"], run["pages"], run["client"]), "run")
-    check(run["mode"] == (directory.name if doc["code"] == SCAN else directory.parent.name), "mode")
+    is_standalone = standalone_code is not None and doc["code"] == standalone_code
+    check(run["mode"] == (directory.name if is_standalone else directory.parent.name), "mode")
     check(run["profile"]["psm"] == (6 if run["mode"] == "ocr" else 3), "segmentation")
     pages = []
     for n, item in enumerate(items, 1):
@@ -98,17 +98,17 @@ def measure(directory, doc, targets, items, client):
                    gaps=Counter(gap for p in pages for gap in p.get("gaps", [])),
                    rotations=Counter(str(p["correction_cw"]) for p in pages if p["scores"]),
                    lexeme_hits=Counter(k for k, s in targets if len(s) >= 3 and s in seen))
-    if doc["code"] == SCAN:
+    if is_standalone:
         details["angles"] = [p["scores"] for p in pages]
     return row, details, pages
 
 
-def collect(first, second, standalone, base, rest):
+def collect(first, second, standalone, base, rest, *, standalone_code=None):
     index, files = scan(ARCHIVE, True)
     manifest, rows = batch.read_run(first)
     repeat, replay = batch.read_run(second)
-    check(manifest == repeat and len(rows) == 13, "PDF set")
     source = {doc["sha"]: doc for doc in documents(index) if doc["format"] == "pdf"}
+    check(manifest == repeat and len(rows) == len(source), "PDF set")
     fixtures = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
     gold = {f["code"]: f["gold_path"] for f in fixtures}
     details, groups = {}, {}
@@ -117,6 +117,7 @@ def collect(first, second, standalone, base, rest):
               and row["state"] == "partial" and not row["replay"], "replay")
         doc = source.pop(row["sha"])
         code = doc["code"]
+        is_standalone = standalone_code is not None and code == standalone_code
         refs = []
         if gold.get(code):
             labels = json.loads(files["evaluator/" + gold[code].removeprefix("resources/corpus/")])
@@ -125,39 +126,42 @@ def collect(first, second, standalone, base, rest):
         check(list(batch.pages(first, row)) == list(batch.pages(second, again)), "replayed records")
         with (first/row["details"]).open("rb") as stream:
             items = [item for line in stream for item in json.loads(line)["items"]]
-        if code == SCAN:
+        if is_standalone:
             separate, (record,) = batch.read_run(standalone)
             check(separate["client"] == manifest["client"] and record["sha"] == doc["sha"]
-                  and list(batch.pages(standalone,record)) == list(batch.pages(first,row)), "standalone")
+                  and list(batch.pages(standalone, record)) == list(batch.pages(first, row)), "standalone")
             with (standalone/record["details"]).open("rb") as stream:
                 items = [item for line in stream for item in json.loads(line)["items"]]
         entry = details[code] = {}
         original = dict(code=code, pages=len(items), accepted=True, complete=False, items=len(items),
                         d18_pages=row["pages"], seconds=row["seconds"], external_calls=0,
                         false_confirmations=0, targets=["missing"]*len(refs))
-        # The scan alone also has its own single-document export.
-        modes = ["ocr", "prepared", "paddle"] if code == SCAN else ["ocr", "prepared"]
-        group = groups.setdefault("scan" if code == SCAN else "rest", {"code": []})
+        modes = ["ocr", "prepared", "paddle"] if is_standalone else ["ocr", "prepared"]
+        group = groups.setdefault("standalone" if is_standalone else "rest", {"code": []})
         group["code"].append(original)
         readings = {}
         for mode in modes:
-            directory = base/mode if code == SCAN else rest/mode/code
-            result, entry[mode], readings[mode] = measure(directory, doc, refs, items, manifest["client"])
+            directory = base/mode if is_standalone else rest/mode/code
+            result, entry[mode], readings[mode] = measure(
+                directory, doc, refs, items, manifest["client"], standalone_code=standalone_code
+            )
             group.setdefault(mode, []).append(result)
-        if code == SCAN:
+        if is_standalone:
             for mode in ("ocr", "prepared"):
                 entry[mode]["same_as_paddle_iou50"] = agreement(readings[mode], readings["paddle"])
     check(not source, "missing PDF")
     return details, groups
 
 
-def main(first, second, standalone, base, rest, out):
-    details, groups = collect(first, second, standalone, base, rest)
+def main(first, second, standalone, base, rest, out, standalone_code=None):
+    details, groups = collect(first, second, standalone, base, rest, standalone_code=standalone_code)
     methods = {}
     for mode in ("ocr", "prepared", "paddle"):
-        run = json.loads((base/mode/"run.json").read_bytes())
-        methods[mode] = {k: run[k] for k in ("client", "binary", "profile")}
-    output = {"observations": details, "scan-methods": methods}
+        run_path = base/mode/"run.json"
+        if run_path.is_file():
+            run = json.loads(run_path.read_bytes())
+            methods[mode] = {k: run[k] for k in ("client", "binary", "profile")}
+    output = {"observations": details, "methods": methods}
     runs = []
     for group, modes in groups.items():
         reasons = dict(gpu="no_gpu", tuned="synthetic_only", codex="no_grant", agy="no_grant",
@@ -171,4 +175,7 @@ def main(first, second, standalone, base, rest, out):
 
 
 if __name__ == "__main__":
-    main(*map(Path, sys.argv[1:]))
+    args = sys.argv[1:]
+    paths = list(map(Path, args[:6]))
+    code = args[6] if len(args) > 6 else None
+    main(*paths, standalone_code=code)

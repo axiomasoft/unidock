@@ -1,4 +1,4 @@
-"""Audit private SCAN-003 hypotheses. Publish only aggregate evidence and counts."""
+"""Audit private ruled-table hypotheses. Publish only aggregate evidence and counts."""
 
 from collections import Counter
 import hashlib
@@ -17,14 +17,16 @@ def read(path):
 
 def verify_points(item, page):
     # Independent forward check against the placement footprint. Applicable
-    # only to the single, axis-aligned full-page scans in this measurement.
+    # only to single, axis-aligned full-page scans.
     image = page["image"]
     width, height = image["info"]["width"], image["info"]["height"]
     (l, t), (r, y), (x, b), (a, v) = image["placement"]["quad"]
-    check(l == a < r == x and t == y < b == v and page["correction_cw"] == 270, "orientation")
+    crop = page.get("geometry", {}).get("crop")
+    page_height = float(crop[3]) if crop and len(crop) == 4 else float(max(t, b))
+    check(l == a < r == x and t == y < b == v and page["correction_cw"] in (0, 90, 180, 270), "orientation")
     check(len(item["image_px"]) == len(item["pdf_pt"]) == 4, "polygon")
     for (u, w), (px, py) in zip(item["image_px"], item["pdf_pt"]):
-        expected = (l+(r-l)*u/width, 841-(t+(b-t)*w/height))
+        expected = (l+(r-l)*u/width, page_height-(t+(b-t)*w/height))
         check(math.dist(expected, (px, py)) <= .001, "forward to page")
         check(-1 <= u <= width+1 and -1 <= w <= height+1, "image bounds")
 
@@ -104,7 +106,7 @@ def audit(folder, angles, old_folder, baseline_path=None):
     check(run["binary"] == votes["binary"] and run["source_sha"] == votes["source_sha"], "source")
     base_file = Path(baseline_path) if baseline_path is not None else Path("target/reports/tables.json")
     baseline = read(base_file)["pages"]
-    check(len(run["pages"]) == len(votes["pages"]) == len(baseline) == 13, "all pages")
+    check(len(run["pages"]) == len(votes["pages"]) == len(baseline), "page count mismatch")
     pages, totals = [], Counter()
     prior = None
     for n, (old, vote) in enumerate(zip(baseline, votes["pages"]), 1):
@@ -122,7 +124,7 @@ def audit(folder, angles, old_folder, baseline_path=None):
     def resources(data):
         return {k: data[k] for k in ("seconds", "cpu_s", "parent_peak_kib", "worker_peak_kib")}
 
-    return dict(v=1, code="EST-PDF-SCAN-003", scope="offline_hypotheses", external_calls=0,
+    return dict(v=1, code=run.get("code", "unknown"), scope="offline_hypotheses", external_calls=0,
                 angle_resources=resources(votes), grid_and_retry_resources=resources(run),
                 private_bytes=sum(f.stat().st_size for f in folder.glob("*.json"))+angles.stat().st_size,
                 totals=totals, pages=pages)

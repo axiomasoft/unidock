@@ -19,7 +19,7 @@ x-app: &app
       FS_LOCAL: ${FS_LOCAL:-11001:33:local}
       FS_HOST: ${FS_HOST:-11002:33:host}
   # The intake, snapshot reader and readiness probe can overlap.
-  tmpfs: ["/scratch:size=48m,uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
+  tmpfs: ["/scratch:size=96m,uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
   volumes:
     - pgipc:/pg:ro
     - originals:/originals

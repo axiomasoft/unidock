@@ -151,21 +151,7 @@ class Table:
         if hdr_idx is None:
             return None
         k = len(centers)
-        if k == 8:
-            # Standard SSR layout: narrow col 0/1, wide col 2, five numeric cost cols 3..7.
-            bounds = [
-                0.0,
-                (centers[0] + centers[1]) / 2 - 10.0,
-                (centers[1] + centers[2]) / 2 - 15.0,
-                (centers[2] + centers[3]) / 2 + 18.0,
-                (centers[3] + centers[4]) / 2,
-                (centers[4] + centers[5]) / 2,
-                (centers[5] + centers[6]) / 2,
-                (centers[6] + centers[7]) / 2,
-                cw,
-            ]
-        else:
-            bounds = [0.0, *((centers[i] + centers[i + 1]) / 2 for i in range(k - 1)), cw]
+        bounds = [0.0, *((centers[i] + centers[i + 1]) / 2 for i in range(k - 1)), cw]
         above_text = " ".join(w[4] for _, rws in hrows[:hdr_idx] for w in sorted(rws, key=lambda b: b[2]))
         rows = []
         for ri, (_, rws) in enumerate(hrows[hdr_idx + 1:], hdr_idx + 1):

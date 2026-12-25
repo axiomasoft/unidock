@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 use unidock_cli::Runtime;
+use unidock_core::hardening::{Pressure, Priority, SharedShedder};
 use unidock_core::{OriginalStore, PolicyGate};
 use unidock_io::{Files, Worker, host, policy_client::Policy, record};
 use unidock_model::*;
@@ -23,6 +24,7 @@ use unidock_pg::{self as pg, Cut, Ingress, installation as install};
 mod batch;
 pub mod library;
 mod peer;
+mod pressure;
 mod settings;
 mod state;
 use settings::Settings;
@@ -75,8 +77,13 @@ async fn build(db: &mut PgConnection, rev: &str, codec: pg::blocks::BlockCodec) 
     .await?;
     Ok(())
 }
-async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
+async fn tick(listener: &UnixListener, settings: Settings, shedder: &SharedShedder) -> Result<()> {
     let mut db = settings.connection("coordinator").await?;
+    let p = pressure::sample_pressure(&mut db)
+        .await
+        .unwrap_or_else(|_| Pressure::zero());
+    // P0 control plane (checks and G1 orphan reconciliation) is never shed.
+    shedder.admit(Priority::P0, p)?;
     check(&mut db).await?;
     // Resolve uncertain G1 under the writer lock. Never unlink a known replica,
     // including lost or disputed copies. Account for space only after unlink.
@@ -98,27 +105,37 @@ async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
             .await?;
     }
     tx.commit().await?;
+    pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
     let start = Instant::now();
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
                 let p = peer::identify(&stream)?;
                 check(&mut db).await?;
+                let req_pressure = pressure::sample_pressure(&mut db)
+                    .await
+                    .unwrap_or_else(|_| Pressure::zero());
                 let mut catalog = Ingress {
                     coordinator: db,
                     ingress: settings.connection("ingress").await?,
                     cut: Cut::None,
                     source: p.source.clone(),
                 };
-                return host::serve(
+                let res = host::serve_with_admission(
                     stream,
                     p.uid,
                     &mut catalog,
                     &Policy::remote(&p.source),
                     &files(),
                     &worker()?,
+                    |prio| shedder.admit(prio, req_pressure),
                 )
                 .await;
+                pressure::persist_shedder(
+                    Path::new(pressure::SHEDDER_STATE_PATH),
+                    &shedder.snapshot(),
+                );
+                return res;
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if stopping() || start.elapsed() > Duration::from_secs(2) {
@@ -130,14 +147,26 @@ async fn tick(listener: &UnixListener, settings: Settings) -> Result<()> {
         }
     }
 }
-async fn process_one(settings: Settings) -> Result<bool> {
+async fn process_one(settings: Settings, shedder: &SharedShedder) -> Result<bool> {
     let mut db = settings.connection("coordinator").await?;
+    let p = pressure::sample_pressure(&mut db)
+        .await
+        .unwrap_or_else(|_| Pressure::zero());
+    // P0 lease reaping always runs and preserves D07 (not_sent only).
+    let _ = shedder.admit(Priority::P0, p);
     if let Err(e) = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await {
         eprintln!("reap_expired skipped error={e}");
     }
     if pg::queue::next(&mut db).await?.is_none() {
+        pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
         return Ok(false);
     }
+    if shedder.admit(Priority::P2, p).is_err() {
+        pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
+        eprintln!("queue shed priority=P2 pressure={:.2}", p.max_ratio());
+        return Ok(false);
+    }
+    pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
     check(&mut db).await?;
     if let Some(rev) = pg::queue::next(&mut db).await? {
         for attempt in 1..=settings.reader_attempts {
@@ -168,12 +197,16 @@ async fn process_one(settings: Settings) -> Result<bool> {
 }
 
 // The acquisition is durable. A wakeup is only a hint, including after a lost reply.
-fn drain(settings: Settings, rx: std::sync::mpsc::Receiver<()>) -> Result<()> {
+fn drain(
+    settings: Settings,
+    rx: std::sync::mpsc::Receiver<()>,
+    shedder: std::sync::Arc<SharedShedder>,
+) -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     while !stopping() {
-        match rt.block_on(process_one(settings)) {
+        match rt.block_on(process_one(settings, &shedder)) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => eprintln!("queue refused reason={}", reason(&e)),
@@ -197,15 +230,17 @@ async fn serve(settings: Settings) -> Result<Value> {
     pg::storage::verify(&mut db, &settings.pools()?).await?;
     drop(db);
     let mut listener = listen(SOCKET)?;
+    let shedder = std::sync::Arc::new(SharedShedder::new());
+    let queue_shedder = shedder.clone();
     let (wake, rx) = std::sync::mpsc::sync_channel(1);
-    let queue = std::thread::spawn(move || drain(settings, rx));
+    let queue = std::thread::spawn(move || drain(settings, rx, queue_shedder));
     let mut last = None;
     while !stopping() {
         if !Path::new(SOCKET).try_exists()? {
             listener = listen(SOCKET)?;
         }
         ensure!(!queue.is_finished(), "queue");
-        let result = tick(&listener, settings).await;
+        let result = tick(&listener, settings, &shedder).await;
         let _ = wake.try_send(());
         match result {
             Ok(()) => last = None,

@@ -226,10 +226,10 @@ pub fn rows(
                         .as_deref()
                         .context(Error::MissingString)?
                         .parse::<usize>()?;
-                    let s = book.strings.get(idx).context(Error::MissingString)?;
+                    let s = book.strings.get_cow(idx)?;
                     cost += s.len();
                     ensure!(cost <= 12 << 20, Error::Limit);
-                    block["strings"][&addr] = json!(s);
+                    block["strings"][&addr] = json!(s.as_ref());
                     block["sst"][&addr] = json!(book.ranges[idx]);
                     cell["sst_index"] = json!(idx);
                 }

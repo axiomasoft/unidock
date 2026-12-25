@@ -405,11 +405,13 @@ class EstimateOcrPolicy:
         profiles: Sequence[str],
         selected: Mapping[str, tuple[int, Any]],
     ) -> Any:
-        if code.endswith("SSR-003"):
-            return percent_check(selected)
-        if code.endswith("COM-001"):
+        del code
+        if any(k.startswith("com_total") for k in selected):
             return com_arithmetic_check(selected)
-        if code.endswith(("SSR-001", "SSR-002")):
+        if {"amount1", "name2", "amount2"} <= selected.keys():
+            return percent_check(selected)
+        cfg = _load_ocr_cfg(self._weights)
+        if any(_is_ssr8_stream(t.stream_rows(profiles), cfg) for t in tables.values()):
             return ssr8_arithmetic_check(tables, profiles, weights=self._weights)
         return None
 

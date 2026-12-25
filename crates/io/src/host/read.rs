@@ -8,13 +8,17 @@ pub fn hello() -> Value {
         "schema":hash(SCHEMA),"max_items":128,"max_result":MAX_RESULT,"chunk":65536}})
 }
 
-pub(super) async fn serve(
+pub(super) async fn serve_with_admission<F>(
     raw: &[u8],
     id_out: &mut String,
     db: &mut impl HostReader,
     gate: &Policy,
     guard: &mut Option<Permit>,
-) -> Result<Value> {
+    admit: &mut F,
+) -> Result<Value>
+where
+    F: FnMut(unidock_core::hardening::Priority) -> Result<(), Error>,
+{
     let req: Envelope<HostRead> =
         serde_json::from_slice(raw).map_err(|_| anyhow::anyhow!(Error::BadSchema))?;
     ensure!(
@@ -22,6 +26,7 @@ pub(super) async fn serve(
         Error::BadSchema
     );
     *id_out = req.id;
+    admit(unidock_core::hardening::Priority::P1)?;
     let read = req.payload;
     read.validate()?;
     let c = db.read_binding(&read.receipt).await?;

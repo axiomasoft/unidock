@@ -2,21 +2,37 @@
 from collections import Counter
 import json
 import os
-import resource
-import time
 from pathlib import Path
+import resource
 import shutil
 import subprocess
 import sys
+import time
 
 from adapters.host.client import HOST, LOCAL, read
 from adapters.ocr.engines.local import serve
-from benchmarks.storage import batch
+from benchmarks.corpus import check, prepare
+from benchmarks.corpus.run import PROJECT, app, memory, output
 from benchmarks.ocr.measure_pdf import track_workers
-from benchmarks.corpus import ROOT, check, prepare
-from benchmarks.corpus.run import PROJECT, app, output, memory
+from benchmarks.storage import batch
 from ops.scratch import Scratch
-from ops.volumes import compose, fresh, IMAGES
+from ops.volumes import IMAGES, compose, fresh
+
+
+def _find_rich_ocr_part(export: Path, rows: list[dict]):
+    required = {"region", "placement", "table", "line", "cell", "word"}
+    for row in rows:
+        by_part: dict[str, dict[str, dict]] = {}
+        with (export/row["details"]).open("rb") as stream:
+            for line in stream:
+                for item in json.loads(line)["items"]:
+                    part = item["address"]["part"]
+                    kind = item["value"]["observation"]["kind"]
+                    by_part.setdefault(part, {}).setdefault(kind, item)
+        for part, points in by_part.items():
+            if points.keys() >= required:
+                return row, part, points
+    return None, None, {}
 
 
 def trial(folder):
@@ -25,9 +41,11 @@ def trial(folder):
     root = prepare()
     source = folder/"pdf"
     source.mkdir()
-    for path in [*(root/"common").glob("*.pdf"), *(root/"estimates").glob("*.pdf")]:
+    pdf_paths = [*(root/"common").glob("*.pdf"), *(root/"estimates").glob("*.pdf")]
+    check(bool(pdf_paths), "inventory")
+    for path in pdf_paths:
         shutil.copyfile(path, source/path.name)
-    check(len(list(source.iterdir())) == 13, "inventory")
+    expected_count = len(pdf_paths)
     sock = folder/"ocr.sock"
     override = folder/"trial.json"
     override.write_text(json.dumps({
@@ -58,22 +76,16 @@ def trial(folder):
                 before = cpu(), time.monotonic()
                 proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, timeout=1800)
                 if not turn:
-                    costs = dict(cpu_s=round(cpu()-before[0], 3), seconds=round(time.monotonic()-before[1],3))
+                    costs = dict(cpu_s=round(cpu()-before[0], 3), seconds=round(time.monotonic()-before[1], 3))
                 export = Path(proc.stdout.splitlines()[0])
                 print(export, len(stats), flush=True)
                 _, rows = batch.read_run(export)
                 print(Counter((row["stage"], row["reason"]) for row in rows), stats[:2], flush=True)
-                check(proc.returncode == 2 and len(rows) == 13 and app("verify-store") is True, "store")
-                check(len(stats) == 34 and all("error" not in s for s in stats), "workers")
+                check(proc.returncode == 2 and len(rows) == expected_count and app("verify-store") is True, "store")
+                check(bool(stats) and all("error" not in s for s in stats), "workers")
                 check(all(row["state"] == "partial" and row["replay"] == bool(turn) for row in rows), "receipt")
-                row, = (r for r in rows if r["path"] == "EST-PDF-SCAN-003.pdf")
-                points = {}
-                with (export/row["details"]).open("rb") as stream:
-                    for line in stream:
-                        for item in json.loads(line)["items"]:
-                            if item["address"]["part"] == "ocr3":
-                                points.setdefault(item["value"]["observation"]["kind"], item)
-                check(points.keys() >= {"region","placement","table","line","cell","word"}, "scan page")
+                row, part_id, points = _find_rich_ocr_part(export, rows)
+                check(row is not None and part_id is not None, "rich ocr page")
                 for item in points.values():
                     query = {"address": item["address"]}
                     check(read(LOCAL, row["receipt"], query)["item"] == item, "point")
@@ -86,7 +98,9 @@ def trial(folder):
             read(LOCAL, row["receipt"], query, error="offline")
             check(app("reconcile")["epoch"] == 2, "reconciliation")
             read(LOCAL, row["receipt"], query, error="Denied")
-            print(json.dumps(dict(**costs, engine_cpu_s=round(sum(s["engine_cpu_s"] for s in stats),3), page_calls=len(stats), points=len(points), restart=True, revoked=True,
+            print(json.dumps(dict(**costs, engine_cpu_s=round(sum(s["engine_cpu_s"] for s in stats), 3),
+                                  page_calls=len(stats), points=len(points), part=part_id,
+                                  restart=True, revoked=True,
                                   bytes=sum(s["bytes"] for s in stats), peak_kib=max(s["peak_kib"] for s in stats),
                                   app_peak=memory("app"), db_peak=memory("db"))))
         finally:

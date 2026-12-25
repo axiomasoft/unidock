@@ -45,13 +45,11 @@ fn isolate() -> Result<()> {
     );
     Ok(())
 }
-fn main() -> Result<()> {
-    let binary = hash(std::fs::read("/proc/self/exe")?);
-    // Only the private, unlinked mapping survives entry into the sandbox.
+fn allocate_scratch(size: u64) -> Result<memmap2::MmapMut> {
     let scratch = tempfile::tempfile_in(".")?;
     // A sparse file can raise SIGBUS long after set_len succeeds on a full tmpfs.
     // The fd is private and remains open for the entire reservation and mmap.
-    let errno = unsafe { libc::posix_fallocate(scratch.as_raw_fd(), 0, EXPANDED as libc::off_t) };
+    let errno = unsafe { libc::posix_fallocate(scratch.as_raw_fd(), 0, size as libc::off_t) };
     if errno != 0 {
         if matches!(errno, libc::ENOSPC | libc::EDQUOT) {
             write(
@@ -61,9 +59,16 @@ fn main() -> Result<()> {
         }
         return Err(std::io::Error::from_raw_os_error(errno).into());
     }
-    let mut mapped = unsafe { memmap2::MmapMut::map_mut(&scratch)? };
+    let mapped = unsafe { memmap2::MmapMut::map_mut(&scratch)? };
     drop(scratch);
-    let reader = Office(std::cell::RefCell::new(&mut mapped));
+    Ok(mapped)
+}
+fn main() -> Result<()> {
+    let binary = hash(std::fs::read("/proc/self/exe")?);
+    // Only the private, unlinked mappings survive entry into the sandbox.
+    let mut mapped = allocate_scratch(EXPANDED)?;
+    let mut sst_mapped = allocate_scratch(EXPANDED)?;
+    let reader = Office::with_sst(&mut mapped, &mut sst_mapped);
     isolate()?;
     unidock_readers::node_test()?;
     let formats: &[&str] = if cfg!(feature = "office") {

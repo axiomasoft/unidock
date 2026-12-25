@@ -150,8 +150,6 @@ class PackageBoundary(unittest.TestCase):
         )
         # Strictly frozen legacy debt only; never add new files here.
         legacy_allowlist = {
-            # Pinned in engines/ocr/method.lock (pending OCR re-lock migration).
-            "adapters/ocr/layout/ruled.py",
             # Matches pinned key names inside benchmarks/baseline/regression.json.
             "benchmarks/corpus/score.py",
         }
@@ -177,6 +175,29 @@ class PackageBoundary(unittest.TestCase):
         for path in (ROOT / "adapters").rglob("*.py"):
             lines = len(path.read_text(encoding="utf-8").splitlines())
             self.assertLessEqual(lines, 500, f"{path.relative_to(ROOT)} has {lines} lines (>500)")
+
+    def test_no_hardcoded_doc_ids_or_coordinate_tables_in_code(self):
+        doc_id_re = re.compile(
+            r"\b(?:EST|NEG|MIX|SPEC|RATE|ARC)-(?:PDF|XLSX|XLS|DOCX|DOC|GSFX|ZIP|RTF)-[A-Z0-9-]+\b"
+        )
+        coord_table_re = re.compile(r"^\s*(?:CONTROLS|CANVAS_SIZES|COLUMNS)\s*=\s*\{", re.M)
+        for top in ("adapters", "tools", "ops", "benchmarks", "extensions"):
+            base = ROOT / top
+            if not base.exists():
+                continue
+            for path in base.rglob("*.py"):
+                rel = path.relative_to(ROOT).as_posix()
+                text = path.read_text(encoding="utf-8")
+                self.assertIsNone(
+                    doc_id_re.search(text),
+                    f"hardcoded corpus document ID in {rel}",
+                )
+                self.assertIsNone(
+                    coord_table_re.search(text),
+                    f"hardcoded coordinate/column table in {rel}",
+                )
+        tables_py = (ROOT / "adapters/host/projections/tables.py").read_text(encoding="utf-8")
+        self.assertNotIn("if k == 8:", tables_py, "SSR layout magic offset must not live in core Table")
 
     def test_extensions_no_regex(self):
         for base_name in ("extensions", "adapters/extensions"):

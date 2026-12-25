@@ -238,18 +238,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
 }
 
 fn fs_used_bytes(path: &Path) -> Option<u64> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
-    if rc != 0 {
-        return None;
-    }
-    let frsize = stat.f_frsize;
-    let total = stat.f_blocks.saturating_mul(frsize);
-    let free = stat.f_bfree.saturating_mul(frsize);
-    Some(total.saturating_sub(free))
+    pressure::fs_usage_pair(path).map(|(used, _)| used)
 }
 
 pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<Value> {
@@ -265,6 +254,14 @@ pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<
         out["originals_df_used_bytes"] = Value::Null;
         out["df_minus_du_bytes"] = Value::Null;
     }
+    let live_pressure = pressure::sample_pressure(db)
+        .await
+        .unwrap_or_else(|_| unidock_core::hardening::Pressure::zero());
+    let mut snap = pressure::load_shedder(Path::new(pressure::SHEDDER_STATE_PATH))
+        .unwrap_or_else(|| unidock_core::hardening::LoadShedder::new().snapshot(live_pressure));
+    snap.pressure = live_pressure;
+    snap.max_pressure = live_pressure.max_ratio();
+    pressure::attach_shedder_metrics(&mut out, &snap);
     Ok(out)
 }
 

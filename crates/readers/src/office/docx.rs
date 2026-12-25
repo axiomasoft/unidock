@@ -200,7 +200,12 @@ fn embedded_parts(
             return word_parts(&pkg, embed_path, depth + 1, left).map(Ok);
         }
         if matches!(fmt.as_str(), "xlsx" | "xlsm") {
-            let Ok(book) = crate::opc::workbook(&pkg, &types, |_, _| Ok(())) else {
+            let Ok(book) = crate::opc::workbook(
+                &pkg,
+                &types,
+                crate::opc::sst_arena::SstArena::in_memory(MAX_EMBED_BYTES as u64),
+                |_, _| Ok(()),
+            ) else {
                 return Ok(Err("unsupported_layer"));
             };
             let mut out = vec![];

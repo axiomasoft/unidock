@@ -127,13 +127,28 @@ impl Read for Body<'_> {
     }
 }
 pub async fn serve(
-    mut s: UnixStream,
+    s: UnixStream,
     uid: u32,
     db: &mut (impl Catalog + HostReader),
     gate: &Policy,
     store: &Files,
     worker: &Worker,
 ) -> Result<()> {
+    serve_with_admission(s, uid, db, gate, store, worker, |_| Ok(())).await
+}
+
+pub async fn serve_with_admission<F>(
+    mut s: UnixStream,
+    uid: u32,
+    db: &mut (impl Catalog + HostReader),
+    gate: &Policy,
+    store: &Files,
+    worker: &Worker,
+    mut admit: F,
+) -> Result<()>
+where
+    F: FnMut(unidock_core::hardening::Priority) -> Result<(), Error>,
+{
     peer(&s, uid)?;
     let _stop = deadline_guard(&s)?;
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -159,7 +174,15 @@ pub async fn serve(
         // Deserialize directly into closed structs so duplicate keys cannot collapse.
         let raw = frame(&mut s, 1)?;
         if reading {
-            return read::serve(&raw, &mut request_id, db, gate, &mut reply_guard).await;
+            return read::serve_with_admission(
+                &raw,
+                &mut request_id,
+                db,
+                gate,
+                &mut reply_guard,
+                &mut admit,
+            )
+            .await;
         }
         let req: Envelope<HostCommand> =
             serde_json::from_slice(&raw).map_err(|_| anyhow::anyhow!(Error::BadSchema))?;
@@ -168,18 +191,24 @@ pub async fn serve(
         let c = req.payload;
         c.validate()?;
         let receipt = match req.op.as_str() {
-            "host.ingest" => Some(
-                ingest(
-                    db,
-                    gate,
-                    store,
-                    worker,
-                    &c,
-                    &mut Body::new(&mut s, &c, deadline),
+            "host.ingest" => {
+                admit(unidock_core::hardening::Priority::P2)?;
+                Some(
+                    ingest(
+                        db,
+                        gate,
+                        store,
+                        worker,
+                        &c,
+                        &mut Body::new(&mut s, &c, deadline),
+                    )
+                    .await?,
                 )
-                .await?,
-            ),
-            "host.status" => db.status(gate.require(&c, "status")?, &c).await?,
+            }
+            "host.status" => {
+                admit(unidock_core::hardening::Priority::P1)?;
+                db.status(gate.require(&c, "status")?, &c).await?
+            }
             _ => anyhow::bail!(Error::BadSchema),
         };
         reply_guard = Some(gate.require(&c, "reply")?);

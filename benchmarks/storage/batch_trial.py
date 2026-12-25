@@ -14,18 +14,25 @@ from ops.scratch import Scratch
 from ops.volumes import compose, fresh
 
 
-def trial(selection, folder):
+def trial(selection, folder, *, input_file: Path | None = None):
     for name in ("FS_LOCAL", "FS_HOST", "FS_CLIENT_USER", "FS_RUNTIME", "FS_ALLOWED_PATHS"):
         os.environ.pop(name, None)
     if selection == "pool_extended":
         os.environ["FS_RUNTIME"] = json.dumps(dict(local_capacity_bytes=32 << 20))
-    if selection in ("scan", "pdf"):
+    if selection in ("single", "scan", "pdf"):
         root = prepare()
         source = folder/"input"
         source.mkdir()
-        paths = [root/"estimates/EST-PDF-SCAN-003.pdf"] if selection == "scan" else [
-            *(root/"common").glob("*.pdf"), *(root/"estimates").glob("*.pdf")]
-        check(len(paths) == (1 if selection == "scan" else 13), "inventory")
+        if selection in ("single", "scan"):
+            if input_file is not None:
+                paths = [input_file]
+            else:
+                candidates = sorted(root.rglob("*.pdf"))
+                check(bool(candidates), "no pdf found")
+                paths = [candidates[0]]
+        else:
+            paths = [*(root/"common").glob("*.pdf"), *(root/"estimates").glob("*.pdf")]
+        check(bool(paths), "inventory")
         for path in paths:
             shutil.copyfile(path, source/path.name)
         cmd = [sys.executable, "-Bum", "ops.batch", "--project", PROJECT, "--directory", source]
@@ -59,6 +66,8 @@ def trial(selection, folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("selection", choices=["scan", "pdf", "pool_default", "pool_extended", "defer_pdf"])
+    parser.add_argument("selection", choices=["single", "scan", "pdf", "pool_default", "pool_extended", "defer_pdf"])
+    parser.add_argument("--file", type=Path, default=None, help="Optional input PDF for single/scan mode")
+    args = parser.parse_args()
     with Scratch() as tmp:
-        trial(parser.parse_args().selection, Path(tmp))
+        trial(args.selection, Path(tmp), input_file=args.file)

@@ -20,7 +20,6 @@ from benchmarks.corpus.score import compare
 from ops.volumes import digest
 
 PUBLIC = ROOT / "target/reports/batch"
-COLUMNS = {"EST-XLSX-COM-002": "ABEFGH", "EST-XLSX-LSR-001": "ACHINP"}
 FIELDS = ("source_position_number", "name", "unit", "quantity", "unit_price_curr", "total_price_curr")
 
 
@@ -73,10 +72,10 @@ def pages(folder, row):
     check(len(seen) == row["items"] and i == row["pages"], "truncated export")
 
 
-def xlsx(source, records, row, files, reference):
+def xlsx(source, records, row, files, reference, *, columns_map=None):
     code = row["code"]
     common = "evaluator/common/gold/" + code + ".json"
-    cols = COLUMNS.get(code)
+    cols = (columns_map or {}).get(code)
     cells, counts = {}, Counter()
     with zipfile.ZipFile(source) as book:
         rels = ET.fromstring(book.read("xl/_rels/workbook.xml.rels"))
@@ -120,10 +119,10 @@ def xlsx(source, records, row, files, reference):
     return result
 
 
-def technical(source, folder, row, files, reference):
+def technical(source, folder, row, files, reference, *, columns_map=None):
     records = pages(folder, row)
     if row["format"] == "xlsx":
-        return xlsx(source, records, row, files, reference["independent"][row["code"]])
+        return xlsx(source, records, row, files, reference["independent"][row["code"]], columns_map=columns_map)
     if row["format"] == "xls":
         with olefile.OleFileIO(str(source)) as file:
             raw = file.openstream("Workbook").read()
@@ -160,7 +159,7 @@ def read_run(folder):
     return manifest, rows
 
 
-def summarize(before, after, first, second, out):
+def summarize(before, after, first, second, out, *, columns_map=None):
     index, files = scan(ARCHIVE, True)
     base = prepare()
     old, new = load(before), load(after)
@@ -197,7 +196,7 @@ def summarize(before, after, first, second, out):
             check([[p[k] for k in ("id", "state", "reason", "blocks")] for p in x["parts"]]
                   == current["snapshot"]["parts"] == previous["snapshot"]["parts"], "parts")
             check(digest(second / (x["id"] + ".jsonl")) == x["pages_sha256"], "address/value replay")
-            measurement = technical(source, first, x, files, new)
+            measurement = technical(source, first, x, files, new, columns_map=columns_map)
             check(measurement.get("biff", measurement.get("landmarks", 0)) == stats["correct"], "technical")
         else:
             check(x["reason"] == current["result"] and x["expected"] is None and not x.get("details"), "refusal")
@@ -285,10 +284,12 @@ def validate(data, runs, reference_path=ROOT / "benchmarks/baseline/regression.j
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summarize", nargs=4, type=Path, metavar=("BEFORE", "AFTER", "FIRST", "REPEAT"))
+    parser.add_argument("--columns", type=Path, default=None, help="Optional JSON mapping doc code -> column letters")
     parser.add_argument("--out", type=Path, default=ROOT/"target/comparison")
     args = parser.parse_args()
     if args.summarize:
-        summarize(*args.summarize, args.out)
+        columns_map = json.loads(args.columns.read_text(encoding="utf-8")) if args.columns else {}
+        summarize(*args.summarize, args.out, columns_map=columns_map)
     else:
         check_files()
         validate(json.loads((PUBLIC/"batch.json").read_bytes()), json.loads((PUBLIC/"regression.json").read_bytes()))

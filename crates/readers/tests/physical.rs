@@ -7,7 +7,7 @@ use unidock_readers::Office;
 #[ignore = "run with FS_INPUTS from benchmarks/corpus.py prepare"]
 fn physical() -> Result<()> {
     let mut scratch = vec![0; unidock_model::EXPANDED as usize];
-    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    let reader = Office::new(&mut scratch);
     let mut bad = 0;
     for dir in ["common", "estimates"] {
         for path in std::fs::read_dir(std::path::Path::new(&std::env::var("FS_INPUTS")?).join(dir))?
@@ -60,7 +60,7 @@ fn physical() -> Result<()> {
 fn legacy_and_text() -> Result<()> {
     use std::io::{Cursor, Write};
     let mut scratch = vec![0; unidock_model::EXPANDED as usize];
-    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    let reader = Office::new(&mut scratch);
     let mut cfb = cfb::CompoundFile::create(Cursor::new(vec![]))?;
     let mut doc = vec![0; 1024];
     doc[..2].copy_from_slice(&0xa5ecu16.to_le_bytes());
@@ -167,7 +167,7 @@ fn biff_records() -> Result<()> {
     }
     let bytes = workbook(&b)?;
     let mut scratch = vec![0; unidock_model::EXPANDED as usize];
-    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    let reader = Office::new(&mut scratch);
     let loc = reader.probe(&bytes)?;
     assert_eq!(loc["sheets"][0]["date1904"], true);
     let mut rows = vec![];
@@ -218,7 +218,7 @@ fn biff_records() -> Result<()> {
 #[ignore = "run with FS_INPUTS from benchmarks/corpus.py prepare"]
 fn gsfx() -> Result<()> {
     let mut scratch = vec![0; unidock_model::EXPANDED as usize];
-    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    let reader = Office::new(&mut scratch);
     for (suffix, expected) in [("002", 400), ("001", 110)] {
         let file = std::path::Path::new(&std::env::var("FS_INPUTS")?)
             .join(format!("estimates/EST-GSFX-LSR-{suffix}.gsfx"));
@@ -236,7 +236,7 @@ fn gsfx() -> Result<()> {
 fn gsfx_member_identity() -> Result<()> {
     use std::io::{Cursor, Write};
     let mut scratch = vec![0; unidock_model::EXPANDED as usize];
-    let reader = Office(std::cell::RefCell::new(&mut scratch));
+    let reader = Office::new(&mut scratch);
     let xml = r#"<?xml version="1.0" encoding="windows-1251"?><Document DocumentType="{2B0470FD-477C-4359-9F34-EEBE36B7D340}"><Chapters><Chapter><Position Caption="A"/></Chapter></Chapters></Document>"#;
     let mut zip = zip::ZipWriter::new(Cursor::new(vec![]));
     for (name, body) in [

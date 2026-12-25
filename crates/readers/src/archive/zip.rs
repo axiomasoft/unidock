@@ -6,8 +6,7 @@ use std::{
     io::Cursor,
     ptr,
 };
-use unidock_model::Error;
-use unidock_model::{EXPANDED, hash};
+use unidock_model::{Error, hash};
 
 type Handle = *mut c_void;
 #[link(name = "libarchive.so.13", kind = "dylib", modifiers = "+verbatim")]
@@ -115,7 +114,7 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
     let mut names = std::collections::BTreeSet::new();
     let mut files = BTreeMap::new();
     let mut inventory = vec![];
-    let mut remaining = EXPANDED.min(scratch.len() as u64);
+    let mut remaining = scratch.len() as u64;
     // libarchive borrows input until the handle is freed. Header strings live only until next_header.
     unsafe {
         let a = Archive(archive_read_new());

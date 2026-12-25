@@ -1,9 +1,9 @@
 from decimal import Decimal
 import unittest
 
-from adapters.host.projections.tables import decimal, key, Table, Reading
-from benchmarks.ocr.ocr_fields import SSR, score
-from tools.progress import report
+from adapters.host.projections.tables import Reading, Table, decimal, key
+from benchmarks.ocr.ocr_fields import correct, score
+from tools.progress import baseline, report
 
 
 class Tables(unittest.TestCase):
@@ -25,8 +25,15 @@ class Tables(unittest.TestCase):
             words = (dict(value=dict(observation=obs)),)
             return Reading({"ref": "point"}, "prepared", "21,50", words, False)
 
+        controls = [dict(index=3, role="amount1", kind="number", page=1, box=[1262, 686, 1397, 777])]
+        geometry = dict(pdf_size=[1500.0, 1200.0])
         for x, want in [(820000, "value"), (1360000, "pair")]:
-            outcomes, counters, _ = score(SSR, ["", "", "", "21.50"], {"amount1": (1, amount(x))})
+            outcomes, counters, _ = score(
+                ["", "", "", "21.50"],
+                {"amount1": (1, amount(x))},
+                controls,
+                geometry=geometry,
+            )
             self.assertEqual(outcomes[3], want)
             self.assertEqual(counters["address_correct"], want == "pair")
 
@@ -50,6 +57,8 @@ class Tables(unittest.TestCase):
             Table([row(1, "a"), row(2, "b")])
 
     def test_missing_address(self):
+        base_rows, _ = baseline()
+        sample_code = next(code for code, r in base_rows.items() if r["targets"])
         with self.assertRaises(ValueError):
             report(
                 [
@@ -59,8 +68,8 @@ class Tables(unittest.TestCase):
                         modes={
                             "retry": [
                                 dict(
-                                    code=SSR,
-                                    targets=["pair"] + ["missing"] * 10,
+                                    code=sample_code,
+                                    targets=["pair"] + ["missing"] * (len(base_rows[sample_code]["targets"]) - 1),
                                     address_correct=0,
                                     address_wrong=1,
                                 )
@@ -70,8 +79,8 @@ class Tables(unittest.TestCase):
                 ]
             )
 
-
     def test_synthetic_stream_table_and_arithmetic(self):
+        from extensions.estimates import EstimateExtension
         from extensions.estimates.engine.ocr_projection import (
             EstimateOcrPolicy,
             com_arithmetic_check,
@@ -80,8 +89,6 @@ class Tables(unittest.TestCase):
             ssr8_arithmetic_check,
             tables_to_domain_document,
         )
-        from extensions.estimates import EstimateExtension
-        from benchmarks.ocr.ocr_fields import correct
 
         def w(row_num, text, x0, x1, y_top, crop_h=800):
             y0, y1 = crop_h - y_top - 8, crop_h - y_top
@@ -105,15 +112,18 @@ class Tables(unittest.TestCase):
         )]
         row_id = 2
         for text, x0, x1 in [("Сметная", 100, 150), ("стоимость", 160, 220)]:
-            recs.append(w(row_id, text, x0, x1, 50)); row_id += 1
+            recs.append(w(row_id, text, x0, x1, 50))
+            row_id += 1
         for k, cx in enumerate([60, 110, 220, 310, 365, 420, 475, 530], 1):
-            recs.append(w(row_id, str(k), cx - 4, cx + 4, 80)); row_id += 1
+            recs.append(w(row_id, str(k), cx - 4, cx + 4, 80))
+            row_id += 1
         # Data row: 100,50 + 20,25 == 120,75
         for text, x0, x1 in [
             ("1", 57, 63), ("Код", 95, 120), ("Работа", 180, 230),
             ("100,50", 295, 325), ("20,25", 350, 380), ("120,75", 510, 545),
         ]:
-            recs.append(w(row_id, text, x0, x1, 110)); row_id += 1
+            recs.append(w(row_id, text, x0, x1, 110))
+            row_id += 1
         table = Table(recs)
         stream = table.stream_rows(("prepared",))
         self.assertIsNotNone(stream)
@@ -127,8 +137,9 @@ class Tables(unittest.TestCase):
         self.assertEqual(extracted["ssr8_pos1"][1].text, "1")
         self.assertEqual(extracted["ssr8_total1"][1].text, "120,75")
         policy = EstimateOcrPolicy()
+        # Dispatch must not depend on document ID.
         self.assertEqual(
-            policy.check_arithmetic("EST-PDF-SSR-001", {1: table}, ("prepared",), extracted)["status"],
+            policy.check_arithmetic("arbitrary-doc-999", {1: table}, ("prepared",), extracted)["status"],
             "consistent",
         )
         doc = tables_to_domain_document("ssr-test", {1: table}, ("prepared",))
@@ -136,13 +147,15 @@ class Tables(unittest.TestCase):
         self.assertEqual(doc.blocks[0].address["ref"], "ocr1-row12")
         self.assertIsInstance(EstimateExtension().analyze(doc).stats["pages_seen"], int)
 
-        # Verify neutral regex normalization in correct() works for Russian & English headings.
-        self.assertTrue(correct("section1", "Раздел 1: Работы", "Раздел 1. Работы"))
-        self.assertTrue(correct("section1", "Section 2: Works", "Section 2. Works"))
-        self.assertTrue(correct("tax", "НДС (20%)", "НДС 20%"))
-        self.assertTrue(correct("tax", "VAT (10%)", "VAT 10%"))
+        # Verify neutral normalization in correct() driven by explicit kind.
+        self.assertTrue(correct("Раздел 1: Работы", "Раздел 1. Работы", kind="heading"))
+        self.assertTrue(correct("Section 2: Works", "Section 2. Works", kind="heading"))
+        self.assertTrue(correct("НДС (20%)", "НДС 20%", kind="percent_label"))
+        self.assertTrue(correct("VAT (10%)", "VAT 10%", kind="percent_label"))
+        self.assertTrue(correct("12,50", "12.50", kind="number"))
+        self.assertTrue(correct("1.", "1", kind="index"))
 
-        # Verify percent_check & com_arithmetic_check without regexes.
+        # Verify percent_check & com_arithmetic_check dispatch without doc IDs.
         fake_addr = {"ref": "r1"}
         sel_pct = {
             "amount1": (1, Reading(fake_addr, "prepared", "1 000,00", (), False)),
@@ -150,6 +163,7 @@ class Tables(unittest.TestCase):
             "amount2": (1, Reading(fake_addr, "prepared", "220,00", (), False)),
         }
         self.assertEqual(percent_check(sel_pct), "consistent")
+        self.assertEqual(policy.check_arithmetic("any-id", {}, ("prepared",), sel_pct), "consistent")
         sel_com = {
             "com_qty1": (1, Reading(fake_addr, "prepared", "2", (), False)),
             "com_price1": (1, Reading(fake_addr, "prepared", "150,50", (), False)),
@@ -157,3 +171,4 @@ class Tables(unittest.TestCase):
             "com_grand_total": (1, Reading(fake_addr, "prepared", "301,00", (), False)),
         }
         self.assertEqual(com_arithmetic_check(sel_com)["status"], "consistent")
+        self.assertEqual(policy.check_arithmetic("any-id", {}, ("prepared",), sel_com)["status"], "consistent")

@@ -101,7 +101,7 @@ impl Office<'_> {
         if !input.starts_with(b"PK") {
             return office::plain(input, emit);
         }
-        let mut scratch = self.0.borrow_mut();
+        let mut scratch = self.scratch.borrow_mut();
         let pkg = archive::unpack(input, &mut scratch)?;
         #[cfg(feature = "office")]
         if office::gsfx::candidate(&pkg) {
@@ -125,7 +125,12 @@ impl Office<'_> {
             bail!(Error::Unsupported)
         }
         let mut emit = emit;
-        let book = opc::workbook(&pkg, &types, |layer, pos| {
+        let mut sst_guard = self.sst.as_ref().map(|s| s.borrow_mut());
+        let sst_arena = match sst_guard.as_mut() {
+            Some(buf) => opc::sst_arena::SstArena::from_mapped(buf),
+            None => opc::sst_arena::SstArena::in_memory(unidock_model::EXPANDED),
+        };
+        let book = opc::workbook(&pkg, &types, sst_arena, |layer, pos| {
             if let Some(writer) = emit.as_mut() {
                 writer(json!({"op":"Checkpoint","layer":layer,"offset":pos}))?;
             }

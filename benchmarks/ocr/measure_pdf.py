@@ -1,21 +1,18 @@
-"""Measure one E05 page at a time, including both independent paths, without PG."""
+"""Measure one OCR page at a time, including both independent paths, without PG."""
 
+import argparse
 import json
 import os
 import resource
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from adapters.ocr.engines import worker
+from adapters.ocr.layout.page import read as read_page
 from benchmarks import corpus
-from adapters.ocr.engines import worker
-from adapters.ocr.layout.page import read as read_page
-
-from adapters.ocr.engines import worker
-from adapters.ocr.layout.page import read as read_page
 
 
 def cpu(who):
@@ -115,7 +112,14 @@ def track_workers():
 
 
 def main():
-    inputs = corpus.prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--case",
+        action="append",
+        default=[],
+        help="Case specification as path:page:dpi (repeatable); defaults to ready + discovered PDFs",
+    )
+    args = parser.parse_args()
     track_workers()
     report = {
         "affinity": sorted(os.sched_getaffinity(0)),
@@ -127,18 +131,17 @@ def main():
             if line.startswith("model name")
         ),
     }
-    report["cases"] = [
-        measure("ready", worker.probe),
-        measure("mixed", lambda: page(worker.WORK / "mixed.pdf", 5, 300)),
-        measure(
-            "EST-PDF-COM-001",
-            lambda: page(inputs / "estimates/EST-PDF-COM-001.pdf", 1, 144),
-        ),
-        measure(
-            "NEG-PDF-JOURNAL-001",
-            lambda: page(inputs / "estimates/NEG-PDF-JOURNAL-001.pdf", 2, 144),
-        ),
-    ]
+    cases = [measure("ready", worker.probe)]
+    if args.case:
+        for spec in args.case:
+            raw_path, page_str, dpi_str = spec.rsplit(":", 2)
+            p = Path(raw_path)
+            cases.append(measure(p.stem, lambda p=p, n=int(page_str), d=int(dpi_str): page(p, n, d)))
+    else:
+        inputs = corpus.prepare()
+        for pdf in sorted(inputs.rglob("*.pdf"))[:2]:
+            cases.append(measure(pdf.stem, lambda p=pdf: page(p, 1, 144)))
+    report["cases"] = cases
     print(json.dumps(report, indent=2))
 
 

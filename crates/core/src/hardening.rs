@@ -1,5 +1,6 @@
 //! Pure operational hardening policies: combat D17 `PackageQuota` and P0-P3 `LoadShedder`.
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 use unidock_model::{EXPANDED, Error, MAX, MAX_ORIGINAL, RSS};
 
 /// Bounded resource profile governing intake, decompression, SST spilling, and PDF scans.
@@ -119,7 +120,21 @@ pub struct Pressure {
     pub memory_ratio: f64,
 }
 
+impl Default for Pressure {
+    fn default() -> Self {
+        Self::zero()
+    }
+}
+
 impl Pressure {
+    pub fn zero() -> Self {
+        Self {
+            queue_ratio: 0.0,
+            disk_ratio: 0.0,
+            memory_ratio: 0.0,
+        }
+    }
+
     pub fn new(queue_ratio: f64, disk_ratio: f64, memory_ratio: f64) -> Self {
         Self {
             queue_ratio: clamp01(queue_ratio),
@@ -128,8 +143,31 @@ impl Pressure {
         }
     }
 
+    pub fn from_counts(
+        pending_jobs: u64,
+        max_pending_jobs: u64,
+        disk_used: u64,
+        disk_total: u64,
+        mem_used: u64,
+        mem_limit: u64,
+    ) -> Self {
+        Self::new(
+            ratio(pending_jobs, max_pending_jobs),
+            ratio(disk_used, disk_total),
+            ratio(mem_used, mem_limit),
+        )
+    }
+
     pub fn max_ratio(&self) -> f64 {
         self.queue_ratio.max(self.disk_ratio).max(self.memory_ratio)
+    }
+}
+
+fn ratio(used: u64, limit: u64) -> f64 {
+    if limit == 0 {
+        if used == 0 { 0.0 } else { 1.0 }
+    } else {
+        clamp01(used as f64 / limit as f64)
     }
 }
 
@@ -139,6 +177,17 @@ fn clamp01(v: f64) -> f64 {
     } else {
         v.clamp(0.0, 1.0)
     }
+}
+
+/// Serializable snapshot of `LoadShedder` counters and latest pressure sample.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShedderSnapshot {
+    pub admitted: [u64; 4],
+    pub shed: [u64; 4],
+    pub total_admitted: u64,
+    pub total_shed: u64,
+    pub pressure: Pressure,
+    pub max_pressure: f64,
 }
 
 /// Deterministic priority-based load shedder tracking admitted and shed counters.
@@ -171,6 +220,38 @@ impl LoadShedder {
 
     pub fn total_shed(&self) -> u64 {
         self.shed.iter().sum()
+    }
+
+    pub fn snapshot(&self, pressure: Pressure) -> ShedderSnapshot {
+        ShedderSnapshot {
+            admitted: self.admitted,
+            shed: self.shed,
+            total_admitted: self.total_admitted(),
+            total_shed: self.total_shed(),
+            pressure,
+            max_pressure: pressure.max_ratio(),
+        }
+    }
+}
+
+/// Thread-safe wrapper sharing a single `LoadShedder` across coordinator loops.
+#[derive(Debug, Default)]
+pub struct SharedShedder(Mutex<(LoadShedder, Pressure)>);
+
+impl SharedShedder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn admit(&self, priority: Priority, pressure: Pressure) -> Result<(), Error> {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.1 = pressure;
+        guard.0.admit(priority, pressure)
+    }
+
+    pub fn snapshot(&self) -> ShedderSnapshot {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.0.snapshot(guard.1)
     }
 }
 
@@ -221,5 +302,25 @@ mod tests {
 
         assert_eq!(shedder.admitted, [3, 2, 2, 1]);
         assert_eq!(shedder.shed, [0, 1, 1, 1]);
+    }
+
+    #[test]
+    fn pressure_from_counts_and_shared_shedder_snapshot() {
+        let p = Pressure::from_counts(64, 128, 0, 0, 10, 0);
+        assert_eq!(p.queue_ratio, 0.5);
+        assert_eq!(p.disk_ratio, 0.0);
+        assert_eq!(p.memory_ratio, 1.0);
+        assert_eq!(p.max_ratio(), 1.0);
+
+        let shared = SharedShedder::new();
+        assert!(shared.admit(Priority::P0, p).is_ok());
+        assert_eq!(shared.admit(Priority::P1, p), Err(Error::Limit));
+        assert_eq!(shared.admit(Priority::P2, p), Err(Error::Limit));
+        let snap = shared.snapshot();
+        assert_eq!(snap.admitted, [1, 0, 0, 0]);
+        assert_eq!(snap.shed, [0, 1, 1, 0]);
+        assert_eq!(snap.total_admitted, 1);
+        assert_eq!(snap.total_shed, 2);
+        assert_eq!(snap.max_pressure, 1.0);
     }
 }

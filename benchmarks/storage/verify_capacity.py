@@ -7,6 +7,7 @@ import time
 
 from ops.scratch import Scratch
 from benchmarks.corpus import RUNS, check, encode, prepare, private, sha
+from benchmarks.corpus.fixture import load_fixture_bytes
 from benchmarks.corpus.run import PROJECT, app, memory, output, sql
 from benchmarks.storage.storage_history import GIB, SAMPLES, capacity, execute, history, queue, sizes, stats, wal
 from ops.volumes import IMAGES, OWNERS, compose, docker, fresh, images, restore, save, utility
@@ -37,7 +38,7 @@ def send(name, key, user=LOCAL):
 def inputs(path):
     path.mkdir(mode=0o755)
     path.chmod(0o755)
-    book = (prepare() / "common/MIX-XLSX-001.xlsx").read_bytes()
+    book = load_fixture_bytes()
     (path / "book.xlsx").write_bytes(book)
     paths = []
     for n, depth, _, _ in STEPS + [(0, 2, 0, 0)]:
