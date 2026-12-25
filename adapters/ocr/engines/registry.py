@@ -148,9 +148,10 @@ class TesseractEngine:
 
 
 class PaddleEngine:
-    """Optional PaddleOCR CPU adapter; yields ENGINE_UNAVAILABLE when absent."""
+    """PP-OCRv6 FP32 CPU adapter (`OpenVINO FP32` / `ORT`) with conditional 2nd voice."""
 
-    def __init__(self, version: str = "paddle-local", *, enabled: bool = True):
+    def __init__(self, version: str = "pp-ocrv6-fp32", *, runner=None, enabled: bool = True):
+        self._runner = runner
         self.spec = EngineSpec("paddle", version, EngineTier.CPU_OCR, requires_gpu=False, enabled=enabled)
 
     def run(self, request: EngineRequest) -> EngineResult:
@@ -160,10 +161,14 @@ class PaddleEngine:
 
         start = time.monotonic_ns()
         try:
-            words, _ = worker.paddle(request.image)
+            words, _diag = worker.paddle(request.image, runner=self._runner)
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
-            reason = "paddle_unavailable" if "paddle_unavailable" in str(exc) else type(exc).__name__
+            msg = str(exc)
+            if msg in ("paddle_weights_unavailable", "paddle_runtime_unavailable", "paddle_session_loader_unconfigured"):
+                reason = msg
+            else:
+                reason = type(exc).__name__
             return EngineResult(
                 self.spec.engine_id,
                 self.spec.version,
@@ -192,17 +197,30 @@ class PaddleEngine:
         )
 
 
-class LiteRtCriticEngine:
-    """Neural network #2 adapter: lightweight CPU LiteRT/Keras confidence & defect critic."""
+class MultiTaskCriticV2Engine:
+    """Neural network #2 adapter: FP32 MultiTaskCellCriticV2 (RGB 48x192x3 + FiLM + 3 heads)."""
 
-    def __init__(self, scorer=None, *, version: str = "litert-critic-v1", enabled: bool = True):
+    def __init__(
+        self,
+        scorer=None,
+        *,
+        model=None,
+        version: str = "multitask-critic-v2-fp32",
+        precision: str = "fp32",
+        profiled_int8: bool = False,
+        enabled: bool = True,
+    ):
+        if precision.lower() == "int8" and not profiled_int8:
+            raise ValueError("static_int8_forbidden_without_profile")
         self._scorer = scorer
-        self.spec = EngineSpec("litert_critic", version, EngineTier.LOCAL_CRITIC, requires_gpu=False, enabled=enabled)
+        self._model = model
+        self.precision = precision.lower()
+        self.spec = EngineSpec("multitask_critic_v2", version, EngineTier.LOCAL_CRITIC, requires_gpu=False, enabled=enabled)
 
     def run(self, request: EngineRequest) -> EngineResult:
         if not self.spec.enabled:
             return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
-        if self._scorer is None:
+        if self._scorer is None and self._model is None:
             return EngineResult(
                 self.spec.engine_id,
                 self.spec.version,
@@ -212,9 +230,23 @@ class LiteRtCriticEngine:
             )
         start = time.monotonic_ns()
         try:
-            raw = self._scorer(request)
-            if isinstance(raw, EngineResult):
-                return raw
+            if self._model is not None:
+                readings = request.metadata.get("readings") or {}
+                texts = [str(r.get("text") or "") for r in readings.values() if isinstance(r, dict)]
+                y1 = texts[0] if len(texts) >= 1 else ""
+                y2 = texts[1] if len(texts) >= 2 else ""
+                pred = self._model.predict(
+                    request.image,
+                    y1,
+                    y2,
+                    ctc_stats=request.metadata.get("ctc_stats"),
+                    mixed_script=bool(request.metadata.get("mixed_script", False)),
+                )
+                raw = pred.to_observation_dict()
+            else:
+                raw = self._scorer(request)
+                if isinstance(raw, EngineResult):
+                    return raw
             score = float(raw["score"] if isinstance(raw, dict) else raw)
             if not math.isfinite(score):
                 raise ValueError("non_finite_score")
@@ -396,11 +428,13 @@ def default_registry(
     gpu_runner=None,
     gpu_endpoint: str | None = None,
     critic_scorer=None,
+    critic_model=None,
+    paddle_runner=None,
 ) -> EngineRegistry:
     registry = EngineRegistry()
     registry.register(TesseractEngine())
-    registry.register(PaddleEngine())
-    if critic_scorer is not None:
-        registry.register(LiteRtCriticEngine(scorer=critic_scorer))
+    registry.register(PaddleEngine(runner=paddle_runner))
+    if critic_scorer is not None or critic_model is not None:
+        registry.register(MultiTaskCriticV2Engine(scorer=critic_scorer, model=critic_model))
     registry.register(DeepSeekGpuEngine(runner=gpu_runner, gpu_available=gpu_available, endpoint=gpu_endpoint))
     return registry

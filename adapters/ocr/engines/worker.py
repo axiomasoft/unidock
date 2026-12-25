@@ -7,13 +7,13 @@ import os
 from pathlib import Path
 import struct
 import subprocess
-import tempfile
 import time
 
 from PIL import Image
 
 from adapters.ocr.engines.tess_profile import ACTIVE, ROOT, TESS, WORK
 from adapters.wire import encode, require, sha, unique
+from ops.scratch import Scratch
 
 ENGINE = ROOT / "engines/tesseract"
 BINARY = sha((ENGINE / "control.lock").read_bytes())
@@ -187,51 +187,50 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
             "--setenv", "TESSDATA_PREFIX", "/lang",
         ])
     start = time.monotonic_ns()
-    scratch_parent = os.environ.get("TMPDIR", str(WORK))
-    with (
-        tempfile.TemporaryFile(dir=scratch_parent) as dest,
-        tempfile.TemporaryFile(dir=scratch_parent) as log,
-    ):
-        proc = subprocess.run(
-            [
-                "taskset",
-                "-c",
-                ",".join(map(str, sorted(os.sched_getaffinity(0))[:3])),
-                "prlimit",
-                "--as=1610612736" if bundle is None else "--as=268435456",
-                "--cpu=30",
-                "--fsize=100663296" if bundle is None else "--fsize=1048576",
-                "--core=0",
-                "--",
-                *args,
-                "--ro-bind",
-                "/usr/bin/time",
-                "/time",
-                "--",
-                "/time",
-                "-f",
-                "rss=%M",
-                *cmd,
-            ],
-            input=data,
-            stdout=dest,
-            stderr=log,
-            timeout=35,
-            check=False,
-        )
-        log.seek(max(0, log.tell() - 2048))
-        err = log.read().decode(errors="replace")
-        rss = int(err.split("rss=")[-1].strip()) if "rss=" in err else 0
-        STATS.append({
-            "op": op,
-            "us": (time.monotonic_ns() - start) // 1000,
-            "rss_kib": rss,
-            "exit": proc.returncode,
-        })
-        if proc.returncode:
-            raise RuntimeError(f"{op}: {err[-280:]}")
-        dest.seek(0)
-        return dest.read()
+    with Scratch() as scratch_dir:
+        dest_path = Path(scratch_dir) / "stdout.bin"
+        log_path = Path(scratch_dir) / "stderr.log"
+        with dest_path.open("w+b") as dest, log_path.open("w+b") as log:
+            proc = subprocess.run(
+                [
+                    "taskset",
+                    "-c",
+                    ",".join(map(str, sorted(os.sched_getaffinity(0))[:3])),
+                    "prlimit",
+                    "--as=1610612736" if bundle is None else "--as=268435456",
+                    "--cpu=30",
+                    "--fsize=100663296" if bundle is None else "--fsize=1048576",
+                    "--core=0",
+                    "--",
+                    *args,
+                    "--ro-bind",
+                    "/usr/bin/time",
+                    "/time",
+                    "--",
+                    "/time",
+                    "-f",
+                    "rss=%M",
+                    *cmd,
+                ],
+                input=data,
+                stdout=dest,
+                stderr=log,
+                timeout=35,
+                check=False,
+            )
+            log.seek(max(0, log.tell() - 2048))
+            err = log.read().decode(errors="replace")
+            rss = int(err.split("rss=")[-1].strip()) if "rss=" in err else 0
+            STATS.append({
+                "op": op,
+                "us": (time.monotonic_ns() - start) // 1000,
+                "rss_kib": rss,
+                "exit": proc.returncode,
+            })
+            if proc.returncode:
+                raise RuntimeError(f"{op}: {err[-280:]}")
+            dest.seek(0)
+            return dest.read()
 
 
 def inventory(path):
@@ -307,8 +306,24 @@ def mixed(s):
     )
 
 
-def paddle(im, models=True, testing=False):
-    raise RuntimeError("paddle_unavailable")
+def paddle(im, models=True, testing=False, *, runner=None, weights_dir=None):
+    """Run PP-OCRv6 FP32 runner with full CTC logits and conditional 2nd voice."""
+    del models, testing
+    from adapters.ocr.engines.paddle_runner import PaddleOcrV6Runner
+
+    active = runner if runner is not None else PaddleOcrV6Runner(weights_dir=weights_dir)
+    result = active.run(im)
+    if result.status in ("RUNTIME_UNAVAILABLE", "WEIGHTS_UNAVAILABLE"):
+        gap = result.gaps[0] if result.gaps else result.status.lower()
+        raise RuntimeError(gap)
+    return list(result.words), dict(
+        status=result.status,
+        backend=result.backend,
+        model_id=result.model_id,
+        second_voice_calls=result.second_voice_calls,
+        gaps=list(result.gaps),
+        diagnostics=dict(result.diagnostics),
+    )
 
 
 def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, paragraphs=False):

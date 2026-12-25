@@ -13,7 +13,7 @@ from adapters.ocr.cascade.cascade import CascadePolicy, CascadeScheme
 from adapters.ocr.engines.registry import (
     DeepSeekGpuEngine,
     EngineRegistry,
-    LiteRtCriticEngine,
+    MultiTaskCriticV2Engine,
     PaddleEngine,
     TesseractEngine,
 )
@@ -25,7 +25,7 @@ _FALSE_VALS = frozenset({"0", "false", "no", "off"})
 _TOOL_NAMES = (
     "tesseract",
     "paddle",
-    "litert_critic",
+    "multitask_critic_v2",
     "deepseek_ocr_2",
     "agy",
     "codex",
@@ -118,7 +118,7 @@ class ToolsConfig:
 
     tesseract: ToolSwitch = ToolSwitch()
     paddle: ToolSwitch = ToolSwitch()
-    litert_critic: ToolSwitch = ToolSwitch()
+    multitask_critic_v2: ToolSwitch = ToolSwitch()
     deepseek_ocr_2: ToolSwitch = ToolSwitch(endpoint="http://127.0.0.1:8091/v1/ocr", timeout_s=30.0)
     agy: ToolSwitch = ToolSwitch(timeout_s=120.0, max_calls_per_run=16)
     codex: ToolSwitch = ToolSwitch(timeout_s=120.0, max_calls_per_run=16)
@@ -248,8 +248,9 @@ class ToolsConfig:
             cfg,
             tesseract=replace(cfg.tesseract, enabled=opt_bool("FS_TOOL_TESSERACT_ENABLED", cfg.tesseract.enabled)),
             paddle=replace(cfg.paddle, enabled=opt_bool("FS_TOOL_PADDLE_ENABLED", cfg.paddle.enabled)),
-            litert_critic=replace(
-                cfg.litert_critic, enabled=opt_bool("FS_TOOL_LITERT_CRITIC_ENABLED", cfg.litert_critic.enabled)
+            multitask_critic_v2=replace(
+                cfg.multitask_critic_v2,
+                enabled=opt_bool("FS_TOOL_MULTITASK_CRITIC_V2_ENABLED", cfg.multitask_critic_v2.enabled),
             ),
             deepseek_ocr_2=replace(
                 cfg.deepseek_ocr_2,
@@ -320,8 +321,10 @@ class ToolsConfig:
         registry = EngineRegistry()
         registry.register(TesseractEngine(enabled=self.tesseract.enabled))
         registry.register(PaddleEngine(enabled=self.paddle.enabled))
-        if critic_scorer is not None or self.litert_critic.enabled:
-            registry.register(LiteRtCriticEngine(scorer=critic_scorer, enabled=self.litert_critic.enabled))
+        if critic_scorer is not None or self.multitask_critic_v2.enabled:
+            registry.register(
+                MultiTaskCriticV2Engine(scorer=critic_scorer, enabled=self.multitask_critic_v2.enabled)
+            )
         registry.register(
             DeepSeekGpuEngine(
                 runner=gpu_runner,

@@ -9,7 +9,7 @@ from adapters.ocr.cascade.confidence import cell_confidence
 from adapters.ocr.cascade.critic import audit_table_arithmetic, check_percentage, check_product, check_sum, parse_decimal
 from adapters.ocr.pipeline.document import attach_modifiers_to_pages, collect_global_modifiers, detect_table_drift, hamming_distance, row_signature
 from adapters.ocr.pipeline.incremental import IncrementalDag
-from adapters.ocr.engines.registry import DeepSeekGpuEngine, EngineRequest, LiteRtCriticEngine, default_registry, parse_vlm_response
+from adapters.ocr.engines.registry import DeepSeekGpuEngine, EngineRequest, MultiTaskCriticV2Engine, default_registry, parse_vlm_response
 from tools.learning.offload import OffloadMetrics, evaluate_offloading, validate_training_cohort
 
 
@@ -49,7 +49,7 @@ class AlignmentAndOffloadTests(unittest.TestCase):
         self.assertEqual(res.unmatched_old, ())
         self.assertEqual(res.unmatched_new, ())
 
-    def test_litert_critic_integrates_with_cascade_router(self):
+    def test_multitask_critic_v2_integrates_with_cascade_router(self):
         img = Image.new("RGB", (200, 200), "white")
         recs = [
             {"kind": "region", "status": "OK", "gaps": []},
@@ -75,7 +75,7 @@ class AlignmentAndOffloadTests(unittest.TestCase):
         self.assertEqual(report.decisions[0].action, "escalate_agent")
         self.assertLessEqual(report.decisions[0].confidence, 0.35)
 
-        unloaded = LiteRtCriticEngine()
+        unloaded = MultiTaskCriticV2Engine()
         res = unloaded.run(EngineRequest("x", 1, None, 300, None, img))
         self.assertEqual(res.status, "ENGINE_UNAVAILABLE")
 

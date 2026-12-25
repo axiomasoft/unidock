@@ -1,13 +1,16 @@
 """Pinned Tesseract profiles for isolated CPU trials. No model discovery or fallback."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
+import shutil
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from ops.scratch import Scratch
 
 ROOT = Path(__file__).resolve().parents[3]
 WORK = ROOT / "target/e05"
@@ -115,7 +118,7 @@ def fetch_best():
             continue
         model.path.parent.mkdir(parents=True, exist_ok=True)
         url = f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/{profile.revision}/{model.path.name}"
-        with tempfile.TemporaryDirectory(dir=model.path.parent) as tmp:
+        with Scratch() as tmp:
             part = Path(tmp) / model.path.name
             subprocess.run(
                 [
@@ -136,7 +139,20 @@ def fetch_best():
             )
             verify(part, model.sha)
             part.chmod(0o400)
-            os.link(part, model.path)
+            try:
+                os.link(part, model.path)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                sibling = model.path.with_name(f".{model.path.name}.{os.getpid()}.tmp")
+                try:
+                    shutil.copy2(part, sibling)
+                    verify(sibling, model.sha)
+                    sibling.chmod(0o400)
+                    os.replace(sibling, model.path)
+                finally:
+                    if sibling.exists():
+                        sibling.unlink()
 
 
 ACTIVE = select(os.environ.get("FS_TESSERACT_PROFILE", "best"))

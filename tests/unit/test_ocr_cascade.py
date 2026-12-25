@@ -344,7 +344,7 @@ class EvidenceAndCascadeTests(unittest.TestCase):
             )
 
     def test_vlm_and_critic_reject_nan_and_empty_ok(self):
-        from adapters.ocr.engines.registry import LiteRtCriticEngine, parse_vlm_response
+        from adapters.ocr.engines.registry import MultiTaskCriticV2Engine, parse_vlm_response
 
         self.assertNotEqual(parse_vlm_response({})[0], "OK")
         self.assertEqual(parse_vlm_response({"status": "OK", "observations": []})[0], "OCR_EMPTY")
@@ -352,7 +352,7 @@ class EvidenceAndCascadeTests(unittest.TestCase):
             parse_vlm_response({"status": "OK", "observations": [{"text": "1"}], "confidence": "nan"})[0],
             "ENGINE_UNAVAILABLE",
         )
-        critic = LiteRtCriticEngine(scorer=lambda _r: float("nan"))
+        critic = MultiTaskCriticV2Engine(scorer=lambda _r: float("nan"))
         res = critic.run(EngineRequest("s", 1, None, 300, None, _blank_image()))
         self.assertEqual(res.status, "ENGINE_UNAVAILABLE")
 

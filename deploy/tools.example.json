@@ -27,7 +27,7 @@
       "max_calls_per_run": 16,
       "auth_home": null
     },
-    "litert_critic": {
+    "multitask_critic_v2": {
       "enabled": false,
       "model": "",
       "endpoint": null,
