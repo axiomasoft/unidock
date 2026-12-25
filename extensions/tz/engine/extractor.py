@@ -8,6 +8,7 @@ optional per-module trainable `weights_dir`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import json
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +23,12 @@ from adapters.extensions.base import (
     guard_domain_training_cohort,
     with_training_lineage,
 )
+from adapters.extensions.coverage import CoverageAccountant
+from adapters.extensions.provenance import ProvDagBuilder
 from adapters.extensions.structural import table_rows
 
+from extensions.tz.engine.aho_dfa import AhoCorasickMatcher, UnicodeTableDfa
+from extensions.tz.engine.gliner_grounded import Gliner2Extractor, GroundedVerifier, classify_gost_stamp
 from extensions.tz.engine.parameters import (
     extract_from_numbers,
     extract_token_attributes,
@@ -32,7 +37,10 @@ from extensions.tz.engine.parameters import (
     norm_unit,
 )
 
-_DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "model.json"
+_EXT_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT_MODEL_PATH = _EXT_ROOT / "model.json"
+_DEFAULT_LEXICON_PATH = _EXT_ROOT / "lexicon.json"
+_DEFAULT_FSM_PATH = _EXT_ROOT / "lexer_fsm.json"
 
 
 class TechnicalSpecExtension(DomainModule):
@@ -50,14 +58,21 @@ class TechnicalSpecExtension(DomainModule):
             self.model = model
         else:
             self.model = DomainModelArtifact.from_json_file(model_path or _DEFAULT_MODEL_PATH)
+        self.lexicon: dict[str, Any] = json.loads(_DEFAULT_LEXICON_PATH.read_text(encoding="utf-8"))
+        self.dfa = UnicodeTableDfa.from_json_file(_DEFAULT_FSM_PATH)
+        eq_vocab = list(self.model.weights.get("equipment_tokens") or ())
+        for tok in self.lexicon.get("equipment_tokens") or ():
+            if tok not in eq_vocab:
+                eq_vocab.append(tok)
+        self._eq_matcher = AhoCorasickMatcher(eq_vocab)
+        self._hdr_matcher = AhoCorasickMatcher(self.model.weights.get("header_tokens") or ())
+        self._gliner = Gliner2Extractor(self.lexicon, self.dfa)
 
     def _has_equipment_token(self, text: str) -> bool:
-        low = norm_text(text)
-        return any(norm_text(kw) in low for kw in self.model.weights["equipment_tokens"])
+        return bool(self._eq_matcher.find_all(norm_text(text)))
 
     def _is_header_row(self, text: str) -> bool:
-        low = norm_text(text)
-        return any(norm_text(tok) in low for tok in self.model.weights["header_tokens"])
+        return bool(self._hdr_matcher.find_all(norm_text(text)))
 
     def _record_equipment(
         self,
@@ -103,11 +118,21 @@ class TechnicalSpecExtension(DomainModule):
         escalations: list[DomainEscalationRequest] = []
         threshold = float(self.model.weights.get("confidence_threshold", 0.5))
         unit_map: Mapping[str, str] = self.model.weights["unit_to_parameter"]
+        source_keys = [f"p{b.page}:{b.block_id}" for b in document.blocks]
+        accountant = CoverageAccountant(source_keys)
+        dag = ProvDagBuilder(gate_epoch=1, agent="tz_domain")
+        block_texts = {b.block_id: b.text for b in document.blocks}
+        gost_stamps = classify_gost_stamp(document.blocks, self.lexicon)
+        stamp_blocks = {s["block_id"] for s in gost_stamps}
+        ungrounded_rejects = 0
 
         for b in document.blocks:
+            bkey = f"p{b.page}:{b.block_id}"
             if b.visibility in ("hidden", "ocg_off"):
+                accountant.ignore(bkey, "hidden_layer")
                 continue
             if b.role == "unreadable":
+                accountant.gap(bkey)
                 gaps.append({
                     "reason": "unreadable_block",
                     "page": b.page,
@@ -123,6 +148,7 @@ class TechnicalSpecExtension(DomainModule):
                 })
 
             if b.table:
+                before_cnt = len(equipment_rows)
                 for _r, row in table_rows(b.table):
                     row_vals = [row[c] for c in sorted(row) if row[c]]
                     if not row_vals:
@@ -152,11 +178,24 @@ class TechnicalSpecExtension(DomainModule):
                                 existing.append(v)
                         last["parameters"][k] = existing[0]
                         last["confidence"] = 0.9
+                if len(equipment_rows) > before_cnt:
+                    accountant.accept(bkey)
+                    ent_id = f"tz:{b.block_id}:{len(equipment_rows)}"
+                    dag.add_entity(ent_id, kind="equipment", source_rev=document.source_sha, address=b.address)
+                    dag.add_derivation(bkey, ent_id, "primary_value", b.address or {}, source_rev=document.source_sha)
+                elif b.block_id in stamp_blocks:
+                    accountant.accept(bkey)
+                else:
+                    accountant.ignore(bkey, "non_equipment_table")
                 continue
 
             params = merge_params(self.model.weights, b.numbers, b.text)
             has_eq = self._has_equipment_token(b.text)
             if not has_eq and not params:
+                if b.block_id in stamp_blocks:
+                    accountant.accept(bkey)
+                else:
+                    accountant.ignore(bkey, "non_equipment_text")
                 continue
             name = b.text.split(",")[0].split(".")[0][:80].strip()
             if has_eq and not params and threshold > 0.5:
@@ -172,8 +211,25 @@ class TechnicalSpecExtension(DomainModule):
                 escalations.append(esc)
                 resolved = agent_resolver(esc) if agent_resolver is not None else None
                 if resolved and isinstance(resolved.get("parameters"), dict):
-                    params = {str(k): [str(v)] for k, v in resolved["parameters"].items()}
+                    if "verbatim_quote" in resolved:
+                        ver = GroundedVerifier.verify_quote(resolved, block_texts)
+                        if ver["ok"]:
+                            params = {str(k): [str(v)] for k, v in resolved["parameters"].items()}
+                        else:
+                            ungrounded_rejects += 1
+                            gaps.append({
+                                "reason": "ungrounded_llm_reject",
+                                "page": b.page,
+                                "block_id": b.block_id,
+                                "address": b.address,
+                            })
+                    else:
+                        params = {str(k): [str(v)] for k, v in resolved["parameters"].items()}
             self._record_equipment(equipment_rows, conflicts, name, params, b.page, b.address)
+            accountant.accept(bkey)
+            ent_id = f"tz:{b.block_id}:{len(equipment_rows)}"
+            dag.add_entity(ent_id, kind="equipment", source_rev=document.source_sha, address=b.address)
+            dag.add_derivation(bkey, ent_id, "primary_value", b.address or {}, source_rev=document.source_sha)
 
         return DomainAnalysisResult(
             module=self.descriptor,
@@ -183,11 +239,17 @@ class TechnicalSpecExtension(DomainModule):
             conflicts=tuple(conflicts),
             gaps=tuple(gaps),
             escalations=tuple(escalations),
+            provenance_dag=dag.build(),
+            coverage_accounting=accountant.finalize(compress=True),
             stats={
                 "equipment_count": len(equipment_rows),
                 "parameters_extracted": sum(len(e["parameters"]) for e in equipment_rows),
                 "conflicts": len(conflicts),
                 "escalations": len(escalations),
+                "gost_stamps": gost_stamps,
+                "ungrounded_llm_rejects": ungrounded_rejects,
+                "aho_backend": self._eq_matcher.backend,
+                "gliner_backend": self._gliner.backend,
             },
         )
 

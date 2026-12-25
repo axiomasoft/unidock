@@ -1,0 +1,25 @@
+{
+  "schema": "tz-lexer-fsm/2",
+  "category_groups": {
+    "L": ["Lu", "Ll", "Lt", "Lm", "Lo"],
+    "D": ["Nd"],
+    "P": ["Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po"],
+    "Z": ["Zs", "Zl", "Zp"]
+  },
+  "states": ["START", "ALPHA", "RATING_NUM", "NUM", "NUM_SEP", "NUM_FRAC", "STD_SEP"],
+  "accept_states": {
+    "RATING_NUM": "rating_token",
+    "NUM": "number_token",
+    "NUM_FRAC": "number_token"
+  },
+  "transitions": {
+    "START": { "L": "ALPHA", "D": "NUM" },
+    "ALPHA": { "L": "ALPHA", "D": "RATING_NUM", "P": "STD_SEP" },
+    "RATING_NUM": { "D": "RATING_NUM", "L": "ALPHA" },
+    "NUM": { "D": "NUM", "P": "NUM_SEP" },
+    "NUM_SEP": { "D": "NUM_FRAC" },
+    "NUM_FRAC": { "D": "NUM_FRAC" },
+    "STD_SEP": { "D": "RATING_NUM", "L": "ALPHA" }
+  },
+  "literal_separators": [",", ".", "-", "/", "×"]
+}
