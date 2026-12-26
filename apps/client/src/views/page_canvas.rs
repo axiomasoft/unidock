@@ -1,8 +1,9 @@
-//! Left pane of Side-by-Side review: rendered page bitmap + pan/zoom + clickable bbox overlays.
+//! Center pane: original document render (150/200/300 DPI), pan/zoom, bbox clicks, open-original.
 
 use cpui::{Color, Corners, Frame, Rect, Sizing, StrokeStyle, Ui};
 
 use crate::state::{AppState, BackgroundWorker, ViewportState, WorkerCmd};
+use crate::views::pill;
 
 pub const PAGE_CANVAS_TAG: u32 = 1001;
 
@@ -10,6 +11,7 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
     let t = ui.theme();
     let total_pages = state.total_pages();
     let doc_id = state.selected_doc_id.clone();
+    let has_original = state.active_doc.as_ref().is_some_and(|d| d.has_original);
     let is_visual = state
         .active_doc
         .as_ref()
@@ -17,60 +19,42 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
 
     ui.column().fill().bg(t.background).children(|ui| {
         // Toolbar
-        ui.row()
+        ui.flow()
             .w_fill()
             .px(8)
             .py(6)
-            .gap(6)
+            .gap(5)
             .items_center()
             .bg(t.surface)
             .border(1, t.border)
             .children(|ui| {
-                let can_prev = state.page_no > 1;
-                if ui.button("<").small().disabled(!can_prev).clicked()
-                    && let Some(id) = doc_id.clone()
+                if ui
+                    .button("←")
+                    .small()
+                    .disabled(state.page_no <= 1)
+                    .clicked()
                 {
-                    state.page_no -= 1;
-                    state.block_edit = None;
-                    state.cell_edit = None;
-                    if is_visual {
-                        state.render_loading = true;
-                        worker.send(WorkerCmd::RenderPage {
-                            doc_id: id,
-                            page_no: state.page_no,
-                            dpi: state.render_dpi,
-                        });
-                    }
-                    state.viewport.bump();
+                    state.change_page(-1, worker);
                 }
                 ui.text(format_args!(
-                    "Page {} / {}",
+                    "Стр. {} / {}",
                     if total_pages == 0 { 0 } else { state.page_no },
                     total_pages
                 ))
                 .text_sm();
-                let can_next = state.page_no < total_pages;
-                if ui.button(">").small().disabled(!can_next).clicked()
-                    && let Some(id) = doc_id.clone()
+                if ui
+                    .button("→")
+                    .small()
+                    .disabled(state.page_no >= total_pages)
+                    .clicked()
                 {
-                    state.page_no += 1;
-                    state.block_edit = None;
-                    state.cell_edit = None;
-                    if is_visual {
-                        state.render_loading = true;
-                        worker.send(WorkerCmd::RenderPage {
-                            doc_id: id,
-                            page_no: state.page_no,
-                            dpi: state.render_dpi,
-                        });
-                    }
-                    state.viewport.bump();
+                    state.change_page(1, worker);
                 }
 
                 ui.vertical_separator();
-                for dpi in [100u16, 150, 200] {
+                for dpi in [150u16, 200, 300] {
                     let active = state.render_dpi == dpi;
-                    let mut b = ui.button(format_args!("{dpi}dpi")).small();
+                    let mut b = ui.button(format_args!("{dpi} DPI")).small();
                     b = if active { b.primary() } else { b.ghost() };
                     if b.clicked() && !active {
                         state.render_dpi = dpi;
@@ -86,42 +70,42 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                 }
 
                 ui.vertical_separator();
-                if ui.button("-").small().clicked()
-                    && let Some(rect) = state.viewport.last_canvas_rect
-                    && let Some(bm) = state.page_bitmap.as_ref()
-                {
-                    let (w, h) = bm.size();
-                    let center = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
-                    state
-                        .viewport
-                        .zoom_at(rect, center, w as f32, h as f32, 0.8);
+                if ui.button("−").small().clicked() {
+                    state.zoom_step(0.8);
                 }
-                if ui.button("Fit").small().clicked() {
+                if ui.button("По окну").small().clicked() {
                     state.viewport.reset_fit();
                 }
                 if ui.button("100%").small().clicked() {
                     state.viewport.set_actual_size();
                 }
-                if ui.button("+").small().clicked()
-                    && let Some(rect) = state.viewport.last_canvas_rect
-                    && let Some(bm) = state.page_bitmap.as_ref()
-                {
-                    let (w, h) = bm.size();
-                    let center = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
-                    state
-                        .viewport
-                        .zoom_at(rect, center, w as f32, h as f32, 1.25);
+                if ui.button("+").small().clicked() {
+                    state.zoom_step(1.25);
                 }
                 let ov_label = if state.viewport.show_overlays {
-                    "BBox: ON"
+                    "BBox: ВКЛ"
                 } else {
-                    "BBox: OFF"
+                    "BBox: ВЫКЛ"
                 };
                 if ui.button(ov_label).small().outline().clicked() {
                     state.viewport.show_overlays = !state.viewport.show_overlays;
                     state.viewport.bump();
                 }
-                ui.spacer();
+                ui.vertical_separator();
+                let open_lbl = if state.opening_original {
+                    "Открываем..."
+                } else {
+                    "Открыть оригинал"
+                };
+                if ui
+                    .button(open_lbl)
+                    .small()
+                    .primary()
+                    .disabled(!has_original || state.opening_original)
+                    .clicked()
+                {
+                    state.request_open_original(worker);
+                }
                 if let Some(id) = state
                     .viewport
                     .hovered_block_id
@@ -132,24 +116,15 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                 }
             });
 
-        if state.active_doc.is_none() {
+        let Some(doc) = state.active_doc.clone() else {
             ui.column().fill().center().children(|ui| {
-                ui.text("Select a document from the sidebar").muted();
+                ui.text("Выберите документ в списке слева").muted();
             });
             return;
-        }
+        };
+
         if !is_visual {
-            let fmt = state
-                .active_doc
-                .as_ref()
-                .map(|d| d.format.clone())
-                .unwrap_or_default();
-            ui.column().fill().center().gap(6).children(|ui| {
-                ui.heading(format_args!("Native format: {}", fmt.to_uppercase()));
-                ui.text("Inspect structured blocks, tables, and state badges on the right pane.")
-                    .muted()
-                    .text_sm();
-            });
+            draw_office_metadata_card(ui, &doc, state, worker);
             return;
         }
         if state.render_loading {
@@ -159,7 +134,12 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                 .py(4)
                 .bg(Color::hex(0x1E2532))
                 .children(|ui| {
-                    ui.text("Rendering page PNG...").text_sm().muted();
+                    ui.text(format_args!(
+                        "Рендеринг страницы {} DPI...",
+                        state.render_dpi
+                    ))
+                    .text_sm()
+                    .muted();
                 });
         }
         if let Some(err) = state.render_error.as_deref() {
@@ -169,7 +149,7 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                 .py(4)
                 .bg(Color::hex(0x3B1820))
                 .children(|ui| {
-                    ui.text(format_args!("Render error: {err}"))
+                    ui.text(format_args!("Ошибка рендера: {err}"))
                         .text_sm()
                         .text_color(Color::hex(0xFCA5A5));
                 });
@@ -185,6 +165,68 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
         state.viewport.last_canvas_rect = Some(canvas_rect);
 
         handle_canvas_input(ui, &resp, canvas_rect, state);
+    });
+}
+
+fn draw_office_metadata_card(
+    ui: &mut Ui<'_>,
+    doc: &crate::api::ReviewDocument,
+    state: &mut AppState,
+    worker: &BackgroundWorker,
+) {
+    let snap = &doc.snapshot;
+    let total_blocks: usize = snap.pages.iter().map(|p| p.blocks.len()).sum();
+    let short_sha: String = snap.source_sha.chars().take(16).collect();
+    ui.column().fill().center().p(24).children(|ui| {
+        ui.card().w(440).p(20).gap(10).children(|ui| {
+            ui.row().w_fill().items_center().gap(8).children(|ui| {
+                pill(
+                    ui,
+                    &doc.format.to_uppercase(),
+                    Color::hex(0x1E2532),
+                    Color::hex(0x93C5FD),
+                );
+                ui.heading(&doc.doc_id).text_size(16);
+            });
+            ui.text("Нативный документ (без растрового предпросмотра)")
+                .text_sm()
+                .muted();
+            ui.separator();
+            ui.text(format_args!("Группа: {}", doc.group)).text_sm();
+            ui.text(format_args!("Семейство (family_id): {}", snap.family_id))
+                .text_sm();
+            ui.text(format_args!("Когорта: {}", snap.cohort)).text_sm();
+            ui.text(format_args!(
+                "Листов / страниц: {} · Блоков: {total_blocks}",
+                snap.pages.len()
+            ))
+            .text_sm();
+            ui.text(format_args!(
+                "Источник: {} ({})",
+                snap.provenance.generator,
+                snap.provenance.model.as_deref().unwrap_or("-")
+            ))
+            .text_sm()
+            .muted();
+            ui.text(format_args!("SHA-256: {short_sha}…"))
+                .text_size(11)
+                .mono()
+                .muted();
+            ui.separator();
+            ui.text(
+                "Откройте исходный файл в системном приложении Linux (LibreOffice / текстовый редактор), чтобы свериться 1-в-1, затем проверьте таблицы и блоки справа.",
+            )
+            .text_size(12)
+            .muted();
+            if ui
+                .button("Открыть оригинал")
+                .primary()
+                .disabled(!doc.has_original || state.opening_original)
+                .clicked()
+            {
+                state.request_open_original(worker);
+            }
+        });
     });
 }
 
@@ -295,7 +337,7 @@ pub fn paint_page_canvas(state: &AppState, frame: &mut Frame<'_>, rect: Rect) {
             Color::hex(0x34D399)
         };
         let fill_alpha = if is_sel {
-            0.26
+            0.28
         } else if is_hov {
             0.18
         } else {

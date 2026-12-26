@@ -1,5 +1,6 @@
 //! Background worker thread for non-blocking HTTP requests and PNG decoding.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -11,6 +12,7 @@ use crate::api::{
     BenchmarkRunRequest, ProfileUpdateRequest, ProvidersView, ReviewDocument, ReviewList,
     SettingsUpdateRequest, StatusRequest, StatusResponse, TrainingStatusView,
 };
+use crate::original_opener::{open_with_system_viewer, stage_original_file};
 
 #[derive(Debug)]
 pub enum WorkerCmd {
@@ -22,6 +24,11 @@ pub enum WorkerCmd {
         doc_id: String,
         page_no: usize,
         dpi: u16,
+    },
+    OpenOriginal {
+        doc_id: String,
+        fallback_name: String,
+        tmp_dir: PathBuf,
     },
     SaveAmendments {
         doc_id: String,
@@ -59,6 +66,10 @@ pub enum WorkerEvent {
         page_no: usize,
         dpi: u16,
         result: Result<Bitmap, String>,
+    },
+    OriginalOpened {
+        doc_id: String,
+        result: Result<PathBuf, String>,
     },
     AmendmentsSaved {
         doc_id: String,
@@ -150,6 +161,23 @@ fn dispatch(client: &ApiClient, cmd: WorkerCmd) -> WorkerEvent {
                 dpi,
                 result,
             }
+        }
+        WorkerCmd::OpenOriginal {
+            doc_id,
+            fallback_name,
+            tmp_dir,
+        } => {
+            let result = client
+                .download_original(&doc_id)
+                .and_then(|(bytes, header_name)| {
+                    let fname = header_name.unwrap_or(fallback_name);
+                    stage_original_file(&tmp_dir, &fname, &bytes)
+                })
+                .and_then(|path| {
+                    open_with_system_viewer(&path)?;
+                    Ok(path)
+                });
+            WorkerEvent::OriginalOpened { doc_id, result }
         }
         WorkerCmd::SaveAmendments { doc_id, req } => {
             let result = client.apply_amendments(&doc_id, &req);

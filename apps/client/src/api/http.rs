@@ -81,6 +81,7 @@ impl ApiEndpoint {
 pub struct HttpResponse {
     pub status: u16,
     pub content_type: String,
+    pub content_disposition: String,
     pub body: Vec<u8>,
 }
 
@@ -196,6 +197,10 @@ fn execute_on_stream<S: Read + Write>(
     }
 
     let content_type = headers.get("content-type").cloned().unwrap_or_default();
+    let content_disposition = headers
+        .get("content-disposition")
+        .cloned()
+        .unwrap_or_default();
     let is_chunked = headers
         .get("transfer-encoding")
         .map(|v| v.to_ascii_lowercase().contains("chunked"))
@@ -230,6 +235,7 @@ fn execute_on_stream<S: Read + Write>(
     Ok(HttpResponse {
         status,
         content_type,
+        content_disposition,
         body,
     })
 }

@@ -1,12 +1,15 @@
 //! Unified client state shared across all views and synchronized with `BackgroundWorker`.
 
+pub mod events;
 pub mod viewport;
 pub mod worker;
+
+use std::path::PathBuf;
 
 use cpui::Bitmap;
 
 use crate::api::{
-    AuditSummary, BenchmarkMatrixView, ProvidersView, ReviewDocument, ReviewListItem,
+    AuditRow, AuditSummary, BenchmarkMatrixView, ProvidersView, ReviewDocument, ReviewListItem,
     SnapshotBlock, SnapshotPage, TableCell, TrainingStatusView,
 };
 pub use viewport::ViewportState;
@@ -40,6 +43,12 @@ impl StatusFilter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InspectorMode {
+    Readable,
+    Edit,
+}
+
 #[derive(Debug, Clone)]
 pub struct BlockEditBuffer {
     pub block_id: String,
@@ -62,8 +71,10 @@ pub struct AppState {
     pub tab: NavTab,
     pub endpoint_label: String,
     pub reviewer: String,
+    pub tmp_dir: PathBuf,
     pub banner_info: Option<String>,
     pub banner_error: Option<String>,
+    pub last_saved_notice: Option<String>,
 
     // Review list & filters
     pub docs: Vec<ReviewListItem>,
@@ -82,13 +93,15 @@ pub struct AppState {
     pub page_bitmap: Option<Bitmap>,
     pub render_loading: bool,
     pub render_error: Option<String>,
+    pub opening_original: bool,
     pub viewport: ViewportState,
 
     // Layout split sizes
     pub sidebar_width: f32,
     pub canvas_width: f32,
 
-    // Review edit & sign-off buffers
+    // Review inspector mode, edits & sign-off buffers
+    pub inspector_mode: InspectorMode,
     pub review_notes: String,
     pub allow_with_discrepancies: bool,
     pub block_edit: Option<BlockEditBuffer>,
@@ -107,13 +120,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(endpoint_label: String, reviewer: String) -> Self {
+    pub fn new(endpoint_label: String, reviewer: String, tmp_dir: PathBuf) -> Self {
         Self {
             tab: NavTab::Review,
             endpoint_label,
             reviewer,
+            tmp_dir,
             banner_info: None,
             banner_error: None,
+            last_saved_notice: None,
             docs: Vec::new(),
             approved_count: 0,
             search_query: String::new(),
@@ -128,9 +143,11 @@ impl AppState {
             page_bitmap: None,
             render_loading: false,
             render_error: None,
+            opening_original: false,
             viewport: ViewportState::default(),
-            sidebar_width: 280.0,
+            sidebar_width: 300.0,
             canvas_width: 560.0,
+            inspector_mode: InspectorMode::Readable,
             review_notes: String::new(),
             allow_with_discrepancies: false,
             block_edit: None,
@@ -149,6 +166,45 @@ impl AppState {
 
     pub fn has_reviewer(&self) -> bool {
         !self.reviewer.trim().is_empty()
+    }
+
+    pub fn status_counts(&self) -> (usize, usize, usize, usize) {
+        let mut silver = 0;
+        let mut gold = 0;
+        let mut disputed = 0;
+        for d in &self.docs {
+            match d.status.as_str() {
+                "gold_verified" => gold += 1,
+                "disputed" => disputed += 1,
+                _ => silver += 1,
+            }
+        }
+        (self.docs.len(), silver, gold, disputed)
+    }
+
+    pub fn pdf_counts(&self) -> (usize, usize) {
+        let total = self
+            .docs
+            .iter()
+            .filter(|d| d.format.eq_ignore_ascii_case("pdf"))
+            .count();
+        let gold = self
+            .docs
+            .iter()
+            .filter(|d| {
+                d.format.eq_ignore_ascii_case("pdf")
+                    && d.status == "gold_verified"
+                    && d.human_verified
+            })
+            .count();
+        (gold, total)
+    }
+
+    pub fn audit_row_for(&self, doc_id: &str) -> Option<&AuditRow> {
+        self.audit
+            .as_ref()
+            .filter(|a| a.available)
+            .and_then(|a| a.rows.iter().find(|r| r.code == doc_id))
     }
 
     pub fn available_formats(&self) -> Vec<String> {
@@ -175,6 +231,7 @@ impl AppState {
                     return true;
                 }
                 d.doc_id.to_ascii_lowercase().contains(&q)
+                    || d.format.to_ascii_lowercase().contains(&q)
                     || d.family_id.to_ascii_lowercase().contains(&q)
                     || d.group.to_ascii_lowercase().contains(&q)
             })
@@ -191,6 +248,129 @@ impl AppState {
             .as_ref()
             .map(|d| d.snapshot.pages.len())
             .unwrap_or(0)
+    }
+
+    pub fn open_doc(&mut self, doc_id: String, worker: &BackgroundWorker) {
+        self.selected_doc_id = Some(doc_id.clone());
+        self.page_no = 1;
+        self.doc_loading = true;
+        self.page_bitmap = None;
+        self.render_error = None;
+        self.block_edit = None;
+        self.cell_edit = None;
+        self.last_saved_notice = None;
+        self.review_notes.clear();
+        self.allow_with_discrepancies = false;
+        worker.send(WorkerCmd::LoadDoc { doc_id });
+    }
+
+    pub fn select_adjacent_doc(&mut self, delta: isize, worker: &BackgroundWorker) {
+        let ids: Vec<String> = self
+            .filtered_docs()
+            .into_iter()
+            .map(|d| d.doc_id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let cur = self
+            .selected_doc_id
+            .as_deref()
+            .and_then(|id| ids.iter().position(|x| x == id));
+        let next_idx = match cur {
+            Some(i) => {
+                let len = ids.len() as isize;
+                ((i as isize + delta).rem_euclid(len)) as usize
+            }
+            None => 0,
+        };
+        if self.selected_doc_id.as_deref() != Some(ids[next_idx].as_str()) {
+            self.open_doc(ids[next_idx].clone(), worker);
+        }
+    }
+
+    pub fn select_next_unverified(&mut self, worker: &BackgroundWorker) {
+        let ids: Vec<(String, String)> = self
+            .docs
+            .iter()
+            .map(|d| (d.doc_id.clone(), d.status.clone()))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let start = self
+            .selected_doc_id
+            .as_deref()
+            .and_then(|cur| ids.iter().position(|(id, _)| id == cur))
+            .map(|i| (i + 1) % ids.len())
+            .unwrap_or(0);
+        for offset in 0..ids.len() {
+            let idx = (start + offset) % ids.len();
+            if ids[idx].1 != "gold_verified" {
+                self.open_doc(ids[idx].0.clone(), worker);
+                return;
+            }
+        }
+        self.set_info("Все документы уже утверждены как gold_verified.");
+    }
+
+    pub fn change_page(&mut self, delta: isize, worker: &BackgroundWorker) {
+        let total = self.total_pages();
+        if total == 0 {
+            return;
+        }
+        let next = (self.page_no as isize + delta).clamp(1, total as isize) as usize;
+        if next == self.page_no {
+            return;
+        }
+        self.page_no = next;
+        self.block_edit = None;
+        self.cell_edit = None;
+        let visual = self
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.is_visual && d.has_original);
+        if visual && let Some(id) = self.selected_doc_id.clone() {
+            self.render_loading = true;
+            worker.send(WorkerCmd::RenderPage {
+                doc_id: id,
+                page_no: self.page_no,
+                dpi: self.render_dpi,
+            });
+        }
+        self.viewport.bump();
+    }
+
+    pub fn zoom_step(&mut self, factor: f32) {
+        if let Some(rect) = self.viewport.last_canvas_rect
+            && let Some(bm) = self.page_bitmap.as_ref()
+        {
+            let (w, h) = bm.size();
+            let center = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+            self.viewport
+                .zoom_at(rect, center, w as f32, h as f32, factor);
+        }
+    }
+
+    pub fn request_open_original(&mut self, worker: &BackgroundWorker) {
+        let Some(doc) = self.active_doc.as_ref() else {
+            return;
+        };
+        if !doc.has_original {
+            self.set_error("Оригинал файла недоступен на сервере.");
+            return;
+        }
+        let ext = if doc.format.is_empty() {
+            "bin"
+        } else {
+            doc.format.as_str()
+        };
+        self.opening_original = true;
+        worker.send(WorkerCmd::OpenOriginal {
+            doc_id: doc.doc_id.clone(),
+            fallback_name: format!("{}.{ext}", doc.doc_id),
+            tmp_dir: self.tmp_dir.clone(),
+        });
     }
 
     pub fn select_block(&mut self, blk: &SnapshotBlock) {
@@ -237,140 +417,6 @@ impl AppState {
         self.banner_error = None;
         self.banner_info = Some(msg.into());
     }
-
-    pub fn apply_event(&mut self, evt: WorkerEvent, worker: &BackgroundWorker) {
-        match evt {
-            WorkerEvent::ListLoaded(res) => {
-                self.list_loading = false;
-                match res {
-                    Ok(list) => {
-                        self.approved_count = list.approved;
-                        self.docs = list.documents;
-                        if self.selected_doc_id.is_none()
-                            && let Some(first) = self.docs.first()
-                        {
-                            let id = first.doc_id.clone();
-                            self.selected_doc_id = Some(id.clone());
-                            self.doc_loading = true;
-                            worker.send(WorkerCmd::LoadDoc { doc_id: id });
-                        }
-                    }
-                    Err(e) => self.set_error(format!("Load list failed: {e}")),
-                }
-            }
-            WorkerEvent::DocLoaded { doc_id, result } => {
-                if self.selected_doc_id.as_deref() != Some(doc_id.as_str()) {
-                    return;
-                }
-                self.doc_loading = false;
-                match result {
-                    Ok(doc) => {
-                        let first_page = doc.snapshot.pages.first().map(|p| p.page).unwrap_or(1);
-                        let keep_page = doc.snapshot.pages.iter().any(|p| p.page == self.page_no);
-                        if !keep_page {
-                            self.page_no = first_page;
-                        }
-                        let is_visual = doc.is_visual && doc.has_original;
-                        self.active_doc = Some(*doc);
-                        self.render_error = None;
-                        self.viewport.reset_fit();
-                        self.block_edit = None;
-                        self.cell_edit = None;
-                        self.page_bitmap = None;
-                        if is_visual {
-                            self.render_loading = true;
-                            worker.send(WorkerCmd::RenderPage {
-                                doc_id,
-                                page_no: self.page_no,
-                                dpi: self.render_dpi,
-                            });
-                        }
-                    }
-                    Err(e) => self.set_error(format!("Load document failed: {e}")),
-                }
-            }
-            WorkerEvent::PageRendered {
-                doc_id,
-                page_no,
-                dpi,
-                result,
-            } => {
-                if self.selected_doc_id.as_deref() != Some(doc_id.as_str())
-                    || self.page_no != page_no
-                    || self.render_dpi != dpi
-                {
-                    return;
-                }
-                self.render_loading = false;
-                match result {
-                    Ok(bitmap) => {
-                        self.render_error = None;
-                        self.page_bitmap = Some(bitmap);
-                        self.viewport.bump();
-                    }
-                    Err(e) => {
-                        self.page_bitmap = None;
-                        self.render_error = Some(e);
-                        self.viewport.bump();
-                    }
-                }
-            }
-            WorkerEvent::AmendmentsSaved { doc_id, result } => match result {
-                Ok(res) => {
-                    self.set_info(format!("Saved {} amendment(s) to {doc_id}", res.count));
-                    self.doc_loading = true;
-                    worker.send(WorkerCmd::LoadDoc { doc_id });
-                    worker.send(WorkerCmd::LoadList);
-                }
-                Err(e) => self.set_error(format!("Save amendment failed: {e}")),
-            },
-            WorkerEvent::StatusUpdated { doc_id, result } => match result {
-                Ok(res) => {
-                    self.set_info(format!(
-                        "{doc_id} -> {} (human_verified={}, reviewer={})",
-                        res.status, res.human_verified, res.reviewer
-                    ));
-                    self.doc_loading = true;
-                    worker.send(WorkerCmd::LoadDoc { doc_id });
-                    worker.send(WorkerCmd::LoadList);
-                    worker.send(WorkerCmd::LoadTraining);
-                }
-                Err(e) => self.set_error(format!("Status update failed: {e}")),
-            },
-            WorkerEvent::AuditLoaded(res) => match res {
-                Ok(summary) => {
-                    self.audit_error = None;
-                    self.audit = Some(summary);
-                }
-                Err(e) => self.audit_error = Some(e),
-            },
-            WorkerEvent::ProvidersLoaded(res) | WorkerEvent::ProvidersUpdated(res) => match res {
-                Ok(view) => {
-                    self.providers_error = None;
-                    self.providers = Some(view);
-                    worker.send(WorkerCmd::LoadMatrix);
-                }
-                Err(e) => {
-                    self.providers_error = Some(e.clone());
-                    self.set_error(format!("Providers API: {e}"));
-                }
-            },
-            WorkerEvent::MatrixLoaded(res) => match res {
-                Ok(view) => {
-                    self.matrix_error = None;
-                    self.matrix = Some(view);
-                }
-                Err(e) => self.matrix_error = Some(e),
-            },
-            WorkerEvent::TrainingLoaded(res) => match res {
-                Ok(view) => {
-                    self.training_error = None;
-                    self.training = Some(view);
-                }
-                Err(e) => self.training_error = Some(e),
-            },
-        }
-    }
 }
 
 #[cfg(test)]
@@ -398,23 +444,28 @@ mod tests {
     }
 
     #[test]
-    fn filters_documents_and_requires_reviewer() {
-        let mut st = AppState::new("http://127.0.0.1:8765".into(), "  ".into());
+    fn computes_status_pdf_counts_and_filters() {
+        let mut st = AppState::new(
+            "http://127.0.0.1:8765".into(),
+            "".into(),
+            PathBuf::from("tmp"),
+        );
         assert!(!st.has_reviewer());
         st.reviewer = "alice".into();
         assert!(st.has_reviewer());
-
         st.docs = vec![
             item("DOC-A", "silver", "pdf", "fam_1"),
-            item("DOC-B", "gold_verified", "xlsx", "fam_2"),
-            item("DOC-C", "disputed", "pdf", "fam_3"),
+            item("DOC-B", "gold_verified", "pdf", "fam_2"),
+            item("DOC-C", "disputed", "xlsx", "fam_3"),
         ];
+        assert_eq!(st.status_counts(), (3, 1, 1, 1));
+        assert_eq!(st.pdf_counts(), (1, 2));
         st.status_filter = StatusFilter::Silver;
         assert_eq!(st.filtered_docs().len(), 1);
         st.status_filter = StatusFilter::All;
         st.format_filter = "pdf".into();
         assert_eq!(st.filtered_docs().len(), 2);
-        st.search_query = "fam_3".into();
-        assert_eq!(st.filtered_docs()[0].doc_id, "DOC-C");
+        st.search_query = "DOC-B".into();
+        assert_eq!(st.filtered_docs()[0].doc_id, "DOC-B");
     }
 }

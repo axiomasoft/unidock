@@ -1,4 +1,4 @@
-//! Corpus synthesis audit summary view with jump-to-Review action.
+//! Corpus synthesis audit summary view (Russian) with jump-to-Review action.
 
 use cpui::{Color, Ui};
 
@@ -9,28 +9,29 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
     ui.scroll().fill().p(16).children(|ui| {
         ui.column().w_fill().gap(12).children(|ui| {
             ui.row().w_fill().items_center().gap(8).children(|ui| {
-                ui.heading("Corpus Synthesis Audit");
-                ui.checkbox(&mut state.audit_failed_only, "Failed only");
+                ui.heading("Аудит синтеза корпуса");
+                ui.checkbox(&mut state.audit_failed_only, "Только FAIL");
                 ui.spacer();
-                if ui.button("Refresh").small().outline().clicked() {
+                if ui.button("Обновить").small().outline().clicked() {
                     worker.send(WorkerCmd::LoadAudit);
                 }
             });
 
             if let Some(err) = state.audit_error.as_deref() {
                 ui.card().w_fill().p(10).children(|ui| {
-                    ui.text(format_args!("Audit API unavailable: {err}"))
+                    ui.text(format_args!("API аудита недоступен: {err}"))
                         .text_color(Color::hex(0xFCA5A5));
                 });
             }
 
             let Some(summary) = state.audit.clone() else {
-                ui.text("Loading audit report...").muted();
+                ui.text("Загрузка отчёта аудита...").muted();
                 return;
             };
             if !summary.available {
                 ui.card().w_fill().p(10).children(|ui| {
-                    ui.text("No corpus-synthesis-audit.json found yet.").muted();
+                    ui.text("Файл target/reports/corpus-synthesis-audit.json ещё не сформирован.")
+                        .muted();
                 });
                 return;
             }
@@ -50,9 +51,8 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                 );
             });
 
-            // By-format breakdown
             ui.card().w_fill().p(10).gap(4).children(|ui| {
-                ui.text("By Format").font_semibold();
+                ui.text("По форматам").font_semibold();
                 ui.flow().w_fill().gap(6).children(|ui| {
                     for (fmt, st) in &summary.by_format {
                         let (bg, fg) = if st.failed == 0 {
@@ -76,8 +76,13 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                     } else {
                         (Color::hex(0x471E24), Color::hex(0xF87171), "FAIL")
                     };
+                    let teds = if row.topology_diffs == 0 {
+                        1.0
+                    } else {
+                        (1.0 - 0.25 * row.topology_diffs as f64).max(0.0)
+                    };
                     ui.card().w_fill().p(8).gap(2).children(|ui| {
-                        ui.row().w_fill().items_center().gap(8).children(|ui| {
+                        ui.flow().w_fill().items_center().gap(8).children(|ui| {
                             ui.text(&row.code).font_semibold().text_size(12);
                             pill(
                                 ui,
@@ -87,7 +92,7 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                             );
                             pill(ui, lbl, bg, fg);
                             ui.text(format_args!(
-                                "matched={} missing={} extra={} crit={} topo={} iou={} cdm={}",
+                                "matched={} missing={} extra={} crit={} topo={} IoU={} TEDS={teds:.2} CDM={}",
                                 row.matched,
                                 row.missing_blocks,
                                 row.extra_blocks,
@@ -103,7 +108,7 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                             .text_size(11)
                             .muted();
                             ui.spacer();
-                            if ui.button("Inspect").small().outline().clicked() {
+                            if ui.button("Открыть").small().outline().clicked() {
                                 inspect_code = Some(row.code.clone());
                             }
                         });
@@ -118,11 +123,7 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
 
             if let Some(code) = inspect_code {
                 state.tab = NavTab::Review;
-                state.selected_doc_id = Some(code.clone());
-                state.page_no = 1;
-                state.doc_loading = true;
-                state.page_bitmap = None;
-                worker.send(WorkerCmd::LoadDoc { doc_id: code });
+                state.open_doc(code, worker);
             }
         });
     });

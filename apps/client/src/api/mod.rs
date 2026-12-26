@@ -74,6 +74,19 @@ impl ApiClient {
         Ok(resp.body)
     }
 
+    pub fn download_original(&self, doc_id: &str) -> Result<(Vec<u8>, Option<String>), String> {
+        let path = format!(
+            "/v1/review/documents/{}/original",
+            encode_path_segment(doc_id)
+        );
+        let resp = http_request(&self.endpoint, "GET", &path, None)?;
+        if !resp.is_success() {
+            return Err(resp.error_message());
+        }
+        let fname = parse_content_disposition_filename(&resp.content_disposition);
+        Ok((resp.body, fname))
+    }
+
     pub fn apply_amendments(
         &self,
         doc_id: &str,
@@ -132,6 +145,19 @@ impl ApiClient {
     pub fn get_training_status(&self) -> Result<TrainingStatusView, String> {
         self.get_json("/v1/control/training/status")
     }
+}
+
+fn parse_content_disposition_filename(header: &str) -> Option<String> {
+    for part in header.split(';') {
+        let trimmed = part.trim();
+        if let Some(rest) = trimmed.strip_prefix("filename=") {
+            let unquoted = rest.trim().trim_matches('"').trim_matches('\'');
+            if !unquoted.is_empty() {
+                return Some(unquoted.to_string());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

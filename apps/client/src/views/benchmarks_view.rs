@@ -1,4 +1,4 @@
-//! Control view for the declarative OCR × Agent benchmark matrix.
+//! Control view for the declarative OCR × Agent benchmark matrix (Russian).
 
 use cpui::{Color, Ui};
 
@@ -13,13 +13,13 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
     ui.scroll().fill().p(16).children(|ui| {
         ui.column().w_fill().gap(12).children(|ui| {
             ui.row().w_fill().items_center().gap(8).children(|ui| {
-                ui.heading("Benchmark Matrix (local_ocr × agent_profile)");
+                ui.heading("Матрица бенчмарков (local_ocr × профиль агента)");
                 ui.spacer();
-                if ui.button("Refresh").small().outline().clicked() {
+                if ui.button("Обновить").small().outline().clicked() {
                     worker.send(WorkerCmd::LoadMatrix);
                 }
                 if ui
-                    .button("Run Dry-Run Matrix")
+                    .button("Запустить Dry-Run")
                     .small()
                     .primary()
                     .disabled(!actor_ok)
@@ -36,24 +36,24 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
 
             if let Some(err) = state.matrix_error.as_deref() {
                 ui.card().w_fill().p(10).children(|ui| {
-                    ui.text(format_args!("Matrix API unavailable: {err}"))
+                    ui.text(format_args!("API матрицы недоступен: {err}"))
                         .text_color(Color::hex(0xFCA5A5));
                 });
             }
 
             let Some(view) = state.matrix.clone() else {
-                ui.text("Loading benchmark matrix...").muted();
+                ui.text("Загрузка матрицы бенчмарков...").muted();
                 return;
             };
 
             ui.card().w_fill().p(10).gap(4).children(|ui| {
-                ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.flow().w_fill().items_center().gap(8).children(|ui| {
                     pill(
                         ui,
                         if view.formal_eval_ready {
-                            "formal eval READY"
+                            "формальный прогон ГОТОВ"
                         } else {
-                            "formal eval BLOCKED (0 gold_verified)"
+                            "формальный прогон ЗАКРЫТ (0 gold_verified)"
                         },
                         if view.formal_eval_ready {
                             Color::hex(0x163829)
@@ -67,32 +67,35 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
                         },
                     );
                     ui.text(format_args!(
-                        "approved gold: {} / {} snapshots | dry_run={}",
+                        "утверждённых эталонов gold: {} / {} | dry_run={}",
                         view.gold_approved_count, view.total_snapshots, view.dry_run
                     ))
                     .text_sm()
                     .muted();
                 });
                 if let Some(path) = view.report_path.as_deref() {
-                    ui.text(format_args!("Report: {path}"))
+                    ui.text(format_args!("Отчёт: {path}")).text_size(11).muted();
+                }
+                if !actor_ok {
+                    ui.text("Укажите имя ревьюера в верхней панели для запуска dry-run матрицы.")
                         .text_size(11)
-                        .muted();
+                        .text_color(Color::hex(0xFBBF24));
                 }
             });
 
             ui.column().w_fill().gap(6).children(|ui| {
                 for combo in &view.combinations {
                     let (bg, fg, label) = if combo.eligible {
-                        (Color::hex(0x163829), Color::hex(0x52D18A), "ready")
+                        (Color::hex(0x163829), Color::hex(0x52D18A), "готов")
                     } else {
                         (
                             Color::hex(0x2B3040),
                             Color::hex(0xC5CEDE),
-                            combo.failure_status.as_deref().unwrap_or("disabled"),
+                            combo.failure_status.as_deref().unwrap_or("выключен"),
                         )
                     };
                     ui.card().w_fill().p(10).gap(4).children(|ui| {
-                        ui.row().w_fill().items_center().gap(8).children(|ui| {
+                        ui.flow().w_fill().items_center().gap(8).children(|ui| {
                             ui.text(&combo.id).font_semibold();
                             pill(
                                 ui,
@@ -111,20 +114,20 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
                             pill(ui, label, bg, fg);
                         });
                         ui.text(format_args!(
-                            "task={} | driver={} | model={} ({}) | effort={} | enabled={}",
+                            "задача={} | драйвер={} | модель={} ({}) | effort={} | включён={}",
                             combo.task_id,
                             combo.driver,
                             combo.model,
                             combo.model_family,
                             combo.effort.as_deref().unwrap_or("-"),
-                            combo.enabled,
+                            if combo.enabled { "да" } else { "нет" },
                         ))
                         .text_size(11)
                         .muted();
                         if !combo.rejections.is_empty() {
                             let joined: Vec<String> =
                                 combo.rejections.iter().map(|pair| pair.join(":")).collect();
-                            ui.text(format_args!("rejections: {}", joined.join(", ")))
+                            ui.text(format_args!("причины блокировки: {}", joined.join(", ")))
                                 .text_size(11)
                                 .text_color(Color::hex(0xFBBF24));
                         }

@@ -1,28 +1,38 @@
-//! Left sidebar document list with status/format filters and search.
+//! Left sidebar document list with Russian quick filter chips, search, and audit tags.
 
 use cpui::{Color, Ui};
 
-use crate::state::{AppState, BackgroundWorker, StatusFilter, WorkerCmd};
-use crate::views::{pill, status_colors};
+use crate::state::{AppState, BackgroundWorker, StatusFilter};
+use crate::views::{pill, status_colors, status_label_ru};
+
+struct DocCardRow {
+    doc_id: String,
+    fmt: String,
+    status: String,
+    pages: usize,
+    blocks: usize,
+    gaps: usize,
+    discs: usize,
+    audit_pass: Option<bool>,
+}
 
 pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
-    let total = state.docs.len();
-    let approved = state.approved_count;
+    let (all_cnt, silver_cnt, gold_cnt, disputed_cnt) = state.status_counts();
+    let (_, pdf_total) = state.pdf_counts();
     let formats = state.available_formats();
-    let filtered_ids: Vec<(String, String, String, usize, usize, usize, bool)> = state
+    let rows: Vec<DocCardRow> = state
         .filtered_docs()
         .into_iter()
-        .map(|d| {
-            (
-                d.doc_id.clone(),
-                d.format.clone(),
-                d.status.clone(),
-                d.pages,
-                d.gaps,
-                d.discrepancies,
-                d.human_verified,
-            )
+        .map(|d| DocCardRow {
+            doc_id: d.doc_id.clone(),
+            fmt: d.format.clone(),
+            status: d.status.clone(),
+            pages: d.pages,
+            blocks: d.blocks,
+            gaps: d.gaps,
+            discs: d.discrepancies,
+            audit_pass: state.audit_row_for(&d.doc_id).map(|r| r.passed),
         })
         .collect();
 
@@ -34,27 +44,65 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
         .gap(8)
         .children(|ui| {
             ui.row().w_fill().items_center().gap(6).children(|ui| {
-                ui.text("Documents").font_semibold();
+                ui.text("Документы").font_semibold();
                 ui.spacer();
                 pill(
                     ui,
-                    &format!("{approved}/{total} gold"),
-                    Color::hex(0x163829),
-                    Color::hex(0x52D18A),
+                    &format!("Показано: {}", rows.len()),
+                    Color::hex(0x1E2532),
+                    Color::hex(0x93C5FD),
                 );
             });
 
             ui.text_input(&mut state.search_query)
                 .w_fill()
                 .small()
-                .placeholder("Search doc_id / family...");
+                .placeholder("Поиск по коду / формату...");
 
+            // Quick filter chips with live counters
             ui.flow().w_fill().gap(4).children(|ui| {
+                let is_all_chip =
+                    state.status_filter == StatusFilter::All && state.format_filter.is_empty();
+                let mut b_all = ui.button(format_args!("Все ({all_cnt})")).small();
+                b_all = if is_all_chip {
+                    b_all.primary()
+                } else {
+                    b_all.outline()
+                };
+                if b_all.clicked() {
+                    state.status_filter = StatusFilter::All;
+                    state.format_filter.clear();
+                }
+
+                let is_pdf_chip = state.format_filter.eq_ignore_ascii_case("pdf");
+                let mut b_pdf = ui.button(format_args!("PDF ({pdf_total})")).small();
+                b_pdf = if is_pdf_chip {
+                    b_pdf.primary()
+                } else {
+                    b_pdf.outline()
+                };
+                if b_pdf.clicked() {
+                    if is_pdf_chip {
+                        state.format_filter.clear();
+                    } else {
+                        state.status_filter = StatusFilter::All;
+                        state.format_filter = "pdf".into();
+                    }
+                }
+
                 for (filt, label) in [
-                    (StatusFilter::All, "All"),
-                    (StatusFilter::Silver, "silver"),
-                    (StatusFilter::GoldVerified, "gold"),
-                    (StatusFilter::Disputed, "disputed"),
+                    (
+                        StatusFilter::Silver,
+                        format!("Ждут проверки (silver) ({silver_cnt})"),
+                    ),
+                    (
+                        StatusFilter::GoldVerified,
+                        format!("Эталоны (gold) ({gold_cnt})"),
+                    ),
+                    (
+                        StatusFilter::Disputed,
+                        format!("Спорные (disputed) ({disputed_cnt})"),
+                    ),
                 ] {
                     let mut btn = ui.button(label).small();
                     btn = if state.status_filter == filt {
@@ -69,14 +117,14 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
             });
 
             if !formats.is_empty() {
-                ui.flow().w_fill().gap(4).children(|ui| {
-                    let mut all_btn = ui.button("any").small();
-                    all_btn = if state.format_filter.is_empty() {
-                        all_btn.primary()
+                ui.flow().w_fill().gap(3).children(|ui| {
+                    let mut any_btn = ui.button("все форматы").small();
+                    any_btn = if state.format_filter.is_empty() {
+                        any_btn.primary()
                     } else {
-                        all_btn.ghost()
+                        any_btn.ghost()
                     };
-                    if all_btn.clicked() {
+                    if any_btn.clicked() {
                         state.format_filter.clear();
                     }
                     for fmt in &formats {
@@ -90,18 +138,20 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                 });
             }
 
-            if state.list_loading && filtered_ids.is_empty() {
-                ui.text("Loading documents...").muted().text_sm();
-            } else if filtered_ids.is_empty() {
-                ui.text("No matching documents").muted().text_sm();
+            if state.list_loading && rows.is_empty() {
+                ui.text("Загрузка списка документов...").muted().text_sm();
+            } else if rows.is_empty() {
+                ui.text("Нет документов по выбранному фильтру")
+                    .muted()
+                    .text_sm();
             }
 
             let mut clicked_doc: Option<String> = None;
             let selected = state.selected_doc_id.clone();
             ui.scroll().fill().children(|ui| {
                 ui.column().w_fill().gap(4).children(|ui| {
-                    for (doc_id, fmt, status, pages, gaps, discs, human_ok) in &filtered_ids {
-                        let is_sel = selected.as_deref() == Some(doc_id.as_str());
+                    for row in &rows {
+                        let is_sel = selected.as_deref() == Some(row.doc_id.as_str());
                         let bg = if is_sel {
                             Color::hex(0x1E3A5F)
                         } else {
@@ -112,7 +162,7 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                         } else {
                             t.border
                         };
-                        let (sbg, sfg) = status_colors(status);
+                        let (sbg, sfg) = status_colors(&row.status);
                         let (_, resp) = ui
                             .column()
                             .w_fill()
@@ -123,51 +173,49 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                             .border(1, border)
                             .children_with_response(|ui| {
                                 ui.row().w_fill().items_center().gap(4).children(|ui| {
-                                    ui.text(doc_id.as_str()).text_size(12).font_semibold();
+                                    ui.text(row.doc_id.as_str()).text_size(12).font_semibold();
                                     ui.spacer();
                                     pill(
                                         ui,
-                                        &fmt.to_uppercase(),
+                                        &row.fmt.to_uppercase(),
                                         Color::hex(0x252A36),
                                         Color::hex(0xE2E8F0),
                                     );
                                 });
-                                ui.row().w_fill().items_center().gap(4).children(|ui| {
-                                    let st_label = if *human_ok && status == "gold_verified" {
-                                        "gold_verified"
-                                    } else {
-                                        status.as_str()
-                                    };
-                                    pill(ui, st_label, sbg, sfg);
-                                    ui.text(format_args!("{pages}p")).muted().text_size(11);
-                                    if *gaps > 0 {
-                                        ui.text(format_args!("g:{gaps}"))
-                                            .text_size(11)
+                                ui.flow().w_fill().gap(4).items_center().children(|ui| {
+                                    pill(ui, status_label_ru(&row.status), sbg, sfg);
+                                    if let Some(passed) = row.audit_pass {
+                                        let (abg, afg, albl) = if passed {
+                                            (Color::hex(0x163125), Color::hex(0x6EE7B7), "PASS")
+                                        } else {
+                                            (Color::hex(0x3B1D24), Color::hex(0xFCA5A5), "FAIL")
+                                        };
+                                        pill(ui, albl, abg, afg);
+                                    }
+                                    ui.text(format_args!("{} стр · {} бл.", row.pages, row.blocks))
+                                        .muted()
+                                        .text_size(11);
+                                    if row.gaps > 0 {
+                                        ui.text(format_args!("gap:{}", row.gaps))
+                                            .text_size(10)
                                             .text_color(Color::hex(0xFB7185));
                                     }
-                                    if *discs > 0 {
-                                        ui.text(format_args!("d:{discs}"))
-                                            .text_size(11)
+                                    if row.discs > 0 {
+                                        ui.text(format_args!("расх:{}", row.discs))
+                                            .text_size(10)
                                             .text_color(Color::hex(0xFBBF24));
                                     }
                                 });
                             });
                         if resp.clicked() {
-                            clicked_doc = Some(doc_id.clone());
+                            clicked_doc = Some(row.doc_id.clone());
                         }
                     }
                 });
             });
 
             if let Some(doc_id) = clicked_doc {
-                state.selected_doc_id = Some(doc_id.clone());
-                state.page_no = 1;
-                state.doc_loading = true;
-                state.page_bitmap = None;
-                state.render_error = None;
-                state.block_edit = None;
-                state.cell_edit = None;
-                worker.send(WorkerCmd::LoadDoc { doc_id });
+                state.open_doc(doc_id, worker);
             }
         });
 }

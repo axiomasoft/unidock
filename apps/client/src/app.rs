@@ -1,12 +1,14 @@
 //! Root `cpui::App` wiring state, background worker, navigation, and views.
 
+use std::path::PathBuf;
+
 use cpui::{App, AppControl, Frame, Rect, Ui};
 
 use crate::api::ApiEndpoint;
 use crate::state::{AppState, BackgroundWorker, NavTab, WorkerCmd};
 use crate::views::{
-    audit_view, benchmarks_view, doc_list, draw_top_bar, inspector, page_canvas, providers_view,
-    training_view,
+    audit_view, benchmarks_view, doc_list, draw_top_bar, hotkeys, inspector, page_canvas,
+    providers_view, training_view,
 };
 
 pub struct StudioApp {
@@ -16,10 +18,10 @@ pub struct StudioApp {
 }
 
 impl StudioApp {
-    pub fn new(endpoint: ApiEndpoint, reviewer: String) -> Self {
+    pub fn new(endpoint: ApiEndpoint, reviewer: String, tmp_dir: PathBuf) -> Self {
         let label = endpoint.display_label();
         let worker = BackgroundWorker::spawn(endpoint);
-        let state = AppState::new(label, reviewer);
+        let state = AppState::new(label, reviewer, tmp_dir);
         Self {
             state,
             worker,
@@ -58,19 +60,20 @@ impl App for StudioApp {
             draw_top_bar(ui, &mut self.state, &self.worker);
             match self.state.tab {
                 NavTab::Review => {
+                    hotkeys::handle_review_hotkeys(ui, &mut self.state, &self.worker);
                     let mut sidebar_w = self.state.sidebar_width;
                     let mut canvas_w = self.state.canvas_width;
                     ui.resizable(&mut sidebar_w)
-                        .min(220)
-                        .max(440)
-                        .min_rest(520)
+                        .min(240)
+                        .max(460)
+                        .min_rest(540)
                         .first(|ui| {
                             doc_list::draw_doc_list(ui, &mut self.state, &self.worker);
                         })
                         .second(|ui| {
                             ui.resizable(&mut canvas_w)
-                                .min(260)
-                                .min_rest(300)
+                                .min(280)
+                                .min_rest(340)
                                 .first(|ui| {
                                     page_canvas::draw_page_pane(ui, &mut self.state, &self.worker);
                                 })

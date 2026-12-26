@@ -176,7 +176,7 @@ class SnapshotArchiveReviewStore:
     def render_page_png(self, doc_id: str, page_no: int, *, dpi: int = 150) -> bytes:
         _, group = self._find_snapshot_path(doc_id)
         orig = self._find_original_path(doc_id, group)
-        eff_dpi = max(72, min(250, int(dpi)))
+        eff_dpi = max(72, min(300, int(dpi)))
         ext = orig.suffix.lower()
         if ext in (".jpg", ".jpeg", ".png"):
             with Image.open(orig) as im:
