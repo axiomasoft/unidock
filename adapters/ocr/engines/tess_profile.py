@@ -13,10 +13,10 @@ from pathlib import Path
 from ops.scratch import Scratch
 
 ROOT = Path(__file__).resolve().parents[3]
-WORK = ROOT / "target/e05"
+WORK = Path(os.environ.get("UNIDOCK_MODELS_DIR", str(ROOT / "target/models")))
 TESS = WORK / "tess/usr"
 DATA = TESS / "share/tesseract-ocr/5/tessdata"
-CACHE = ROOT / "target/models/tesseract"
+CACHE = WORK / "tesseract"
 BEST = json.loads((ROOT / "engines/tesseract/best.lock").read_bytes())
 LANGUAGES = ("rus", "eng")
 TSV = DATA / "configs/tsv"

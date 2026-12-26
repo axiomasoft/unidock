@@ -17,7 +17,7 @@ LOSS_MATRIX_DECIMAL: dict[str, Decimal] = {
 _QUANT6 = Decimal("0.000001")
 
 
-def _dec(val: Decimal | str | int | float) -> Decimal:
+def to_decimal(val: Decimal | str | int | float) -> Decimal:
     if isinstance(val, Decimal):
         if not val.is_finite():
             raise ValueError("non_finite_decimal")
@@ -27,6 +27,9 @@ def _dec(val: Decimal | str | int | float) -> Decimal:
     if isinstance(val, float) and not math.isfinite(val):
         raise ValueError("non_finite_float")
     return Decimal(str(val))
+
+
+_dec = to_decimal
 
 
 def _ceil6(val: Decimal) -> Decimal:

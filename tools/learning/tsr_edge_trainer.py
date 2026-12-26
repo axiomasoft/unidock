@@ -8,27 +8,11 @@ import json
 import math
 from pathlib import Path
 import random
-import subprocess
 import sys
-import time
 from typing import Any
 
-EDGE_FEATURE_NAMES: tuple[str, ...] = (
-    "p_vec",
-    "vec_observed",
-    "p_cv",
-    "p_tsr",
-    "p_ws",
-    "ink_density",
-    "continuity_ratio",
-    "dashed_flag",
-    "token_cut_ratio",
-    "gap_ratio",
-    "neighbor_support",
-    "border_align",
-    "norm_length",
-    "channel_agreement",
-)
+from adapters.ocr.detection.channels.cv_lines import EDGE_FEATURE_NAMES
+
 ALLOWED_COHORTS = frozenset({"synthetic", "development"})
 DEFAULT_SEED = 20261224
 
@@ -281,47 +265,22 @@ def train_tsr_weights_in_bwrap(
     edge_samples = payload["edges"] if isinstance(payload, dict) else payload
     _check_cohorts(edge_samples)
 
-    out_path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    script_path = Path(__file__).resolve()
-    cmd = [
-        "bwrap",
-        "--unshare-all",
-        "--cap-drop", "ALL",
-        "--hostname", "sandbox",
-        "--die-with-parent",
-        "--new-session",
-        "--ro-bind", "/usr", "/usr",
-        "--symlink", "usr/bin", "/bin",
-        "--symlink", "usr/lib", "/lib",
-        "--symlink", "usr/lib64", "/lib64",
-        "--dev", "/dev",
-        "--proc", "/proc",
-        "--tmpfs", "/tmp",
-        "--ro-bind", str(ds_path), "/data",
-        "--bind", str(out_path), "/out",
-        "--ro-bind", str(script_path), "/tsr_edge_trainer.py",
-        "--chdir", "/out",
-        python_bin, "-B", "/tsr_edge_trainer.py", "/data", "/out",
-    ]
-    env = {
-        "PATH": "/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "HOME": "/tmp",
-        "CUDA_VISIBLE_DEVICES": "-1",
-        "OMP_NUM_THREADS": "1",
-        "OPENBLAS_NUM_THREADS": "1",
-    }
-    start = time.monotonic()
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, check=False)
-    wall_s = round(time.monotonic() - start, 4)
-    if proc.returncode != 0:
-        raise RuntimeError(f"bwrap tsr trainer failed ({proc.returncode}): {proc.stderr[-600:]}")
+    from tools.learning import isolate
+
+    res = isolate.run_module(
+        "tools.learning.tsr_edge_trainer",
+        ["/data", "/out"],
+        out_path,
+        [(ds_path, "/data")],
+        timeout=timeout,
+    )
+    del python_bin
     model_doc = json.loads((out_path / "tsr_edge_model.json").read_text(encoding="utf-8"))
     model_doc["sandbox"] = {
         "backend": "bwrap",
         "unshare_all": True,
         "cpu_only": True,
-        "wall_s": wall_s,
+        "wall_s": res["wall_s"],
     }
     return model_doc
 

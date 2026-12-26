@@ -133,20 +133,21 @@ def _check_toolchain() -> dict[str, Any]:
 
 
 def _check_binaries(root: Path) -> dict[str, Any]:
-    alt_tess = root / "target/e05/tess/usr/share/tesseract-ocr/5/tessdata"
+    models_root = Path(os.environ.get("UNIDOCK_MODELS_DIR", str(root / "target/models")))
+    alt_tess = models_root / "tess/usr/share/tesseract-ocr/5/tessdata"
     candidates = {
         "reader_worker": [root / "target/debug/reader-worker"],
         "pdf_render_worker": [root / "target/debug/pdf-render-worker"],
-        "tesseract": [root / "target/e05/tess/usr/bin/tesseract"],
+        "tesseract": [models_root / "tess/usr/bin/tesseract"],
         "tessdata_rus": [
-            root / "target/e05/tess/usr/share/tessdata/best/rus.traineddata",
+            models_root / "tesseract/rus-general/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/rus.traineddata",
+            models_root / "tess/usr/share/tessdata/best/rus.traineddata",
             alt_tess / "rus.traineddata",
-            root / "target/e05/tessdata_best/rus.traineddata",
         ],
         "tessdata_eng": [
-            root / "target/e05/tess/usr/share/tessdata/best/eng.traineddata",
+            models_root / "tesseract/eng-general/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/eng.traineddata",
+            models_root / "tess/usr/share/tessdata/best/eng.traineddata",
             alt_tess / "eng.traineddata",
-            root / "target/e05/tessdata_best/eng.traineddata",
         ],
         "studio_client": [root / "apps/client/target/release/unidock-client"],
     }

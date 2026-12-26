@@ -117,6 +117,31 @@ class DevCohortPipelineTests(unittest.TestCase):
             self.assertEqual(len(auth.records), 150)
             self.assertEqual(meta["cohorts"], ["development"])
 
+            # Verify export_dev_bundle extracts real crops from unpacked_dir images when provided.
+            from PIL import Image
+            unpacked = root / "unpacked"
+            unpacked.mkdir(parents=True, exist_ok=True)
+            img_path = unpacked / "sample.jpg"
+            Image.new("RGB", (200, 120), (18, 90, 210)).save(img_path, format="JPEG")
+            for fi in range(30):
+                for di in range(5):
+                    s = approve_snapshot(
+                        _snap(f"DEV-{fi:02d}-{di}", f"dev_fam_{fi:03d}", cohort="train", text=f"{fi},{di:02d}"),
+                        reviewer="human_reviewer",
+                    )
+                    s["provenance"]["source_file"] = "sample.jpg"
+                    save_snapshot(train_snaps, s, compressed=True, subdir="dev", update_manifest=False)
+            write_sha256sums(train_snaps, recursive=True)
+            bundle_real = root / "bundle_real"
+            with patch("tools.learning.dev_cohort.verify_synthetic_dir", return_value=(5000, {"available": True, "count": 5000})):
+                exp_real = export_dev_bundle(train_snaps, syn_dir, bundle_real, validation_snapshots_dir=val_dir, unpacked_dir=unpacked)
+            self.assertEqual(exp_real["real_records"], 150)
+            crop_png = next((bundle_real / "crops").glob("*.png"))
+            with Image.open(crop_png) as cim:
+                r, g, b = cim.convert("RGB").getpixel((10, 10))
+                self.assertGreater(b, 150)
+                self.assertLess(r, 60)
+
     def test_dev_cohort_intake_validator_and_cli_exit_codes(self) -> None:
         from tools.learning import __main__ as cli_main
         from tools.learning.dev_cohort_intake import inspect_dev_cohort, register_dev_document

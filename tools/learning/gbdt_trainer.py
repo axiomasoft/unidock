@@ -202,9 +202,9 @@ def train_meta_scorer(
             )
             trees.append(tree)
             for i in range(n):
-                from adapters.ocr.cascade.post_calibration import _eval_tree
+                from adapters.ocr.cascade.post_calibration import eval_tree
 
-                raw_scores[i] += _eval_tree(tree, feature_rows[i])
+                raw_scores[i] += eval_tree(tree, feature_rows[i])
         backend = "pure_python_gbdt"
 
     payload = json.dumps(

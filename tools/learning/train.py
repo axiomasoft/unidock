@@ -9,11 +9,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-if __package__:
-    from .readiness import evaluate_canary_non_forgetting, l2_sp_penalty
-else:
-    from readiness import evaluate_canary_non_forgetting, l2_sp_penalty
-
+from tools.learning.readiness import evaluate_canary_non_forgetting, l2_sp_penalty
 from adapters.extensions.base import guard_domain_training_cohort
 
 BASE = Path("/data")
@@ -299,7 +295,7 @@ def train_l1_lora_contour_b(
 
 
 def tsr_edges() -> None:
-    from tsr_edge_trainer import run_cli_from_dataset
+    from tools.learning.tsr_edge_trainer import run_cli_from_dataset
 
     run_cli_from_dataset(BASE, OUT)
 
@@ -313,7 +309,7 @@ if __name__ == "__main__":
     elif mode == "tsr_edges":
         tsr_edges()
     elif mode == "calibration":
-        from calibrate import train_confidence_calibrator_contour_a
+        from tools.learning.calibrate import train_confidence_calibrator_contour_a
 
         train_confidence_calibrator_contour_a(BASE, OUT)
     else:

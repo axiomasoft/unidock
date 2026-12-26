@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[3]
 STITCHING_ENGINES_DIR = ROOT / "engines/stitching"
 
 
-def _sha256_file(path: Path) -> str:
+def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(65536), b""):
@@ -31,7 +31,7 @@ def verify_stitching_manifests(base_dir: Path = STITCHING_ENGINES_DIR) -> dict[s
         target = base_dir / rel
         if not target.is_file() or target.is_symlink():
             raise ValueError(f"missing manifest file: {rel}")
-        actual = _sha256_file(target)
+        actual = sha256_file(target)
         if actual != expected:
             raise ValueError(f"sha256 mismatch for {rel}: {actual} != {expected}")
         verified[rel] = actual

@@ -197,12 +197,58 @@ def _family_split(family_id: str, *, seed: int = 20261224) -> str:
     return "train" if bucket < 8000 else "validation"
 
 
+def _extract_real_crop_png(
+    snap: dict[str, Any],
+    unpacked_dir: Path | None,
+) -> bytes | None:
+    """Render a real bbox crop from source PDF/image in `unpacked_dir` when present."""
+    if unpacked_dir is None or not unpacked_dir.is_dir():
+        return None
+    src_file = str((snap.get("provenance") or {}).get("source_file") or snap.get("source_file") or "").strip()
+    if not src_file:
+        return None
+    src_path = unpacked_dir / src_file
+    if not src_path.is_file():
+        return None
+    for pg in snap.get("pages") or ():
+        pno = int(pg.get("page") or 1)
+        w_mpt = float(pg.get("width_mpt") or 595000.0)
+        h_mpt = float(pg.get("height_mpt") or 842000.0)
+        for blk in pg.get("blocks") or ():
+            bbox = blk.get("bbox")
+            if not (isinstance(bbox, Sequence) and len(bbox) == 4):
+                continue
+            try:
+                if src_path.suffix.lower() in (".jpg", ".jpeg", ".png"):
+                    with Image.open(src_path) as im:
+                        rgb = im.convert("RGB")
+                elif src_path.suffix.lower() == ".pdf":
+                    from adapters.ocr.engines import worker
+
+                    rgb = worker.rasterize(src_path, pno, dpi=150).convert("RGB")
+                else:
+                    return None
+                rw, rh = rgb.size
+                x0 = max(0, min(rw - 1, int(round(float(bbox[0]) / max(1.0, w_mpt) * rw))))
+                y0 = max(0, min(rh - 1, int(round(float(bbox[1]) / max(1.0, h_mpt) * rh))))
+                x1 = max(x0 + 1, min(rw, int(round(float(bbox[2]) / max(1.0, w_mpt) * rw))))
+                y1 = max(y0 + 1, min(rh, int(round(float(bbox[3]) / max(1.0, h_mpt) * rh))))
+                crop = rgb.crop((x0, y0, x1, y1)).resize((CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT), Image.Resampling.BILINEAR)
+                buf = io.BytesIO()
+                crop.save(buf, format="PNG")
+                return buf.getvalue()
+            except Exception:
+                return None
+    return None
+
+
 def export_dev_bundle(
     train_snapshots_dir: Path,
     synthetic_dir: Path,
     out_dir: Path,
     *,
     validation_snapshots_dir: Path = ROOT / "corpus/snapshots",
+    unpacked_dir: Path | None = None,
     purpose: str = "general",
     processor: str = "critic_v2",
     expires_at: float | None = None,
@@ -247,7 +293,7 @@ def export_dev_bundle(
                     break
             if first_text:
                 break
-        crop_bytes = _render_crop_png(first_text or issue)
+        crop_bytes = _extract_real_crop_png(snap, unpacked_dir) or _render_crop_png(first_text or issue)
         orig_sha = sha(crop_bytes)
         crop_sha = orig_sha
         orig_dir = originals_dir / orig_sha

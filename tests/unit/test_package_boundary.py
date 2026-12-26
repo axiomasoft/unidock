@@ -7,10 +7,12 @@ from unittest.mock import patch
 from pathlib import Path
 import unittest
 
+from tests.unit.test_package_boundary_ocr import OcrArchitectureGatesMixin
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class PackageBoundary(unittest.TestCase):
+class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
     def test_explicit_corpus_checkout(self):
         from benchmarks.corpus import checkout
         from ops.scratch import Scratch
@@ -513,101 +515,3 @@ print("AUDITHOOK_OK")
             [],
             f"direct CLI provider subprocess call(s) outside adapters/providers/: {violations}",
         )
-
-    def test_method_lock_covers_ocr_runtime_closure(self) -> None:
-        lock_path = ROOT / "engines/ocr/method.lock"
-        locked: dict[str, str] = {}
-        for line in lock_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            digest, rel = line.split()
-            target = ROOT / rel
-            self.assertTrue(target.is_file(), f"method.lock references missing file: {rel}")
-            locked[rel] = digest
-
-        def resolve_mod(mod: str) -> Path | None:
-            p = ROOT.joinpath(*mod.split("."))
-            if p.with_suffix(".py").is_file():
-                return p.with_suffix(".py")
-            if (p / "__init__.py").is_file():
-                return p / "__init__.py"
-            return None
-
-        entry = ROOT / "adapters/ocr/service/local.py"
-        seen: set[Path] = set()
-        stack = [entry]
-        while stack:
-            cur = stack.pop()
-            if cur in seen or not cur.is_file():
-                continue
-            seen.add(cur)
-            rel_parts = cur.relative_to(ROOT).parts
-            if rel_parts[0] == "adapters":
-                parent = cur.parent
-                while parent != ROOT and (parent / "__init__.py").is_file():
-                    init_p = parent / "__init__.py"
-                    if init_p not in seen:
-                        stack.append(init_p)
-                    parent = parent.parent
-            tree = ast.parse(cur.read_bytes(), filename=str(cur))
-            for node in ast.walk(tree):
-                mods: list[str] = []
-                if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                    if node.module.startswith(("adapters.", "ops.")):
-                        mods.append(node.module)
-                        for alias in node.names:
-                            mods.append(f"{node.module}.{alias.name}")
-                elif isinstance(node, ast.Import):
-                    for alias in node.names:
-                        if alias.name.startswith(("adapters.", "ops.")):
-                            mods.append(alias.name)
-                for mod in mods:
-                    rp = resolve_mod(mod)
-                    if rp is not None and rp not in seen:
-                        r_posix = rp.relative_to(ROOT).as_posix()
-                        if r_posix.startswith(("adapters/ocr/", "adapters/common/", "adapters/providers/")) or r_posix in ("adapters/wire.py", "ops/scratch.py"):
-                            stack.append(rp)
-
-        closure = {p.relative_to(ROOT).as_posix() for p in seen}
-        missing = sorted(closure - set(locked))
-        self.assertEqual(missing, [], f"method.lock missing OCR runtime closure files: {missing}")
-
-    def test_ocr_subpackage_dag_is_acyclic(self) -> None:
-        from collections import defaultdict
-
-        ocr_root = ROOT / "adapters/ocr"
-        graph: dict[str, set[str]] = defaultdict(set)
-        for path in sorted(ocr_root.rglob("*.py")):
-            parts = path.relative_to(ocr_root).parts
-            if len(parts) < 2:
-                continue
-            src = parts[0]
-            tree = ast.parse(path.read_bytes(), filename=str(path))
-            for node in ast.walk(tree):
-                mod = None
-                if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("adapters.ocr."):
-                    mod = node.module.split(".")[2]
-                elif isinstance(node, ast.Import):
-                    for alias in node.names:
-                        if alias.name.startswith("adapters.ocr."):
-                            mod = alias.name.split(".")[2]
-                if mod and mod != src:
-                    graph[src].add(mod)
-
-        # Layer-0 contracts must have zero outgoing imports to other OCR subpackages.
-        self.assertEqual(sorted(graph.get("contracts", ())), [])
-        # Engines must only depend on contracts (never cascade/layout/geometry/service).
-        self.assertLessEqual(graph.get("engines", set()), {"contracts"})
-
-        cycles: list[list[str]] = []
-
-        def dfs(node: str, trail: list[str]) -> None:
-            for nxt in sorted(graph.get(node, ())):
-                if nxt in trail:
-                    cycles.append(trail[trail.index(nxt) :] + [nxt])
-                elif len(trail) < 16:
-                    dfs(nxt, trail + [nxt])
-
-        for start in sorted(graph):
-            dfs(start, [start])
-        self.assertEqual(cycles, [], f"cycles detected in adapters/ocr subpackage DAG: {cycles}")

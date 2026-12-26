@@ -12,7 +12,7 @@ import zipfile
 
 from adapters.ocr.pipeline.manifests import (
     STITCHING_ENGINES_DIR,
-    _sha256_file,
+    sha256_file,
     verify_stitching_manifests,
 )
 
@@ -137,7 +137,7 @@ def audit_wheel_file(
     errors: list[str] = []
     if not path.is_file() or path.is_symlink():
         return WheelAuditResult(path.name, False, "", (), (), ("wheel_missing_or_symlink",))
-    actual_sha = _sha256_file(path)
+    actual_sha = sha256_file(path)
     if expected_sha256.strip().lower() != actual_sha:
         errors.append(f"sha256_mismatch:{actual_sha}!={expected_sha256}")
     pth_files: list[str] = []
@@ -198,7 +198,7 @@ def audit_wheel_directory(
         exp = hashes.get(whl.name, "")
         if not exp:
             results.append(
-                WheelAuditResult(whl.name, False, _sha256_file(whl), (), (), ("unpinned_wheel_sha256",))
+                WheelAuditResult(whl.name, False, sha256_file(whl), (), (), ("unpinned_wheel_sha256",))
             )
             continue
         results.append(

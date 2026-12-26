@@ -31,7 +31,7 @@ def logit(p: float, eps: float = 1e-6) -> float:
     return math.log(q / (1.0 - q))
 
 
-def _eval_tree(node: Mapping[str, Any], features: Mapping[str, float]) -> float:
+def eval_tree(node: Mapping[str, Any], features: Mapping[str, float]) -> float:
     if "leaf_value" in node:
         return float(node["leaf_value"])
     name = str(node["feature_name"])
@@ -42,7 +42,7 @@ def _eval_tree(node: Mapping[str, Any], features: Mapping[str, float]) -> float:
         branch = node["left_child"]
     else:
         branch = node["right_child"]
-    return _eval_tree(branch, features)
+    return eval_tree(branch, features)
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ class TreeEnsembleMetaScorer:
     def predict_logit(self, features: Mapping[str, float]) -> float:
         total = self.init_score
         for tree in self.trees:
-            total += _eval_tree(tree, features)
+            total += eval_tree(tree, features)
         return total
 
     def predict_proba(self, features: Mapping[str, float]) -> float:

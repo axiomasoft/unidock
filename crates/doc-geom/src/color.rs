@@ -386,7 +386,7 @@ pub fn nick_binarize_lines_only(gray: &GrayImage, window: usize, k: f64) -> Gray
                 + sum_sq[y0 * stride + x0];
             let mean = s / np;
             let nick_var = ((sq - mean * mean * np) / np).max(0.0).sqrt();
-            let thresh = mean + k * nick_var;
+            let thresh = (mean + k * nick_var).min(238.0);
             out[y * w + x] = if (gray.data[y * w + x] as f64) < thresh {
                 0
             } else {

@@ -166,24 +166,11 @@ def detect(image: Image.Image, previous: Sequence[int] = (), *, tokens: Sequence
     return restored, ys, cells, dict(vertical=ev.v_probs, horizontal=ev.h_probs, recovered=sorted(set(restored) - set(xs)), solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary)
 
 
-def detect_multi(image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 300):
-    """Detect one or more independent ruled (or borderless) tables using a single CV pass."""
-    ev_full = extract_cv_lines(image, tokens=tokens, dpi=dpi, max_cols=CV_MAX_COLS, max_rows=CV_MAX_ROWS)
-    comp_tables = _ruled_component_tables(ev_full, image.width, image.height, tokens)
-    if comp_tables:
-        return comp_tables
-    xs, ys = [round(x) for x in ev_full.x_axes], [round(y) for y in ev_full.y_axes]
-    no_ruled = not (2 <= len(xs) <= CV_MAX_COLS and 2 <= len(ys) <= CV_MAX_ROWS)
-    is_frame = (not no_ruled) and _is_outer_drawing_frame(xs, ys, image.width, image.height)
-    if no_ruled or is_frame:
-        b_xs, b_ys, b_cells, b_diag = _borderless_fallback(tokens, (0.0, 0.0, float(image.width), float(image.height)))
-        return [(b_xs, b_ys, b_cells, b_diag)] if b_cells else []
-    h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=ev_full.h_probs, cv_v_probs=ev_full.v_probs, tokens=tokens)
-    tiling = solve_rectangular_tiling(h_s, v_s)
-    if not _passes_table_quality_gate(tiling.rectangles, xs, ys, tokens):
-        return []
-    cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-    return [(xs, ys, cells, dict(vertical=ev_full.v_probs, horizontal=ev_full.h_probs, recovered=[], solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev_full.branch_b_summary))]
+def detect_multi(image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 300, operators: dict[str, Any] | None = None):
+    """Detect one or more independent ruled (or borderless) tables via TableRecognitionPipeline."""
+    from adapters.ocr.layout.table_pipeline import TableRecognitionPipeline
+
+    return TableRecognitionPipeline().detect_multi(image, tokens=tokens, operators=operators, dpi=dpi)
 
 
 def ordered(hits):

@@ -95,8 +95,9 @@ def table(path, n, primary, readings, rows, *, rectified_img=None, eslav_engine=
         for row, w in layout_words
         if w["text"].strip()
     ]
-    del operators
-    tables = ruled.detect_multi(fixed, tokens=raw_hits, dpi=dpi)
+    from adapters.ocr.layout.table_pipeline import TableRecognitionPipeline
+
+    tables = TableRecognitionPipeline().detect_multi(fixed, tokens=raw_hits, operators=operators, dpi=dpi)
     if not tables:
         return []
     out_all = []

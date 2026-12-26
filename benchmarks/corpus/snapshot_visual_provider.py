@@ -19,7 +19,6 @@ from tools.eval.silver_to_gold import SilverToGoldPipeline
 
 VISUAL_CACHE_DIR = ROOT / "target/reports/visual-cache"
 DEFAULT_TOOLS_CONFIG = ROOT / "deploy/tools.example.json"
-_LEGACY_AGY_CACHE_DIR = ROOT / "target/reports/agy-cache"
 _VALID_STATE = ("present", "zero", "empty", "absent", "gap")
 _FACTOR_RE = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?$")
 _PCT_RE = re.compile(r"^\s*(-?[0-9]+(?:[.,][0-9]+)?)\s*%\s*$")
@@ -219,11 +218,8 @@ def synthesize_visual_with_provider(
     pending: list[tuple[int, Path]] = []
     for pno in range(1, n_pages + 1):
         cache_file = ns_cache / f"{code}_p{pno}.json"
-        legacy_file = _LEGACY_AGY_CACHE_DIR / f"{code}_p{pno}.json"
         if cache_file.is_file():
             results[pno] = json.loads(cache_file.read_text(encoding="utf-8"))
-        elif cache_ns.startswith("agy") and legacy_file.is_file():
-            results[pno] = json.loads(legacy_file.read_text(encoding="utf-8"))
         else:
             pending.append((pno, cache_file))
 

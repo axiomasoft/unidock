@@ -15,8 +15,8 @@ from adapters.ocr.cascade.calibration import (
     FORBIDDEN_CALIBRATION_COHORTS,
     CalibrationObservation,
     MondrianCalibrator,
-    _dec,
 )
+from adapters.ocr.cascade.risk_bounds import to_decimal
 from adapters.ocr.cascade.post_calibration import BetaCalibrator, InductiveVennAbers
 from adapters.ocr.cascade.scoring import META_FEATURE_NAMES
 from tools.eval.calibration_metrics import (
@@ -76,7 +76,7 @@ def _assert_row_cohorts(
         seen.add(cohort)
         if len(seen) > 1:
             raise ValueError(f"family_cohort_overlap:{fid}:{sorted(seen)}")
-    if krippendorff_alpha is not None and _dec(krippendorff_alpha) < Decimal("0.800"):
+    if krippendorff_alpha is not None and to_decimal(krippendorff_alpha) < Decimal("0.800"):
         raise ValueError(f"krippendorff_below_0_800:{krippendorff_alpha}")
 
 
@@ -151,7 +151,7 @@ def fit_and_certify_calibrator(
         CalibrationObservation(
             family_id=str(r["family_id"]),
             score=oof_cal[i],
-            loss=_dec(r.get("loss", Decimal("0.00") if labels[i] else Decimal("1.00"))),
+            loss=to_decimal(r.get("loss", Decimal("0.00") if labels[i] else Decimal("1.00"))),
             modality=str(r.get("modality", "pdf_scan")),
             criticality=str(r.get("criticality", "critical_numeric")),
             cohort=str(r.get("cohort", "development")),

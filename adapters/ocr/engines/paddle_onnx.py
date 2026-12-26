@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import math
 from typing import Any
@@ -11,7 +12,7 @@ from adapters.common.onnx_factory import create_deterministic_session
 from adapters.common.text import detect_mixed_script as _detect_mixed_script
 
 ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_WEIGHTS_ROOT = ROOT / "target/e05"
+DEFAULT_WEIGHTS_ROOT = Path(os.environ.get("UNIDOCK_MODELS_DIR", str(ROOT / "target/models"))) / "paddle"
 DB_THRESH = 0.2
 DB_BOX_THRESH = 0.45
 DB_UNCLIP_RATIO = 1.4
@@ -70,29 +71,35 @@ def discover_paddle_weights(weights_dir: Path | str | None = None) -> PaddleWeig
     if not root.is_dir():
         return None
     det_path = _first_file(
+        root / "PP-OCRv6_small_det/inference.onnx",
         root / "models/PP-OCRv6_small_det/inference.onnx",
         root / "extra/PP-OCRv6_small_det/inference.onnx",
         root / "pp_ocrv6_det.onnx",
     )
     det_yml = _first_file(
+        root / "PP-OCRv6_small_det/inference.yml",
         root / "models/PP-OCRv6_small_det/inference.yml",
         root / "extra/PP-OCRv6_small_det/inference.yml",
     )
     eslav_path = _first_file(
+        root / "eslav_PP-OCRv5_mobile_rec/inference.onnx",
         root / "extra/eslav_PP-OCRv5_mobile_rec/inference.onnx",
         root / "models/eslav_PP-OCRv5_mobile_rec/inference.onnx",
         root / "eslav_pp_ocrv5_mobile_rec.onnx",
     )
     eslav_yml = _first_file(
+        root / "eslav_PP-OCRv5_mobile_rec/inference.yml",
         root / "extra/eslav_PP-OCRv5_mobile_rec/inference.yml",
         root / "models/eslav_PP-OCRv5_mobile_rec/inference.yml",
     )
     v6_path = _first_file(
+        root / "PP-OCRv6_small_rec/inference.onnx",
         root / "models/PP-OCRv6_small_rec/inference.onnx",
         root / "extra/PP-OCRv6_small_rec/inference.onnx",
         root / "pp_ocrv6_rec_cyrillic.onnx",
     )
     v6_yml = _first_file(
+        root / "PP-OCRv6_small_rec/inference.yml",
         root / "models/PP-OCRv6_small_rec/inference.yml",
         root / "extra/PP-OCRv6_small_rec/inference.yml",
     )
