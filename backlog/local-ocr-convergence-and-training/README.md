@@ -54,11 +54,32 @@
 
 ## Чеклист
 
-- [ ] Декомпозировать `cv_lsd.py`, `registry.py`, `page.py`, `snapshot_visual_blocks.py`, `critic_v2.py`, `milp_tiling.py`, `local.py` до `<= 380` строк и обновить `engines/ocr/method.lock`.
-- [ ] Прогнать аудит 13 PDF с реальным `highspy` (8–12 воркеров) и зафиксировать дельту относительно `dcel_fallback`.
-- [ ] Итерация 5: снять боковые рамки ячеек перед OCR, добавить апскейл/числовой retry, поправить `MIX`/`CONT`/`DRAW` и прогнать `Gemini Neon (High)`.
-- [ ] Итерация 6: наклонный зонд вертикалей, 2-строчные таблицы, анти-дробление строк, разрыв `SCAN-003 p6`, CAD-фильтр, 90°-обложка `p1`/`p13`, монохромные печати и остаточные `silver`-правки.
-- [ ] Подключить `PP-OCRv6`/`eslav_PP-OCRv5` ONNX (с фиксированным фолбэком `tesseract-best`) и замерить прирост на `JOURNAL-001`, `VOLUME-001`, `SCAN-003`.
-- [ ] Обучить первичные `tsr_edges` и `MultiTaskCellCriticV2` в Контуре A CPU `bwrap` (побитовый SHA-256) строго на `synthetic` и откалибровать пороги `HybridCascadeExecutor`.
-- [ ] Обновить `target/reports/corpus-synthesis-audit.json` и `target/reports/ocr-matrix.{json,md}` (`--allow-silver-preview`, сохранив `--gold-only` fail-closed).
-- [ ] Прогнать `./tests/verify.sh`, `python3 -B -m tests.check_repo`, `python3 -B -m ops.doctor`, `python3 -B ops/scratch.py status` (`clean`).
+- [x] Декомпозировать `cv_lsd.py`, `registry.py`, `page.py`, `snapshot_visual_blocks.py`, `critic_v2.py`, `milp_tiling.py`, `local.py` до `<= 380` строк и обновить `engines/ocr/method.lock`.
+- [x] Прогнать аудит 13 PDF с реальным `highspy` (8–12 воркеров) и зафиксировать дельту относительно `dcel_fallback`.
+- [x] Итерация 5: снять боковые рамки ячеек перед OCR, добавить апскейл/числовой retry, поправить `MIX`/`CONT`/`DRAW` и прогнать `Gemini Neon (High)`.
+- [x] Итерация 6: наклонный зонд вертикалей, 2-строчные таблицы, анти-дробление строк, разрыв `SCAN-003 p6`, CAD-фильтр, 90°-обложка `p1`/`p13`, монохромные печати и остаточные `silver`-правки.
+- [x] Подключить `PP-OCRv6`/`eslav_PP-OCRv5` ONNX (с фиксированным фолбэком `tesseract-best`) и замерить прирост на `JOURNAL-001`, `VOLUME-001`, `SCAN-003`.
+- [x] Обучить первичные `tsr_edges` и `MultiTaskCellCriticV2` в Контуре A CPU `bwrap` (побитовый SHA-256) строго на `synthetic` и откалибровать пороги `HybridCascadeExecutor`.
+- [x] Обновить `target/reports/corpus-synthesis-audit.json` и `target/reports/ocr-matrix.{json,md}` (`--allow-silver-preview`, сохранив `--gold-only` fail-closed).
+- [x] Прогнать `./tests/verify.sh`, `python3 -B -m tests.check_repo`, `python3 -B -m ops.doctor`, `python3 -B ops/scratch.py status` (`clean`).
+
+## Итоги сессии 1 (Iter 4 → Iter 5 → Iter 6 + ML)
+
+### Прогресс по 13 PDF + 1 JPG (и полный аудит 71 документа)
+
+| Этап | Passed | Matched | Miss | Extra | Crit | Topo | Gaps | Mean IoU |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Iter 4 (`dcel_fallback`) | `1/14` | `13` | `123` | `56` | `39` | `24` | `9` | `0.7018` |
+| Stage A (`highspy`, `a1f16aa`) | `1/14` | `13` | `124` | `40` | `38` | `23` | `1` | `0.7091` |
+| Iter 5 (`db89788`) | `1/14` | `15` | `121` | `40` | `37` | `23` | `0` | `0.7187` |
+| Iter 6b (`5aba0d1`) | **`2/14`** | **`20`** | **`111`** | **`40`** | `78`* | `24` | **`0`** | **`0.7734`** |
+
+\* `crit` на Iter 6b вырос из-за открытия поячеечного сравнения на `NEG-PDF-JOURNAL-001 p2` (`39×8`, 312 ячеек совпали 1-в-1; **39 из 42 `crit`** — один OCR-баг надстрочного `мм² → мм?`). Полный аудит `target/reports/corpus-synthesis-audit.json`: **`59/71 pass`** (`57/57` нативных, `1/1` `NEG-JPG-PHOTO-001`, `1/13` `DRAW-PDF-001`, `0` `gaps` по всем 13 PDF).
+
+### Локальный ONNX и обучение Контура A (`bwrap`, `0/66` пересечений с валидацией)
+
+- **ONNX-бенчмарк** (`target/reports/paddle-onnx-benchmark.json`, 30 реальных кропов): `eslav_PP-OCRv5_mobile_rec` (519 классов, `29.94 мс/кроп`) уверенно читает кириллицу; базовый `PP-OCRv6_small_rec` (18 710 классов, `36.86 мс/кроп`) путает кириллицу с латиницей/CJK, поэтому `tesseract-best` сохранён как фиксированный фолбэк.
+- **`tsr_edges`** (`target/learning/models/tsr_edges/`, 2 400 синтетических примеров, 120 семейств, `bwrap` `0.58 с`): `loss 0.6931 → 0.0962`, `accuracy=1.0`, `beta_tok=7.029`, `gamma_cont=1.0`, `bit_exact=true`, `sha256=8ef8ec795032…`.
+- **`MultiTaskCellCriticV2`** (`target/learning/models/critic_v2/`, 4 000 train / 1 000 val кропов, `400/100` семейств, 90 эпох, `lr=0.35`, `bwrap`): `val_auroc=0.9968`, `val_ece=0.0114` (`T_A=0.1499`), латентность `0.3245 мс mean / 0.3432 мс p95`, `bit_exact=true`, `sha256=e21cb4b31638…`.
+- **Калибровка каскада** (`target/learning/models/cascade_calibration.json`): на синтетической валидации `threshold=0.61` даёт `clean_escalation_rate=4.69%` (`< 5%`) и `error_recall=98.39%`.
+- **Матрица `ocr-matrix.{json,md}`** (`--allow-silver-preview`, `--gold-only` сохраняет `exit 2`): `paddle.available=true`, `tesseract.fallback_fixed=true`, `MultiTaskCellCriticV2` оценил `4 923` реальные ячейки на 13 PDF. Спорный хвост составил `4 325/4 934 (87.7%)` из-за доменного разрыва (`synthetic` → реальные сканы без CTC-логитов Tesseract и `T_A=0.15`), что напрямую обосновывает задачу 20 (`hard-case-mining-and-local-model-training`). Note: в плоском прогоне `matrix.py` не применялся межстраничный консенсус ориентации (`SCAN-003 IoU=0.781` vs `0.928` в `audit-iter6b.json`).

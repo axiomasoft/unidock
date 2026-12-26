@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sys
 
-from . import dev_cohort, pipeline, repro
+from . import dev_cohort, pipeline, repro, synthetic_train
 
 
 def _print_json(data: dict) -> None:
@@ -44,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_eb.add_argument("--out", type=Path, default=Path("target/learning/dev-bundle"))
     p_eb.add_argument("--purpose", default="general")
     p_eb.add_argument("--processor", default="critic_v2")
+
+    p_ts = sub.add_parser("train-synthetic", help="Train tsr_edges and MultiTaskCellCriticV2 strictly on synthetic data in Contour A bwrap")
+    p_ts.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
+    p_ts.add_argument("--models-dir", type=Path, default=Path("target/learning/models"))
+    p_ts.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+    p_ts.add_argument("--env-dir", type=Path, default=Path("target/learning/env"))
 
     p_exp = sub.add_parser("export", help="Export eligible reviewed amendments to a SHA-256 dataset")
     p_exp.add_argument("--bundle", type=Path, required=True)
@@ -125,6 +131,16 @@ def main(argv: list[str] | None = None) -> int:
                 validation_snapshots_dir=args.validation_snapshots,
                 purpose=args.purpose,
                 processor=args.processor,
+            )
+        )
+        return 0
+    if args.command == "train-synthetic":
+        _print_json(
+            synthetic_train.train_all_synthetic(
+                synthetic_dir=args.synthetic_dir,
+                models_dir=args.models_dir,
+                validation_snapshots_dir=args.validation_snapshots,
+                env_dir=args.env_dir,
             )
         )
         return 0

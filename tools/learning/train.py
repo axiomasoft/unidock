@@ -79,6 +79,8 @@ def train_critic_v2_contour_a(
 
     del seed
     manifest, all_rows = _load_manifest_rows(base_dir, "multitask-critic-v2")
+    epochs = int(manifest.get("epochs", epochs))
+    lr = float(manifest.get("lr", lr))
     train_rows = [r for r in all_rows if r.get("split") == "train"]
     if not train_rows:
         raise ValueError("empty_train")

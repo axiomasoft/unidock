@@ -11,6 +11,7 @@ from pathlib import Path
 import time
 from typing import Any
 
+from benchmarks.corpus.audit_pack import write_visual_dump_entry, write_visual_manifest
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
 from benchmarks.corpus.snapshot_native import (
     DEFAULT_WORKER_BIN,
@@ -213,59 +214,10 @@ def _audit_one_doc(args: tuple[dict[str, Any], str, str, dict[str, Any], str | N
 
     manifest_entry: dict[str, Any] | None = None
     if dump_dir_str is not None and fmt in VISUAL_FORMATS:
-        dump_root = Path(dump_dir_str)
-        dumps_dir = dump_root / "dumps"
-        dumps_dir.mkdir(parents=True, exist_ok=True)
-        loc_p = dumps_dir / f"{code}_local.json"
-        ref_p = dumps_dir / f"{code}_ref.json"
-        dif_p = dumps_dir / f"{code}_diff.json"
-        loc_p.write_text(json.dumps(actual, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        ref_p.write_text(json.dumps(ref, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        diff_doc = {
-            "code": code,
-            "passed": rep.passed,
-            "matched": rep.matched,
-            "missing_blocks": rep.missing_blocks,
-            "extra_blocks": rep.extra_blocks,
-            "critical_mismatches": rep.critical_mismatches,
-            "topology_diffs": rep.topology_diffs,
-            "diagnostics": rep.diagnostics,
-            "native_gaps": native_gaps,
-        }
-        dif_p.write_text(json.dumps(diff_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        pages_dir = ROOT / "target/reports/visual-critic/iter1/pages"
-        page_imgs = [
-            str(pages_dir / f"{code}_p{pg['page']}.png")
-            for pg in actual.get("pages") or ()
-            if (pages_dir / f"{code}_p{pg['page']}.png").is_file()
-        ]
-        tbls = [
-            f"p{pg['page']}:{b['table']['rows']}x{b['table']['cols']}({len(b['table']['cells'])})"
-            for pg in actual.get("pages") or ()
-            for b in pg.get("blocks") or ()
-            if b.get("role") == "table" and isinstance(b.get("table"), dict)
-        ]
-        manifest_entry = {
-            "code": code,
-            "format": fmt,
-            "pages": page_imgs,
-            "page_count": len(actual.get("pages") or ()),
-            "ref_json": str(ref_p),
-            "local_json": str(loc_p),
-            "diff_json": str(dif_p),
-            "seconds": elapsed_s,
-            "passed": rep.passed,
-            "matched": rep.matched,
-            "missing": len(rep.missing_blocks),
-            "extra": len(rep.extra_blocks),
-            "crit": len(rep.critical_mismatches),
-            "topo": len(rep.topology_diffs),
-            "iou": rep.diagnostics.get("page_set_iou"),
-            "teds": rep.diagnostics.get("teds_struct"),
-            "cdm": rep.diagnostics.get("cdm"),
-            "native_gaps": native_gaps,
-            "tables": tbls,
-        }
+        manifest_entry = write_visual_dump_entry(
+            Path(dump_dir_str), code=code, fmt=fmt, ref=ref, actual=actual,
+            rep=rep, native_gaps=native_gaps, elapsed_s=elapsed_s,
+        )
 
     return {
         "row": {
@@ -325,13 +277,15 @@ def cmd_audit(args: argparse.Namespace) -> int:
             results = [_audit_one_doc(t) for t in tasks]
     else:
         # Dispatch pages of multi-page PDFs inside doc workers when enough CPU headroom exists.
-        if all(t[0]["format"].lower() in VISUAL_FORMATS for t in tasks):
-            adj_tasks: list[tuple[dict[str, Any], str, str, dict[str, Any], str | None, int]] = []
-            for doc, src_s, wb_s, ref, dd_s, _pw in tasks:
+        adj_tasks: list[tuple[dict[str, Any], str, str, dict[str, Any], str | None, int]] = []
+        for doc, src_s, wb_s, ref, dd_s, pw_cur in tasks:
+            if doc["format"].lower() in VISUAL_FORMATS:
                 n_pg = len(ref.get("pages") or ())
                 pw = min(4, n_pg) if n_pg >= 2 else 1
-                adj_tasks.append((doc, src_s, wb_s, ref, dd_s, pw))
-            tasks = adj_tasks
+            else:
+                pw = pw_cur
+            adj_tasks.append((doc, src_s, wb_s, ref, dd_s, pw))
+        tasks = adj_tasks
         with ProcessPoolExecutor(max_workers=min(workers, len(tasks))) as pool:
             results = list(pool.map(_audit_one_doc, tasks))
 
@@ -366,21 +320,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if dump_dir_str is not None:
-        manifest_docs.sort(key=lambda m: m["code"])
-        dump_root = Path(dump_dir_str)
-        dump_root.mkdir(parents=True, exist_ok=True)
-        (dump_root / "manifest.json").write_text(
-            json.dumps(
-                {
-                    "elapsed_s": elapsed_s,
-                    "out_root": str(dump_root),
-                    "audit_passed": f"{passed}/{len(rows)}",
-                    "visual_docs": manifest_docs,
-                },
-                ensure_ascii=False,
-                indent=2,
-            ) + "\n",
-            encoding="utf-8",
+        write_visual_manifest(
+            Path(dump_dir_str), elapsed_s=elapsed_s, passed=passed,
+            total=len(rows), manifest_docs=manifest_docs,
         )
     print(f"Audit: passed={passed}/{len(rows)} elapsed={elapsed_s:.1f}s workers={workers} report={args.report}")
     for fmt, cnt in sorted(fmt_stats.items()):

@@ -214,6 +214,33 @@ class SyntheticAndDomainGapTests(unittest.TestCase):
             )
             self.assertFalse(bad_lic["passed"])
 
+    def test_synthetic_train_leak_guard_and_cascade_calibration(self) -> None:
+        from tools.eval.snapshots import load_archive, reserved_families
+        from tools.learning.synthetic_train import (
+            assert_disjoint_from_validation,
+            build_synthetic_tsr_dataset,
+            calibrate_cascade_threshold,
+        )
+
+        val_snaps = load_archive(Path("corpus/snapshots"), recursive=True)
+        val_fams = sorted(reserved_families(val_snaps))
+        self.assertGreaterEqual(len(val_fams), 66)
+        with self.assertRaisesRegex(ValueError, "validation_family_leak"):
+            assert_disjoint_from_validation([val_fams[0], "syn_safe_0"])
+        ok = assert_disjoint_from_validation(["syn_safe_0", "syn_safe_1"])
+        self.assertEqual(ok["overlap"], 0)
+
+        with Scratch() as tmp:
+            ds = Path(tmp) / "tsr_ds"
+            man = build_synthetic_tsr_dataset(ds, sample_count=60, n_families=6)
+            self.assertEqual(man["sample_count"], 60)
+            self.assertEqual(man["leak_check"]["overlap"], 0)
+
+        cal = calibrate_cascade_threshold([0.92, 0.90, 0.88, 0.40, 0.30, 0.25], [0, 0, 0, 1, 1, 1])
+        self.assertTrue(cal["target_met"])
+        self.assertLessEqual(cal["clean_escalation_rate"], 0.05)
+        self.assertEqual(cal["error_recall"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

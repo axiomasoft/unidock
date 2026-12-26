@@ -139,6 +139,25 @@ class PaddleRunnerAndDictTests(unittest.TestCase):
         self.assertEqual(res.status, "ENGINE_UNAVAILABLE")
         self.assertIn(res.gaps[0], ("paddle_runtime_unavailable", "paddle_weights_unavailable"))
 
+    def test_paddle_onnx_yml_loader_and_missing_weights_discovery(self) -> None:
+        from adapters.ocr.engines.paddle_onnx import discover_paddle_weights, load_yml_character_dict
+        from ops.scratch import Scratch
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(discover_paddle_weights(root))
+            yml = root / "inference.yml"
+            yml.write_text(
+                "PostProcess:\n  character_dict:\n  - '1'\n  - 'А'\n  - ''''\n  - ','\n",
+                encoding="utf-8",
+            )
+            vocab = load_yml_character_dict(yml)
+            self.assertEqual(vocab, ("", "1", "А", "'", ",", " "))
+            runner = PaddleOcrV6Runner(weights_dir=root, has_openvino=False, has_ort=True)
+            res = runner.run(_make_crop())
+            self.assertEqual(res.status, "WEIGHTS_UNAVAILABLE")
+            self.assertIn("paddle_weights_unavailable", res.gaps)
+
 
 class MultiTaskCriticV2Tests(unittest.TestCase):
     def test_shape_heads_int8_guard_and_latency_budget(self) -> None:
