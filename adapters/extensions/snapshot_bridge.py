@@ -8,7 +8,6 @@ from typing import Any
 from adapters.extensions.base import DomainBlock, DomainDocument, NumericObservation
 from adapters.extensions.snapshot_segments import reassemble_part_items
 from adapters.extensions.structural import parse_decimal_exact
-from adapters.host.projections.docx_tables import extract_tables as extract_docx_tables
 
 
 def _col_letters_to_index(cell_ref: str) -> int | None:
@@ -328,6 +327,8 @@ def _build_docx_blocks(
 ) -> list[DomainBlock]:
     if not _can_extract_docx_tables(part_items):
         return _build_record_blocks(part, part_items, page)
+    from adapters.host.projections.docx_tables import extract_tables as extract_docx_tables
+
     tables = extract_docx_tables(part_items)
     if not tables:
         return _build_record_blocks(part, part_items, page)

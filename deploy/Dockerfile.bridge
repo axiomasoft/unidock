@@ -13,6 +13,7 @@ COPY pyproject.toml /opt/unidock/pyproject.toml
 COPY adapters/ /opt/unidock/adapters/
 COPY schemas/ /opt/unidock/schemas/
 COPY ops/scratch.py /opt/unidock/ops/scratch.py
+COPY ops/volumes.py /opt/unidock/ops/volumes.py
 RUN printf '' > /opt/unidock/ops/__init__.py
 
 RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
