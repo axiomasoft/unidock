@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Verification & qualification runner for the optional gpu-hybrid profile.
+"""Verification & qualification runner for the optional gpu-hybrid profile (vlm-gpu).
 
 Works on BOTH:
-  - CPU-only hosts (default): checks GPU preflight, ToolsConfig ON/OFF toggles,
-    gpu_unavailable fallback (0 hidden paid calls), and loopback serve.py probe contract.
-  - Discrete NVIDIA GPU hosts (--live-gpu): requires FS_TOOL_DEEPSEEK_OCR_ENABLED=true,
-    checks GET /health == gpu_ready, benchmarks pixel-canary crops (outside D15 holdout),
-    records p50/p95 latency and VRAM peak, and checks gpu_unavailable degradation.
+  - CPU-only hosts (default): checks vlm-gpu manifest/SHA256SUMS, GPU preflight,
+    ToolsConfig ON/OFF toggles, gpu_unavailable fallback (0 hidden paid calls),
+    and loopback serve.py probe contract (incl. -Thinking rejection & n-gram guard).
+  - Discrete NVIDIA GPU hosts (--live-gpu): requires FS_TOOL_VLM_GPU_ENABLED=true
+    (or FS_TOOL_PADDLEOCR_VL_ENABLED=true), checks GET /health == gpu_ready,
+    benchmarks pixel-canary crops (outside D15 holdout), records p50/p95 latency
+    and VRAM peak, and checks gpu_unavailable degradation.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import math
@@ -27,19 +30,56 @@ from PIL import Image, ImageDraw
 
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeScheme
 from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
-from adapters.ocr.engines.registry import DeepSeekGpuEngine, EngineRequest, default_registry
+from adapters.ocr.engines.registry import EngineRequest, default_registry
 from adapters.ocr.engines.tools_config import ToolsConfig
+from adapters.ocr.engines.vlm_gpu import VlmGpuEngine
 
 ROOT = Path(__file__).resolve().parents[2]
+VLM_GPU_DIR = ROOT / "engines/vlm-gpu"
 
 
 def _load_serve_module():
-    path = ROOT / "engines/deepseek-ocr/serve.py"
-    spec = importlib.util.spec_from_file_location("deepseek_ocr_serve", path)
+    path = VLM_GPU_DIR / "serve.py"
+    spec = importlib.util.spec_from_file_location("vlm_gpu_serve", path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def verify_vlm_gpu_bundle() -> dict[str, Any]:
+    """Verify engines/vlm-gpu manifest invariants and SHA256SUMS integrity."""
+    manifest_path = VLM_GPU_DIR / "manifest.json"
+    sums_path = VLM_GPU_DIR / "SHA256SUMS"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    invariants_ok = (
+        manifest.get("engine_id") == "vlm_gpu"
+        and manifest.get("enabled_by_default") is False
+        and manifest.get("paid_fallback_allowed") is False
+        and manifest.get("network_mode") == "none"
+    )
+    checked = 0
+    mismatches: list[str] = []
+    for line in sums_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        expected, rel = line.split("  ", 1)
+        target = VLM_GPU_DIR / rel
+        if not target.is_file() or target.is_symlink():
+            mismatches.append(f"missing:{rel}")
+            continue
+        with target.open("rb") as fh:
+            actual = hashlib.file_digest(fh, "sha256").hexdigest()
+        if actual != expected:
+            mismatches.append(f"mismatch:{rel}")
+        checked += 1
+    return {
+        "ok": invariants_ok and checked > 0 and not mismatches,
+        "engine_id": manifest.get("engine_id"),
+        "checked_files": checked,
+        "mismatches": mismatches,
+        "invariants_ok": invariants_ok,
+    }
 
 
 def _make_page(text: str) -> tuple[Image.Image, list[dict[str, Any]]]:
@@ -70,6 +110,17 @@ def _percentile(values: list[int], pct: float) -> int | None:
     return ordered[idx]
 
 
+def _post_json(url: str, payload: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def run_probe_loopback_check() -> dict[str, Any]:
     serve_mod = _load_serve_module()
     server = serve_mod.make_server("127.0.0.1", 0, backend="probe", probe_echo=True)
@@ -81,27 +132,57 @@ def run_probe_loopback_check() -> dict[str, Any]:
         with urllib.request.urlopen(health_url, timeout=5) as resp:
             health = json.loads(resp.read().decode("utf-8"))
         img, _ = _make_page("PROBE 12,34")
-        eng = DeepSeekGpuEngine(gpu_available=True, endpoint=endpoint, enabled=True)
+        eng = VlmGpuEngine(gpu_available=True, endpoint=endpoint, enabled=True)
         res = eng.run(EngineRequest("0" * 64, 1, (155, 10, 360, 70), 300, None, img))
+        thinking_resp = _post_json(endpoint, {"model": "Qwen/Qwen3-VL-8B-Thinking", "probe_text": "bad"})
+        thinking_blocked = (
+            thinking_resp.get("status") == "ENGINE_UNAVAILABLE"
+            and "thinking_model_forbidden" in (thinking_resp.get("gaps") or [])
+        )
+        loop_text = " ".join(["повтор слово тут да"] * 4)
+        loop_resp = _post_json(endpoint, {"probe_text": loop_text})
+        loop_blocked = (
+            loop_resp.get("status") == "ENGINE_UNAVAILABLE"
+            and "vlm_repetition_loop" in (loop_resp.get("gaps") or [])
+        )
+        has_image_sha = bool(res.observations and res.observations[0].get("image_sha"))
         ok = (
             health.get("status") == "gpu_ready"
+            and health.get("engine_id") == "vlm_gpu"
             and res.status == "OK"
-            and bool(res.observations)
-            and bool(res.observations[0].get("image_sha"))
+            and has_image_sha
+            and thinking_blocked
+            and loop_blocked
         )
-        return {"ok": ok, "health_status": health.get("status"), "engine_status": res.status, "has_image_sha": bool(res.observations and res.observations[0].get("image_sha"))}
+        return {
+            "ok": ok,
+            "health_status": health.get("status"),
+            "engine_id": health.get("engine_id"),
+            "engine_status": res.status,
+            "has_image_sha": has_image_sha,
+            "thinking_blocked": thinking_blocked,
+            "repetition_loop_blocked": loop_blocked,
+        }
     finally:
         server.shutdown()
         server.server_close()
 
 
-def run_live_gpu(endpoint: str, timeout_s: float) -> dict[str, Any]:
+def run_live_gpu(endpoint: str, timeout_s: float, *, engine_id: str, model: str, role: str) -> dict[str, Any]:
     health_url = endpoint.rsplit("/v1/ocr", 1)[0].rstrip("/") + "/health"
     with urllib.request.urlopen(health_url, timeout=timeout_s) as resp:
         health = json.loads(resp.read().decode("utf-8"))
     if health.get("status") != "gpu_ready":
         raise RuntimeError(f"gpu_endpoint_not_ready:{health}")
-    eng = DeepSeekGpuEngine(gpu_available=True, endpoint=endpoint, timeout_s=timeout_s, enabled=True)
+    eng = VlmGpuEngine(
+        gpu_available=True,
+        endpoint=endpoint,
+        engine_id=engine_id,
+        model=model,
+        role=role,
+        timeout_s=timeout_s,
+        enabled=True,
+    )
     canaries = ["1234,50 GPU1", "9876,05 GPU2", "4500,00 GPU3"]
     latencies: list[int] = []
     hits = 0
@@ -134,14 +215,35 @@ def run_live_gpu(endpoint: str, timeout_s: float) -> dict[str, Any]:
     }
 
 
+def _select_live_switch(cfg: ToolsConfig) -> tuple[str, str, str, str, float]:
+    if cfg.vlm_gpu.enabled:
+        return (
+            "vlm_gpu",
+            cfg.vlm_gpu.model or "Qwen/Qwen3-VL-8B-Instruct",
+            "l3b_arbiter",
+            cfg.vlm_gpu.endpoint or "http://127.0.0.1:8091/v1/ocr",
+            cfg.vlm_gpu.timeout_s,
+        )
+    if cfg.paddleocr_vl.enabled:
+        return (
+            "paddleocr_vl",
+            cfg.paddleocr_vl.model or "PaddlePaddle/PaddleOCR-VL-1.8",
+            "l3a_structural",
+            cfg.paddleocr_vl.endpoint or "http://127.0.0.1:8092/v1/ocr",
+            cfg.paddleocr_vl.timeout_s,
+        )
+    raise SystemExit("Refused: set FS_TOOL_VLM_GPU_ENABLED=true or FS_TOOL_PADDLEOCR_VL_ENABLED=true (or enable in FS_TOOLS_CONFIG).")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify or qualify optional gpu-hybrid profile.")
+    parser = argparse.ArgumentParser(description="Verify or qualify optional gpu-hybrid profile (vlm-gpu).")
     parser.add_argument("--live-gpu", action="store_true", help="Run live inference benchmark on a CUDA host.")
     parser.add_argument("--report", default="target/reports/gpu-hybrid-qualification.json")
     args = parser.parse_args(argv)
 
     cfg = ToolsConfig.from_env()
-    preflight = json.loads(subprocess.check_output([str(ROOT / "engines/deepseek-ocr/check_gpu.sh")], text=True))
+    bundle = verify_vlm_gpu_bundle()
+    preflight = json.loads(subprocess.check_output([str(VLM_GPU_DIR / "check_gpu.sh")], text=True))
 
     img, records = _make_page("777,00 GPUFB")
     fallback_rep = HybridCascadeExecutor().execute_page(
@@ -169,20 +271,17 @@ def main(argv: list[str] | None = None) -> int:
 
     live_res: dict[str, Any] | None = None
     if args.live_gpu:
-        if not cfg.deepseek_ocr_2.enabled:
-            raise SystemExit("Refused: set FS_TOOL_DEEPSEEK_OCR_ENABLED=true (or enable in FS_TOOLS_CONFIG).")
+        eng_id, model, role, endpoint, timeout_s = _select_live_switch(cfg)
         if not preflight.get("gpu_available"):
             raise SystemExit(f"Refused: host GPU unavailable: {preflight.get('reasons')}")
-        live_res = run_live_gpu(
-            cfg.deepseek_ocr_2.endpoint or "http://127.0.0.1:8091/v1/ocr",
-            cfg.deepseek_ocr_2.timeout_s,
-        )
+        live_res = run_live_gpu(endpoint, timeout_s, engine_id=eng_id, model=model, role=role)
 
-    overall_ok = fallback_ok and probe["ok"] and (live_res["ok"] if live_res is not None else True)
+    overall_ok = bundle["ok"] and fallback_ok and probe["ok"] and (live_res["ok"] if live_res is not None else True)
     report = {
         "schema": "gpu-hybrid-qualification/1",
         "mode": "live-gpu" if args.live_gpu else "cpu-preflight-and-probe",
         "ok": overall_ok,
+        "bundle": bundle,
         "tools_enabled": cfg.summary(),
         "preflight": preflight,
         "fallback": {
@@ -198,7 +297,15 @@ def main(argv: list[str] | None = None) -> int:
     report_path = ROOT / args.report
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": overall_ok, "mode": report["mode"], "gpu_status": preflight["status"], "fallback_ok": fallback_ok, "probe_ok": probe["ok"], "live_gpu_ok": live_res["ok"] if live_res else None}))
+    print(json.dumps({
+        "ok": overall_ok,
+        "mode": report["mode"],
+        "bundle_ok": bundle["ok"],
+        "gpu_status": preflight["status"],
+        "fallback_ok": fallback_ok,
+        "probe_ok": probe["ok"],
+        "live_gpu_ok": live_res["ok"] if live_res else None,
+    }))
     return 0 if overall_ok else 1
 
 
