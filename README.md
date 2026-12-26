@@ -13,9 +13,10 @@
 | Каталог | Назначение |
 |---|---|
 | `crates/`, `bins/` | Rust workspace: 9 крейтов ядра (вкл. `doc-geom`, `verifier-core`) и 3 бинарника (`unidock`, изолированные `reader-worker` и `pdf-render-worker`) |
+| `apps/` | Изолированные desktop GUI-клиенты ([apps/client/README.md](apps/client/README.md) — отдельный Cargo-workspace на `cpui`, работающий строго через `/v1/review/*` и `/v1/control/*`) |
 | `migrations/` | Неизменяемые миграции PostgreSQL 19 (`pg19/001..014`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
-| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`) и опись `SHA256SUMS` (37 схем, 19 базовых) |
-| `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), контракт плагинов D12 v2 (`extensions/`), OCR (`ocr/{engines,geometry,layout,cascade,pipeline,verifier}/`), пакетное чтение (`batch/`), провайдеры (`providers/`) |
+| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`) и опись `SHA256SUMS` (44 схемы, 19 базовых) |
+| `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), нейтральные API `/v1/review/*` и `/v1/control/*` (`host/review/`), контракт плагинов D12 v2 (`extensions/`), OCR (`ocr/{engines,geometry,layout,cascade,pipeline,verifier}/`), пакетное чтение (`batch/`), единый конфиг-слой провайдеров (`providers/`: `AgentFacade`, `AgentRouter`, `TaskRegistry`, `drivers/{agy,codex,http_vlm,local_gpu}`) |
 | `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`, `procurement_reconcile/`) со своими схемами, моделями, сидами и `ruff.toml` (`TID251`) вне ядра |
 | `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](engines/README.md) (`tesseract/`, `ocr/`, `geometry/`, `tsr/`, `stitching/`, `paddle-ocr/`, `learning/`, `math-solver/`, `vlm-gpu/`, legacy `deepseek-ocr/`) |
 | `specs/` | Формальные спецификации Quint (`core_safety.qnt`, `core_safety.cfg`, `fault_profiles.json`, `itf/`) |
@@ -25,7 +26,7 @@
 | `backlog/` | Открытые задачи развития и приёмки ([backlog/README.md](backlog/README.md)) |
 | `benchmarks/` | Обвязка локального корпуса, регрессия, SQL замеров (`sql/`) и [контрольный baseline](benchmarks/baseline/README.md) |
 | `tests/` | Автопроверки, модульные (`unit/`), живые верификаторы (`verify/`), `integration/`, `migration/`, `shadow/`, `fixtures/` |
-| `corpus/` | Регрессионный архив (выгрузки в `corpus/runs/` вне Git) |
+| `corpus/` | Регрессионный архив (`archive/`), 71 сжатый слепок `reference-snapshot/1` ([corpus/snapshots/](corpus/snapshots/README.md) + `SHA256SUMS`, все `silver`, `cohort: "validation"`); выгрузки в `corpus/runs/` вне Git |
 
 ## Быстрый старт
 
@@ -52,6 +53,15 @@ docker compose -f deploy/compose.yaml stop
 
 - [API хоста (`host.read`) и Wire v1](docs/integration/host-api.md) — пагинация, точные адреса, проверка прав и кадры wire v1.
 - [Подключение хост-приложения](docs/integration/host-integration.md) — разделение ответственности, настройка, режимы перехода (`legacy` → `retired`) и условия отката.
+
+## Desktop GUI и сверка эталонов
+
+```bash
+python3 -B -m adapters.host.review --port 8765
+cd apps/client && cargo run -- --api http://127.0.0.1:8765 --reviewer <name>
+```
+
+Локальный сервер обслуживает нейтральные API `/v1/review/*` и `/v1/control/*` (переопределения профилей сохраняются в `target/runtime/tools-active.json`, шаблон `deploy/tools.example.json` остаётся неизменным и выключенным fail-closed).
 
 ## Проверка и контрольный baseline
 

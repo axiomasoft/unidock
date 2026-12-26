@@ -2,7 +2,7 @@
 
 [Документация](../README.md) · [Архитектура](../architecture/overview.md) · [API хоста](../integration/host-api.md)
 
-Все поставляемые JSON Schema перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
+Все **44** поставляемые JSON Schema (19 базовых + расширенные контракты) перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
 
 ## JSON Schema
 
@@ -25,10 +25,11 @@
 
 - **`schemas/v1/`** (17 схем): `ack.json`, `active-projection.json`, `address.json`, `answer.json`, `block.json`, `candidate.json`, `cell.json`, `envelope.json`, [event.json](../../schemas/v1/event.json), `gap.json`, `inventory.json`, `local-answer.json`, `receipt.json`, `response.json`, `task.json`, `transform.json`, `transform-dag.json`.
 - **`schemas/reader/v1/`** (3 схемы): `probe.json`, `selection.json`, `stream.json` — контракт взаимодействия с изолированным `reader-worker`.
-- **`schemas/ocr/v1/`** (6 схем): [observation.json](../../schemas/ocr/v1/observation.json), `tsr-grid.json`, `vlm-slot.json`, `math-graph.json`, `math-audit.json`, `calibration-certificate.json`.
+- **`schemas/ocr/v1/`** (7 схем): [observation.json](../../schemas/ocr/v1/observation.json), `tsr-grid.json`, `vlm-slot.json`, `vlm-slot-batch.json`, `math-graph.json`, `math-audit.json`, `calibration-certificate.json`.
 - **`schemas/ocr/v2/`** (1 схема): `observation.json` (`urn:unidock:ocr:observation:2`).
-- **`schemas/eval/v1/`** (3 схемы): [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15), [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json) и `release-quality-passport.json`.
+- **`schemas/eval/v1/`** (5 схем): [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15), [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json), `release-quality-passport.json`, [visual-page.json](../../schemas/eval/v1/visual-page.json) и `semantic-verdict.json`.
 - **`schemas/domain-module/v2/`** (1 схема): `contract.json` (`urn:unidock:domain-module:contract:2`).
+- **`schemas/providers/v1/`** (2 схемы): [tools-config.json](../../schemas/providers/v1/tools-config.json) (`tools-config/2`) и [cell-transcribe.json](../../schemas/providers/v1/cell-transcribe.json).
 
 ## Миграции PostgreSQL 19
 

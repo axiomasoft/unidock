@@ -36,9 +36,10 @@ flowchart LR
 |---|---|---|
 | `crates/` | Библиотеки Rust (9 крейтов): `model`, `reader-api`, `core` (чистая логика без I/O/SQL/HTTP: `blocks`, `build`, `cap_alloc`, `extensions`, `failpoints`, `formula_audit`, `hardening`, `local`, `net_policy`, `numbers`, `ocr_plan`, `projection`, `routing`, `search_tech`, `shredding`, `sim`), `pg` (`storage/`, `catalog/`, `policy/`, `search/`, `local/`, `lab/`), `process`, `io`, `readers`, `doc-geom`, `verifier-core` | Да (через бинарники) |
 | `bins/` | Исполняемые цели: `unidock` (сервис и CLI), `reader-worker` (изолированный читатель), `pdf-render-worker` (изолированный одноразовый рендер PDF) | Да |
+| `apps/` | Изолированные desktop GUI-клиенты ([apps/client/](../../apps/client/README.md) — отдельный Cargo-workspace на `cpui`, только `/v1/review/*` и `/v1/control/*`, без прямого доступа к PG19 и `extensions/`) | Нет |
 | `migrations/` | Чистые DDL-миграции PostgreSQL 19 (`pg19/001..014`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Да (`pg19/`, `install/`) |
-| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`) и опись `SHA256SUMS` (37 схем, 19 базовых) | Да (из `schemas/SHA256SUMS`) |
-| `adapters/` | Чистые Python-пакеты: клиент и SDK хоста (`host/`, проекции в `host/projections/`), предметно-независимый контракт плагинов D12 v2 (`extensions/`), OCR (`ocr/{engines,geometry,layout,cascade,pipeline,verifier}/`), пакетное чтение (`batch/`), провайдеры (`providers/{protocol,attempt,billing,identity_monitor}.py`, `providers/transports/`) и `adapters/wire.py` | Нет |
+| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`) и опись `SHA256SUMS` (44 схемы, 19 базовых) | Да (из `schemas/SHA256SUMS`) |
+| `adapters/` | Чистые Python-пакеты: клиент и SDK хоста (`host/`, проекции в `host/projections/`), нейтральные API `/v1/review/*` и `/v1/control/*` (`host/review/`), предметно-независимый контракт плагинов D12 v2 (`extensions/`), OCR (`ocr/{engines,geometry,layout,cascade,pipeline,verifier}/`), пакетное чтение (`batch/`), провайдеры (`providers/`: `AgentFacade`, `AgentRouter`, `TaskRegistry`, `MediaArtifact`, `drivers/{agy,codex,http_vlm,local_gpu}`, `transports/`, `billing`, `identity_monitor`) и `adapters/wire.py` | Нет |
 | `extensions/` | Автономные подключаемые предметные модули D12 (`estimates/`, `tz/`, `procurement_reconcile/`) со своими `schema.json`, `model.json`, `seed.sql`, `ruff.toml` и отдельными весами (`weights_dir`) вне ядра | Нет |
 | `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](../../engines/README.md) (`tesseract/`, `ocr/`, `geometry/`, `tsr/`, `stitching/`, `paddle-ocr/`, `learning/`, `math-solver/`, `vlm-gpu/`, legacy `deepseek-ocr/`) | Нет |
 | `specs/` | Формальные спецификации Quint (`core_safety.qnt`, `core_safety.cfg`, `fault_profiles.json`, `itf/`) | Нет |
@@ -48,7 +49,7 @@ flowchart LR
 | `tests/` | Корневые входные скрипты (`verify*.sh`, `cluster.sh`, `check_repo.py`), юнит-тесты (`unit/`), живые верификаторы (`verify/`), а также `integration/` (вкл. `sql/benchmark.sql`), `migration/`, `shadow/`, `fixtures/` | Нет |
 | `benchmarks/` | Структурированные стенды (`corpus/`, `office/`, `ocr/`, `storage/`), `sql/` и [контрольный baseline](../../benchmarks/baseline/README.md) | Нет |
 | `backlog/` | Открытые задачи развития и приёмки ([backlog/README.md](../../backlog/README.md)) | Нет |
-| `corpus/` | Регрессионный архив (распаковка и прогоны исключены из Git) | Нет |
+| `corpus/` | Регрессионный архив (`archive/`) и 71 сжатый слепок `reference-snapshot/1` ([corpus/snapshots/](../../corpus/snapshots/README.md) + `SHA256SUMS`); распаковка и `corpus/runs/` исключены из Git | Нет |
 
 ## Ключевые ограничения текущего состояния
 

@@ -42,6 +42,11 @@ flowchart LR
 
 Для защиты от утечки в отчётах и при дообучении `tools/learning/offload.py` предоставляет `validate_training_cohort(origins)` (`ALLOWED = {'synthetic', 'development'}`, `PROTECTED = {'regression', 'evaluation', 'unknown'}`).
 
+Перед дообучением и сравнением в бенчмарках действует отдельный гейт подтверждения человеком (`tools/learning/gold_dataset.py`, CLI `python3 -B -m tools.learning check-gold`):
+
+- `filter_approved_gold()` (`tools/eval/snapshots.py`) и функции `load_approved_gold_for_eval()`, `load_approved_gold_for_training()`, `evaluate_gold_training_readiness()` допускают только слепки со статусом `gold_verified`, `human_verified == True` и непустым `reviewer`.
+- Любые машинные слепки всегда остаются `silver` (`human_verified: false`), а весь архив `corpus/snapshots/` (71 документ, 66 семейств) помечен `cohort: "validation"` и жёстко изолирован от обучения по `D15`.
+
 ## 3. Изолированное обучение ядра OCR (`tools/learning/isolate.py`, `train.py`)
 
 Обучение запускается **только явно** в одном из двух изолированных контуров (зависимости закреплены в [engines/learning/requirements-cpu.txt](../../engines/learning/requirements-cpu.txt), манифесты — в [engines/learning/README.md](../../engines/learning/README.md)):
@@ -64,7 +69,7 @@ flowchart LR
 - **`repro.py`:** проверяет строгие пины `engines/learning/requirements-cpu.txt`, `engines/learning/SHA256SUMS`, `engines/paddle-ocr/SHA256SUMS`, `bwrap` и офлайн-аудит `.whl` (SHA-256, запрет `.pth` и `AGPL`/`GPL`/`SSPL`/`BSL`).
 - **`unlearning.py`:** доказательный `Exact Unlearning` при `grant.revoked` (приближённые методы `GA`/`GD`/`KL`/`NPO`/`SCRUB`/`INFLUENCE` запрещены). Исключает целую `family_id` из `Authority.revoked_families()`, отключает всех потомков в DAG `Registry` до `v0`, увеличивает `catalog_epoch`, чистит производные кэши (`TRUNCATE fs.wrk_ocr_staging`) с сохранением оригиналов D13 `keep`, SLA `≤ 5 с` (`tenant-LoRA < 1 с`). Поддерживает семейный `SISA` (`S = 4..8, R = 4`) при `N ≥ 20 000`.
 - **`offload.py`:** статгейт Холма–Бонферрони по 5 защищённым классам (`comma`, `minus`, `zero`, `unit`, `wrong_address`), `FWER ≤ 0.05`, блокировка выхода из `shadow` при `n_eff < 200`; `OffloadRolloutManager` (`shadow → canary_5 → canary_20 → promoted`) с маршрутизацией по `hash(family_id) mod 100` и автооткатом по SHA-256.
-- **`amendments.py` / `evaluate.py` / `pipeline.py` / `__main__.py`:** `FileJournal` с поддержкой `family` и цепочкой SHA-256, `catalog_epoch` в `state.json`, единый CLI `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` (`critic_v2` / `l1_lora`).
+- **`amendments.py` / `evaluate.py` / `pipeline.py` / `__main__.py`:** `FileJournal` с поддержкой `family` и цепочкой SHA-256, `catalog_epoch` в `state.json`, единый CLI `python3 -B -m tools.learning {check-env,check-gold,export,train,evaluate,revoke,cycle}` (`critic_v2` / `l1_lora`).
 - В `tools/learning/store.py` и `adapters/ocr/engines/{worker,tess_profile}.py` все прямые вызовы `tempfile` заменены на `ops.scratch.Scratch`.
 
 ## 5. Content-addressed реестр моделей и отзыв гранта (`tools/learning/registry.py`)

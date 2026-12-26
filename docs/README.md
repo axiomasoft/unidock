@@ -45,13 +45,15 @@
 
 | Документ | О чём |
 |---|---|
-| [Схемы и миграции](reference/schemas.md) | JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`), миграции `001..014` и SQL получателя |
+| [Схемы и миграции](reference/schemas.md) | JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`), миграции `001..014` и SQL получателя |
 | [Сводка готовности](reference/readiness.md) | Пред-альфа матрица профилей, проверенные пределы, закрытые функции и блокеры |
 | [Команды и временные файлы](reference/commands.md) | Основные команды эксплуатации, проверки и правила работы с `tmp/` через `ops/scratch.py` |
 
 ## Смежные разделы репозитория
 
 - [Главная README](../README.md) — краткий обзор и быстрый старт.
+- [Desktop GUI-клиент](../apps/client/README.md) — независимый клиент `apps/client` на Rust + `cpui` для сверки эталонов и управления через `/v1/review/*` и `/v1/control/*`.
+- [Эталонные слепки корпуса](../corpus/snapshots/README.md) — 71 сжатый слепок `reference-snapshot/1` (статус `silver`, `cohort: "validation"`) и правила ручного подтверждения `gold_verified`.
 - [Бэклог задач](../backlog/README.md) — открытые задачи развития и приёмки.
 - [Движки](../engines/README.md) — закреплённые lock-файлы, зависимости и скрипты подготовки движков.
 - [Контрольный baseline](../benchmarks/baseline/README.md) — эталонные файлы для локальной регрессии.

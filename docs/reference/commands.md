@@ -21,7 +21,7 @@
 | Команда | Что проверяет |
 |---|---|
 | `./tests/verify.sh` | Полный офлайн-прогон ядра: структура, решения, схемы, Rust fmt/clippy/tests, БД и сценарии PostgreSQL 19 |
-| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем (всего 37) и `SHA256SUMS` (вкл. `engines/*/`), ссылки |
+| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, изоляция `apps/client/`, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем (всего 44) и `SHA256SUMS` (вкл. `corpus/snapshots/` и `engines/*/`), ссылки |
 | `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
 | `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
 | `python3 -Bu -m tests.verify.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |
@@ -32,9 +32,19 @@
 | `python3 -B -m tools.eval.acceptance {validate-manifest,check-annotations,promote-archive,evaluate-gates,check-mutations,meta-eval}` | Готовый CLI приёмки `D15` (без генерации синтетической выборки или разметки людей) |
 | `python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only` | Доменно-нейтральный 12-осевой хаос-генератор с проверкой обратного warp `< 0.00051 pt` |
 | `python3 -B -m tools.eval.emit_passport` | Формирование `release-quality-passport/1` |
-| `python3 -B -m tools.learning {check-env,export,train,evaluate,revoke,cycle}` | Двухконтурное обучение (`MultiTaskCellCriticV2` + `PP-OCRv6` LoRA) и `Exact Unlearning` |
+| `python3 -B -m tools.learning {check-env,check-gold,export,train,evaluate,revoke,cycle}` | Двухконтурное обучение (`MultiTaskCellCriticV2` + `PP-OCRv6` LoRA), проверка `gold_verified`-гейта (`check-gold`) и `Exact Unlearning` |
 | `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.corpus.regression`) |
 | `python3 -B -m benchmarks.corpus.regression "$REPORT"` | Сверка прогона с [контрольным baseline](../../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
+
+## Сверка эталонов, Desktop GUI и матрица провайдеров
+
+| Команда | Назначение |
+|---|---|
+| `python3 -B -m adapters.host.review --port 8765 [--unix-socket PATH]` | Локальный сервер нейтральных API `/v1/review/*` и `/v1/control/*` (переопределения профилей пишутся в `target/runtime/tools-active.json`, шаблон `deploy/tools.example.json` не изменяется) |
+| `python3 -B -m adapters.host.review --check` | Проверка целостности архива слепков для Review API (`total`, `approved`) |
+| `cd apps/client && cargo run -- --api http://127.0.0.1:8765 --reviewer <name>` | Запуск независимого desktop GUI-клиента (`cpui`; проверка: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`) |
+| `python3 -B -m benchmarks.corpus.synthesize {build,verify,audit,approve}` | Сборка, проверка 71 слепка `corpus/snapshots/`, аудит локального синтеза (`target/reports/corpus-synthesis-audit.json`) и ручное подтверждение `silver → gold_verified` человеком |
+| `python3 -B -m benchmarks.ocr.matrix --dry-run [--gold-only \| --allow-silver-preview] [--run-eval]` | Матрица комбинаций `local_ocr × agent_profile` (по умолчанию закрыта гейтом `gold_verified`, с проверкой семейств `D15`) |
 
 ## CI (GitHub Actions)
 
