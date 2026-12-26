@@ -1,0 +1,22 @@
+{
+  "exclude": [
+    "target/",
+    "apps/client/target/",
+    "corpus/",
+    "tmp/",
+    "artifacts/",
+    "backlog/",
+    "engines/",
+    "schemas/",
+    "specs/",
+    "docs/.vitepress/",
+    ".agents/",
+    ".venv/",
+    "node_modules/"
+  ],
+  "deprioritize": [
+    "tests/",
+    "benchmarks/",
+    "docs/"
+  ]
+}
