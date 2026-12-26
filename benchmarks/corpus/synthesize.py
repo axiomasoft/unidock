@@ -329,7 +329,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             adj_tasks: list[tuple[dict[str, Any], str, str, dict[str, Any], str | None, int]] = []
             for doc, src_s, wb_s, ref, dd_s, _pw in tasks:
                 n_pg = len(ref.get("pages") or ())
-                pw = min(4, n_pg) if n_pg >= 6 else 1
+                pw = min(4, n_pg) if n_pg >= 2 else 1
                 adj_tasks.append((doc, src_s, wb_s, ref, dd_s, pw))
             tasks = adj_tasks
         with ProcessPoolExecutor(max_workers=min(workers, len(tasks))) as pool:

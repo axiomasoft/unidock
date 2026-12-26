@@ -100,6 +100,8 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
         return []
     out_all = []
     total_cells = 0
+    page_retry_budget = 96
+    page_retries_used = 0
     for xs, ys, cells, diag in tables:
         if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
             rows[0]["gaps"].append("degraded_grid")
@@ -136,14 +138,25 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
             ]
 
         initial = layout(cells)
-        if len(tables) == 1:
+        tbl_budget = min(64, max(0, page_retry_budget - page_retries_used))
+        if tbl_budget > 0:
             try:
+                from adapters.ocr.layout.cell_clean import is_single_text_line, strip_cell_borders
+
                 extra = []
                 revised = copy.deepcopy(cells)
-                for i in retry.disputed(fixed, revised, 16):
+                targets = retry.disputed(fixed, revised, tbl_budget)
+                page_retries_used += len(targets)
+                for i in targets:
                     cell = revised[i]
                     cell["attempts"] = {}
-                    for mode in ("cell_block", "cell_line"):
+                    cl, ct, cr, cb = (int(v) for v in cell["box"])
+                    single_line = False
+                    if cr - cl >= 8 and cb - ct >= 8:
+                        clean_probe, _ = strip_cell_borders(fixed.crop((cl + 1, ct + 1, cr - 1, cb - 1)))
+                        single_line = is_single_text_line(clean_probe)
+                    mode_order = ("cell_line", "cell_block") if single_line else ("cell_block", "cell_line")
+                    for m_idx, mode in enumerate(mode_order):
                         words = []
                         meta = retry.local(
                             fixed,
@@ -168,6 +181,8 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
                                     confidence=str(word["confidence"]),
                                 )
                             )
+                        if m_idx == 0 and meta.get("status") == "read":
+                            break
                     ruled.compare(cell)
                 proposed = extra + layout(revised)
                 if fits(rows + out_all + proposed):

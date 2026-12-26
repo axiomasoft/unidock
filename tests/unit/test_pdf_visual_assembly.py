@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 
 from adapters.ocr.geometry.color import _extract_seal_boxes
 from adapters.ocr.layout import cv_lsd
+from adapters.ocr.layout import cell_clean
 from adapters.ocr.layout import page as ocr_page
 from adapters.ocr.layout import ruled
 from adapters.ocr.layout.ink_assign import Token, glue_unary_signs
@@ -20,6 +21,7 @@ from adapters.ocr.layout.tiling import deduplicate_tile_words
 from benchmarks.corpus.snapshot_visual import _is_non_document_photo
 from benchmarks.corpus.snapshot_visual_blocks import (
     assemble_pdf_page_blocks,
+    extract_cell_reading,
     pdf_mpt_poly_to_visual_bbox,
 )
 from benchmarks.ocr import matrix
@@ -305,6 +307,102 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         ):
             res = ocr_page.read("dummy.pdf", 1, "prepared", preview=(meta, im))
         self.assertEqual([w["text"] for w in res["words"]], ["13", "52"])
+
+    def test_strip_cell_borders_and_edge_bleed(self) -> None:
+        im = Image.new("L", (120, 40), 255)
+        draw = ImageDraw.Draw(im)
+        # Draw all 4 own borders + interior digit stroke.
+        draw.line((0, 0, 0, 39), fill=20, width=2)
+        draw.line((119, 0, 119, 39), fill=20, width=2)
+        draw.line((0, 0, 119, 0), fill=20, width=2)
+        draw.line((0, 39, 119, 39), fill=20, width=2)
+        draw.rectangle((45, 12, 70, 28), fill=25)
+        self.assertTrue(cell_clean.has_edge_ink_bleed(im, (0, 0, 120, 40)))
+        cleaned, flags = cell_clean.strip_cell_borders(im)
+        self.assertTrue(all(flags.values()))
+        # Border columns/rows cleared to white, interior ink preserved.
+        self.assertEqual(cleaned.getpixel((0, 20)), 255)
+        self.assertEqual(cleaned.getpixel((119, 20)), 255)
+        self.assertEqual(cleaned.getpixel((60, 20)), 25)
+        self.assertTrue(cell_clean.is_single_text_line(cleaned))
+
+    def test_extract_cell_reading_prefers_clean_retry_over_border_noise(self) -> None:
+        row_pipe = {
+            "readings": {
+                "prepared": {"text": "49|", "words": [1]},
+                "cell_line": {"text": "49", "words": [2]},
+            },
+            "attempts": {"cell_line": {"status": "read"}},
+        }
+        self.assertEqual(extract_cell_reading(row_pipe)[0], "49")
+        row_fake1 = {
+            "readings": {
+                "prepared": {"text": "5 780,561", "words": [1]},
+                "cell_line": {"text": "5 780,56", "words": [2]},
+            },
+            "attempts": {"cell_line": {"status": "read"}},
+        }
+        self.assertEqual(extract_cell_reading(row_fake1)[0], "5 780,56")
+        row_comma = {
+            "readings": {
+                "prepared": {"text": "115", "words": [1]},
+                "cell_line": {"text": "1,15", "words": [2]},
+            },
+            "attempts": {"cell_line": {"status": "read"}},
+        }
+        self.assertEqual(extract_cell_reading(row_comma)[0], "1,15")
+        # Long prose must NOT be replaced by a truncated retry.
+        row_prose = {
+            "readings": {
+                "prepared": {"text": "Длинный текст описания работ без рамок", "words": [1]},
+                "cell_line": {"text": "Длинный", "words": [2]},
+            },
+            "attempts": {"cell_line": {"status": "read"}},
+        }
+        self.assertEqual(extract_cell_reading(row_prose)[0], "Длинный текст описания работ без рамок")
+
+    def test_sparse_psm6_recovers_full_lines_and_symmetric_zero_prior(self) -> None:
+        im = Image.new("RGB", (400, 300), (255, 255, 255))
+        draw = ImageDraw.Draw(im)
+        draw.text((40, 40), "1. 2 3 12 120 600", fill=(20, 20, 20))
+        meta = {
+            "page": 1,
+            "geometry": {"object": [1, 0], "rotate": 0, "media": [0, 0, 400, 300], "crop": [0, 0, 400, 300], "unit": 1},
+            "native": {"visible": "", "hidden": "", "glyphs": []},
+            "raster": [],
+            "operators": {},
+        }
+        psm3_sparse = [
+            {"text": "12", "confidence": 96.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [30, 10], [30, 28], [10, 28]]},
+        ]
+        psm6_full = [
+            {"text": "1", "confidence": 85.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [20, 10], [20, 28], [10, 28]]},
+            {"text": "120", "confidence": 80.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[30, 10], [60, 10], [60, 28], [30, 28]]},
+            {"text": "600", "confidence": 79.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[70, 10], [100, 10], [100, 28], [70, 28]]},
+        ]
+        def _fake_tess(_img, _dpi, psm=3, paragraphs=False):
+            del paragraphs
+            if psm == 3:
+                return psm3_sparse
+            if psm == 6:
+                return psm6_full
+            return []
+        with (
+            patch.object(ocr_page.worker, "rasterize", return_value=im),
+            patch.object(ocr_page.worker, "tesseract", side_effect=_fake_tess),
+        ):
+            res = ocr_page.read("dummy.pdf", 1, "prepared", preview=(meta, im))
+        self.assertEqual([w["text"] for w in res["words"]], ["1", "120", "600"])
+
+        # Symmetric sparse glyphs (mass <= 12) return upright 0°-prior instead of None.
+        sym_words = [
+            {"text": "1.", "confidence": 90.0, "quad": [[10, 10], [25, 10], [25, 22], [10, 22]]},
+            {"text": "1:50", "confidence": 92.0, "quad": [[40, 10], [70, 10], [70, 22], [40, 22]]},
+        ]
+        with patch.object(ocr_page.worker, "tesseract", return_value=sym_words):
+            probs = ocr_page._probe_vertical_orientation(im.convert("L"))
+        self.assertIsNotNone(probs)
+        self.assertGreater(probs[0], 0.7)
 
 
 if __name__ == "__main__":

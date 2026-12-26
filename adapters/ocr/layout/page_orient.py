@@ -66,6 +66,7 @@ def _probe_vertical_orientation(deskewed):
         preview = deskewed
     raw_conf = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
     qualities = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
+    masses = {0: 0, 90: 0, 180: 0, 270: 0}
     for angle in (0, 90, 270):
         cand = preview if angle == 0 else preview.rotate(-angle, expand=True, fillcolor=255)
         try:
@@ -74,6 +75,7 @@ def _probe_vertical_orientation(deskewed):
             return None
         conf = float(score(words, horizontal=True))
         mass = _horizontal_mass(words)
+        masses[angle] = mass
         raw_conf[angle] = conf
         qualities[angle] = conf * math.log1p(max(0, mass))
     if max(raw_conf.values()) < 20.0:
@@ -81,13 +83,17 @@ def _probe_vertical_orientation(deskewed):
         try:
             words180 = worker.tesseract(cand180, 150, psm=6)
             c180 = float(score(words180, horizontal=True))
+            m180 = _horizontal_mass(words180)
+            masses[180] = m180
             raw_conf[180] = c180
-            qualities[180] = c180 * math.log1p(max(0, _horizontal_mass(words180)))
+            qualities[180] = c180 * math.log1p(max(0, m180))
         except Exception:
             pass
     ranked = sorted(ANGLES, key=lambda a: qualities[a], reverse=True)
     best_a, second_a = ranked[0], ranked[1]
     best_q, second_q = qualities[best_a], qualities[second_a]
+    if max(masses.values()) <= 12 and qualities[90] <= qualities[0] * 1.6 and qualities[270] <= qualities[0] * 1.6:
+        return (0.76, 0.08, 0.08, 0.08)
     if best_q <= 0.0:
         return None
     if raw_conf[90] < 25.0 and raw_conf[270] < 25.0 and (raw_conf[0] >= 25.0 or best_q < max(1e-6, 1.6 * second_q)):

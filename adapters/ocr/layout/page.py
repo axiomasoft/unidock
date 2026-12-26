@@ -232,19 +232,27 @@ def read(path, page, mode, preview=None):
     elif prepared:
         words = worker.tesseract(rectified, dpi, psm=3, paragraphs=preview is not None)
         non_empty = sum(1 for w in words if w.get("text", "").strip())
-        if non_empty < 15:
-            alt_words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
+        if non_empty < 20:
+            def _reliable_score(ws):
+                rel = [
+                    w for w in ws
+                    if float(w.get("confidence", 0.0)) >= 55.0 and any(c.isalnum() for c in w.get("text", ""))
+                ]
+                mass = sum(float(w["confidence"]) * sum(c.isalnum() for c in w["text"]) for w in rel)
+                mean_c = (sum(float(w["confidence"]) for w in rel) / len(rel)) if rel else 0.0
+                return mass, mean_c, len(rel)
 
-            def _wm(ws):
-                return sum(max(0.0, float(w.get("confidence", 0.0))) * sum(c.isalnum() for c in w.get("text", "")) for w in ws)
-
-            def _mc(ws):
-                cs = [float(w.get("confidence", 0.0)) for w in ws if any(c.isalnum() for c in w.get("text", ""))]
-                return (sum(cs) / len(cs)) if cs else 0.0
-
-            mc_a, mc_b = _mc(words), _mc(alt_words)
-            if _wm(alt_words) > _wm(words) * 1.15 and mc_b >= 60.0 and (not words or mc_b >= mc_a - 5.0):
-                words = alt_words
+            best_mass, _best_mc, best_cnt = _reliable_score(words)
+            alt6 = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
+            mass6, mc6, cnt6 = _reliable_score(alt6)
+            if mass6 > best_mass * 1.15 and mc6 >= 60.0:
+                words = alt6
+                best_mass, best_cnt = mass6, cnt6
+            if best_cnt < 10:
+                alt11 = worker.tesseract(rectified, dpi, psm=11, paragraphs=preview is not None)
+                mass11, mc11, _cnt11 = _reliable_score(alt11)
+                if mass11 > best_mass * 1.20 and mc11 >= 62.0:
+                    words = alt11
     else:
         words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
 

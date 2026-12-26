@@ -90,14 +90,73 @@ def classify_cell_decimal(text: str) -> tuple[str, bool]:
     return "present", False
 
 
+_BORDER_NOISE_CHARS = frozenset("|[]()!^")
+
+
+def _border_noise_count(text: str) -> int:
+    return sum(1 for ch in (text or "") if ch in _BORDER_NOISE_CHARS)
+
+
+def _should_prefer_retry(base_text: str, retry_text: str, ocr_text: str) -> bool:
+    r = (retry_text or "").strip()
+    if not r:
+        return False
+    b = (base_text or "").strip()
+    if not b:
+        return True
+    # Protect long prose from truncated single-line retries.
+    if len(b) > 25 and len(r) < 0.5 * len(b):
+        return False
+    # Prefer retry when it removes border-bleed punctuation artifacts.
+    b_noise = _border_noise_count(b)
+    r_noise = _border_noise_count(r)
+    if b_noise > r_noise and any(ch.isalnum() for ch in r):
+        return True
+    # Prefer retry when it restores a valid decimal/number or fixes a spurious trailing '1' on border bleed.
+    b_state, b_is_num = classify_cell_decimal(b)
+    r_state, r_is_num = classify_cell_decimal(r)
+    if r_is_num and not b_is_num and b_state != "absent":
+        return True
+    if b_is_num and r_is_num:
+        if ("," not in b and "." not in b) and ("," in r or "." in r):
+            return True
+        b_digits = "".join(ch for ch in b if ch.isdigit())
+        r_digits = "".join(ch for ch in r if ch.isdigit())
+        if len(b_digits) == len(r_digits) + 1 and b_digits.endswith("1") and b_digits[:-1] == r_digits:
+            if ("," in b and "," in r) or ("." in b and "." in r):
+                return True
+    # Prefer retry when it removes a single-letter '?' or vertical superscript split.
+    if ("?" in b and "?" not in r) or ("\n" in b and len(b) <= 5 and "\n" not in r and len(r) <= 4):
+        return True
+    # Prefer retry when prepared and ocr disagree and retry agrees with ocr.
+    o = (ocr_text or "").strip()
+    if o and b != o and r == o:
+        return True
+    return False
+
+
 def extract_cell_reading(cell_row: Mapping[str, Any]) -> tuple[str, list[int]]:
-    """Read local.observe() cell `readings` (preferring prepared -> ocr -> first)."""
+    """Read local.observe() cell `readings`, promoting clean border-stripped retries over noisy prepared."""
     readings = cell_row.get("readings")
     chosen: Mapping[str, Any] | None = None
     if isinstance(readings, Mapping) and readings:
-        for key in ("prepared", "ocr"):
-            cand = readings.get(key)
-            if isinstance(cand, Mapping):
+        attempts = cell_row.get("attempts") if isinstance(cell_row.get("attempts"), Mapping) else {}
+        prep = readings.get("prepared") if isinstance(readings.get("prepared"), Mapping) else None
+        ocr = readings.get("ocr") if isinstance(readings.get("ocr"), Mapping) else None
+        base = prep if prep is not None else ocr
+        base_text = str(base.get("text") or "").strip() if base is not None else ""
+        ocr_text = str(ocr.get("text") or "").strip() if ocr is not None else ""
+
+        chosen = base
+        for rkey in ("cell_line", "cell_block"):
+            cand = readings.get(rkey)
+            if not isinstance(cand, Mapping):
+                continue
+            att = attempts.get(rkey) if isinstance(attempts, Mapping) else None
+            if isinstance(att, Mapping) and att.get("status") not in (None, "read"):
+                continue
+            cand_text = str(cand.get("text") or "").strip()
+            if _should_prefer_retry(base_text, cand_text, ocr_text):
                 chosen = cand
                 break
         if chosen is None:
