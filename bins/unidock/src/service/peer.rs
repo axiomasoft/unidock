@@ -106,34 +106,66 @@ const GRANT: &str = "/policy/grant.sock";
 fn authority() -> Policy {
     Policy::local("/authority".into())
 }
+static REVOKE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+struct RevokeGuard;
+impl Drop for RevokeGuard {
+    fn drop(&mut self) {
+        REVOKE_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
 fn authorize(mut socket: UnixStream, policy: &HostPolicyConfig) -> Result<()> {
     ensure!(host::credentials(&socket)? == (33, 33), Error::Denied);
     let req: Value = serde_json::from_slice(&host::frame(&mut socket, 1)?)?;
+    if req[0] == "control" && req[1] == "revoke" {
+        if REVOKE_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return host::send(&mut socket, 4, b"Denied");
+        }
+        // Offload the exclusive flock so the accept loop can keep answering in-flight
+        // Policy::acquire() probes that hold LOCK_SH on /authority/denials (avoids AB-BA deadlock).
+        let guard = RevokeGuard;
+        std::thread::spawn(move || {
+            let _guard = guard;
+            let proof = if handle_control_revoke(&req).is_ok() {
+                hash(req.to_string())
+            } else {
+                "Denied".into()
+            };
+            if host::send(&mut socket, 4, proof.as_bytes()).is_err() {
+                eprintln!("policy refused");
+            }
+        });
+        return Ok(());
+    }
     let [local, remote] = peers()?;
-    let allowed = if req[0] == "control" && req[1] == "revoke" {
-        handle_control_revoke(&req).is_ok()
-    } else {
-        allow(&req, &local, &remote, policy).is_ok()
-    };
-    let proof = if allowed {
+    let proof = if allow(&req, &local, &remote, policy).is_ok() {
         hash(req.to_string())
     } else {
         "Denied".into()
     };
     host::send(&mut socket, 4, proof.as_bytes())
 }
-fn handle_control_revoke(req: &Value) -> Result<()> {
+fn apply_control_revoke_at(dir: &Path, req: &Value) -> Result<()> {
     ensure!(
         req.as_array().is_some_and(|a| a.len() == 5) && req[4].is_string(),
         Error::BadSchema
     );
-    let gate = authority();
-    let (epoch, _) = gate.barrier()?;
-    ensure!(req[3] == epoch, Error::Denied);
     let raw = req[2].as_str().context(Error::BadSchema)?;
     let denial = Denial(raw.to_owned());
     denial.fields()?;
-    gate.revoke(&denial)
+    let gate = Policy::local(dir.to_path_buf());
+    let mut f = fs::OpenOptions::new()
+        .append(true)
+        .open(dir.join("denials"))?;
+    f.lock()?;
+    ensure!(req[3] == gate.barrier()?.0, Error::Denied);
+    gate.revoke_with_lock(&mut f, &denial)
+}
+fn handle_control_revoke(req: &Value) -> Result<()> {
+    apply_control_revoke_at(Path::new("/authority"), req)
 }
 pub(super) fn revoke_remote(denial: &Denial) -> Result<()> {
     denial.fields()?;
@@ -485,5 +517,37 @@ mod tests {
         assert!(allow_remote_occurrence(&dyn_mode, &direct));
         assert!(allow_remote_occurrence(&dyn_mode, &dynamic_arch));
         assert!(!allow_remote_occurrence(&dyn_mode, &dup_arch));
+    }
+
+    #[test]
+    fn control_revoke_validates_epoch_denial_and_is_idempotent() {
+        let base = env::var_os("TMPDIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target")
+            })
+            .join(format!("fs-peer-revoke-{}", nonce().unwrap()));
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("denials"), b"").unwrap();
+
+        let bad_shape = json!(["control", "revoke", "host/document/1/1", 1]);
+        assert!(apply_control_revoke_at(&base, &bad_shape).is_err());
+
+        let bad_denial = json!(["control", "revoke", "bad:id", 1, "n1"]);
+        assert!(apply_control_revoke_at(&base, &bad_denial).is_err());
+
+        let stale_epoch = json!(["control", "revoke", "host/document/1/1", 99, "n2"]);
+        assert!(apply_control_revoke_at(&base, &stale_epoch).is_err());
+
+        let valid = json!(["control", "revoke", "host/document/1/1", 1, "n3"]);
+        apply_control_revoke_at(&base, &valid).unwrap();
+        let gate = Policy::local(base.clone());
+        assert_eq!(gate.barrier().unwrap().0, 2);
+
+        let replay = json!(["control", "revoke", "host/document/1/1", 2, "n4"]);
+        apply_control_revoke_at(&base, &replay).unwrap();
+        assert_eq!(gate.barrier().unwrap().0, 2);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
