@@ -258,6 +258,22 @@ def cmd_audit(args: argparse.Namespace) -> int:
     print(f"Audit: passed={passed}/{len(rows)} report={args.report}")
     for fmt, cnt in sorted(fmt_stats.items()):
         print(f"  {fmt:5s}: passed={cnt['passed']}/{cnt['total']} missing={cnt['missing_blocks']} crit={cnt['critical_mismatches']} topo={cnt['topology_diffs']} gaps={cnt['native_gaps']}")
+    visual_rows = [r for r in rows if r.get("format") in VISUAL_FORMATS and "diagnostics" in r]
+    if visual_rows:
+        print("Per-document visual metrics:")
+        print("  code                     pass   match miss extra crit topo   iou  teds   cdm  gaps")
+        for r in visual_rows:
+            diag = r.get("diagnostics") or {}
+            iou = float(diag.get("page_set_iou") or 0.0)
+            teds = float(diag.get("teds_struct") or 0.0)
+            cdm = float(diag.get("cdm") or 0.0)
+            gaps_str = ",".join(dict.fromkeys(r.get("native_gaps") or ())) or "-"
+            print(
+                f"  {r['code']:24s} {'PASS' if r.get('passed') else 'FAIL':4s} "
+                f"{int(r.get('matched', 0)):5d} {int(r.get('missing_blocks', 0)):4d} "
+                f"{int(r.get('extra_blocks', 0)):5d} {int(r.get('critical_mismatches', 0)):4d} "
+                f"{int(r.get('topology_diffs', 0)):4d} {iou:5.3f} {teds:5.2f} {cdm:5.3f}  {gaps_str}"
+            )
     return 0
 
 

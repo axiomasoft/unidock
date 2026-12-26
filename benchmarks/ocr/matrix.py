@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 import json
 from pathlib import Path
+import shutil
 from typing import Any
 
 from adapters.ocr.engines import local, worker
@@ -59,10 +60,21 @@ def _probe_local_engines() -> dict[str, dict[str, Any]]:
     except Exception as exc:
         tess_err = f"{type(exc).__name__}:{exc}"
     paddle_info = PaddleOcrV6Runner().backend_info
+    tess_entry: dict[str, Any] = {
+        "available": tess_ok,
+        "fallback_fixed": True,
+        "profile": "tesseract-best",
+        "system_tesseract": shutil.which("tesseract") is not None,
+        "error": tess_err,
+    }
+    if tess_ok:
+        tess_entry["binary"] = str(worker.TESS / "bin/tesseract")
+        tess_entry["sandbox"] = "bwrap"
     return {
-        "tesseract": {"available": tess_ok, "fallback_fixed": True, "profile": "tesseract-best", "error": tess_err},
+        "tesseract": tess_entry,
         "paddle": {
             "available": paddle_info.runtime_installed,
+            "onnxruntime_installed": paddle_info.runtime_installed,
             "backend": paddle_info.backend,
             "precision": paddle_info.precision,
             "fallback_fixed": False,
