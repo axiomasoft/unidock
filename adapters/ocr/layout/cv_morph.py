@@ -6,6 +6,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from adapters.common.bbox import token_cut_ratio as _token_cut_ratio
+from adapters.common.cc import (
+    morph_close_1d_horizontal as _morph_close_1d_horizontal,
+    morph_open_1d_horizontal as _morph_open_1d_horizontal,
+    transpose_bytes as _transpose_bytes,
+)
+
 P_VEC_DEFAULT = 0.98
 CV_SPAN_GAP_FACTOR = 1.8
 CV_SPAN_PSI_CUT_MAX = 0.25
@@ -96,82 +103,6 @@ def _snap_and_join_segments(
             else:
                 out.append(Segment("V", pos, cur_lo, pos, cur_hi, cur_t, cur_k, cur_d, prob, source))
     return out
-
-
-def _morph_close_1d_horizontal(binary: bytes, w: int, h: int, k: int = 15) -> bytearray:
-    """Fast 1xK morphological closing on ink (0 = ink, 255 = paper) to bridge dashed strokes."""
-    half = k // 2
-    dil = bytearray([255] * (w * h))
-    for y in range(h):
-        row = y * w
-        last_ink = -k - 1
-        for x in range(w):
-            if binary[row + x] == 0:
-                last_ink = x
-            if x - last_ink <= half:
-                dil[row + x] = 0
-        last_ink = w + k + 1
-        for x in range(w - 1, -1, -1):
-            if binary[row + x] == 0:
-                last_ink = x
-            if last_ink - x <= half:
-                dil[row + x] = 0
-    out = bytearray([255] * (w * h))
-    for y in range(h):
-        row = y * w
-        run = 0
-        for x in range(w):
-            run = run + 1 if dil[row + x] == 0 else 0
-            if run >= k:
-                out[row + x - half] = 0
-    return out
-
-
-def _morph_open_1d_horizontal(binary: bytes | bytearray, w: int, h: int, k_open: int) -> bytearray:
-    """Keep only horizontal ink runs (0 = ink) of length >= k_open; erases text glyphs."""
-    out = bytearray([255] * (w * h))
-    k = max(2, int(k_open))
-    for y in range(h):
-        row = y * w
-        x = 0
-        while x < w:
-            if binary[row + x] == 0:
-                start = x
-                while x < w and binary[row + x] == 0:
-                    x += 1
-                if x - start >= k:
-                    out[row + start : row + x] = b"\x00" * (x - start)
-            else:
-                x += 1
-    return out
-
-
-def _transpose_bytes(data: bytes | bytearray, w: int, h: int) -> bytes:
-    out = bytearray(w * h)
-    for y in range(h):
-        row = y * w
-        for x in range(w):
-            out[x * h + y] = data[row + x]
-    return bytes(out)
-
-
-def _token_cut_ratio(orient: str, pos: float, lo: float, hi: float, tokens: Sequence[Any]) -> float:
-    span = max(1.0, hi - lo)
-    cut_len = 0.0
-    for tok in tokens:
-        box = tok.box if hasattr(tok, "box") else tok[1]
-        x0, y0, x1, y1 = (float(v) for v in box)
-        if orient == "H":
-            if y0 + 0.15 * (y1 - y0) <= pos <= y1 - 0.15 * (y1 - y0):
-                ov = min(x1, hi) - max(x0, lo)
-                if ov > 0:
-                    cut_len += ov
-        else:
-            if x0 + 0.15 * (x1 - x0) <= pos <= x1 - 0.15 * (x1 - x0):
-                ov = min(y1, hi) - max(y0, lo)
-                if ov > 0:
-                    cut_len += ov
-    return min(1.0, cut_len / span)
 
 
 def _extract_runs(mask: bytes | bytearray, w: int, h: int, orient: str, *, min_len: int) -> list[Segment]:

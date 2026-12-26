@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -13,54 +13,21 @@ from typing import Any
 
 from PIL import Image
 
+from adapters.common.numeric import DASH_TOKENS as _DASH_CHARS, format_decimal_plain, parse_decimal_flexible
+
 _MINHASH_PRIME = (1 << 61) - 1
 _MINHASH_COEFFS: tuple[tuple[int, int], ...] = tuple(
     (((i * 2654435761 + 104729) % (_MINHASH_PRIME - 1)) + 1, (i * 2246822519 + 3266489917) % _MINHASH_PRIME)
     for i in range(64)
 )
-_DASH_CHARS = frozenset("-–—−")
-
-
 def parse_exact_decimal(text: str) -> Decimal | None:
     """Strict non-regex, non-float Decimal parser for table numbers."""
-    if not isinstance(text, str):
-        return None
-    raw = text.strip().replace("\u00a0", " ").replace("\u202f", " ").replace("−", "-")
-    if not raw or len(raw) > 80:
-        return None
-    cleaned = raw.replace(" ", "")
-    negative = False
-    if cleaned[0] in ("+", "-"):
-        negative = cleaned[0] == "-"
-        cleaned = cleaned[1:]
-    if not cleaned or not all(ch.isdigit() or ch in (",", ".") for ch in cleaned):
-        return None
-    n_comma, n_dot = cleaned.count(","), cleaned.count(".")
-    if n_comma > 1 or n_dot > 1:
-        return None
-    if n_comma == 1 and n_dot == 1:
-        cleaned = cleaned.replace(".", "").replace(",", ".") if cleaned.rfind(",") > cleaned.rfind(".") else cleaned.replace(",", "")
-    elif n_comma == 1:
-        cleaned = cleaned.replace(",", ".")
-    if cleaned.startswith(".") or cleaned.endswith("."):
-        return None
-    if n_dot == 1 and n_comma == 0 and "." in raw:
-        left, right = cleaned.split(".")
-        if len(right) == 3 and len(left) == 1 and left != "0":
-            return None
-    try:
-        val = Decimal(cleaned)
-    except InvalidOperation:
-        return None
-    return -val if negative and val != 0 else val
+    return parse_decimal_flexible(text, reject_single_digit_dot3=True) if isinstance(text, str) else None
 
 
 def canonical_decimal_str(val: Decimal) -> str:
     """Normalize Decimal to canonical string without trailing fractional zeros."""
-    if val == 0:
-        return "0"
-    s = format(val.normalize(), "f")
-    return (s.rstrip("0").rstrip(".") or "0") if "." in s else s
+    return format_decimal_plain(val, strip_trailing_zeros=True)
 
 
 def _token_shingles(tokens: Sequence[str]) -> list[str]:

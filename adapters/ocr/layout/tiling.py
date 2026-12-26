@@ -118,16 +118,7 @@ def _quad_bbox(quad: list[list[float]] | tuple[tuple[float, float], ...]) -> tup
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def bbox_iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
-    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
-    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
-    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
-    if inter <= 0.0:
-        return 0.0
-    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
-    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-    union = area_a + area_b - inter
-    return inter / union if union > 0.0 else 0.0
+from adapters.common.bbox import box_iou as bbox_iou
 
 
 def _bbox_containment(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:

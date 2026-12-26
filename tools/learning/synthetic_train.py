@@ -139,11 +139,10 @@ def _corrupt_text(text: str, defects: dict[str, int], rng: random.Random) -> str
 
 
 def _synthesize_ctc_from_conf(w_min: float, w_mean: float) -> dict[str, float]:
-    """Match CascadeRouter._collect_critic_scores word-confidence -> CTC proxy formula."""
-    lo, mu = _clamp01(w_min), _clamp01(w_mean)
-    p = max(1e-4, min(1.0 - 1e-4, mu))
-    ent = -(p * math.log(p) + (1.0 - p) * math.log(1.0 - p)) * 2.0
-    return {"min_margin": round(_clamp01(2.0 * lo - 1.0), 4), "mean_margin": round(_clamp01(2.0 * mu - 1.0), 4), "mean_entropy": round(ent, 4), "mean_confidence": round(mu, 4)}
+    """Match CascadeRouter.collect_critic_scores word-confidence -> CTC proxy formula."""
+    from adapters.common.text import synthesize_ctc_stats_from_summary
+
+    return synthesize_ctc_stats_from_summary(w_min, w_mean)
 
 
 def build_synthetic_critic_dataset(

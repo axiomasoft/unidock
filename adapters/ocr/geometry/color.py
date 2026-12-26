@@ -113,30 +113,16 @@ def _merge_nearby_seals(boxes: list[SealCandidate], pad: int, w: int, h: int) ->
 
 def _is_cursive_signature_candidate(mask: bytes, w: int, bbox: tuple[int, int, int, int]) -> bool:
     """Reject sparse blue handwritten cursive signatures by CC fragmentation vs real stamps."""
+    from adapters.common.cc import connected_components_mask
+
     x0, y0, x1, y1 = bbox
     bw, bh = max(1, x1 - x0), max(1, y1 - y0)
-    vis = bytearray(bw * bh)
-    comps: list[int] = []
+    sub = bytearray(bw * bh)
     for yy in range(bh):
-        src_row = (y0 + yy) * w + x0
-        vis_row = yy * bw
-        for xx in range(bw):
-            if vis[vis_row + xx] or not mask[src_row + xx]:
-                continue
-            vis[vis_row + xx] = 1
-            stack = [(xx, yy)]
-            cnt = 0
-            while stack:
-                cx, cy = stack.pop()
-                cnt += 1
-                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-                    if 0 <= nx < bw and 0 <= ny < bh:
-                        ni = ny * bw + nx
-                        if not vis[ni] and mask[(y0 + ny) * w + x0 + nx]:
-                            vis[ni] = 1
-                            stack.append((nx, ny))
-            if cnt >= 3:
-                comps.append(cnt)
+        src = (y0 + yy) * w + x0
+        dst = yy * bw
+        sub[dst : dst + bw] = mask[src : src + bw]
+    comps = [c.area for c in connected_components_mask(sub, bw, bh, connectivity=4, min_area=3)]
     if not comps:
         return True
     total = sum(comps) or 1

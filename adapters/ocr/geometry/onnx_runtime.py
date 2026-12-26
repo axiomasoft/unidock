@@ -8,22 +8,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+from adapters.common.onnx_factory import (
+    DETERMINISTIC_ORT_CONFIG,
+    build_deterministic_session_options,
+    create_deterministic_session,
+    deterministic_provider_options,
+    verify_sha256sums_manifest,
+)
 from adapters.ocr.geometry.dag import DEWARP_CURVATURE_GATE, GridMesh, GridQuality
 
 ROOT = Path(__file__).resolve().parents[3]
 GEOMETRY_ENGINES_DIR = ROOT / "engines/geometry"
-
-DETERMINISTIC_ORT_CONFIG: dict[str, Any] = {
-    "onnxruntime_version": "1.32.0",
-    "use_deterministic_compute": True,
-    "execution_mode": "ORT_SEQUENTIAL",
-    "intra_op_num_threads": 1,
-    "inter_op_num_threads": 1,
-    "no_tf32": True,
-    "graph_optimization_level": "ORT_ENABLE_EXTENDED",
-    "network_mode": "none",
-    "max_retries": 0,
-}
 
 
 @dataclass(frozen=True)
@@ -38,48 +33,7 @@ class GeometryModelResult:
 
 def verify_geometry_manifests(base_dir: Path = GEOMETRY_ENGINES_DIR) -> dict[str, str]:
     """Verify `engines/geometry/SHA256SUMS` against manifest files on disk."""
-    sums_path = base_dir / "SHA256SUMS"
-    if not sums_path.is_file():
-        raise FileNotFoundError(f"missing {sums_path}")
-    verified: dict[str, str] = {}
-    for line in sums_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        expected, rel = line.split("  ", 1)
-        target = base_dir / rel
-        if not target.is_file() or target.is_symlink():
-            raise ValueError(f"missing manifest file: {rel}")
-        actual = hashlib.sha256(target.read_bytes()).hexdigest()
-        if actual != expected:
-            raise ValueError(f"sha256 mismatch for {rel}: {actual} != {expected}")
-        verified[rel] = actual
-    return verified
-
-
-def build_deterministic_session_options(ort_module: Any) -> Any:
-    """Configure an `onnxruntime` SessionOptions instance for deterministic CPU/GPU compute."""
-    opts = ort_module.SessionOptions()
-    opts.intra_op_num_threads = DETERMINISTIC_ORT_CONFIG["intra_op_num_threads"]
-    opts.inter_op_num_threads = DETERMINISTIC_ORT_CONFIG["inter_op_num_threads"]
-    opts.execution_mode = getattr(ort_module.ExecutionMode, "ORT_SEQUENTIAL")
-    opts.graph_optimization_level = getattr(
-        ort_module.GraphOptimizationLevel, "ORT_ENABLE_EXTENDED"
-    )
-    if hasattr(opts, "use_deterministic_compute"):
-        opts.use_deterministic_compute = True
-    if hasattr(opts, "add_session_config_entry"):
-        opts.add_session_config_entry("session.use_deterministic_compute", "1")
-        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        opts.add_session_config_entry("session.disable_tf32", "1")
-    return opts
-
-
-def deterministic_provider_options(*, use_gpu: bool = False) -> list[tuple[str, dict[str, Any]] | str]:
-    """Return pinned ExecutionProvider list with TF32 disabled for reproducible cross-ISA output."""
-    if use_gpu:
-        return [("CUDAExecutionProvider", {"use_tf32": 0, "cudnn_conv_use_max_workspace": 0}), "CPUExecutionProvider"]
-    return ["CPUExecutionProvider"]
+    return verify_sha256sums_manifest(base_dir)
 
 
 class GeometryOnnxRuntime:
@@ -151,11 +105,7 @@ class GeometryOnnxRuntime:
                     gap="geometry_weights_hash_mismatch",
                 )
         if model_id not in self._sessions:
-            opts = build_deterministic_session_options(ort)
-            providers = deterministic_provider_options(use_gpu=self.use_gpu)
-            self._sessions[model_id] = ort.InferenceSession(
-                str(weights_path), sess_options=opts, providers=providers
-            )
+            self._sessions[model_id] = create_deterministic_session(ort, weights_path, use_gpu=self.use_gpu)
         return GeometryModelResult(model_id=model_id, status="OK", output=self._sessions[model_id])
 
     def evaluate_uvdoc_mesh(

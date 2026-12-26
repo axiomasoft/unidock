@@ -60,6 +60,13 @@ impl OcrProfile {
     }
 }
 
+pub fn is_valid_observation_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "word" | "line" | "table" | "cell" | "native" | "placement" | "seal"
+    )
+}
+
 pub fn parse_max_ocr_pages(raw: Option<&str>) -> Result<usize> {
     let Some(raw) = raw else {
         return Ok(DEFAULT_MAX_OCR_PAGES);

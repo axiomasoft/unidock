@@ -6,37 +6,16 @@ Zero domain keywords, zero Russian regexes, zero assumptions about document type
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
+from adapters.common.numeric import parse_decimal_flexible
 from adapters.extensions.base import DomainBlock
 
 
 def parse_decimal_exact(text: str) -> Decimal | None:
     """Strict non-regex Decimal parser handling spaces/NBSP thousands and comma/dot decimals."""
-    if not isinstance(text, str):
-        return None
-    cleaned = "".join(ch for ch in text.strip() if ch not in (" ", "\u00a0", "\u202f"))
-    if not cleaned:
-        return None
-    negative = cleaned.startswith("-")
-    body = cleaned[1:] if negative else cleaned
-    if not body or not all(ch.isdigit() or ch in (",", ".") for ch in body):
-        return None
-    if body.count(",") > 1 or body.count(".") > 1:
-        return None
-    if "," in body and "." in body:
-        if body.rfind(",") > body.rfind("."):
-            body = body.replace(".", "").replace(",", ".")
-        else:
-            body = body.replace(",", "")
-    elif "," in body:
-        body = body.replace(",", ".")
-    try:
-        value = Decimal(body)
-    except InvalidOperation:
-        return None
-    return -value if negative and value != 0 else value
+    return parse_decimal_flexible(text) if isinstance(text, str) else None
 
 
 def table_rows(table: Mapping[str, Any]) -> list[tuple[int, dict[int, str]]]:

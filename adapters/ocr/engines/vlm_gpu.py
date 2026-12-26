@@ -18,8 +18,11 @@ from typing import Any
 from urllib.parse import urlparse
 import urllib.request
 
-from adapters.ocr.cascade.evidence import AnchorLeakError, assert_no_forbidden_keys
-from adapters.providers.protocol import dynamic_output_cap
+from adapters.providers.protocol import (
+    AnchorLeakError,
+    assert_no_forbidden_keys,
+    dynamic_output_cap,
+)
 
 _FORBIDDEN_MODEL_MARKERS = ("-thinking", "_thinking", "/thinking", " thinking")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})

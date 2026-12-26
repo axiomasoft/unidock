@@ -1,7 +1,7 @@
 """Consolidated PDF/OCR benchmark runner with optional external policy, controls, and AGY escalation.
 
 Runs PDFs from the local regression corpus through the local CPU OCR pipeline
-(`adapters.ocr.engines.local.observe`), evaluates `ocr`, `prepared`, `combined`, `retry`,
+(`adapters.ocr.service.local.observe`), evaluates `ocr`, `prepared`, `combined`, `retry`,
 optionally escalates a bounded disputed/missed tail via `EvidenceBundle` + `CascadeRouter`
 to live `agy`, classifies errors (comma/sign/zero/unit/frame), validates the `progress/1`
 report, and writes `ocr-summary.{json,md}` to `target/reports/`.
@@ -15,7 +15,8 @@ import time
 
 from adapters.host.projections.tables import Table
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
-from adapters.ocr.engines import local, worker
+from adapters.ocr.engines import worker
+from adapters.ocr.service import local
 from adapters.ocr.engines.registry import default_registry
 from benchmarks.corpus import ARCHIVE, ROOT, check, documents, prepare, scan, sha
 from benchmarks.ocr.ocr_fields import MODES, load_controls, load_policy, normalize_control, score

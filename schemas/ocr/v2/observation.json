@@ -67,7 +67,32 @@
         "gaps": {"type": "array", "items": {"type": "string"}},
         "rotate": {"enum": [0, 90, 180, 270]},
         "inverse": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "string"}},
-        "conflict": {"type": "boolean"}
+        "conflict": {"type": "boolean"},
+        "table_id": {"type": "integer", "minimum": 0, "maximum": 1024},
+        "secondary_readings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": {"type": "string"},
+              "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+              "ctc_stats": {"type": "object"}
+            }
+          }
+        },
+        "resolution": {
+          "type": "object",
+          "properties": {
+            "winner": {"type": ["string", "null"]},
+            "method": {"type": "string"},
+            "resolved_conflict": {"type": "boolean"},
+            "raw_conflict": {"type": "boolean"},
+            "value_state": {"type": "string"},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "receipt": {"type": "object"}
+          }
+        }
       },
       "oneOf": [
         {"properties":{"kind":{"const":"region"}}, "required":["object","rotate","crop","unit","profiles","gaps","engine","weights"]},

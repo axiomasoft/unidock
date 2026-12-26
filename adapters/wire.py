@@ -1,14 +1,14 @@
 """Deterministic JSON, validation, and numeric parsing helpers for local packages."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from fractions import Fraction
 import hashlib
 import json
 import re
 
+from adapters.common.numeric import parse_decimal_strict
+
 NUMERIC = re.compile(r"[+-]?(?:[0-9]{1,32}(?:\.[0-9]{1,32})?|\.[0-9]{1,32})(?:[Ee][+-]?[0-9]{1,2})?")
-_DECIMAL = re.compile(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[.,][0-9]+)?")
-_AMBIGUOUS_DECIMAL = re.compile(r"[+-]?[0-9]{1,3}[.,][0-9]{3}")
 
 
 def require(condition, reason="check failed"):
@@ -47,15 +47,7 @@ def strict(raw):
 
 def parse_decimal(text):
     """Treat 1.234 and 1,234 as ambiguous without an explicit locale."""
-    normalized = " ".join(text.strip().split()).replace("−", "-")
-    if len(normalized) > 80 or not _DECIMAL.fullmatch(normalized):
-        return None
-    if _AMBIGUOUS_DECIMAL.fullmatch(normalized):
-        return None
-    try:
-        return Decimal(normalized.replace(" ", "").replace(",", "."))
-    except InvalidOperation:
-        return None
+    return parse_decimal_strict(text, reject_ambiguous_three_digit=True, max_len=80)
 
 
 def parse_numeric(value):

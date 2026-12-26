@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from adapters.ocr.cascade.cascade import CascadePolicy, CascadeScheme
+from adapters.ocr.contracts.cascade import CascadePolicy, CascadeScheme
 from adapters.ocr.engines.registry import (
     DeepSeekGpuEngine,
     EngineRegistry,

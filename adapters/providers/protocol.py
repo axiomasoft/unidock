@@ -43,11 +43,10 @@ UNCERTAINTY_REASONS = (
     "ambiguous_sign",
     "conflicting_glyph",
 )
+from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, parse_decimal_strict
+
 VALID_MEDIA_RESOLUTIONS = frozenset({"low", "medium", "high", "ultra_high"})
 _DECIMAL_CHECK_RE = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
-_LEXEME_NUM_RE = re.compile(r"^[+-]?(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[.,][0-9]+)?$")
-_AMBIG_SEP_RE = re.compile(r"^[+-]?[0-9]{1,3}[.,][0-9]{3}$")
-_DASH_TOKENS = frozenset({"-", "–", "—", "―", "−"})
 
 
 class AnchorLeakError(ValueError):
@@ -100,34 +99,12 @@ def dynamic_output_cap(slot_count: int) -> int:
 
 def core_parse_decimal(raw_lexeme: str | None) -> Decimal | None:
     """Strict Decimal parser for raw VLM lexemes; returns None on invalid or ambiguous masks."""
-    if raw_lexeme is None or type(raw_lexeme) is not str:
-        return None
-    text = raw_lexeme.strip()
-    if not text or len(text) > 64 or text in _DASH_TOKENS:
-        return None
-    neg_paren = False
-    if text.startswith("(") and text.endswith(")") and len(text) >= 3:
-        neg_paren = True
-        text = text[1:-1].strip()
-    norm = (
-        text.replace("\u00a0", " ")
-        .replace("\u2009", " ")
-        .replace("\u202f", " ")
-        .replace("−", "-")
-        .replace("–", "-")
+    return parse_decimal_strict(
+        raw_lexeme,
+        reject_ambiguous_three_digit=True,
+        allow_parens=True,
+        max_len=64,
     )
-    norm = " ".join(norm.split())
-    if not _LEXEME_NUM_RE.fullmatch(norm) or _AMBIG_SEP_RE.fullmatch(norm):
-        return None
-    if neg_paren:
-        if norm.startswith(("+", "-")):
-            return None
-        norm = "-" + norm
-    try:
-        val = Decimal(norm.replace(" ", "").replace(",", "."))
-    except InvalidOperation:
-        return None
-    return val if val.is_finite() else None
 
 
 def _gap_slot(slot_id: str, vq: str, cs: str, raw: str | None, reason: str, gap_reason: str) -> dict[str, Any]:

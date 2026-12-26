@@ -38,8 +38,9 @@ _NAN = math.nan
 
 
 def _mixed_script(text: str) -> bool:
-    low = text.lower()
-    return any("а" <= c <= "я" or c == "ё" for c in low) and any("a" <= c <= "z" for c in low)
+    from adapters.common.text import detect_mixed_script
+
+    return detect_mixed_script(text)
 
 
 def _normalized_edit_distance(a: str, b: str) -> float:

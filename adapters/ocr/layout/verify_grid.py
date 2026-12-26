@@ -12,7 +12,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from PIL import Image
 
-from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
+from adapters.ocr.contracts.evidence import EvidenceBundle, crop_evidence_png
 
 ROOT = Path(__file__).resolve().parents[3]
 TSR_GRID_SCHEMA = Draft202012Validator(

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from adapters.ocr.engines import local
+from adapters.ocr.service import local
 from adapters.ocr.layout import page
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
 from adapters.ocr.cascade.confidence import ConformalCalibrator, cell_confidence, region_confidence

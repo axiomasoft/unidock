@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from adapters.ocr.cascade.cascade import CascadeScheme
+from adapters.ocr.contracts.cascade import CascadeScheme
 from adapters.ocr.engines.synthesis_config import SynthesisConfig
 from adapters.providers.config import apply_env_overrides
 

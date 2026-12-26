@@ -10,7 +10,7 @@ from typing import Any
 
 from PIL import Image
 
-from adapters.ocr.cascade.evidence import EvidenceBundle
+from adapters.ocr.contracts.evidence import EvidenceBundle
 from adapters.ocr.layout.borderless import detect_borderless_grid
 from adapters.ocr.layout.cv_lsd import CV_MAX_COLS, CV_MAX_ROWS, extract_cv_lines, normalize_channel_a_segments
 from adapters.ocr.layout.grid import continuation, projection, rules

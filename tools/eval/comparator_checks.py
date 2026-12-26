@@ -5,13 +5,11 @@ from __future__ import annotations
 from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
-import re
+from decimal import Decimal
 from typing import Any
 
+from adapters.common.numeric import parse_decimal_strict
 from adapters.ocr.layout.alignment import set_iou
-
-_NUM_RE = re.compile(r"-?[0-9][0-9\s\u00a0]*(?:[.,][0-9]+)?")
 
 
 def norm_text(text: str) -> str:
@@ -19,14 +17,7 @@ def norm_text(text: str) -> str:
 
 
 def norm_decimal(text: str) -> Decimal | None:
-    m = _NUM_RE.fullmatch(" ".join((text or "").split()))
-    if not m:
-        return None
-    raw = m.group(0).replace(" ", "").replace("\u00a0", "").replace(",", ".")
-    try:
-        return Decimal(raw)
-    except InvalidOperation:
-        return None
+    return parse_decimal_strict(text, reject_ambiguous_three_digit=False)
 
 
 def parse_scale(raw: Any) -> Decimal:

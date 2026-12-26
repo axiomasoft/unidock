@@ -137,11 +137,9 @@ class TsrOnnxRuntime:
             if actual_sha != expected_sha:
                 return "WEIGHTS_HASH_MISMATCH", None, "tsr_weights_hash_mismatch"
         if model_id not in self._sessions:
-            opts = build_deterministic_session_options(ort)
-            providers = deterministic_provider_options(use_gpu=self.use_gpu)
-            self._sessions[model_id] = ort.InferenceSession(
-                str(weights_path), sess_options=opts, providers=providers
-            )
+            from adapters.common.onnx_factory import create_deterministic_session
+
+            self._sessions[model_id] = create_deterministic_session(ort, weights_path, use_gpu=self.use_gpu)
         return "OK", self._sessions[model_id], None
 
 

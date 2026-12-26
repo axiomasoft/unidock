@@ -8,16 +8,7 @@ from typing import Any
 
 from PIL import Image
 
-
-def _iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
-    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
-    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
-    inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
-    if inter <= 0:
-        return 0.0
-    ua = max(1, (a[2] - a[0]) * (a[3] - a[1]))
-    ub = max(1, (b[2] - b[0]) * (b[3] - b[1]))
-    return inter / max(1, ua + ub - inter)
+from adapters.common.bbox import box_iou as _iou
 
 
 def _strip_long_lines_mask(dark: list[bytearray], w: int, h: int, min_len: int = 35) -> list[bytearray]:

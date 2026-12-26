@@ -42,11 +42,9 @@ class OnnxTextEncoder:
         if onnx_path:
             try:
                 import onnxruntime as ort  # type: ignore[import-not-found]
+                from adapters.common.onnx_factory import create_deterministic_session
 
-                opts = ort.SessionOptions()
-                opts.intra_op_num_threads = 1
-                opts.inter_op_num_threads = 1
-                self._session = ort.InferenceSession(onnx_path, opts, providers=["CPUExecutionProvider"])
+                self._session = create_deterministic_session(ort, onnx_path, use_gpu=False)
             except Exception:
                 self._session = None
 

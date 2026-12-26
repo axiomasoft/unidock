@@ -58,6 +58,6 @@ def continuation(left, right):
     """Vertical table-continuation check via MSAC-RANSAC + Huber IRLS + Semi-Markov NW."""
     if not (4 <= len(left) <= 128 and 4 <= len(right) <= 128):
         return False
-    from adapters.ocr.layout.column_align import align_columns_vertical
+    from adapters.ocr.assembly.stitching.column_align import align_columns_vertical
 
     return align_columns_vertical(left, right).is_continuation

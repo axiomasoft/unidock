@@ -13,11 +13,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import copy
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 import random
-import re
 from typing import Any
 
+from adapters.common.numeric import parse_decimal_strict
 from adapters.ocr.layout.alignment import io_new, set_iou
 from tools.eval.silver_providers import (
     AgentDraftProvider,
@@ -27,7 +27,6 @@ from tools.eval.silver_providers import (
 )
 from tools.eval.snapshots import validate_snapshot
 
-_NUM_RE = re.compile(r"-?[0-9][0-9\s\u00a0]*(?:[.,][0-9]+)?")
 _DECOY_KINDS = ("decimal_shift", "sign_loss", "silent_swap", "dropped_modifier")
 
 __all__ = [
@@ -265,14 +264,7 @@ def audit_pool_composition(
 
 
 def _parse_decimal(text: str) -> Decimal | None:
-    match = _NUM_RE.fullmatch(" ".join((text or "").split()))
-    if not match:
-        return None
-    raw = match.group(0).replace(" ", "").replace("\u00a0", "").replace(",", ".")
-    try:
-        return Decimal(raw)
-    except InvalidOperation:
-        return None
+    return parse_decimal_strict(text, reject_ambiguous_three_digit=False)
 
 
 def _product_matches(a: Decimal, b: Decimal, expected: Decimal) -> bool:

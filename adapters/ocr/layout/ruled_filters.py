@@ -6,31 +6,11 @@ from collections.abc import Sequence
 from typing import Any
 
 
-def _tok_box(tok: Any) -> tuple[float, float, float, float]:
-    b = tok.box if hasattr(tok, "box") else tok[1]
-    return float(b[0]), float(b[1]), float(b[2]), float(b[3])
-
-
-def _tok_text(tok: Any) -> str:
-    return str(tok.text if hasattr(tok, "text") else tok[2])
-
-
-def _tok_cut_ratio(orient: str, pos: float, lo: float, hi: float, tokens: Sequence[Any]) -> float:
-    span = max(1.0, hi - lo)
-    cut = 0.0
-    for tok in tokens:
-        x0, y0, x1, y1 = _tok_box(tok)
-        if orient == "H":
-            if y0 + 0.15 * (y1 - y0) <= pos <= y1 - 0.15 * (y1 - y0):
-                ov = min(x1, hi) - max(x0, lo)
-                if ov > 0:
-                    cut += ov
-        else:
-            if x0 + 0.15 * (x1 - x0) <= pos <= x1 - 0.15 * (x1 - x0):
-                ov = min(y1, hi) - max(y0, lo)
-                if ov > 0:
-                    cut += ov
-    return min(1.0, cut / span)
+from adapters.common.bbox import (
+    tok_box as _tok_box,
+    tok_text as _tok_text,
+    token_cut_ratio as _tok_cut_ratio,
+)
 
 
 def is_cad_drawing_region(

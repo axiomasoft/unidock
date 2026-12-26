@@ -53,15 +53,7 @@ def box_intersection(
     return (ix1 - ix0) * (iy1 - iy0)
 
 
-def box_iou(
-    a: tuple[float, float, float, float],
-    b: tuple[float, float, float, float],
-) -> float:
-    inter = box_intersection(a, b)
-    if inter <= 0.0:
-        return 0.0
-    union = box_area(a) + box_area(b) - inter
-    return (inter / union) if union > 0.0 else 0.0
+from adapters.common.bbox import box_iou
 
 
 def io_new(

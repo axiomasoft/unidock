@@ -7,6 +7,9 @@ from pathlib import Path
 import math
 from typing import Any
 
+from adapters.common.onnx_factory import create_deterministic_session
+from adapters.common.text import detect_mixed_script as _detect_mixed_script
+
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_WEIGHTS_ROOT = ROOT / "target/e05"
 DB_THRESH = 0.2
@@ -160,19 +163,6 @@ def probs_to_log_probs(probs_2d: Any) -> list[list[float]]:
     return out
 
 
-def _detect_mixed_script(text: str) -> bool:
-    has_cyr = has_lat = False
-    for ch in text:
-        low = ch.lower()
-        if ("а" <= low <= "я") or low == "ё":
-            has_cyr = True
-        elif "a" <= low <= "z":
-            has_lat = True
-        if has_cyr and has_lat:
-            return True
-    return False
-
-
 def decode_probs_fast(probs_2d: Any, vocab: tuple[str, ...]) -> dict[str, Any]:
     """Vectorized CTC greedy decoder over post-softmax `(T, V)` probabilities."""
     import numpy as np
@@ -232,12 +222,7 @@ def _to_bgr_array(image: Any) -> Any:
 def _ort_cpu_session(onnx_path: Path) -> Any:
     import onnxruntime as ort
 
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 1
-    opts.inter_op_num_threads = 1
-    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-    opts.log_severity_level = 3
-    return ort.InferenceSession(str(onnx_path), sess_options=opts, providers=["CPUExecutionProvider"])
+    return create_deterministic_session(ort, onnx_path, use_gpu=False, log_severity_level=3)
 
 
 class PaddleOnnxSessions:

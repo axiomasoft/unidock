@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import math
+
+from adapters.common.numeric import parse_decimal_flexible
 
 LOSS_MATRIX_DECIMAL: dict[str, Decimal] = {
     "exact": Decimal("0.00"),
@@ -38,14 +40,7 @@ def _floor6(val: Decimal) -> Decimal:
 def _parse_numeric_decimal(text: str | None) -> Decimal | None:
     if text is None:
         return None
-    s = str(text).strip().replace("\u00a0", "").replace(" ", "").replace("−", "-").replace(",", ".")
-    if not s:
-        return None
-    try:
-        d = Decimal(s)
-    except InvalidOperation:
-        return None
-    return d if d.is_finite() else None
+    return parse_decimal_flexible(str(text))
 
 
 def cell_loss_decimal(

@@ -100,7 +100,12 @@ def train_critic_v2_contour_a(
                 ctc_stats=r.get("ctc_stats"),
                 mixed_script=bool(r.get("mixed_script", False)),
             )
-        y_err = int(bool(r.get("is_error", "," in str(r.get("label", "")))))
+        if "is_error" in r:
+            y_err = int(bool(r["is_error"]))
+        elif "y1" in r and "label" in r:
+            y_err = int(str(r["y1"]) != str(r["label"]))
+        else:
+            y_err = 0
         defects_lbl = {name: int(bool((r.get("defects") or {}).get(name, 0))) for name in DEFECT_HEAD_NAMES}
         verifier_raw = r.get("verifier") or {}
         ver_lbl = (

@@ -10,7 +10,7 @@ import sys
 import time
 
 from adapters.host.client import HOST, LOCAL, read
-from adapters.ocr.engines.local import serve
+from adapters.ocr.service.local import serve
 from benchmarks.corpus import check, prepare
 from benchmarks.corpus.run import PROJECT, app, memory, output
 from benchmarks.ocr.measure_pdf import track_workers

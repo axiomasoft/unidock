@@ -11,7 +11,8 @@ from typing import Any
 
 from PIL import Image
 
-from adapters.ocr.engines import local, worker
+from adapters.ocr.engines import worker
+from adapters.ocr.service import local
 from benchmarks.corpus.snapshot_visual_blocks import (
     assemble_pdf_page_blocks,
     classify_cell_decimal,

@@ -8,6 +8,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP, l
 from fractions import Fraction
 from typing import Any
 
+from adapters.common.numeric import format_decimal_plain, parse_decimal_flexible
+
 INT64_SAFE_LIMIT = 10**15
 OOV_NLL_DEFAULT = Decimal("9.210")
 AUTHOR_DEFECT_PRIOR_DEFAULT = Decimal("12.0")
@@ -68,24 +70,7 @@ def parse_exact_fraction(raw: str | int | Decimal | Fraction | None) -> Fraction
 
 def parse_exact_decimal(raw: str | int | Decimal | None) -> Decimal | None:
     """Parse an exact finite Decimal."""
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, Decimal):
-        return raw if raw.is_finite() else None
-    if isinstance(raw, int):
-        return Decimal(raw)
-    if not isinstance(raw, str):
-        return None
-    s = raw.strip().replace("\u00a0", "").replace("\u202f", "").replace(" ", "").replace("−", "-")
-    if not s:
-        return None
-    if "," in s and "." not in s:
-        s = s.replace(",", ".")
-    try:
-        dec = Decimal(s)
-    except InvalidOperation:
-        return None
-    return dec if dec.is_finite() else None
+    return parse_decimal_flexible(raw)
 
 
 def format_fraction(val: Fraction, decimals: int = 2) -> str:
@@ -114,13 +99,7 @@ def format_fraction(val: Fraction, decimals: int = 2) -> str:
 
 def format_decimal(val: Decimal) -> str:
     """Format a finite Decimal without scientific notation."""
-    if not val.is_finite():
-        return "0"
-    with localcontext() as ctx:
-        ctx.prec = 120
-        norm = val.normalize()
-    text = format(norm, "f")
-    return "0" if text == "-0" else text
+    return format_decimal_plain(val, strip_trailing_zeros=True)
 
 
 def round_fraction(value: Fraction, decimals: int, mode: str = "half_up") -> Fraction:

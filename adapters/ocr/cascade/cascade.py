@@ -4,84 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from enum import Enum
 import math
 from typing import Any
 
 from adapters.ocr.cascade.calibration import CalibrationCertificate, ConformalCalibrator
 from adapters.ocr.cascade.drift import FamilyECusumMonitor
-from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_with_border_check
+from adapters.ocr.contracts.cascade import CascadePolicy, CascadeScheme
+from adapters.ocr.contracts.evidence import EvidenceBundle, crop_evidence_with_border_check
 from adapters.ocr.cascade.grc import ALLOWED_GRC_K
 from adapters.ocr.cascade.routing import AdpHtPacer, DisputedRegion, RoutingPlan, plan_voi_mckp
 from adapters.ocr.cascade.scoring import infer_cell_stratum, region_confidence
 from adapters.ocr.engines.registry import EngineRegistry, EngineRequest, EngineTier
 from adapters.providers.billing import USD8Wallet
-
-
-class CascadeScheme(str, Enum):
-    CPU_ONLY = "cpu-only"
-    CPU_HYBRID_AGENT = "cpu-hybrid-agent"
-    GPU_HYBRID = "gpu-hybrid"
-
-
-@dataclass(frozen=True)
-class CascadePolicy:
-    scheme: CascadeScheme = CascadeScheme.CPU_ONLY
-    threshold: float = 0.85
-    calibrator: ConformalCalibrator | CalibrationCertificate | None = None
-    certificates: dict[tuple[str, str], CalibrationCertificate] | None = None
-    modality: str = "pdf_scan"
-    drift_monitor: FamilyECusumMonitor | None = None
-    grc_k: int = 3
-    max_escalations_per_page: int = 16
-    gpu_available: bool = False
-    agent_grant: bool = False
-    preferred_gpu_engine: str = "vlm_gpu"
-    preferred_agent: str = "agy"
-    evidence_dpi: int = 300
-    budget_usd8: int | None = None
-    streaming_adp_ht: bool = False
-
-    def __post_init__(self) -> None:
-        if self.grc_k not in ALLOWED_GRC_K:
-            raise ValueError(f"invalid_grc_k:{self.grc_k}")
-        values: list[float] = [self.threshold]
-        if self.calibrator is not None:
-            values.append(float(self.calibrator.effective_lambda if isinstance(self.calibrator, CalibrationCertificate) else self.calibrator.threshold))
-        for cert in (self.certificates or {}).values():
-            values.append(float(cert.effective_lambda))
-        for v in values:
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0.0 <= v <= 1.0:
-                raise ValueError("invalid_threshold")
-
-    def effective_threshold(self) -> float:
-        base = (
-            float(self.calibrator.effective_lambda)
-            if isinstance(self.calibrator, CalibrationCertificate)
-            else (self.calibrator.threshold if self.calibrator is not None else self.threshold)
-        )
-        if self.drift_monitor is not None and self.drift_monitor.stage == "red":
-            return 1.0
-        return base
-
-    def scoring_threshold(self) -> float:
-        t = self.effective_threshold()
-        return math.inf if t >= 1.0 else t
-
-    def resolve_stratum_thresholds(self, stratum: tuple[str, str]) -> tuple[float, float]:
-        """Resolve `(lambda_auto, lambda_review)` for `(modality, criticality)` with fail-closed."""
-        if self.drift_monitor is not None and self.drift_monitor.stage == "red":
-            return (1.0, 1.0)
-        if self.certificates is not None:
-            cert = self.certificates.get(stratum)
-            # Zero fallback to parent stratum on missing or fail-closed certificate.
-            if cert is None or cert.status in ("fail_closed", "revoked") or cert.drift_stage == "red":
-                return (1.0, 1.0)
-            lam_auto = float(cert.effective_lambda)
-            lam_rev = min(lam_auto, float(cert.threshold_review))
-            return (math.inf if lam_auto >= 1.0 else lam_auto, math.inf if lam_rev >= 1.0 else lam_rev)
-        t = self.scoring_threshold()
-        return (t, t)
 
 
 @dataclass(frozen=True)
@@ -151,17 +85,15 @@ def _cell_records(records):
 
 
 def _mixed_script(text: str) -> bool:
-    low = text.lower()
-    return any(("а" <= c <= "я") or c == "ё" for c in low) and any("a" <= c <= "z" for c in low)
+    from adapters.common.text import detect_mixed_script
+
+    return detect_mixed_script(text)
 
 
 def _synthesize_ctc_stats(word_confs: list[float]) -> dict[str, float] | None:
-    if not word_confs:
-        return None
-    w_min, w_mean = min(word_confs), sum(word_confs) / len(word_confs)
-    p = max(1e-4, min(1.0 - 1e-4, w_mean))
-    ent = -(p * math.log(p) + (1.0 - p) * math.log(1.0 - p)) * 2.0
-    return {"min_margin": round(max(0.0, min(1.0, 2.0 * w_min - 1.0)), 4), "mean_margin": round(max(0.0, min(1.0, 2.0 * w_mean - 1.0)), 4), "mean_entropy": round(ent, 4), "mean_confidence": round(w_mean, 4)}
+    from adapters.common.text import synthesize_ctc_stats_from_word_confs
+
+    return synthesize_ctc_stats_from_word_confs(word_confs)
 
 
 def _cell_critic_metadata(cell: dict, word_confs: dict[int, float]) -> dict[str, Any]:

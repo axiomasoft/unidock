@@ -4,19 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
-import re
+from decimal import Decimal
 from typing import Any
 
 from PIL import Image
 
-from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
+from adapters.common.numeric import UNARY_SIGNS, format_decimal_plain, parse_decimal_strict
+from adapters.ocr.contracts.evidence import EvidenceBundle, crop_evidence_png
 
-UNARY_SIGNS = frozenset({"-", "−", "+"})
 DEFAULT_WALL_THRESHOLD = 0.5
 DEFAULT_MAX_COST = 2.4
 DEFAULT_MIN_MARGIN = 0.45
-_NUMERIC_BODY_RE = re.compile(r"^[0-9]{1,3}(?:[\s\u00a0\u202f][0-9]{3})*(?:[.,][0-9]+)?$|^[0-9]+(?:[.,][0-9]+)?$")
 _ABSENT_MARKERS = frozenset({"—", "–", "-", "n/a", "N/A"})
 
 
@@ -54,20 +52,10 @@ class AssignmentResult:
 
 def parse_strict_decimal(text: str) -> str | None:
     """Return canonical exact Decimal string or None without guessing ambiguous dots/units."""
-    norm = " ".join(text.strip().replace("\u00a0", " ").replace("\u202f", " ").split())
-    if not norm or "\n" in norm or len(norm) > 80:
+    val = parse_decimal_strict(text, reject_ambiguous_three_digit=False, max_len=80)
+    if val is None:
         return None
-    sign = ""
-    if norm[0] in UNARY_SIGNS:
-        sign = "-" if norm[0] in ("-", "−") else "+"
-        norm = norm[1:].strip()
-    if not _NUMERIC_BODY_RE.fullmatch(norm):
-        return None
-    raw = (sign if sign == "-" else "") + norm.replace(" ", "").replace(",", ".")
-    try:
-        return format(Decimal(raw), "f")
-    except InvalidOperation:
-        return None
+    return format_decimal_plain(val)
 
 
 def glue_unary_signs(

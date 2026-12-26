@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 
-from adapters.ocr.engines.local_table import (
+from adapters.ocr.service.local_table import (
     MAX_PAGE_ROWS,
     MAX_RECORD_BYTES,
     MAX_RESPONSE_BYTES,

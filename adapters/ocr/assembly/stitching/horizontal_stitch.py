@@ -13,7 +13,7 @@ import hashlib
 import math
 from typing import Any
 
-from adapters.ocr.layout.column_align import (
+from adapters.ocr.assembly.stitching.column_align import (
     AffineFit1D,
     AlignmentOp,
     fit_affine_1d_msac,

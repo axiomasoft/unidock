@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import json
 import re
 from typing import Any
+
+from adapters.common.numeric import parse_decimal_strict
 
 _SHEET_A4_W_MPT = 842000
 _SHEET_A4_H_MPT = 595000
@@ -15,7 +17,6 @@ _DOC_A4_W_MPT = 595000
 _DOC_A4_H_MPT = 842000
 _CELL_REF_RE = re.compile(r"^([A-Z]+)([0-9]+)$")
 _RANGE_RE = re.compile(r"^([A-Z]+[0-9]+):([A-Z]+[0-9]+)$")
-_NUM_RE = re.compile(r"^[+−-]?[0-9]+(?:[\s\u00a0][0-9]{3})*(?:[.,][0-9]+)?$")
 _DOCX_TBL_RE = re.compile(r"^(.*/tbl\[(\d+)\])/tr\[(\d+)\]/tc\[(\d+)\](?:/.*)?$")
 _DOCX_PARA_RE = re.compile(r"^(.*/p\[\d+\])(?:/.*)?$")
 _FLOAT_ARTIFACT_RE = re.compile(r"(?:0{5,}|9{5,})\d?$|[eE][+-]?\d+$")
@@ -203,14 +204,7 @@ def _parse_cell_ref(ref: str) -> tuple[int, int] | None:
 
 
 def _parse_decimal(text: str) -> Decimal | None:
-    s = " ".join(text.split())
-    if not _NUM_RE.fullmatch(s):
-        return None
-    clean = s.replace(" ", "").replace("\u00a0", "").replace("−", "-").replace(",", ".")
-    try:
-        return Decimal(clean)
-    except InvalidOperation:
-        return None
+    return parse_decimal_strict(text, reject_ambiguous_three_digit=False)
 
 
 def unpack_block_records(

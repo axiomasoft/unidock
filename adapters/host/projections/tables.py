@@ -1,4 +1,4 @@
-"""Read-only projection of ocr/1 cell observations. No files, labels or database access."""
+"""Read-only projection of ocr/1 and ocr/2 cell observations. No files, labels or database access."""
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -13,6 +13,8 @@ class Reading:
     text: str
     words: tuple
     conflict: bool
+    resolution: dict | None = None
+    secondary_readings: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -31,8 +33,12 @@ def key(text):
 class Table:
     def __init__(self, items):
         self.items = {}
+        self.tables: dict[int, dict] = {}
+        self.cells_by_table: dict[int, dict] = {}
+        self.seals: list[dict] = []
         self.cells = {}
         self.layout = None
+        current_tid: int | None = None
         identity = None
         for item in items:
             a, v = item["address"], item["value"]
@@ -42,7 +48,7 @@ class Table:
             if (
                 identity != stamp
                 or row != len(self.items) + 1
-                or v["v"] != 1
+                or v["v"] not in (1, 2)
                 or a["part"] != f"ocr{v['page']}"
                 or a["ref"] != f"{a['part']}-row{row}"
                 or a["selector"] != dict(kind="record", path=[str(row)])
@@ -50,33 +56,46 @@ class Table:
                 raise ValueError("foreign or incomplete observation")
             obs = v["observation"]
             self.items[row] = item
-            if obs["kind"] == "table":
-                if self.layout:
+            if obs["kind"] == "seal":
+                self.seals.append(obs)
+            elif obs["kind"] == "table":
+                tid = obs["table_id"] if "table_id" in obs else len(self.tables)
+                if tid in self.tables:
                     raise ValueError("ambiguous layout")
-                self.layout = obs
-            if obs["kind"] == "cell":
-                origin = obs["rows"][0], obs["columns"][0]
-                if origin in self.cells or not self.layout:
+                self.tables[tid] = obs
+                self.cells_by_table[tid] = {}
+                current_tid = tid
+                if self.layout is None:
+                    self.layout = obs
+                    self.cells = self.cells_by_table[tid]
+            elif obs["kind"] == "cell":
+                tid = obs["table_id"] if "table_id" in obs else current_tid
+                if tid is None or tid not in self.cells_by_table:
                     raise ValueError("ambiguous cell")
-                self.cells[origin] = item
+                origin = obs["rows"][0], obs["columns"][0]
+                if origin in self.cells_by_table[tid]:
+                    raise ValueError("ambiguous cell")
+                self.cells_by_table[tid][origin] = item
         self.columns = len(self.layout["x"]) - 1 if self.layout else 0
 
-    def project(self, profile):
-        """One proposal per cell. Preserve the alternatives and keep conflicts explicit."""
+    def project_table(self, table_id, profile):
+        """Yield `(origin, Reading)` for a single table id preserving conflict resolution."""
+        table_cells = self.cells_by_table.get(table_id)
+        if not table_cells:
+            return
         metadata = self.items[1]["value"]["observation"]["profiles"]
         resolved = [p for p in profile if p in metadata and metadata[p]["correction"] is not None]
-        # An unresolved rotation must not fill a blank left by a resolved profile.
         allowed = resolved or profile
-        for origin, item in self.cells.items():
-            variants = item["value"]["observation"]["readings"]
+        for origin, item in table_cells.items():
+            obs = item["value"]["observation"]
+            variants = obs["readings"]
 
             def rank(p, variants=variants):
-                # Prefer a resolved orientation, then the mean confidence of that reading.
                 meta = self.items[1]["value"]["observation"]["profiles"][p]
                 ids = variants[p]["words"]
                 if not ids:
                     raise ValueError("empty reading")
-                scores = [Decimal(self.items[i]["value"]["observation"]["confidence"]) for i in ids]
+                scores = [Decimal(str(self.items[i]["value"]["observation"]["confidence"])) for i in ids]
                 return meta["correction"] is not None, sum(scores) / len(ids)
 
             chosen = max((p for p in allowed if p in variants), key=rank, default=None)
@@ -94,6 +113,10 @@ class Table:
             source = " ".join(w["value"]["observation"]["text"] for w in words)
             if source.split() != text.split():
                 raise ValueError("inconsistent transcription")
+            resolution = obs.get("resolution") if isinstance(obs.get("resolution"), dict) else None
+            secondary = obs.get("secondary_readings") if isinstance(obs.get("secondary_readings"), dict) else None
+            raw_conflict = len({key(v["text"]) for v in variants.values()}) > 1
+            conflict = False if (resolution and resolution.get("resolved_conflict")) else raw_conflict
             yield (
                 origin,
                 Reading(
@@ -101,9 +124,24 @@ class Table:
                     chosen,
                     text,
                     words,
-                    len({key(v["text"]) for v in variants.values()}) > 1,
+                    conflict,
+                    resolution=resolution,
+                    secondary_readings=secondary,
                 ),
             )
+
+    def project(self, profile):
+        """One proposal per cell for the primary table. Keep alternatives and conflicts explicit."""
+        if not self.tables:
+            return
+        first_tid = next(iter(self.tables))
+        yield from self.project_table(first_tid, profile)
+
+    def project_all(self, profile):
+        """Yield `(table_id, origin, Reading)` across all tables in observation order."""
+        for tid in self.tables:
+            for origin, reading in self.project_table(tid, profile):
+                yield tid, origin, reading
 
     def stream_rows(self, profiles, *, min_columns=6, row_tol=5.5):
         """Reconstruct a borderless table from D18 word geometry anchored on a numbered 1..K header."""

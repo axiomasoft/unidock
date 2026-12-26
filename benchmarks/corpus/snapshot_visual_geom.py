@@ -3,22 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
+from adapters.common.bbox import poly_bbox_mpt, union_bbox
+from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, classify_value_state
 from adapters.ocr.layout.geometry import device, pt
 
-_NUM_RE = re.compile(r"^[+-]?(?:[0-9]+|[0-9]{1,3}(?:[\s\u00a0\u202f][0-9]{3})+)(?:[.,][0-9]+)?$")
-_DASH_TOKENS = frozenset({"-", "–", "—", "―", "−"})
-
-
-def poly_bbox_mpt(poly: Sequence[Sequence[float]] | None) -> list[float]:
-    if not poly:
-        return [0.0, 0.0, 100000.0, 20000.0]
-    xs = [float(p[0]) for p in poly]
-    ys = [float(p[1]) for p in poly]
-    return [min(xs), min(ys), max(xs), max(ys)]
+_NUM_RE = None  # Deprecated; preserved for transient compat until P1 migration.
 
 
 def _parse_crop(raw_crop: Any) -> list[float] | None:
@@ -60,34 +52,10 @@ def pdf_mpt_poly_to_visual_bbox(
     return [round(x0, 2), round(y0, 2), round(max(x0, x1), 2), round(max(y0, y1), 2)]
 
 
-def union_bbox(boxes: Sequence[Sequence[float]], fallback: list[float]) -> list[float]:
-    valid = [b for b in boxes if len(b) == 4 and b[2] >= b[0] and b[3] >= b[1]]
-    if not valid:
-        return list(fallback)
-    return [
-        round(min(b[0] for b in valid), 2),
-        round(min(b[1] for b in valid), 2),
-        round(max(b[2] for b in valid), 2),
-        round(max(b[3] for b in valid), 2),
-    ]
-
-
 def classify_cell_decimal(text: str) -> tuple[str, bool]:
     """Return exact (value_state, is_critical_numeric) using Decimal (no float)."""
-    s = (text or "").strip()
-    if not s:
-        return "empty", False
-    if s in _DASH_TOKENS:
-        return "absent", False
-    norm = s.replace("\u00a0", " ").replace("\u202f", " ").replace("−", "-")
-    if _NUM_RE.fullmatch(norm):
-        try:
-            val = Decimal(norm.replace(" ", "").replace(",", "."))
-        except InvalidOperation:
-            return "present", False
-        if val.is_finite():
-            return ("zero" if val == Decimal("0") else "present"), True
-    return "present", False
+    state, is_num, _val = classify_value_state(text)
+    return state, is_num
 
 
 _BORDER_NOISE_CHARS = frozenset("|[]()!^")

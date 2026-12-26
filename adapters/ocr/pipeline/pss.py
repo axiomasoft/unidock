@@ -82,9 +82,9 @@ class PssDualTowerRuntime:
             if actual != expected_sha:
                 return DualTowerResult(status="WEIGHTS_HASH_MISMATCH", gap="pss_weights_hash_mismatch")
         if self._session is None:
-            opts = build_deterministic_session_options(ort)
-            providers = deterministic_provider_options(use_gpu=self.use_gpu)
-            self._session = ort.InferenceSession(str(wpath), sess_options=opts, providers=providers)
+            from adapters.common.onnx_factory import create_deterministic_session
+
+            self._session = create_deterministic_session(ort, wpath, use_gpu=self.use_gpu)
         return DualTowerResult(status="OK")
 
     def score_pair(self, left: PageStructuralSummary, right: PageStructuralSummary) -> DualTowerResult:

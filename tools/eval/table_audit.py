@@ -15,7 +15,7 @@ import argparse
 from collections import Counter
 import copy
 import csv
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import io
 import json
 from pathlib import Path
@@ -24,6 +24,7 @@ from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 
+from adapters.common.numeric import parse_decimal_strict
 from tools.eval.blake3 import blake3_hex, verify_blake3_vectors
 
 # ---------------------------------------------------------------------------
@@ -90,11 +91,7 @@ def audit_blake3_crash_injection(payload: bytes) -> dict:
 
 
 def _to_decimal(val: str) -> Decimal | None:
-    cleaned = val.replace("\u00a0", "").replace(" ", "").replace(",", ".")
-    try:
-        return Decimal(cleaned)
-    except InvalidOperation:
-        return None
+    return parse_decimal_strict(val, reject_ambiguous_three_digit=False)
 
 
 def default_table_validator(table: dict) -> tuple[bool, str]:
@@ -107,9 +104,10 @@ def default_table_validator(table: dict) -> tuple[bool, str]:
         return False, "empty_rows"
     if expected_rows is not None and len(rows) != expected_rows:
         return False, "row_count_mismatch"
-    if headers != ["code", "qty", "unit", "price", "total"]:
+    expected_headers = table.get("expected_headers")
+    if expected_headers is not None and headers != list(expected_headers):
         return False, "invalid_header_schema"
-    allowed_units = {"шт", "м", "м2", "м3", "кг", "т"}
+    allowed_units = set(table["allowed_units"]) if table.get("allowed_units") is not None else None
     grand_total = Decimal("0")
     for row in rows:
         if len(row) != len(headers):
@@ -120,7 +118,7 @@ def default_table_validator(table: dict) -> tuple[bool, str]:
         total = _to_decimal(row[4])
         if qty is None or price is None or total is None:
             return False, "invalid_decimal"
-        if unit not in allowed_units:
+        if allowed_units is not None and unit not in allowed_units:
             return False, "corrupted_unit"
         if qty * price != total:
             return False, "arithmetic_mismatch"
@@ -289,11 +287,13 @@ def audit_four_rep_consistency(
 
 def _sample_table() -> dict:
     return {
-        "headers": ["code", "qty", "unit", "price", "total"],
+        "headers": ["id", "qty", "unit", "rate", "amount"],
+        "expected_headers": ["id", "qty", "unit", "rate", "amount"],
+        "allowed_units": ["u1", "u2", "u3"],
         "rows": [
-            ["POS-1", "2", "шт", "150.25", "300.50"],
-            ["POS-2", "10", "м", "45.00", "450.00"],
-            ["POS-3", "4", "м2", "1250.50", "5002.00"],
+            ["POS-1", "2", "u1", "150.25", "300.50"],
+            ["POS-2", "10", "u2", "45.00", "450.00"],
+            ["POS-3", "4", "u3", "1250.50", "5002.00"],
         ],
         "expected_row_count": 3,
         "declared_total": "5752.50",

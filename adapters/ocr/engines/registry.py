@@ -257,18 +257,9 @@ class MultiTaskCriticV2Engine:
                 y2 = same_tier[1] if len(same_tier) >= 2 else ""
                 ctc_stats = request.metadata.get("ctc_stats")
                 if ctc_stats is None:
-                    w_raw = request.metadata.get("word_confidences") or ()
-                    w_norm = [max(0.0, min(1.0, float(c) / 100.0 if float(c) > 1.0 else float(c))) for c in w_raw]
-                    if w_norm:
-                        w_min, w_mean = min(w_norm), sum(w_norm) / len(w_norm)
-                        p = max(1e-4, min(1.0 - 1e-4, w_mean))
-                        ent = -(p * math.log(p) + (1.0 - p) * math.log(1.0 - p)) * 2.0
-                        ctc_stats = {
-                            "min_margin": round(max(0.0, min(1.0, 2.0 * w_min - 1.0)), 4),
-                            "mean_margin": round(max(0.0, min(1.0, 2.0 * w_mean - 1.0)), 4),
-                            "mean_entropy": round(ent, 4),
-                            "mean_confidence": round(w_mean, 4),
-                        }
+                    from adapters.common.text import synthesize_ctc_stats_from_word_confs
+
+                    ctc_stats = synthesize_ctc_stats_from_word_confs(request.metadata.get("word_confidences") or ())
                 pred = self._model.predict(
                     request.image,
                     y1,

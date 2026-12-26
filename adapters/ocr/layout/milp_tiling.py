@@ -54,9 +54,7 @@ class TilingResult:
     mccormick_constraints: int
 
 
-def _tok_box(tok: Any) -> tuple[float, float, float, float]:
-    b = tok.box if hasattr(tok, "box") else tok[1]
-    return float(b[0]), float(b[1]), float(b[2]), float(b[3])
+from adapters.common.bbox import tok_box as _tok_box
 
 
 def _slices_too_many_tokens(

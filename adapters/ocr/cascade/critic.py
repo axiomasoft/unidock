@@ -3,9 +3,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Context, Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, localcontext
 from fractions import Fraction
-import re
 from typing import Any
 
+from adapters.common.numeric import parse_decimal_strict
 from adapters.ocr.verifier import (
     MathAuditReport,
     MathFactor,
@@ -18,28 +18,14 @@ from adapters.ocr.verifier import (
     verify_math_graph,
 )
 
-_STRICT_DECIMAL = re.compile(r"([+−-]?)(?:([0-9]{1,3}(?: [0-9]{3})+)|([0-9]+))([.,][0-9]+)?")
-
-
 def parse_decimal(text: str | None) -> Decimal | None:
     """Parse unambiguous numeric lexemes (supports spaces/NBSP, comma decimal and Unicode minus)."""
-    if text is None or not isinstance(text, str):
-        return None
-    cleaned = text.strip().replace("\u00a0", " ").replace("\u202f", " ")
-    if not cleaned or len(cleaned) > 80 or "\n" in cleaned:
-        return None
-    match = _STRICT_DECIMAL.fullmatch(cleaned)
-    if not match:
-        return None
-    sign, grouped, plain, frac = match.groups()
-    whole = (grouped or plain).replace(" ", "")
-    if frac and "." in frac and not grouped and len(frac) == 4 and len(whole) <= 3:
-        return None
-    raw = sign.replace("−", "-") + whole + (frac.replace(",", ".") if frac else "")
-    try:
-        return Decimal(raw)
-    except InvalidOperation:
-        return None
+    return parse_decimal_strict(
+        text,
+        reject_ambiguous_three_digit=True,
+        dot_only_ambiguous=True,
+        max_len=80,
+    )
 
 
 def _matches_quantized(expected: Decimal, actual: Decimal) -> str:

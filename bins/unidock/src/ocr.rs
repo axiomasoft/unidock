@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub use unidock_core::ocr_plan::{
-    DEFAULT_MAX_OCR_PAGES, OcrPageOutcome, OcrProfile, parse_max_ocr_pages, plan_ocr_layers,
-    validate_channel_path,
+    DEFAULT_MAX_OCR_PAGES, OcrPageOutcome, OcrProfile, is_valid_observation_kind,
+    parse_max_ocr_pages, plan_ocr_layers, validate_channel_path,
 };
 
 pub(super) const METHOD: &[u8] = include_bytes!("../../../engines/ocr/method.lock");
@@ -85,10 +85,7 @@ fn decode_with_outcome(buf: &[u8], request: &Value) -> Result<(Vec<Value>, OcrPa
             if i == 0 {
                 kind == "region"
             } else {
-                matches!(
-                    kind,
-                    "word" | "line" | "table" | "cell" | "native" | "placement"
-                )
+                is_valid_observation_kind(kind)
             },
             "kind"
         );
@@ -108,8 +105,32 @@ fn decode_with_outcome(buf: &[u8], request: &Value) -> Result<(Vec<Value>, OcrPa
             for (profile, reading) in data["readings"].as_object().context("readings")? {
                 references(&reading["words"], profile, i)?;
             }
+            if let Some(sec) = data.get("secondary_readings") {
+                let sec_obj = sec.as_object().context("secondary_readings")?;
+                for (_name, reading) in sec_obj {
+                    ensure!(
+                        reading.is_object() && reading["text"].is_string(),
+                        "secondary_readings"
+                    );
+                }
+            }
+            if let Some(res) = data.get("resolution") {
+                let res_obj = res.as_object().context("resolution")?;
+                if let Some(winner) = res_obj.get("winner") {
+                    ensure!(winner.is_null() || winner.is_string(), "resolution");
+                }
+                if let Some(method) = res_obj.get("method") {
+                    ensure!(method.is_string(), "resolution");
+                }
+            }
         }
-        if kind == "word" || kind == "cell" {
+        if kind == "seal" {
+            for field in ["chromatic_ratio", "confidence"] {
+                let val = data[field].as_f64().context(field)?;
+                ensure!(val.is_finite() && (0.0..=1.0).contains(&val), field);
+            }
+        }
+        if kind == "word" || kind == "cell" || kind == "seal" {
             let points = data["pdf_mpt"].as_array().context("coordinates")?;
             ensure!(
                 points.len() == 4
@@ -430,6 +451,61 @@ mod tests {
             ),
             Some(Error::BadSchema)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_v2_seal_multi_table_secondary_and_resolution() -> Result<()> {
+        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
+        let pt = json!([[0, 0], [1000, 0], [1000, 500], [0, 500]]);
+        let reply = json!({
+            "request": req,
+            "records": [
+                {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{},"prepared":{}},"gaps":[]},
+                {"kind":"word","profile":"ocr","text":"10","pdf_mpt":pt},
+                {"kind":"seal","pdf_mpt":pt,"chromatic_ratio":0.25,"confidence":0.91},
+                {"kind":"table","table_id":0,"x":[0,10],"y":[0,10]},
+                {
+                    "kind":"cell","table_id":0,"rows":[0,1],"columns":[0,1],"pdf_mpt":pt,
+                    "readings":{"ocr":{"words":[2],"text":"10"}},
+                    "secondary_readings":{"eslav":{"text":"10","confidence":0.98},"cell_symbol":{"text":"10"}},
+                    "resolution":{"winner":"eslav","method":"verified_repair","resolved_conflict":true}
+                },
+                {"kind":"table","table_id":1,"x":[0,10],"y":[20,30]},
+                {"kind":"cell","table_id":1,"rows":[0,1],"columns":[0,1],"pdf_mpt":pt,"readings":{"ocr":{"words":[2],"text":"10"}}}
+            ]
+        });
+        let (rows, outcome) = decode_with_outcome(&serde_json::to_vec(&reply)?, &req)?;
+        assert_eq!(outcome, OcrPageOutcome::Ok);
+        assert_eq!(rows.len(), 7);
+        assert_eq!(rows[0]["v"], 1);
+        assert_eq!(rows[2]["observation"]["kind"], "seal");
+        assert_eq!(
+            rows[4]["observation"]["secondary_readings"]["eslav"]["text"],
+            "10"
+        );
+        assert_eq!(rows[4]["observation"]["resolution"]["winner"], "eslav");
+
+        // Reject invalid seal chromatic_ratio > 1.0
+        let bad_seal = json!({
+            "request": req,
+            "records": [
+                {"kind":"region","object":[1,0],"rotate":0,"profiles":{},"gaps":[]},
+                {"kind":"seal","pdf_mpt":pt,"chromatic_ratio":1.5,"confidence":0.9}
+            ]
+        });
+        assert!(decode_with_outcome(&serde_json::to_vec(&bad_seal)?, &req).is_err());
+
+        // Reject secondary_readings lacking string text
+        let bad_sec = json!({
+            "request": req,
+            "records": [
+                {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
+                {"kind":"word","profile":"ocr","text":"10","pdf_mpt":pt},
+                {"kind":"cell","pdf_mpt":pt,"readings":{"ocr":{"words":[2],"text":"10"}},"secondary_readings":{"eslav":{"text":42}}}
+            ]
+        });
+        assert!(decode_with_outcome(&serde_json::to_vec(&bad_sec)?, &req).is_err());
         Ok(())
     }
 }

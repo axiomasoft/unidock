@@ -15,7 +15,8 @@ from typing import Any
 
 from adapters.ocr.cascade.cascade import CascadeRouter
 from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
-from adapters.ocr.engines import local, worker
+from adapters.ocr.engines import worker
+from adapters.ocr.service import local
 from adapters.ocr.engines.critic_v2 import MultiTaskCellCriticV2Model
 from adapters.ocr.engines.paddle_onnx import discover_paddle_weights
 from adapters.ocr.engines.paddle_runner import PaddleOcrV6Runner

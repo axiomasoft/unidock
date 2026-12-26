@@ -7,7 +7,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from adapters.ocr.engines import local, worker
+from adapters.ocr.engines import worker
+from adapters.ocr.service import local
 from ops.scratch import Scratch
 
 ROOT = Path(__file__).resolve().parents[2]

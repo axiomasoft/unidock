@@ -11,6 +11,8 @@ from pathlib import Path
 import platform
 from typing import Any
 
+from adapters.common.onnx_factory import verify_sha256sums_manifest
+from adapters.common.text import detect_mixed_script
 from adapters.ocr.engines.paddle_onnx import (
     PaddleOnnxSessions,
     build_live_paddle_runner,
@@ -29,25 +31,7 @@ FALLBACK_CER_DELTA_PP = 0.5
 
 def verify_paddle_manifests(base_dir: Path = PADDLE_ENGINES_DIR) -> dict[str, str]:
     """Verify `engines/paddle-ocr/SHA256SUMS` against files on disk."""
-    sums_path = base_dir / "SHA256SUMS"
-    if not sums_path.is_file() or sums_path.is_symlink():
-        raise FileNotFoundError(f"missing {sums_path}")
-    verified: dict[str, str] = {}
-    for line in sums_path.read_text(encoding="utf-8").splitlines():
-        raw = line.strip()
-        if not raw:
-            continue
-        expected, rel = raw.split("  ", 1)
-        target = base_dir / rel
-        if not target.is_file() or target.is_symlink():
-            raise ValueError(f"missing manifest file: {rel}")
-        actual = hashlib.sha256(target.read_bytes()).hexdigest()
-        if actual != expected:
-            raise ValueError(f"sha256 mismatch for {rel}: {actual} != {expected}")
-        verified[rel] = actual
-    if not verified:
-        raise ValueError("empty paddle-ocr SHA256SUMS")
-    return verified
+    return verify_sha256sums_manifest(base_dir, require_non_empty=True)
 
 
 def load_cyrillic_dictionary(base_dir: Path = PADDLE_ENGINES_DIR) -> tuple[str, ...]:
@@ -65,22 +49,6 @@ def load_cyrillic_dictionary(base_dir: Path = PADDLE_ENGINES_DIR) -> tuple[str, 
     if missing:
         raise ValueError(f"missing_required_symbols:{''.join(missing)}")
     return ("", *tokens)
-
-
-def detect_mixed_script(text: str) -> bool:
-    """Return True when Cyrillic and ASCII Latin characters are mixed in one token/string."""
-    if not text:
-        return False
-    has_cyr = has_lat = False
-    for ch in text:
-        low = ch.lower()
-        if ("а" <= low <= "я") or low == "ё":
-            has_cyr = True
-        elif "a" <= low <= "z":
-            has_lat = True
-        if has_cyr and has_lat:
-            return True
-    return False
 
 
 def _module_available(name: str) -> bool:
