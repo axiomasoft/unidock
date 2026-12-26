@@ -16,7 +16,7 @@
 
 ## Как подключить контейнер
 
-1. Запустите отдельный проект Docker Compose с собственными томами (`deploy/compose.yaml`, привязка хост-клиента — `deploy/host.yaml`, шаблон переменных — [deploy/host.env.example](../../deploy/host.env.example)). Для встраивания внутрь родительского Compose-проекта хоста используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) (`FS_POLICY_MODE`, `FS_ALLOWED_ACLS`, read-only монтирование `tools.json` и sidecar `sender` под `profiles: [sender]`).
+1. Запустите отдельный проект Docker Compose с собственными томами (`deploy/compose.yaml`, привязка хост-клиента — `deploy/host.yaml`, шаблон переменных — [deploy/host.env.example](../../deploy/host.env.example)). Для встраивания внутрь родительского Compose-проекта хоста используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) (`FS_POLICY_MODE`, `FS_ALLOWED_ACLS`, read-only монтирование `tools.json`, sidecar `sender` под `profiles: [sender]` и Python sidecar `bridge` под `profiles: [bridge]`). Для подключения через `include:` без конфликта имени сервиса `app` используйте автономный prefixed-профиль [deploy/embed-standalone.yaml](../../deploy/embed-standalone.yaml) (сервисы `unidock-db`, `unidock-policy`, `unidock-init`, `unidock-app`, `unidock-sender`, `unidock-bridge`). Для не-Python хостов (PHP/Go/JVM/Node) поставляется read-only образ [deploy/Dockerfile.bridge](../../deploy/Dockerfile.bridge) (без секретов, `:ro` монтирование `/ipc`, entrypoint `adapters.host.sdk.bridge`).
 2. Выберите готовый профиль каскада в `deploy/profiles/`:
    - `cpu-only.{env,yaml}` — полностью локальный разбор без внешних агентов и GPU (`block_codec: zstd1`);
    - `cpu-hybrid-agent.{env,yaml}` — CPU-контур + точечная эскалация спорного хвоста в AGY/Codex (по умолчанию `FS_AGENT_GRANT=false`);
@@ -40,7 +40,7 @@
 - **Транспорты D18 (без SQL и Docker-томов):**
   - `DockerClientTransport` — запуск изолированного клиентского контейнера;
   - `UnixSocketTransport` — прямой обмен Wire v1 по `/ipc/library.sock` на чистом Python (включая потоковые ответы `host.read` до 25 МиБ);
-  - `UnidockBinaryTransport` — вызов локального бинарника `/unidock` внутри sidecar с примонтированным `/ipc`.
+  - `UnidockBinaryTransport` — вызов локального бинарника `/unidock` внутри sidecar с примонтированным `/ipc` (поддерживает явный `scratch_dir` и потоковый `stream=True` режим через `memfd_create` без записи в `<unidock_root>/tmp`).
 - **Мост в предметные модули (`adapters.extensions.snapshot_to_domain_document`)** — нейтральное преобразование `parts`/`items` из `host.read` в `DomainDocument` с сохранением `address/1`, метаданных листов (`sheet_name`, `visibility`) и явных `gap`-частей.
 
 ## Стабильная граница D18 v1
@@ -77,7 +77,7 @@
 
 | Категория | Текущее состояние | Действующие пределы / условия допуска |
 |---|---|---|
-| Форматы в базовом `reader-worker` | `XLSX`, `XLSB`, `ODS` (нативный потоковый), `XLS`, нейтральный ZIP+XML/TXT (`gsfx`), `DOCX`, `DOC` (`PlcPcd`), `XML`, `TXT` (UTF-8/UTF-16/CP1251/IBM866/KOI8-R), `ZIP`/архивы | Учебный профиль `D17`: вход ≤ 12 МиБ, оригинал ≤ 16 МиБ, раскрытие ≤ 16 МиБ, ≤ 256 элементов, 256 МиБ адресного пространства, 30 с на процесс (сметный разбор `GGE`/`GSFX`/`КС-2`/`АРПС` — в `extensions/estimates/`) |
+| Форматы в базовом `reader-worker` | **11 цифровых форматов:** `XLSX`, `XLSM`, `XLSB`, `ODS` (нативный потоковый), `DOCX`, `XLS`, `DOC` (`PlcPcd`), `RTF`, `XML`, `TXT` (UTF-8/UTF-16/CP1251/IBM866/KOI8-R), нейтральный ZIP+XML/TXT (`gsfx`) | Учебный профиль `D17`: вход ≤ 12 МиБ, оригинал ≤ 16 МиБ, раскрытие ≤ 16 МиБ, ≤ 256 элементов, 256 МиБ адресного пространства, 30 с на процесс (сметный разбор `GGE`/`GSFX`/`КС-2`/`АРПС` — в `extensions/estimates/`) |
 | Хранение и поиск в PG 19 | Неизменяемые слепки (`json1` до 2000 B и `zstd1`, растры в `lib_blob` + `lib_ir_raster_ref`), поиск `simple`, `ru_unaccent`, `pg_trgm`, `PG_UNICODE_FAST`, `dict_int`, `fs.ru_tech`, `confusable_key`, `code_tokens`, `observation_number`, `part_search_chunk` | Квоты пулов `local`/`host` по 16 МиБ при создании (меняются через `FS_RUNTIME` и `init register`); без TCP-портов БД; миграции `001..014` |
 | Предметные модули `D12 v2` | 4 барьера `narrowing_only` (`biscuit-auth`, `FORCE RLS` + `pol_derived_lineage` в `014`, изолированный runner, Proof & Coverage Gate); внешние пакеты `extensions/{estimates,tz,procurement_reconcile}/` | Модули только сужают допуск; предметные правила и эталоны не встраиваются в ядро |
 | PDF и OCR (`D16`) | Pure-Rust Gatekeeper (`hayro-syntax 0.7.2`, 12 гейтов `G0–G11`) + `pdf-render-worker` + `PP-OCRv6`/`MultiTaskCellCriticV2` | **Штатный PDF/OCR по умолчанию закрыт** до независимой выборки `D15` и приёмки `E05` |

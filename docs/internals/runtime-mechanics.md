@@ -32,7 +32,7 @@ sequenceDiagram
 
 ## 2. Приём и идемпотентность (`host.ingest` / `host.status`)
 
-- Обмен идёт по Unix-сокету `/ipc/library.sock` кадрами Wire v1 (`1` JSON, `2` чанк ≤ 65 536 Б, `3` EOF с длиной и SHA-256, `4` ответ, `5` отмена).
+- Обмен идёт по Unix-сокету `/ipc/library.sock` кадрами Wire v1 (`1` JSON, `2` чанк ≤ 65 536 Б, `3` EOF с длиной и SHA-256, `4` ответ; кадр отмены не реализован).
 - Входящие байты сначала пишутся во временный файл на томе оригиналов со сверкой длины, SHA-256 и обратного чтения (`G0`).
 - Изолированный `probe` классифицирует формат; архивы верхнего уровня отклоняются с `requires_expansion` (внешние архивы раскрывает хост).
 - `receive_bound` (`004_hst.sql`, `SECURITY DEFINER`) под 3-уровневой иерархией `pg_advisory_xact_lock*` (`011_gate_advisory_pitr_rls.sql`, без синглтона `lib_gate FOR UPDATE`) и `ns=99` outbox lock сохраняет `lib_blob` (или `lib_tenant_blob`), `lib_replica`, `lib_document`, `lib_revision`, `lib_acquisition` и событие `revision.added`.

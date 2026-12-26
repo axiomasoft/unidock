@@ -43,7 +43,7 @@ docker compose -f deploy/compose.yaml up -d --wait
 | synthesis.ocr_dpi / ocr_max_pages | `300` / `300` | `150..600` DPI / `0..2000` страниц |
 | synthesis.max_input_bytes | `MAX` (12 МиБ, 12 582 912 Б) | `1024..MAX` (только сужение лимита) |
 
-Для встраивания в родительский Compose-проект используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) совместно с переменными `FS_POLICY_MODE` (`strict_allowlist` | `host_direct_and_allowlist` | `host_validated_origins`), `FS_ALLOWED_ACLS`, `FS_TOOLS_CONFIG_HOST_PATH` и `FS_DISABLED_TOOLS`.
+Для встраивания в родительский Compose-проект используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) либо автономный prefixed-профиль [deploy/embed-standalone.yaml](../../deploy/embed-standalone.yaml) (без конфликта имени сервиса `app`) совместно с переменными `FS_POLICY_MODE` (`strict_allowlist` | `host_direct_and_allowlist` | `host_validated_origins`), `FS_ALLOWED_ACLS` (алфавит `^[A-Za-z0-9_-]{1,160}$`, без `:`), `FS_TOOLS_CONFIG_HOST_PATH` и `FS_DISABLED_TOOLS`. Для не-Python хостов предусмотрен read-only sidecar-образ [deploy/Dockerfile.bridge](../../deploy/Dockerfile.bridge) (профиль `bridge`).
 
 Эти настройки не дают права на документ, отправку агенту и обучение. Смена квоты не увеличивает защитные лимиты чтения файла. Для изменения существующих квот остановите входящие поставки и сохраните копию. С теми же привязками и новым `FS_RUNTIME` выполните
 
@@ -71,7 +71,7 @@ docker compose -f deploy/host.yaml run --rm --no-deps sender send /input/book.xl
 docker compose -f deploy/host.yaml run --rm --no-deps sender status /input/book.xlsx @/input/host.json
 ```
 
-Перед отправкой хост сохраняет у себя `host.json` по [схеме](../../schemas/host/v1/host-ingest.json) и [D18](../integration/host-api.md#передача-d18-и-wire-v1). Указываются ключ поставки, внешняя версия, точный путь вхождения, ACL, размер и SHA-256 файла. Пример составления и потери ответа есть в [проверке](../../tests/verify/verify_docker.py). Сохраняйте файл до сверки квитанции. После потери ответа сначала запросите статус по прежней команде. Сохранённой команды достаточно и после удаления входного файла. Короткий ключ разрешён только прямому клиенту. Отзыв требует явного идентификатора предка, например `/unidock revoke host/document/17/51` в контейнере policy.
+Перед отправкой хост сохраняет у себя `host.json` по [схеме](../../schemas/host/v1/host-ingest.json) и [D18](../integration/host-api.md#передача-d18-и-wire-v1). Указываются ключ поставки, внешняя версия, точный путь вхождения, ACL, размер и SHA-256 файла. Пример составления и потери ответа есть в [проверке](../../tests/verify/verify_docker.py). Сохраняйте файл до сверки квитанции. После потери ответа сначала запросите статус по прежней команде. Сохранённой команды достаточно и после удаления входного файла. Короткий ключ разрешён только прямому клиенту. Для атомарного отзыва с автоматической реконсиляцией барьера выполните `/unidock revoke host/document/17/51` (или `revoke-atomic`) в контейнере `app` — остальные документы остаются доступными без перехода в `Error::Journal`. Двухшаговый вызов `/unidock revoke ...` в контейнере `policy` + `/unidock reconcile` в `app` сохранён для совместимости.
 
 Хост читает [страницы и адреса через host.read](../integration/host-api.md) по принятой квитанции. Для проверки снаружи контейнера оператор может передать полный JSON запроса в `docker compose -f deploy/host.yaml run --rm -T --no-deps sender host-read <request.json>`. Клиент внутри контейнера обращается только к Unix-сокету. Не передавайте хосту Docker-сокет, доступ к SQL, томам установки или ключи политики.
 
@@ -87,6 +87,8 @@ docker compose -f deploy/host.yaml run --rm --no-deps sender status /input/book.
 backup="$HOME/unidock-copy-$(date +%Y%m%d-%H%M%S)"
 python3 -B -m ops.volumes save unidock-local "$backup"
 python3 -B -m ops.volumes restore unidock-check "$backup"
+# Автономное холодное восстановление без живого исходного проекта (с поддержкой --overlay / --env-file):
+python3 -B -m ops.volumes restore unidock-cold "$backup" --standalone --witness-file "$backup/manifest.json"
 docker compose -p unidock-check -f deploy/compose.yaml exec -T app /unidock verify-store
 docker compose -p unidock-check -f deploy/compose.yaml stop
 ```

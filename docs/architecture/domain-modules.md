@@ -46,6 +46,10 @@ flowchart TB
 Внутри ядра (`adapters/extensions/`) хранится **только предметно-независимый контракт плагинов `DomainModule v2`** (`schemas/domain-module/v2/contract.json`):
 
 - `base.py` — `NumericObservation` (1-в-1 с `fs.srch_observation_number`), `DomainBlock`, `DomainDocument`, `DomainModelArtifact`, `DomainEscalationRequest`, `DomainModuleDescriptor`, `DomainModule`, `DomainAnalysisResult`, `guard_domain_training_cohort`;
+
+> [!IMPORTANT]
+> **Правило изоляции когорт `guard_domain_training_cohort` (`adapters/extensions/base.py:18,333-344`):**
+> в `train_examples` (и аргумент `examples` метода `tune(...)`) допускаются **только** когорты `train`, `synthetic`, `development` с непустым `family_id` (не `""` и не `"unknown"`). Передача примеров с `cohort="validation"` (а также `holdout`, `regression`, `unknown`) в `train_examples` завершается отказом fail-closed (`ValueError: domain_cohort_leak:<family>:<cohort>`). Примеры когорты `validation` передаются **строго в `val_examples`** только для валидации и калибровки.
 - `structural.py` — чистые структурные и математические примитивы без словарей и регулярных выражений (`parse_decimal_exact`, `column_type_signature`, `signature_similarity`, `discover_arithmetic_triples`, `order_pages_structurally`);
 - `provenance.py` — W3C PROV-DM DAG, точные пары `DecimalPair` (`prec=256`), `compute_dag_merkle_sha256`;
 - `coverage.py` — учёт покрытия `A ⊔ I ⊔ G = S` и сжатие интервалов `explicitly_ignored`;
@@ -58,7 +62,7 @@ flowchart TB
 
 Сами предметные модули вынесены **за пределы ядра** в отдельный корневой каталог `extensions/` (импорт `extensions` из ядра и межмодульные импорты между разными `extensions/<name>/` запрещены):
 
-- **Модуль смет (`extensions/estimates/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json` `2.1.0`, `seed.sql`); реализация в 5 подпакетах: `engine/` (`extractor.py`, `stitcher.py`, `stitch_crf.py`, `tablevision_gate.py`, `ocr_projection.py`, `header_tree.py`, `ml_stack.py`, `v2_envelope.py`, `columns.py`, `classify.py`, `records.py`), `normalization/`, `parsers/` + `xsd/` (ГГЭ XML `3.01`/`4.01`/`4.02`/`.mge`, ФНС КС-2/КС-3 `1.00`, УПД `5.03`, `GSFX`, `АРПС 1.10`, `IFC 4.3`), `verification/` (4-уровневый `Decimal`-верификатор) и `training/`.
+- **Модуль смет (`extensions/estimates/`):** на верхнем уровне стандартный контракт `D12` (`README.md`, `__init__.py`, `schema.json`, `model.json` `2.2.0`, `seed.sql`); реализация в 5 подпакетах: `engine/` (`extractor.py`, `stitcher.py`, `stitch_crf.py`, `tablevision_gate.py`, `ocr_projection.py`, `header_tree.py`, `ml_stack.py`, `v2_envelope.py`, `columns.py`, `classify.py`, `records.py`), `normalization/`, `parsers/` + `xsd/` (ГГЭ XML `3.01`/`4.01`/`4.02`/`.mge`, ФНС КС-2/КС-3 `1.00`, УПД `5.03`, `GSFX`, `АРПС 1.10`, `IFC 4.3`), `verification/` (4-уровневый `Decimal`-верификатор) и `training/`.
 - **Модуль технических заданий (`extensions/tz/`):** `README.md`, `__init__.py`, `schema.json`, `model.json`, `seed.sql` + декларативные `lexicon.json`/`lexer_fsm.json`; реализация в `engine/` (`extractor.py`, `parameters.py`, `aho_dfa.py` Aho-Corasick + Unicode-DFA, `gliner_grounded.py` GLiNER2 + fail-closed `GroundedVerifier` + ГОСТ-штампы).
 - **Композитный модуль сверки закупок (`extensions/procurement_reconcile/`):** 2-стадийное сопоставление (`VOR`/`LSR`/`TZ`/`KS2`/`KS3`/`KP`) на нейтральном `adapters.extensions.embeddings` с точным `Decimal(prec=256)` и транзитивным происхождением `PROV-DM`.
 

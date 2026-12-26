@@ -53,7 +53,7 @@ flowchart LR
 
 ## Ключевые ограничения текущего состояния
 
-- Продуктовый клиент работает с форматами Office (XLSX/XLSB/ODS/XLS/DOCX/DOC/RTF/XML/TXT) и нейтральным ZIP+XML/TXT (`gsfx`) в пределах учебного профиля D17 (вход до 12 МиБ, раскрытие до 16 МиБ, 256 элементов, 30 с).
+- Продуктовый клиент работает с 11 цифровыми форматами (`XLSX`/`XLSM`/`XLSB`/`ODS`/`XLS`/`DOCX`/`DOC`/`RTF`/`XML`/`TXT` и нейтральным ZIP+XML/TXT `gsfx`) в пределах учебного профиля D17 (вход до 12 МиБ, раскрытие до 16 МиБ, 256 элементов, 30 с).
 - Штатное включение PDF/OCR, внешних вызовов моделей и рабочего переключения хост-приложений закрыто до выполнения условий D00, D07, D09, D10, D11, D14, D15 и G13 (см. [сводку готовности](../reference/readiness.md) и [бэклог](../../backlog/README.md)).
 - Продакшен-бинарник `unidock` (крейт `unidock-cli`) собирается без `lab`/`FS_LAB`, `ocr-trial` и команд инъекции сбоев (`lose`/`lose-read` закрыты feature-флагом `fault-injection`; тестовый раннер вынесен в `unidock-lab-harness` под `--features lab`). Межмодульные коды ошибок типизированы через `unidock_model::Error`.
 - Границы Python-пакетов закреплены в `tests/unit/test_package_boundary.py` (без `sys.path.insert`, инвертированных импортов, смешанных `.json`/`.sql`/`.lock` и ссылок на `experiments/`/`darkline` в `engines/ocr/method.lock`).
