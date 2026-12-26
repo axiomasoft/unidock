@@ -416,3 +416,158 @@ async fn read_interrupted_snapshot() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn python_unix_socket_transport_handshake_and_size_limit() -> Result<()> {
+    use std::os::unix::net::UnixListener;
+    use std::process::Command;
+    use unidock_pg::{Ingress, connect, ready};
+
+    let l = Lab::new(false).await?;
+    let mut admin = connect(&l.socket, &l.fs, "coordinator").await?;
+    sqlx::query("UPDATE lib_resource_pool SET capacity=$1 WHERE pool='lab'")
+        .bind((32i64) << 20)
+        .execute(&mut admin)
+        .await?;
+    let sock_path = l.tmp.path().join("ipc").join("py-unix.sock");
+    let listener = UnixListener::bind(&sock_path)?;
+    let sock_for_py = sock_path.clone();
+    let fixture = std::env::var("FS_FIXTURE")?;
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let py = std::thread::spawn(move || {
+        let script = r#"
+import hashlib, json, sys
+from pathlib import Path
+from adapters.host.sdk.unix_transport import MAX_INGEST_BYTES, UnixSocketTransport
+from adapters.host.sdk.manifest import IngestManifestBuilder
+from adapters.host.sdk.errors import SchemaError, TransportLostError
+
+sock, fix = sys.argv[1], sys.argv[2]
+assert MAX_INGEST_BYTES == (12 << 20), MAX_INGEST_BYTES
+t = UnixSocketTransport(sock, source="lab", timeout_s=20.0)
+b = IngestManifestBuilder()
+
+# 1. Valid workbook (<= 12 MiB)
+m1, d1 = b.build_direct(Path(fix).read_bytes(), object_key="py_ok", delivery_key="py_ok")
+r1 = t.ingest(m1, d1)
+assert r1["status"] == "ok" and r1["data"]["state"] == "accepted", r1
+
+# 2. Exact 12 MiB text payload
+d2 = b"a" * (12 << 20)
+m2, _ = b.build_direct(d2, object_key="py_12m", delivery_key="py_12m")
+r2 = t.ingest(m2, d2)
+assert r2["status"] == "ok" and r2["data"]["state"] == "accepted", r2
+
+# 3. 12 MiB + 1 byte -> clean Limit refusal (no BrokenPipeError)
+d3 = b"a" * ((12 << 20) + 1)
+m3, _ = b.build_direct(d3, object_key="py_over", delivery_key="py_over")
+r3 = t.ingest(m3, d3)
+assert r3["status"] == "error" and r3["error"] == "Limit", r3
+
+# 4. Mismatched handshake max_bytes=16 MiB rejected by server
+bad_t = UnixSocketTransport(sock, source="lab", timeout_s=10.0, max_bytes=(16 << 20))
+try:
+    bad_t.status(m1)
+    raise AssertionError("expected handshake failure for 16 MiB")
+except (SchemaError, TransportLostError):
+    pass
+print("PY_UNIX_OK")
+"#;
+        Command::new("python3")
+            .args(["-B", "-c", script])
+            .arg(&sock_for_py)
+            .arg(&fixture)
+            .current_dir(&repo_root)
+            .output()
+    });
+
+    for idx in 0..4 {
+        let (stream, _) = listener.accept()?;
+        let mut db = Ingress {
+            source: "lab".into(),
+            coordinator: connect(&l.socket, &l.fs, "coordinator").await?,
+            ingress: connect(&l.socket, &l.fs, "ingress").await?,
+            cut: Cut::None,
+        };
+        ready(&mut db.coordinator, l.gate.barrier()?, &l.worker.ready()?).await?;
+        let res = host::serve(
+            stream,
+            unsafe { libc::getuid() },
+            &mut db,
+            &l.gate,
+            &l.files,
+            &l.worker,
+        )
+        .await;
+        if idx < 3 {
+            res?;
+        } else {
+            assert!(res.is_err(), "mismatched handshake must fail");
+        }
+    }
+
+    let out = py.join().unwrap()?;
+    assert!(
+        out.status.success(),
+        "stdout={}\nstderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("PY_UNIX_OK"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn atomic_revoke_keeps_unrelated_documents_available() -> Result<()> {
+    use unidock_io::{policy_client::Policy, record};
+
+    let mut l = Lab::new(false).await?;
+    let journal_dir = l.tmp.path().join("journal");
+    std::fs::create_dir_all(&journal_dir)?;
+    record(&journal_dir.join("denials"), b"")?;
+
+    let revoked_r = l.accept(true).await?;
+    let direct_r = l.accept(false).await?;
+    l.build(false, false).await?;
+
+    let denial = Denial("lab/document/17/51".into());
+    let auth_dir = l.gate.0.clone();
+    let (epoch, _) =
+        unidock_cli::revoke_and_reconcile(&mut l.db, &auth_dir, &journal_dir, &denial, |d| {
+            Policy::local(auth_dir.clone()).revoke(d)
+        })
+        .await?;
+
+    // Authority, journal, and PG lib_gate advance together without a manual second reconcile.
+    let auth_b = Policy::local(auth_dir.clone()).barrier()?;
+    let jour_b = Policy::local(journal_dir.clone()).barrier()?;
+    assert_eq!(epoch, 2);
+    assert_eq!(auth_b, jour_b);
+    unidock_pg::ready(&mut l.db, auth_b, &l.worker.ready()?).await?;
+
+    // Revoked document is denied.
+    assert_eq!(
+        l.deliver(&command(true), Cut::None, true).await?["error"],
+        "Denied"
+    );
+    assert_eq!(
+        host_read(&l, &revoked_r, json!({"page":{"limit":1}})).await?["error"],
+        "Denied"
+    );
+
+    // Unrelated existing document and brand-new ingest stay available immediately.
+    let direct_page = host_read(&l, &direct_r, json!({"page":{"limit":1}})).await?;
+    assert_eq!(direct_page["status"], "ok");
+    assert_eq!(direct_page["data"]["state"], "page");
+
+    let new_data = synthetic("<sheetData/>")?;
+    let mut new_cmd = synthetic_command(&new_data);
+    new_cmd.delivery_key = "k3".into();
+    new_cmd.external.object_key = "doc3".into();
+    let new_reply = l
+        .exchange(packet(&new_cmd, false), Some(new_data), Cut::None, false)
+        .await?;
+    assert_eq!(new_reply["status"], "ok");
+    assert_eq!(new_reply["data"]["state"], "accepted");
+    Ok(())
+}

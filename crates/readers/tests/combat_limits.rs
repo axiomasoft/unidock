@@ -1,5 +1,5 @@
 //! Combat D17 limits verification: E01 disk-backed SST arena (>16 MiB) and 500-page PDF scan.
-#[cfg(any(feature = "xlsx", feature = "pdf"))]
+#[cfg(feature = "pdf")]
 use anyhow::Result;
 
 #[cfg(feature = "xlsx")]

@@ -1,0 +1,148 @@
+# Автономный prefixed Compose-профиль для подключения unidock через `include:` в docker-compose.yml хоста.
+# Все имена сервисов и томов имеют префикс `unidock-`/`unidock_`, что исключает конфликт с `app`/`db`/`policy`/`init`.
+# Передайте абсолютный путь FS_TOOLS_CONFIG_HOST_PATH=/abs/path/to/tools.json при запуске из другого каталога.
+name: ${COMPOSE_PROJECT_NAME:-unidock-embed}
+x-unidock-safe: &unidock_safe
+  network_mode: none
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: ${FS_APP_PIDS_LIMIT:-48}
+  mem_limit: ${FS_APP_MEM_LIMIT:-512m}
+  cpus: ${FS_APP_CPUS:-2}
+  stop_grace_period: 75s
+x-unidock-app: &unidock_app
+  <<: *unidock_safe
+  image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
+  group_add: ["999"]
+  environment:
+    # --- Переменные Rust-ядра /unidock (единственные, которые читает бинарник) ---
+    FS_RUNTIME: ${FS_RUNTIME:-}
+    <<: &unidock_bindings
+      FS_LOCAL: ${FS_LOCAL:-11001:33:local}
+      FS_HOST: ${FS_HOST:-11002:33:host}
+    # --- Переменные Python-оркестратора / bridge (игнорируются Rust-бинарником /unidock) ---
+    FS_CASCADE_SCHEME: ${FS_CASCADE_SCHEME:-cpu-only}
+    FS_TOOLS_CONFIG: ${FS_TOOLS_CONFIG:-/config/tools.json}
+    FS_DISABLED_TOOLS: ${FS_DISABLED_TOOLS:-deepseek_ocr_2}
+    FS_GPU_ENABLED: ${FS_GPU_ENABLED:-false}
+    FS_GPU_ENGINE: ${FS_GPU_ENGINE:-none}
+    FS_AGENT_ROUTE: ${FS_AGENT_ROUTE:-none}
+    FS_AGENT_GRANT: ${FS_AGENT_GRANT:-false}
+    FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
+    FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
+  tmpfs: ["/scratch:size=${FS_SCRATCH_SIZE:-96m},uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
+  volumes:
+    - unidock_pgipc:/pg:ro
+    - unidock_originals:/originals
+    - unidock_journal:/journal
+    - unidock_ipc:/ipc
+    - unidock_policy:/policy:ro
+    - unidock_authority:/authority:ro
+    - ${FS_TOOLS_CONFIG_HOST_PATH:-./tools.example.json}:/config/tools.json:ro
+services:
+  unidock-db:
+    <<: *unidock_safe
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
+    image: ${FS_IMAGE_PREFIX:-unidock}/database:${FS_IMAGE_TAG:-current}
+    pids_limit: ${FS_DB_PIDS_LIMIT:-48}
+    mem_limit: ${FS_DB_MEM_LIMIT:-512m}
+    cpus: ${FS_DB_CPUS:-2}
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    volumes:
+      - unidock_data:/var/lib/postgresql
+      - unidock_pgipc:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "fs"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+  unidock-policy:
+    <<: *unidock_safe
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
+    image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
+    user: "34:33"
+    command: [policy]
+    environment:
+      <<: *unidock_bindings
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-host_validated_origins}
+      # Допустимый алфавит acl: ^[A-Za-z0-9_-]{1,160}$ (двоеточие ':' запрещено).
+      FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
+      FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
+    volumes:
+      - unidock_policy:/policy
+      - unidock_authority:/authority
+    healthcheck:
+      test: ["CMD", "/unidock", "policy-live"]
+      interval: 2s
+      timeout: 4s
+      retries: 10
+  unidock-init:
+    <<: *unidock_app
+    command: [init]
+    depends_on:
+      unidock-db: {condition: service_healthy}
+      unidock-policy: {condition: service_healthy}
+  unidock-app:
+    <<: *unidock_app
+    command: [serve]
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
+    depends_on:
+      unidock-init: {condition: service_completed_successfully}
+      unidock-policy: {condition: service_healthy}
+      unidock-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/unidock", "ready"]
+      interval: 5s
+      timeout: 8s
+      retries: 4
+  unidock-sender:
+    <<: *unidock_safe
+    image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
+    profiles: [sender]
+    user: "${FS_SENDER_USER:-11002:33}"
+    group_add: ["33"]
+    mem_limit: ${FS_SENDER_MEM_LIMIT:-128m}
+    pids_limit: ${FS_SENDER_PIDS_LIMIT:-8}
+    environment: *unidock_bindings
+    volumes:
+      - unidock_ipc:/ipc:ro
+      - ${FS_INPUT:-./empty}:/input:ro
+  unidock-bridge:
+    # Официальный read-only Python bridge-контейнер для не-Python хостов (PHP/Go/JVM/Node).
+    # Без секретов, без БД, с :ro монтированием /ipc и локальным tmpfs /scratch.
+    image: ${FS_IMAGE_PREFIX:-unidock}/bridge:${FS_IMAGE_TAG:-current}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.bridge
+    profiles: [bridge]
+    network_mode: none
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "${FS_SENDER_USER:-11002:33}"
+    group_add: ["33"]
+    mem_limit: ${FS_BRIDGE_MEM_LIMIT:-256m}
+    pids_limit: ${FS_BRIDGE_PIDS_LIMIT:-16}
+    tmpfs: ["/scratch:size=${FS_BRIDGE_SCRATCH_SIZE:-32m},uid=11002,gid=33,mode=0700,noexec,nosuid,nodev"]
+    environment:
+      FS_SOCKET_PATH: /ipc/library.sock
+      FS_SOURCE: ${FS_BRIDGE_SOURCE:-host}
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-strict_allowlist}
+      FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
+      FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
+      FS_BRIDGE_SCRATCH_DIR: /scratch
+    volumes:
+      - unidock_ipc:/ipc:ro
+      - ${FS_INPUT:-./empty}:/input:ro
+      - ${FS_TOOLS_CONFIG_HOST_PATH:-./tools.example.json}:/config/tools.json:ro
+volumes:
+  unidock_data:
+  unidock_pgipc:
+  unidock_originals:
+  unidock_journal:
+  unidock_ipc:
+  unidock_policy:
+  unidock_authority:

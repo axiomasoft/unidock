@@ -110,13 +110,44 @@ fn authorize(mut socket: UnixStream, policy: &HostPolicyConfig) -> Result<()> {
     ensure!(host::credentials(&socket)? == (33, 33), Error::Denied);
     let req: Value = serde_json::from_slice(&host::frame(&mut socket, 1)?)?;
     let [local, remote] = peers()?;
-    let allowed = allow(&req, &local, &remote, policy).is_ok();
+    let allowed = if req[0] == "control" && req[1] == "revoke" {
+        handle_control_revoke(&req).is_ok()
+    } else {
+        allow(&req, &local, &remote, policy).is_ok()
+    };
     let proof = if allowed {
         hash(req.to_string())
     } else {
         "Denied".into()
     };
     host::send(&mut socket, 4, proof.as_bytes())
+}
+fn handle_control_revoke(req: &Value) -> Result<()> {
+    ensure!(
+        req.as_array().is_some_and(|a| a.len() == 5) && req[4].is_string(),
+        Error::BadSchema
+    );
+    let gate = authority();
+    let (epoch, _) = gate.barrier()?;
+    ensure!(req[3] == epoch, Error::Denied);
+    let raw = req[2].as_str().context(Error::BadSchema)?;
+    let denial = Denial(raw.to_owned());
+    denial.fields()?;
+    gate.revoke(&denial)
+}
+pub(super) fn revoke_remote(denial: &Denial) -> Result<()> {
+    denial.fields()?;
+    let epoch = authority().barrier()?.0;
+    let req = json!(["control", "revoke", denial.0, epoch, nonce()?]);
+    let proof = hash(req.to_string());
+    let mut socket = UnixStream::connect(GRANT)?;
+    ensure!(host::credentials(&socket)? == (34, 33), Error::Denied);
+    host::control(&mut socket, 1, &req)?;
+    ensure!(
+        host::frame(&mut socket, 4)? == proof.as_bytes(),
+        Error::Denied
+    );
+    Ok(())
 }
 fn allow(req: &Value, local: &Peer, remote: &Peer, policy: &HostPolicyConfig) -> Result<()> {
     ensure!(
@@ -311,9 +342,9 @@ fn parse_allowed_acls(raw: &str) -> Result<AllowedAcls> {
             "invalid allowed acl"
         );
         if let Some(prefix) = entry.strip_suffix('*') {
-            ensure!(!prefix.is_empty() && !prefix.contains('*'), "invalid acl");
+            ensure!(id(prefix) && !prefix.contains('*'), "invalid acl");
         } else {
-            ensure!(!entry.contains('*'), "invalid acl");
+            ensure!(id(entry), "invalid acl");
         }
     }
     Ok(AllowedAcls(entries))
@@ -404,11 +435,19 @@ mod tests {
         );
         assert!(parse_policy_mode("allow_all").is_err());
 
-        let acls = parse_allowed_acls(r#"["acl","tenant:*"]"#).unwrap();
+        let acls = parse_allowed_acls(r#"["acl","namespace_*"]"#).unwrap();
         assert!(acls.allows("acl"));
-        assert!(acls.allows("tenant:42"));
+        assert!(acls.allows("namespace_42"));
         assert!(!acls.allows("other"));
-        for bad in ["[]", r#"[""]"#, r#"["*"]"#, r#"["a","a"]"#, r#"["a*b"]"#] {
+        for bad in [
+            "[]",
+            r#"[""]"#,
+            r#"["*"]"#,
+            r#"["a","a"]"#,
+            r#"["a*b"]"#,
+            r#"["tenant:*"]"#,
+            r#"["bad:id"]"#,
+        ] {
             assert!(parse_allowed_acls(bad).is_err(), "{bad}");
         }
 

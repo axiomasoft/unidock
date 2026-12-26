@@ -41,7 +41,7 @@ docker compose -f deploy/compose.yaml up -d --wait
 | synthesis.deepseek_ocr_enabled | `false` | Запрещён при наличии `"deepseek_ocr_2"` в `disabled_engines` |
 | synthesis.disabled_engines | `["deepseek_ocr_2"]` | Идентификаторы жёстко отключённых движков |
 | synthesis.ocr_dpi / ocr_max_pages | `300` / `300` | `150..600` DPI / `0..2000` страниц |
-| synthesis.max_input_bytes | `MAX` (16 МиБ) | `1024..MAX` (только сужение лимита) |
+| synthesis.max_input_bytes | `MAX` (12 МиБ, 12 582 912 Б) | `1024..MAX` (только сужение лимита) |
 
 Для встраивания в родительский Compose-проект используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) совместно с переменными `FS_POLICY_MODE` (`strict_allowlist` | `host_direct_and_allowlist` | `host_validated_origins`), `FS_ALLOWED_ACLS`, `FS_TOOLS_CONFIG_HOST_PATH` и `FS_DISABLED_TOOLS`.
 

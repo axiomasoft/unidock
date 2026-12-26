@@ -255,3 +255,43 @@ impl Runtime<'_> {
         Ok(output.snap)
     }
 }
+
+/// Atomically revokes `denial` in authority, appends it to `/journal/denials` under `LOCK_EX`,
+/// and reconciles PostgreSQL `lib_gate` so unrelated documents never enter a fail-closed window.
+pub async fn revoke_and_reconcile<F>(
+    db: &mut PgConnection,
+    authority_dir: &std::path::Path,
+    journal_dir: &std::path::Path,
+    denial: &Denial,
+    apply_authority_revoke: F,
+) -> Result<(i64, String)>
+where
+    F: FnOnce(&Denial) -> Result<()>,
+{
+    denial.fields()?;
+    let authority = Policy::local(authority_dir.to_path_buf());
+    let journal = Policy::local(journal_dir.to_path_buf());
+    let mut journal_file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(journal_dir.join("denials"))
+        .context(Error::Journal)?;
+    journal_file.lock().context(Error::Journal)?;
+
+    let before_authority = authority.barrier().context(Error::Policy)?;
+    let before_journal = journal.barrier().context(Error::Journal)?;
+    ensure!(before_authority == before_journal, Error::Journal);
+
+    apply_authority_revoke(denial)?;
+
+    let entries = authority.entries().context(Error::Policy)?;
+    let saved = journal.entries().context(Error::Journal)?;
+    ensure!(entries.starts_with(&saved), Error::Journal);
+    for entry in &entries[saved.len()..] {
+        journal
+            .revoke_with_lock(&mut journal_file, entry)
+            .context(Error::Journal)?;
+    }
+    unidock_pg::revocation::reconcile(db, &entries).await?;
+    drop(journal_file);
+    Ok(checkpoint(&entries))
+}

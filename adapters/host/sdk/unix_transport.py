@@ -22,7 +22,8 @@ _INGEST_SCHEMA_BYTES = (_ROOT / "schemas/host/v1/host-ingest.json").read_bytes()
 _READ_SCHEMA_BYTES = (_ROOT / "schemas/host/v1/host-read.json").read_bytes()
 _INGEST_SCHEMA_SHA = hashlib.sha256(_INGEST_SCHEMA_BYTES).hexdigest()
 _READ_SCHEMA_SHA = hashlib.sha256(_READ_SCHEMA_BYTES).hexdigest()
-_MAX_INGEST_BYTES = 16 << 20
+_MAX_INGEST_BYTES = 12 << 20
+MAX_INGEST_BYTES = _MAX_INGEST_BYTES
 
 
 def _recv_exact(sock: socket.socket, n: int) -> bytes:
@@ -110,10 +111,14 @@ class UnixSocketTransport:
                 envelope = {"v": 1, "op": op, "id": req_id, "payload": manifest}
                 _send_frame(sock, 1, encode(envelope))
                 if data is not None:
-                    for offset in range(0, len(data), _CHUNK_SIZE):
-                        _send_frame(sock, 2, data[offset : offset + _CHUNK_SIZE])
-                    end_payload = struct.pack(">Q", len(data)) + hashlib.sha256(data).digest()
-                    _send_frame(sock, 3, end_payload)
+                    try:
+                        for offset in range(0, len(data), _CHUNK_SIZE):
+                            _send_frame(sock, 2, data[offset : offset + _CHUNK_SIZE])
+                        end_payload = struct.pack(">Q", len(data)) + hashlib.sha256(data).digest()
+                        _send_frame(sock, 3, end_payload)
+                    except (BrokenPipeError, ConnectionResetError):
+                        # Server may reject upfront (e.g. Limit) with frame 4 before reading body.
+                        pass
                 kind, raw = _recv_frame(sock)
         except OSError as exc:
             raise TransportLostError(str(exc), code="Unavailable", retry="lookup") from exc

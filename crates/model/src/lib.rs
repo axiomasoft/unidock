@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+/// Maximum input payload accepted by `host.ingest` and `host::hello()` (12 MiB).
 pub const MAX: u64 = 12 << 20;
+/// Internal storage/quota ceiling for a single original (not reachable via `host.ingest`).
 pub const MAX_ORIGINAL: u64 = 16 << 20;
 pub const EXPANDED: u64 = 16 << 20;
 pub const RSS: u64 = 256 << 20;

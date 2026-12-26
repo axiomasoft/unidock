@@ -1,15 +1,21 @@
 # Overlay для встраивания unidock внутрь родительского Docker Compose-проекта хоста.
 # Использование:
 #   docker compose -f deploy/compose.yaml -f deploy/embed.yaml up -d --wait
-# или через include в docker-compose.yml хост-приложения.
+# При подключении из другого каталога передавайте абсолютный путь FS_TOOLS_CONFIG_HOST_PATH.
+# Для подключения через `include:` без конфликта имён сервисов (`app`, `db`, `policy`, `init`)
+# используйте автономный prefixed-профиль deploy/embed-standalone.yaml.
 services:
   policy:
     environment:
+      # Переменные Rust-ядра /unidock (policy):
       FS_POLICY_MODE: ${FS_POLICY_MODE:-host_validated_origins}
+      # Алфавит acl строго ^[A-Za-z0-9_-]{1,160}$ (двоеточие ':' запрещено); пример: ["namespace_*"].
       FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
       FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
   app:
     environment:
+      # Переменные Python-оркестратора / bridge (Rust-бинарник /unidock их игнорирует;
+      # настройки синтеза Rust-ядра задаются внутри FS_RUNTIME.synthesis):
       FS_TOOLS_CONFIG: ${FS_TOOLS_CONFIG:-/config/tools.json}
       FS_DISABLED_TOOLS: ${FS_DISABLED_TOOLS:-deepseek_ocr_2}
       FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
@@ -34,3 +40,32 @@ services:
     volumes:
       - ipc:/ipc:ro
       - ${FS_INPUT:-./empty}:/input:ro
+  bridge:
+    # Read-only Python sidecar-мост для не-Python хостов (PHP/Go/JVM/Node);
+    # без секретов, без доступа к БД/томам оригиналов, с :ro монтированием /ipc.
+    image: ${FS_IMAGE_PREFIX:-unidock}/bridge:${FS_IMAGE_TAG:-current}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.bridge
+    profiles: [bridge]
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "${FS_SENDER_USER:-11002:33}"
+    group_add: ["33"]
+    mem_limit: ${FS_BRIDGE_MEM_LIMIT:-256m}
+    pids_limit: ${FS_BRIDGE_PIDS_LIMIT:-16}
+    tmpfs: ["/scratch:size=${FS_BRIDGE_SCRATCH_SIZE:-32m},uid=11002,gid=33,mode=0700,noexec,nosuid,nodev"]
+    environment:
+      FS_SOCKET_PATH: /ipc/library.sock
+      FS_SOURCE: ${FS_BRIDGE_SOURCE:-host}
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-strict_allowlist}
+      FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
+      FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
+      FS_BRIDGE_SCRATCH_DIR: /scratch
+    volumes:
+      - ipc:/ipc:ro
+      - ${FS_INPUT:-./empty}:/input:ro
+      - ${FS_TOOLS_CONFIG_HOST_PATH:-./tools.example.json}:/config/tools.json:ro

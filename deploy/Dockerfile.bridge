@@ -1,0 +1,25 @@
+# Read-only Python D18 sidecar bridge for non-Python hosts (PHP, Go, JVM, Node, etc.).
+# Ships zero secrets, zero DB drivers, zero Docker CLI; mounts /ipc read-only.
+ARG PYTHON_BASE_IMAGE=python:3.12-slim
+FROM ${PYTHON_BASE_IMAGE}
+
+ARG PIP_WHEEL_DIR=""
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /opt/unidock
+
+COPY pyproject.toml /opt/unidock/pyproject.toml
+COPY adapters/ /opt/unidock/adapters/
+COPY schemas/ /opt/unidock/schemas/
+COPY ops/scratch.py /opt/unidock/ops/scratch.py
+RUN printf '' > /opt/unidock/ops/__init__.py
+
+RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
+        pip install --no-cache-dir --no-index --find-links="${PIP_WHEEL_DIR}" "jsonschema==4.26.0"; \
+    else \
+        pip install --no-cache-dir "jsonschema==4.26.0"; \
+    fi
+
+USER 11002:33
+ENTRYPOINT ["python3", "-B", "-m", "adapters.host.sdk.bridge"]

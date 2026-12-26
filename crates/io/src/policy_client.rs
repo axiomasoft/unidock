@@ -50,15 +50,20 @@ impl Policy {
         Ok(checkpoint(&self.entries()?))
     }
     pub fn revoke(&self, denial: &Denial) -> Result<()> {
-        use std::io::Write;
         denial.fields()?;
         let mut f = std::fs::OpenOptions::new()
             .append(true)
             .open(self.0.join("denials"))?;
         f.lock()?;
+        self.revoke_with_lock(&mut f, denial)
+    }
+    /// Appends `denial` to an already exclusively-locked `denials` file handle (idempotent).
+    pub fn revoke_with_lock(&self, file: &mut std::fs::File, denial: &Denial) -> Result<()> {
+        use std::io::Write;
+        denial.fields()?;
         if !self.entries()?.contains(denial) {
-            f.write_all(format!("{}\n", denial.0).as_bytes())?;
-            f.sync_all()?;
+            file.write_all(format!("{}\n", denial.0).as_bytes())?;
+            file.sync_all()?;
         }
         Ok(())
     }

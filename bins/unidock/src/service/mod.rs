@@ -25,6 +25,7 @@ mod batch;
 pub mod library;
 mod peer;
 mod pressure;
+mod revocation;
 mod settings;
 mod state;
 use settings::Settings;
@@ -315,7 +316,15 @@ pub async fn run(op: &str) -> Result<Value> {
     let settings = Settings::load()?;
     match op {
         "settings" => Ok(json!(settings)),
-        "policy" | "policy-live" | "revoke" => peer::policy(op, &args),
+        "policy" | "policy-live" => peer::policy(op, &args),
+        "revoke-atomic" => revocation::revoke_atomic(settings, &args).await,
+        "revoke" => {
+            if Path::new("/journal/space").exists() {
+                revocation::revoke_atomic(settings, &args).await
+            } else {
+                peer::policy(op, &args)
+            }
+        }
         op if is_client_op(op) => peer::client(op, &args),
         "batch-one" if args.len() == 1 => batch::run(&args[0]),
         op if is_host_read_op(op) && args.is_empty() => {

@@ -17,7 +17,7 @@ pub fn worker() -> Result<Worker> {
         work: "/scratch".into(),
     })
 }
-fn config() -> Result<Value> {
+pub(super) fn config() -> Result<Value> {
     let bindings = peer::peers()?.map(|p| json!([p.uid, p.gid, p.source]));
     Ok(
         json!({"policy":"keep","minimum_recovery":"recheck_layer","bindings":bindings,
@@ -111,6 +111,8 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
 }
 pub async fn check(db: &mut PgConnection) -> Result<String> {
     install::migrations(db).await?;
+    let denials_lock = File::open("/journal/denials").context(Error::Journal)?;
+    denials_lock.lock_shared().context(Error::Journal)?;
     let remote = barrier().context(Error::Policy)?;
     ensure!(
         journal().barrier().context(Error::Journal)? == remote,
@@ -171,6 +173,7 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
     }
     let manifest = unidock_cli::reader_spec(&worker()?).context(Error::Worker)?;
     pg::ready(db, remote, &manifest).await?;
+    drop(denials_lock);
     Ok(space)
 }
 

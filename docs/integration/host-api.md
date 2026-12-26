@@ -72,6 +72,7 @@ print(json.dumps(dict(v=1, id="p1", op="host.read",
 2. **Поток и `probe` (G0):** байты пишутся во временный объект с проверкой длины, SHA-256 и обратного чтения, затем запускается изолированный `probe` без доступа к PG. Архивы верхнего уровня отклоняются (`requires_expansion`).
 3. **Привязка (G1):** `receive_bound` под 3-уровневой advisory-lock иерархией (`011_gate_advisory_pitr_rls.sql`) сохраняет `external_document`, `external_version`, `revision` и `acquisition`. Квитанция `{state: "accepted", doc, rev, request_sha, replica_alive}` подтверждает **только** приём версии.
 4. **Потеря ответа:** вызвать `host.status` с тем же `delivery_key`, `request_sha` и полной командой. Только ответ `{state: "absent"}` допускает повторную отправку байтов.
+5. **Ограничение синтаксиса идентификаторов и `acl`:** все поля `id` (`delivery_key`, `acl`, `external.*`, `origin[].{kind,id,version,inventory}`) обязаны соответствовать `^[A-Za-z0-9_-]{1,160}$`. Двоеточие `:` **запрещено** — значения вида `prefix:id` отклоняются с `BadSchema`. Для пространства имён используйте подчёркивание или дефис (например, `namespace_42` и `FS_ALLOWED_ACLS=["namespace_*"]`).
 
 ### Прямой обмен `host.read` через сокет
 
