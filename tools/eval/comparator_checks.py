@@ -303,3 +303,45 @@ def adjudicate_with_swap_ab(
     if v_ab != v_ba:
         return "human_escalation", True
     return v_ab, False
+
+
+def build_facade_semantic_arbiter(
+    facade: Any,
+    *,
+    candidate_family: str,
+    profile_id: str | None = None,
+) -> CrossFamilyArbiter:
+    """Build a D15 cross-family CrossFamilyArbiter backed by AgentFacade task 'semantic_arbiter'."""
+    from adapters.providers.models import MediaArtifact, SelectionPolicy
+
+    policy = SelectionPolicy(
+        preferred_profile=profile_id,
+        exclude_model_families=frozenset({candidate_family}),
+    )
+    probe_art = MediaArtifact(artifact_id="arbiter-probe", address={"scope": "semantic_arbiter"}, packing_mode="text_only")
+    decision = facade.select("semantic_arbiter", probe_art, policy)
+    judge_family = decision.profile.model_family if decision.ok and decision.profile is not None else "unavailable"
+
+    def _judge(item: Mapping[str, Any]) -> str:
+        art = MediaArtifact(
+            artifact_id=str(item.get("block_id") or "arbiter-item"),
+            address={"page": item.get("page"), "block_id": item.get("block_id")},
+            packing_mode="text_only",
+        )
+        resp = facade.execute(
+            "semantic_arbiter",
+            art,
+            variables={
+                "expected_text": str(item.get("expected_text", "")),
+                "actual_text": str(item.get("actual_text", "")),
+                "pair_order": str(item.get("pair_order", "AB")),
+                "role": str(item.get("expected_role", "")),
+            },
+            constraints=policy,
+        )
+        if not resp.ok or not isinstance(resp.data, dict):
+            return "human_escalation"
+        verdict = str(resp.data.get("verdict") or "")
+        return verdict if verdict in ("layout_equivalent", "semantic_loss", "human_escalation") else "human_escalation"
+
+    return CrossFamilyArbiter(judge_family=judge_family, candidate_family=candidate_family, judge_fn=_judge)

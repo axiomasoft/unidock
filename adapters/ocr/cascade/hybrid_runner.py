@@ -97,6 +97,7 @@ class HybridCascadeExecutor:
         arbitration_agents: dict[str, AgentAdapter] | None = None, wallet: USD8Wallet | None = None,
         identity_monitor: RouteIdentityMonitor | None = None, default_call_cost_usd8: int = 13_000,
         arbitration_call_cost_usd8: int = 178_000, max_agent_calls_per_page: int = 16,
+        facade: Any = None,
     ) -> None:
         self.router = router or CascadeRouter()
         self.agents = dict(agents or {})
@@ -106,6 +107,7 @@ class HybridCascadeExecutor:
         self.default_call_cost_usd8 = default_call_cost_usd8
         self.arbitration_call_cost_usd8 = arbitration_call_cost_usd8
         self.max_agent_calls_per_page = max_agent_calls_per_page
+        self.facade = facade
 
     @classmethod
     def from_tools_config(
@@ -126,19 +128,21 @@ class HybridCascadeExecutor:
             critic_scorer=critic_scorer,
         )
         policy = config.build_cascade_policy(gpu_available=gpu_available, threshold=threshold)
+        doc_wallet = wallet
+        if doc_wallet is None and policy.budget_usd8 is not None:
+            doc_wallet = USD8Wallet(policy.budget_usd8)
+        facade = config.build_agent_facade(identity_monitor=identity_monitor, wallet=doc_wallet)
         agents = {
             name: adapter
             for name, adapter in config.build_cli_adapters().items()
             if adapter.spec.enabled and not config.synthesis.is_disabled(name)
         }
-        doc_wallet = wallet
-        if doc_wallet is None and policy.budget_usd8 is not None:
-            doc_wallet = USD8Wallet(policy.budget_usd8)
         executor = cls(
             agents=agents,
             wallet=doc_wallet,
             identity_monitor=identity_monitor,
             max_agent_calls_per_page=policy.max_escalations_per_page,
+            facade=facade,
         )
         return executor, registry, policy
 

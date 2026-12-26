@@ -1,8 +1,8 @@
 {
-  "schema": "tools-config/1",
+  "schema": "tools-config/2",
   "cascade_scheme": "cpu-only",
   "agent_grant": false,
-  "preferred_agent": "agy",
+  "preferred_agent": "agy-helium",
   "preferred_gpu_engine": "vlm_gpu",
   "gates": {
     "pdf_ocr_enabled": false,
@@ -120,5 +120,152 @@
       "max_calls_per_run": 16,
       "auth_home": null
     }
+  },
+  "agents": {
+    "qwen3-vl-8b": {
+      "driver": "local_vlm_gpu",
+      "kind": "local_gpu",
+      "enabled": false,
+      "model": "Qwen/Qwen3-VL-8B-Instruct",
+      "model_family": "qwen3-vl",
+      "effort": null,
+      "capabilities": ["cell_transcribe", "observation_first"],
+      "input_limits": {
+        "max_image_bytes": 2097152,
+        "max_image_pixels": 1003520,
+        "max_dpi": 400,
+        "supports_direct_pdf": false,
+        "supports_multi_image": true,
+        "max_output_bytes": 65536
+      },
+      "privacy_tier": "local_offline",
+      "priority": 10,
+      "cost_tier": "free_local",
+      "timeout_s": 30.0,
+      "max_calls_per_run": 32,
+      "memory_limit_mb": 0,
+      "endpoint": "http://127.0.0.1:8091/v1/ocr"
+    },
+    "agy-helium": {
+      "driver": "agy",
+      "kind": "cli",
+      "enabled": false,
+      "model": "Gemini Helium (Low)",
+      "model_family": "gemini",
+      "effort": null,
+      "capabilities": ["cell_transcribe", "observation_first", "semantic_arbiter", "vision_canary"],
+      "input_limits": {
+        "max_image_bytes": 4194304,
+        "max_image_pixels": 8000000,
+        "max_dpi": 300,
+        "supports_direct_pdf": false,
+        "supports_multi_image": true,
+        "max_output_bytes": 262144
+      },
+      "privacy_tier": "cli_sandbox",
+      "priority": 30,
+      "cost_tier": "medium",
+      "timeout_s": 120.0,
+      "max_calls_per_run": 32,
+      "memory_limit_mb": 0,
+      "verify_model_identity": false,
+      "require_reported_model": false
+    },
+    "agy-neon": {
+      "driver": "agy",
+      "kind": "cli",
+      "enabled": false,
+      "model": "Gemini Neon (High)",
+      "model_family": "gemini",
+      "effort": null,
+      "capabilities": ["cell_transcribe", "observation_first", "visual_page_extract", "semantic_arbiter"],
+      "input_limits": {
+        "max_image_bytes": 8388608,
+        "max_image_pixels": 8000000,
+        "max_dpi": 250,
+        "supports_direct_pdf": false,
+        "supports_multi_image": true,
+        "max_output_bytes": 1048576
+      },
+      "privacy_tier": "cli_sandbox",
+      "priority": 40,
+      "cost_tier": "high",
+      "timeout_s": 240.0,
+      "max_calls_per_run": 64,
+      "memory_limit_mb": 0,
+      "verify_model_identity": false,
+      "require_reported_model": false
+    },
+    "codex-tera": {
+      "driver": "codex",
+      "kind": "cli",
+      "enabled": false,
+      "model": "gpt-6.1-tera",
+      "model_family": "openai",
+      "effort": "medium",
+      "capabilities": ["cell_transcribe", "observation_first", "visual_page_extract", "semantic_arbiter"],
+      "input_limits": {
+        "max_image_bytes": 8388608,
+        "max_image_pixels": 8000000,
+        "max_dpi": 250,
+        "supports_direct_pdf": false,
+        "supports_multi_image": true,
+        "max_output_bytes": 1048576
+      },
+      "privacy_tier": "cli_sandbox",
+      "priority": 35,
+      "cost_tier": "high",
+      "timeout_s": 240.0,
+      "max_calls_per_run": 64,
+      "memory_limit_mb": 0,
+      "verify_model_identity": false,
+      "require_reported_model": false
+    }
+  },
+  "task_routes": {
+    "cell_transcribe": {
+      "candidates": ["qwen3-vl-8b", "agy-helium", "codex-tera", "agy-neon"],
+      "max_privacy_tier": "cli_sandbox"
+    },
+    "observation_first": {
+      "candidates": ["qwen3-vl-8b", "agy-helium", "codex-tera", "agy-neon"],
+      "max_privacy_tier": "cli_sandbox"
+    },
+    "visual_page_extract": {
+      "candidates": ["agy-neon", "codex-tera"],
+      "max_privacy_tier": "cli_sandbox"
+    },
+    "semantic_arbiter": {
+      "candidates": ["codex-tera", "agy-neon", "agy-helium"],
+      "max_privacy_tier": "cli_sandbox"
+    }
+  },
+  "benchmark_matrix": {
+    "combinations": [
+      {
+        "id": "tesseract_plus_agy_helium",
+        "local_ocr": "tesseract",
+        "agent_profile": "agy-helium",
+        "task_id": "cell_transcribe"
+      },
+      {
+        "id": "tesseract_plus_codex_tera",
+        "local_ocr": "tesseract",
+        "agent_profile": "codex-tera",
+        "task_id": "cell_transcribe"
+      },
+      {
+        "id": "paddle_plus_agy_helium",
+        "local_ocr": "paddle",
+        "agent_profile": "agy-helium",
+        "task_id": "cell_transcribe"
+      },
+      {
+        "id": "paddle_plus_codex_tera",
+        "local_ocr": "paddle",
+        "agent_profile": "codex-tera",
+        "task_id": "cell_transcribe"
+      }
+    ]
   }
 }

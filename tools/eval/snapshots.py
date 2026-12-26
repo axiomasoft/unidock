@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -14,6 +17,8 @@ import jsonschema
 _ROOT = Path(__file__).resolve().parents[2]
 _SCHEMA_PATH = _ROOT / "schemas/eval/v1/reference-snapshot.json"
 _VALIDATOR = jsonschema.Draft202012Validator(json.loads(_SCHEMA_PATH.read_bytes()))
+MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
+_SNAPSHOT_SUFFIXES = (".snapshot.json.gz", ".json.gz", ".json")
 
 
 def snapshot_archive_root() -> Path | None:
@@ -75,19 +80,81 @@ def _safe_snapshot_name(snapshot_id: str) -> str:
     return f"{snapshot_id}.json"
 
 
-def write_sha256sums(directory: Path) -> Path:
+def _safe_subdir(subdir: str) -> str:
+    if (
+        not subdir
+        or "/" in subdir
+        or "\\" in subdir
+        or "\x00" in subdir
+        or subdir in (".", "..")
+        or ".." in Path(subdir).parts
+    ):
+        raise ValueError(f"unsafe_subdir:{subdir}")
+    return subdir
+
+
+def _is_snapshot_file(path: Path) -> bool:
+    name = path.name
+    return any(name.endswith(sfx) for sfx in _SNAPSHOT_SUFFIXES)
+
+
+def _iter_snapshot_files(directory: Path, *, recursive: bool = False) -> list[Path]:
+    iterator = directory.rglob("*") if recursive else directory.iterdir()
+    files: list[Path] = []
+    for path in iterator:
+        if path.is_symlink() and _is_snapshot_file(path):
+            raise ValueError(f"symlink not allowed in snapshot archive: {path}")
+        if path.is_file() and _is_snapshot_file(path):
+            files.append(path)
+    files.sort(key=lambda p: p.relative_to(directory).as_posix())
+    return files
+
+
+def _read_snapshot_bytes(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"invalid_snapshot_file:{path}")
+    raw = path.read_bytes()
+    if path.name.endswith(".gz"):
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+                data = stream.read(MAX_SNAPSHOT_UNCOMPRESSED_BYTES + 1)
+        except (gzip.BadGzipFile, EOFError, OSError) as exc:
+            raise ValueError(f"corrupt_gzip_snapshot:{path}") from exc
+        if len(data) > MAX_SNAPSHOT_UNCOMPRESSED_BYTES:
+            raise ValueError(f"oversize_snapshot:{path}")
+        return data
+    return raw
+
+
+def load_snapshot(path: Path) -> dict[str, Any]:
+    return validate_snapshot(json.loads(_read_snapshot_bytes(path).decode("utf-8")))
+
+
+def write_sha256sums(directory: Path, *, recursive: bool = False) -> Path:
     entries = []
-    for path in sorted(directory.glob("*.json")):
+    for path in _iter_snapshot_files(directory, recursive=recursive):
         if path.is_symlink():
             raise ValueError(f"symlink not allowed in snapshot archive: {path}")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        entries.append(f"{digest}  {path.name}")
+        rel = path.relative_to(directory).as_posix()
+        entries.append(f"{digest}  {rel}")
     manifest = directory / "SHA256SUMS"
     manifest.write_text("\n".join(entries) + ("\n" if entries else ""), encoding="utf-8")
     return manifest
 
 
-def verify_sha256sums(directory: Path) -> int:
+def _is_safe_manifest_entry(name: str, *, recursive: bool) -> bool:
+    if not name or "\\" in name or "\x00" in name or name.startswith("/"):
+        return False
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    if not recursive and len(parts) != 1:
+        return False
+    return True
+
+
+def verify_sha256sums(directory: Path, *, recursive: bool = False) -> int:
     manifest = directory / "SHA256SUMS"
     if not manifest.is_file() or manifest.is_symlink():
         raise ValueError(f"missing SHA256SUMS in {directory}")
@@ -97,39 +164,108 @@ def verify_sha256sums(directory: Path) -> int:
         if not line.strip():
             continue
         expected, name = line.split("  ", 1)
-        if "/" in name or "\\" in name or "\x00" in name or name in (".", "..") or ".." in Path(name).parts:
+        if not _is_safe_manifest_entry(name, recursive=recursive):
             raise ValueError(f"unsafe manifest path: {name}")
         target = directory / name
-        if not target.is_file() or target.is_symlink() or target.resolve().parent != root_resolved:
+        if not target.is_file() or target.is_symlink():
+            raise ValueError(f"missing snapshot file: {name}")
+        resolved_target = target.resolve()
+        if recursive:
+            if not resolved_target.is_relative_to(root_resolved):
+                raise ValueError(f"missing snapshot file: {name}")
+        elif resolved_target.parent != root_resolved:
             raise ValueError(f"missing snapshot file: {name}")
         actual = hashlib.sha256(target.read_bytes()).hexdigest()
         if actual != expected:
             raise ValueError(f"snapshot SHA mismatch: {name}")
         listed.add(name)
-    actual_jsons = {p.name for p in directory.glob("*.json")}
-    if actual_jsons != listed:
-        raise ValueError(f"snapshot manifest mismatch: {sorted(actual_jsons ^ listed)}")
+    actual_files = {
+        p.relative_to(directory).as_posix()
+        for p in _iter_snapshot_files(directory, recursive=recursive)
+    }
+    if actual_files != listed:
+        raise ValueError(f"snapshot manifest mismatch: {sorted(actual_files ^ listed)}")
     return len(listed)
 
 
-def save_snapshot(directory: Path, snapshot: Mapping[str, Any], *, update_manifest: bool = True) -> Path:
+def save_snapshot(
+    directory: Path,
+    snapshot: Mapping[str, Any],
+    *,
+    update_manifest: bool = True,
+    compressed: bool = False,
+    subdir: str | None = None,
+) -> Path:
     obj = validate_snapshot(snapshot)
-    filename = _safe_snapshot_name(str(obj["snapshot_id"]))
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / filename
-    if target.resolve().parent != directory.resolve():
+    stem = _safe_snapshot_name(str(obj["snapshot_id"])).removesuffix(".json")
+    filename = f"{stem}.snapshot.json.gz" if compressed else f"{stem}.json"
+    dest_dir = directory
+    if subdir is not None:
+        safe_sub = _safe_subdir(subdir)
+        dest_dir = directory / safe_sub
+        if dest_dir.is_symlink():
+            raise ValueError(f"symlink not allowed in snapshot archive: {dest_dir}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / filename
+    root_resolved = directory.resolve()
+    if target.is_symlink() or not target.resolve().is_relative_to(root_resolved):
         raise ValueError(f"snapshot path escapes directory: {obj['snapshot_id']}")
-    target.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if compressed:
+        payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        target.write_bytes(gzip.compress(payload, compresslevel=9, mtime=0))
+    else:
+        target.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if update_manifest:
-        write_sha256sums(directory)
+        write_sha256sums(directory, recursive=subdir is not None)
     return target
 
 
-def load_archive(directory: Path) -> list[dict[str, Any]]:
-    verify_sha256sums(directory)
+def load_archive(directory: Path, *, recursive: bool = False) -> list[dict[str, Any]]:
+    verify_sha256sums(directory, recursive=recursive)
     snapshots = [
-        validate_snapshot(json.loads(p.read_text(encoding="utf-8")))
-        for p in sorted(directory.glob("*.json"))
+        load_snapshot(p)
+        for p in _iter_snapshot_files(directory, recursive=recursive)
     ]
     validate_family_splits(snapshots)
     return snapshots
+
+
+def approve_snapshot(
+    snapshot: Mapping[str, Any],
+    *,
+    reviewer: str,
+    notes: str = "",
+    allow_with_discrepancies: bool = False,
+) -> dict[str, Any]:
+    """Explicit human sign-off: promotes silver/disputed -> gold_verified."""
+    rev = (reviewer or "").strip()
+    if not rev:
+        raise ValueError("human_reviewer_required")
+    obj = validate_snapshot(snapshot)
+    prov = dict(obj.get("provenance") or {})
+    discs = list(prov.get("discrepancies") or [])
+    if discs and not (allow_with_discrepancies and notes.strip()):
+        raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
+    prov["reviewer"] = rev
+    prov["human_verified"] = True
+    prov["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+    if notes.strip():
+        prov["review_notes"] = notes.strip()
+    obj["status"] = "gold_verified"
+    obj["provenance"] = prov
+    return validate_snapshot(obj)
+
+
+def filter_approved_gold(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Return ONLY human-approved gold_verified snapshots eligible for training/calibration."""
+    approved: list[dict[str, Any]] = []
+    for snap in snapshots:
+        prov = snap.get("provenance") if isinstance(snap.get("provenance"), Mapping) else {}
+        reviewer = str(prov.get("reviewer") or "").strip()
+        if (
+            snap.get("status") == "gold_verified"
+            and prov.get("human_verified") is True
+            and bool(reviewer)
+        ):
+            approved.append(validate_snapshot(snap))
+    return approved

@@ -154,6 +154,19 @@ def check_hygiene():
     n_base = verify_sha256sums(BASELINE)
     n_mig = verify_sha256sums(MIGRATIONS)
     n_sch = verify_sha256sums(SCHEMA_DIR, prefix_filter="schemas/", required_entries=CORE_SCHEMAS)
+    snap_dir = ROOT / "corpus/snapshots"
+    n_snaps = verify_sha256sums(snap_dir)
+    require(n_snaps == 71, f"expected 71 corpus snapshots in corpus/snapshots/SHA256SUMS, got {n_snaps}")
+    listed_snaps = {
+        ln.split("  ", 1)[1]
+        for ln in (snap_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    }
+    actual_snaps = {p.relative_to(snap_dir).as_posix() for p in snap_dir.rglob("*.snapshot.json.gz")}
+    require(
+        actual_snaps == listed_snaps,
+        f"corpus/snapshots/SHA256SUMS mismatch: {sorted(actual_snaps ^ listed_snaps)}",
+    )
     engine_sums = 0
     for eng_name in ("geometry", "tsr", "stitching", "paddle-ocr", "learning", "math-solver", "vlm-gpu"):
         eng_dir = ROOT / "engines" / eng_name
@@ -169,7 +182,22 @@ def check_hygiene():
         all_schemas == listed_schemas,
         f"schemas/SHA256SUMS mismatch: {sorted(all_schemas ^ listed_schemas)}",
     )
-    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), engine_sums: {engine_sums}")
+    tools_example = ROOT / "deploy/tools.example.json"
+    if tools_example.is_file():
+        import json as _json
+        import jsonschema as _js
+
+        tc_schema = _json.loads((SCHEMA_DIR / "providers/v1/tools-config.json").read_text(encoding="utf-8"))
+        tc_data = _json.loads(tools_example.read_text(encoding="utf-8"))
+        _js.Draft202012Validator(tc_schema).validate(tc_data)
+        require(tc_data.get("agent_grant") is False, "deploy/tools.example.json agent_grant must be false")
+        for gname, gval in (tc_data.get("gates") or {}).items():
+            require(gval is False, f"deploy/tools.example.json gate {gname} must be false")
+        for tname, tcfg in (tc_data.get("tools") or {}).items():
+            require(tcfg.get("enabled") is False, f"deploy/tools.example.json tool {tname} must be disabled")
+        for apid, apcfg in (tc_data.get("agents") or {}).items():
+            require(apcfg.get("enabled") is False, f"deploy/tools.example.json agent {apid} must be disabled")
+    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), snapshots: {n_snaps}, engine_sums: {engine_sums}")
 
 
 def check_links():
@@ -185,6 +213,7 @@ def check_links():
         *doc_pages,
         *backlog_pages,
         BASELINE / "README.md",
+        ROOT / "corpus/snapshots/README.md",
         ROOT / "engines/README.md",
         *eng_readmes,
         *ext_readmes,

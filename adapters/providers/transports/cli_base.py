@@ -13,9 +13,12 @@ import subprocess
 import time
 from typing import Any
 
-from adapters.ocr.cascade.evidence import EvidenceBundle, assert_no_forbidden_keys
 from adapters.ocr.engines.registry import EngineRequest, EngineResult, EngineSpec, EngineTier
-from adapters.providers.protocol import observation_first_batch_schema, schema as target_schema
+from adapters.providers.protocol import (
+    assert_no_forbidden_keys,
+    observation_first_batch_schema,
+    schema as target_schema,
+)
 from ops.scratch import Scratch
 
 _UNSAFE_EXTRA = ("--sandbox", "--dangerously", "--yolo", "--full-auto", "--add-dir", "--web-search", "--mode")
@@ -33,6 +36,7 @@ class DirectCliConfig:
     binary_path: str | None = None
     extra_args: tuple[str, ...] = ()
     auth_home: str | None = None
+    effort: str | None = None
     verify_model_identity: bool = True
     require_reported_model: bool = False
 
@@ -71,9 +75,9 @@ def _read_bounded(path: Path, limit: int) -> bytes:
     return data
 
 
-def _extract_bundle(request: EngineRequest) -> EvidenceBundle | None:
+def _extract_bundle(request: EngineRequest) -> Any:
     bundle = request.metadata.get("bundle")
-    return bundle if isinstance(bundle, EvidenceBundle) else None
+    return bundle if (bundle is not None and callable(getattr(bundle, "to_provider_packet", None))) else None
 
 
 class DirectCliAdapter:
@@ -119,6 +123,7 @@ class DirectCliAdapter:
         targets: tuple[str, ...] = ("value",),
         extra_image_paths: tuple[Path, ...] = (),
         response_mode: str = "targets",
+        prompt_override: str | None = None,
     ) -> tuple[list[str], bytes]:
         raise NotImplementedError
 
@@ -129,6 +134,7 @@ class DirectCliAdapter:
         targets: tuple[str, ...],
         *,
         response_mode: str = "targets",
+        schema_doc: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], str | None]:
         raise NotImplementedError
 
@@ -185,10 +191,12 @@ class DirectCliAdapter:
 
     def run_bundle(
         self,
-        bundle: EvidenceBundle,
+        bundle: Any,
         *,
         targets: tuple[str, ...] = ("value",),
         response_mode: str = "targets",
+        schema_path: Path | None = None,
+        prompt_override: str | None = None,
     ) -> EngineResult:
         start = time.monotonic_ns()
         disabled_reason = self.config.validate_for(self.route)
@@ -215,15 +223,45 @@ class DirectCliAdapter:
                 gaps=(f"{self.route}_binary_not_found",),
             )
 
+        schema_doc: dict[str, Any]
+        if response_mode == "json_schema":
+            if schema_path is None or schema_path.is_symlink() or not schema_path.is_file():
+                return EngineResult(
+                    self.spec.engine_id,
+                    self.spec.version,
+                    "INVALID_REQUEST",
+                    gaps=("invalid_json_schema",),
+                )
+            try:
+                loaded_schema = json.loads(schema_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return EngineResult(
+                    self.spec.engine_id,
+                    self.spec.version,
+                    "INVALID_REQUEST",
+                    gaps=("invalid_json_schema",),
+                )
+            if not isinstance(loaded_schema, dict):
+                return EngineResult(
+                    self.spec.engine_id,
+                    self.spec.version,
+                    "INVALID_REQUEST",
+                    gaps=("invalid_json_schema",),
+                )
+            schema_doc = loaded_schema
+        elif response_mode == "observation_first":
+            schema_doc = observation_first_batch_schema(targets)
+        else:
+            schema_doc = target_schema(targets)
+
         self.calls_used += 1
-        packet = bundle.to_provider_packet(targets, response_mode=response_mode)
-        schema_doc = (
-            observation_first_batch_schema(targets)
-            if response_mode == "observation_first"
-            else target_schema(targets)
+        instruction = (
+            prompt_override
+            if (response_mode == "json_schema" and prompt_override)
+            else bundle.to_provider_packet(targets, response_mode=response_mode).instruction()
         )
         task_payload = {
-            "instruction": packet.instruction(),
+            "instruction": instruction,
             "image_path": "evidence.png",
             "extra_images": [f"evidence_{i}.png" for i in range(1, len(bundle.extra_pngs) + 1)],
             "bundle_id": bundle.bundle_id,
@@ -249,8 +287,8 @@ class DirectCliAdapter:
                     ep = in_dir / f"evidence_{idx}.png"
                     ep.write_bytes(raw_extra)
                     extra_paths.append(ep)
-                schema_path = in_dir / "schema.json"
-                schema_path.write_text(json.dumps(schema_doc, ensure_ascii=False), encoding="utf-8")
+                staged_schema_path = in_dir / "schema.json"
+                staged_schema_path.write_text(json.dumps(schema_doc, ensure_ascii=False), encoding="utf-8")
                 task_path = in_dir / "task.json"
                 task_path.write_text(json.dumps(task_payload, ensure_ascii=False), encoding="utf-8")
                 out_path = out_dir / "result.json"
@@ -258,13 +296,14 @@ class DirectCliAdapter:
                 argv, stdin_bytes = self._build_command(
                     binary,
                     task_path=task_path,
-                    schema_path=schema_path,
+                    schema_path=staged_schema_path,
                     image_path=image_path,
                     out_path=out_path,
                     work_dir=root,
                     targets=targets,
                     extra_image_paths=tuple(extra_paths),
                     response_mode=response_mode,
+                    prompt_override=prompt_override,
                 )
                 rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, self._prepare_env(root, binary))
                 elapsed = (time.monotonic_ns() - start) // 1_000_000
@@ -281,7 +320,13 @@ class DirectCliAdapter:
                         },),
                         elapsed_ms=elapsed,
                     )
-                parsed, reported_model = self._parse_output(stdout, out_path, targets, response_mode=response_mode)
+                parsed, reported_model = self._parse_output(
+                    stdout,
+                    out_path,
+                    targets,
+                    response_mode=response_mode,
+                    schema_doc=schema_doc,
+                )
         except subprocess.TimeoutExpired:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(

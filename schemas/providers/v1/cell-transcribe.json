@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:cell-transcribe:1",
+  "title": "unidock cell-transcribe/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["value"],
+  "properties": {
+    "value": {
+      "type": ["string", "null"],
+      "description": "Verbatim visible text or number only (no JSON wrapper), or null if unreadable."
+    }
+  }
+}

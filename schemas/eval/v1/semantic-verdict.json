@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:semantic-verdict:1",
+  "title": "unidock semantic-verdict/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict"],
+  "properties": {
+    "verdict": {
+      "enum": ["layout_equivalent", "semantic_loss", "human_escalation"]
+    },
+    "rationale": {
+      "type": "string",
+      "maxLength": 1024
+    }
+  }
+}

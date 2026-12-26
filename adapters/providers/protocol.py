@@ -77,46 +77,21 @@ def assert_no_forbidden_keys(obj: Any, *, context_keys: Sequence[str] = ()) -> N
 
 
 def schema(targets):
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(targets),
-        "properties": {k: {"type": ["string", "null"]} for k in targets},
-    }
+    from adapters.providers.schemas import project_targets_schema
+
+    return project_targets_schema(targets)
 
 
 def observation_first_slot_schema(slot_ids: Sequence[str]) -> dict[str, Any]:
-    ids = list(slot_ids)
-    require(bool(ids), "empty_slot_ids")
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(VLM_SLOT_FIELD_ORDER),
-        "properties": {
-            "slot_id": {"type": "string", "enum": ids},
-            "visual_quality": {"type": "string", "enum": list(VISUAL_QUALITIES)},
-            "cell_state": {"type": "string", "enum": list(CELL_STATES)},
-            "raw_lexeme": {"type": ["string", "null"], "maxLength": 64},
-            "uncertainty_reason": {"type": "string", "enum": list(UNCERTAINTY_REASONS)},
-            "decimal_check_str": {"type": ["string", "null"], "pattern": r"^-?[0-9]+(\.[0-9]+)?$"},
-        },
-    }
+    from adapters.providers.schemas import project_observation_first_slot_schema
+
+    return project_observation_first_slot_schema(slot_ids)
 
 
 def observation_first_batch_schema(slot_ids: Sequence[str]) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["slots"],
-        "properties": {
-            "slots": {
-                "type": "array",
-                "minItems": len(slot_ids),
-                "maxItems": len(slot_ids),
-                "items": observation_first_slot_schema(slot_ids),
-            }
-        },
-    }
+    from adapters.providers.schemas import project_observation_first_schema
+
+    return project_observation_first_schema(slot_ids)
 
 
 def dynamic_output_cap(slot_count: int) -> int:

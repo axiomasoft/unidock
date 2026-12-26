@@ -10,44 +10,34 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 import copy
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP
 import random
 import re
-from typing import Any, Protocol
+from typing import Any
 
 from adapters.ocr.layout.alignment import io_new, set_iou
+from tools.eval.silver_providers import (
+    AgentDraftProvider,
+    AgyNeonDraftProvider,
+    Arbiter,
+    VisionDraftProvider,
+)
 from tools.eval.snapshots import validate_snapshot
 
 _NUM_RE = re.compile(r"-?[0-9][0-9\s\u00a0]*(?:[.,][0-9]+)?")
 _DECOY_KINDS = ("decimal_shift", "sign_loss", "silent_swap", "dropped_modifier")
 
-
-class VisionDraftProvider(Protocol):
-    def draft_pages(self, source_sha: str, page_images: Sequence[Any]) -> list[dict[str, Any]]: ...
-
-
-class Arbiter(Protocol):
-    def resolve(self, discrepancy: Mapping[str, Any]) -> dict[str, Any]: ...
-
-
-class AgyNeonDraftProvider:
-    """Adapter delegating silver draft creation to an injected AGY direct adapter."""
-
-    def __init__(self, agy_adapter: Any, parser: Callable[[dict[str, Any], int], dict[str, Any]]) -> None:
-        self.agy_adapter = agy_adapter
-        self.parser = parser
-
-    def draft_pages(self, source_sha: str, page_images: Sequence[Any]) -> list[dict[str, Any]]:
-        pages: list[dict[str, Any]] = []
-        for idx, bundle in enumerate(page_images, 1):
-            res = self.agy_adapter.run_bundle(bundle)
-            if res.status != "OK":
-                raise RuntimeError(f"silver_draft_failed:page_{idx}:{res.status}")
-            pages.append(self.parser(dict(res.observations[0]), idx))
-        return pages
+__all__ = [
+    "AgentDraftProvider",
+    "AgyNeonDraftProvider",
+    "Arbiter",
+    "BlindAnnotationRecord",
+    "SilverToGoldPipeline",
+    "VisionDraftProvider",
+]
 
 
 @dataclass(frozen=True)
@@ -437,8 +427,9 @@ class SilverToGoldPipeline:
         silver: Mapping[str, Any],
         *,
         reference_boxes_by_page: Mapping[int, Sequence[tuple[float, float, float, float]]] | None = None,
-        reviewer: str = "decimal+geom-audit",
+        reviewer: str | None = "decimal+geom-audit",
         l3_model_family: str | None = None,
+        require_human_approval: bool = False,
     ) -> dict[str, Any]:
         snap = validate_snapshot(silver)
         eff_l3 = l3_model_family if l3_model_family is not None else self.l3_model_family
@@ -461,10 +452,20 @@ class SilverToGoldPipeline:
                 unresolved.append({**disc, "verdict": verdict})
             else:
                 unresolved.append(disc)
-        snap["status"] = "gold_verified" if not unresolved else "disputed"
-        snap["provenance"] = {
-            **snap["provenance"],
-            "reviewer": reviewer,
-            "discrepancies": unresolved,
-        }
+        if require_human_approval:
+            snap["status"] = "disputed" if unresolved else "silver"
+            snap["provenance"] = {
+                **snap["provenance"],
+                "reviewer": None,
+                "human_verified": False,
+                "auto_audit": "clean" if not unresolved else "has_discrepancies",
+                "discrepancies": unresolved,
+            }
+        else:
+            snap["status"] = "gold_verified" if not unresolved else "disputed"
+            snap["provenance"] = {
+                **snap["provenance"],
+                "reviewer": reviewer,
+                "discrepancies": unresolved,
+            }
         return validate_snapshot(snap)

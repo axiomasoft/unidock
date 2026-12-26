@@ -1,0 +1,191 @@
+"""Unit tests for PG19 projector, SnapshotArchiveReviewStore, and 6-endpoint Review API server."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from adapters.host.review import (
+    SnapshotArchiveReviewStore,
+    create_review_server,
+    db_rows_to_snapshot,
+    snapshot_to_amendments,
+)
+from ops.scratch import Scratch
+from tools.eval.snapshots import filter_approved_gold, save_snapshot, verify_sha256sums
+
+
+def _sample_snap(doc_id: str = "DOC-1", status: str = "silver") -> dict:
+    return {
+        "schema": "reference-snapshot/1",
+        "snapshot_id": doc_id,
+        "source_sha": "a" * 64,
+        "family_id": "fam_r",
+        "cohort": "validation",
+        "status": status,
+        "provenance": {
+            "generator": "agent-facade/agy-neon",
+            "model": "gemini-neon-high",
+            "reviewer": None,
+            "human_verified": False,
+            "discrepancies": [],
+        },
+        "pages": [
+            {
+                "page": 1,
+                "width_mpt": 595000.0,
+                "height_mpt": 842000.0,
+                "rotation": 0,
+                "blocks": [
+                    {
+                        "block_id": "p1:b1",
+                        "role": "title",
+                        "bbox": [10000.0, 10000.0, 200000.0, 30000.0],
+                        "pdf_mpt": [10000.0, 10000.0, 200000.0, 30000.0],
+                        "text": "Old Title",
+                        "visibility": "visible",
+                        "criticality": "normal",
+                        "address_ref": "page:1:block:1",
+                    },
+                    {
+                        "block_id": "p1:b2",
+                        "role": "table",
+                        "bbox": [10000.0, 40000.0, 300000.0, 120000.0],
+                        "text": "tbl",
+                        "visibility": "visible",
+                        "criticality": "critical",
+                        "table": {
+                            "rows": 1,
+                            "cols": 2,
+                            "cells": [
+                                {"row": 0, "col": 0, "text": "Item", "address_ref": "p1:r0c0"},
+                                {"row": 0, "col": 1, "text": "100,00", "critical": True, "address_ref": "p1:r0c1"},
+                            ],
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+
+
+class ReviewApiTests(unittest.TestCase):
+    def test_pg19_projector_and_amendment_diff(self) -> None:
+        snap = db_rows_to_snapshot(
+            meta={"snapshot_id": "PG-1", "source_sha": "b" * 64, "family_id": "fam_pg"},
+            parts=[{"part": "sheet1", "width_mpt": 842000, "height_mpt": 595000, "rotation": 0}],
+            blocks=[{"part": "sheet1", "block_id": "b1", "role": "paragraph", "text": "Hello", "bbox": [1, 2, 10, 20]}],
+            findings=[{"part": "sheet1", "state": "gap", "reason": "unsupported_layer"}],
+        )
+        self.assertEqual(snap["status"], "silver")
+        self.assertFalse(snap["provenance"]["human_verified"])
+        self.assertEqual(len(snap["pages"][0]["blocks"]), 2)
+        self.assertEqual(snap["pages"][0]["blocks"][1]["value_state"], "gap")
+
+        after = json.loads(json.dumps(snap))
+        after["pages"][0]["blocks"][0]["text"] = "Updated"
+        diffs = snapshot_to_amendments(snap, after, reviewer="alice")
+        self.assertEqual(len(diffs), 1)
+        self.assertEqual(diffs[0]["before"], "Hello")
+        self.assertEqual(diffs[0]["after"], "Updated")
+        self.assertEqual(diffs[0]["reviewer"], "alice")
+
+    def test_store_and_http_round_trip(self) -> None:
+        with Scratch() as tmp:
+            root = Path(tmp)
+            snaps_dir = root / "snapshots"
+            unpacked_dir = root / "unpacked"
+            (unpacked_dir / "common").mkdir(parents=True)
+            (unpacked_dir / "common/DOC-1.txt").write_bytes(b"original content")
+            save_snapshot(snaps_dir, _sample_snap("DOC-1"), compressed=True, subdir="common", update_manifest=True)
+
+            index_path = root / "index.json"
+            index_path.write_text(json.dumps({"rows": [{"code": "DOC-1", "format": "txt"}]}), encoding="utf-8")
+
+            store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir, index_path=index_path)
+            with self.assertRaisesRegex(ValueError, "unsafe_doc_id"):
+                store.get_document("../escape")
+
+            # Machine silver snapshot must NOT pass filter_approved_gold.
+            self.assertEqual(filter_approved_gold([_sample_snap("DOC-1", "silver")]), [])
+            self.assertEqual(filter_approved_gold([_sample_snap("DOC-1", "gold_verified")]), [])
+
+            srv = create_review_server(store, host="127.0.0.1", port=0)
+            port = srv.server_port
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # UI HTML
+                with urllib.request.urlopen(f"{base}/", timeout=5) as r:
+                    html = r.read().decode("utf-8")
+                self.assertIn("unidock Review Studio", html)
+
+                # List
+                with urllib.request.urlopen(f"{base}/v1/review/documents", timeout=5) as r:
+                    listing = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(listing["total"], 1)
+                self.assertEqual(listing["approved"], 0)
+
+                # Get
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:
+                    doc = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(doc["has_original"])
+
+                # Download original
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1/original", timeout=5) as r:
+                    self.assertEqual(r.read(), b"original content")
+
+                # Amendments
+                req = urllib.request.Request(
+                    f"{base}/v1/review/documents/DOC-1/amendments",
+                    data=json.dumps({
+                        "reviewer": "ivan",
+                        "edits": [
+                            {"page": 1, "block_id": "p1:b1", "field": "text", "value": "New Title"},
+                            {"page": 1, "block_id": "p1:b2", "field": "cell_text", "row": 0, "col": 1, "value": "105,50"},
+                        ],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    ares = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(ares["count"], 2)
+
+                # Approve without reviewer fails 400
+                bad_req = urllib.request.Request(
+                    f"{base}/v1/review/documents/DOC-1/status",
+                    data=json.dumps({"status": "gold_verified", "reviewer": "  "}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_req, timeout=5)
+                self.assertEqual(ctx.exception.code, 400)
+
+                # Approve with reviewer succeeds and updates SHA256SUMS
+                ok_req = urllib.request.Request(
+                    f"{base}/v1/review/documents/DOC-1/status",
+                    data=json.dumps({"status": "gold_verified", "reviewer": "ivan"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(ok_req, timeout=5) as r:
+                    sres = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(sres["status"], "gold_verified")
+                self.assertTrue(sres["human_verified"])
+                self.assertEqual(verify_sha256sums(snaps_dir, recursive=True), 1)
+                self.assertEqual(store.list_documents()["approved"], 1)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

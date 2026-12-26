@@ -48,7 +48,9 @@ class ToolsConfigTests(unittest.TestCase):
     def test_example_json_loads_cleanly_and_all_disabled(self) -> None:
         cfg = ToolsConfig.from_file(ROOT / "deploy/tools.example.json")
         self.assertTrue(all(v is False for v in cfg.summary().values()))
-        self.assertEqual(cfg.to_dict()["schema"], "tools-config/1")
+        self.assertEqual(cfg.to_dict()["schema"], "tools-config/2")
+        self.assertIsNotNone(cfg.agent_bundle)
+        self.assertTrue(all(not p.enabled for p in cfg.agent_bundle.profiles.values()))
 
     def test_from_env_overrides_and_policy_gating(self) -> None:
         cfg = ToolsConfig.from_env(

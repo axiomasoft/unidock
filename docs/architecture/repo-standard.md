@@ -21,7 +21,7 @@
 | `tests/` | Автопроверки (`check_repo.py`, `verify*.sh`, `cluster.sh`), юнит-тесты (`unit/`), живые верификаторы (`verify/`), `integration/` (вкл. `sql/`), `migration/`, `shadow/`, `fixtures/` | Номера этапов в именах тестов (`test_stage*.py`) |
 | `docs/` | Актуальная документация VitePress (`index.md`, `README.md` и 5 тематических разделов), включая все архитектурные решения `D00–D18` | Централизованный `DECISIONS.md`, заметки сессий, промпты, номера этапов в именах файлов, лишние `.md` в корне `docs/` |
 | `backlog/` | Открытые задачи: `backlog/README.md` (индекс) + папки `backlog/{slug}/README.md` | Закрытый мусор без чеклиста |
-| `corpus/` | Регрессионный архив (`archive/` в Git; `unpacked/` и `runs/` вне Git) | — |
+| `corpus/` | Регрессионный архив (`archive/` и сжатые эталоны `snapshots/` + `SHA256SUMS` в Git; `unpacked/` и `runs/` вне Git) | — |
 | `.github/` | Пайплайны CI (`workflows/{ci,deep-checks}.yml`), конфиг `zizmor.yml` и общие composite-actions (`actions/`) | Код продукта, доменные данные, cron-расписания и update-боты |
 
 ## Правила именования и чистоты

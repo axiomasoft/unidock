@@ -331,6 +331,88 @@ print(json.dumps({"type": "turn.completed"}))
             link_cfg = DirectCliConfig(agy_enabled=True, model="m", auth_home=str(link))
             self.assertEqual(AgyDirectAdapter(link_cfg).run_bundle(bundle).status, "DISABLED")
 
+    def test_json_schema_mode_and_provider_factory(self) -> None:
+        from adapters.providers.transports.cli_live import build_cli_adapter
+
+        bundle = _make_bundle()
+        schema_path = Path(__file__).resolve().parents[2] / "schemas/eval/v1/visual-page.json"
+        valid_page = {
+            "blocks": [
+                {
+                    "role": "title",
+                    "bbox_norm": [0.1, 0.1, 0.9, 0.2],
+                    "text": "Test Heading",
+                    "criticality": "normal",
+                }
+            ]
+        }
+        with Scratch() as tmp:
+            root = Path(tmp)
+            fake_agy = _make_fake_cli(
+                root,
+                "agy_schema",
+                f'import json, sys\nassert "--model" not in sys.argv\nprint(json.dumps({{"status":"SUCCESS","structured_output":{valid_page!r}}}))\n',
+            )
+            fake_agy_bad = _make_fake_cli(
+                root,
+                "agy_schema_bad",
+                'import json; print(json.dumps({"status":"SUCCESS","structured_output":{"wrong":1}}))\n',
+            )
+            fake_codex = _make_fake_cli(
+                root,
+                "codex_schema",
+                f'import json, sys\nout=sys.argv[sys.argv.index("-o")+1]\nopen(out,"w").write(json.dumps({valid_page!r}))\nprint(json.dumps({{"type":"turn.completed"}}))\n',
+            )
+            agy = build_cli_adapter(
+                "agy",
+                DirectCliConfig(
+                    agy_enabled=True,
+                    model="default",
+                    binary_path=str(fake_agy),
+                    memory_limit_mb=0,
+                ),
+            )
+            res_agy = agy.run_bundle(
+                bundle,
+                response_mode="json_schema",
+                schema_path=schema_path,
+                prompt_override="Extract all visible blocks.",
+            )
+            self.assertEqual(res_agy.status, "OK")
+            self.assertEqual(res_agy.observations[0]["answer"], valid_page)
+
+            bad = build_cli_adapter(
+                "agy",
+                DirectCliConfig(
+                    agy_enabled=True,
+                    model="default",
+                    binary_path=str(fake_agy_bad),
+                    memory_limit_mb=0,
+                ),
+            ).run_bundle(bundle, response_mode="json_schema", schema_path=schema_path)
+            self.assertEqual(bad.status, "INVALID_OUTPUT")
+
+            codex = build_cli_adapter(
+                "codex",
+                DirectCliConfig(
+                    codex_enabled=True,
+                    model="default",
+                    binary_path=str(fake_codex),
+                    memory_limit_mb=0,
+                ),
+            )
+            res_codex = codex.run_bundle(
+                bundle,
+                response_mode="json_schema",
+                schema_path=schema_path,
+                prompt_override="Extract all visible blocks.",
+            )
+            self.assertEqual(res_codex.status, "OK")
+            self.assertEqual(res_codex.observations[0]["answer"], valid_page)
+
+            with self.assertRaisesRegex(ValueError, "unsupported_cli_provider"):
+                build_cli_adapter("unknown", DirectCliConfig())
+
 
 if __name__ == "__main__":
     unittest.main()

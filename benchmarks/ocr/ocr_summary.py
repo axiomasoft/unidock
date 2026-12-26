@@ -11,7 +11,6 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import shutil
 import time
 
 from adapters.host.projections.tables import Table
@@ -20,6 +19,7 @@ from adapters.ocr.engines import local, worker
 from adapters.ocr.engines.registry import default_registry
 from benchmarks.corpus import ARCHIVE, ROOT, check, documents, prepare, scan, sha
 from benchmarks.ocr.ocr_fields import MODES, load_controls, load_policy, normalize_control, score
+from benchmarks.ocr.ocr_summary_agent import run_agent_escalation
 from benchmarks.ocr.ocr_summary_agy import (
     AGY_SCHEMA,
     _call_agy,
@@ -62,6 +62,8 @@ def run_summary(
     from_cache: Path | None = None,
     controls_path: Path | None = None,
     policy=None,
+    agent_profile: str | None = None,
+    tools_config_path: Path | None = None,
 ):
     active_policy = policy if policy is not None else load_policy(None)
     controls_map = load_controls(controls_path)
@@ -253,8 +255,9 @@ def run_summary(
         "codex": "not_measured",
         "tuned": "synthetic_only",
     }
-    if use_agy and shutil.which("agy"):
-        agy_info = run_agy_escalation(
+    active_profile = agent_profile or ("agy-helium" if use_agy else None)
+    if active_profile:
+        agy_info = run_agent_escalation(
             out_dir,
             method_sha=method_sha,
             mode_rows=mode_rows,
@@ -268,8 +271,13 @@ def run_summary(
             controls_map=controls_map,
             gold_by_code=gold_by_code,
             pdf_docs=pdf_docs,
-            max_agy=max_agy,
+            max_calls=max_agy,
+            profile_id=active_profile,
+            tools_config_path=tools_config_path,
         )
+        if agy_info.get("mode_key") == "codex":
+            unavailable.pop("codex", None)
+            unavailable["agy"] = "not_selected"
     else:
         unavailable["agy"] = "disabled"
 
@@ -301,7 +309,9 @@ def run_summary(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "target/reports")
-    parser.add_argument("--agy", action="store_true", help="Escalate bounded disputed tail to live agy CLI")
+    parser.add_argument("--agy", action="store_true", help="Shorthand for --agent-profile agy-helium")
+    parser.add_argument("--agent-profile", default=None, help="Configured tools-config/2 agent profile ID (e.g. agy-helium, codex-tera)")
+    parser.add_argument("--tools-config", type=Path, default=None, help="Path to tools-config/2 JSON file")
     parser.add_argument("--max-agy", type=int, default=8)
     parser.add_argument("--from-cache", type=Path, default=None, help="Reuse ocr-local-cache.json")
     parser.add_argument("--controls", type=Path, default=None, help="Optional external controls JSON manifest")
@@ -314,6 +324,8 @@ def main():
         from_cache=args.from_cache,
         controls_path=args.controls,
         policy=load_policy(args.policy),
+        agent_profile=args.agent_profile,
+        tools_config_path=args.tools_config,
     )
     modes = data["progress"]["runs"]["ocr_summary"]["modes"]
     print(f"wrote {json_path} and {md_path}")

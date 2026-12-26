@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:host:review-api:1",
+  "title": "unidock neutral review/inspection API v1",
+  "$defs": {
+    "review_list_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["doc_id", "format", "status", "human_verified", "pages", "gaps", "family_id"],
+      "properties": {
+        "doc_id": {"type": "string", "minLength": 1},
+        "group": {"type": "string"},
+        "format": {"type": "string"},
+        "family_id": {"type": "string"},
+        "status": {"enum": ["silver", "gold_verified", "disputed"]},
+        "human_verified": {"type": "boolean"},
+        "reviewer": {"type": ["string", "null"]},
+        "reviewed_at": {"type": ["string", "null"]},
+        "generator": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "pages": {"type": "integer", "minimum": 0},
+        "blocks": {"type": "integer", "minimum": 0},
+        "gaps": {"type": "integer", "minimum": 0},
+        "discrepancies": {"type": "integer", "minimum": 0},
+        "source_sha": {"type": "string"}
+      }
+    },
+    "review_list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "total", "approved", "documents"],
+      "properties": {
+        "schema": {"const": "review-list/1"},
+        "total": {"type": "integer", "minimum": 0},
+        "approved": {"type": "integer", "minimum": 0},
+        "documents": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/review_list_item"}
+        }
+      }
+    },
+    "amendment_edit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "block_id", "field", "value"],
+      "properties": {
+        "page": {"type": "integer", "minimum": 1},
+        "block_id": {"type": "string", "minLength": 1},
+        "field": {"enum": ["text", "role", "visibility", "value_state", "cell_text", "cell_state"]},
+        "row": {"type": "integer", "minimum": 0},
+        "col": {"type": "integer", "minimum": 0},
+        "value": {"type": ["string", "null"]}
+      }
+    },
+    "amendment_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewer", "edits"],
+      "properties": {
+        "reviewer": {"type": "string", "minLength": 1},
+        "edits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/amendment_edit"}
+        }
+      }
+    },
+    "status_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer"],
+      "properties": {
+        "status": {"enum": ["silver", "gold_verified", "disputed"]},
+        "reviewer": {"type": "string", "minLength": 1},
+        "notes": {"type": "string"},
+        "allow_with_discrepancies": {"type": "boolean"}
+      }
+    }
+  }
+}

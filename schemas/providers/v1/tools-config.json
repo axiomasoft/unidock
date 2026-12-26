@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:tools-config:2",
+  "title": "unidock tools-config/2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "cascade_scheme", "agent_grant", "preferred_agent", "preferred_gpu_engine", "gates", "synthesis", "tools"],
+  "properties": {
+    "schema": {"const": "tools-config/2"},
+    "cascade_scheme": {"enum": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"]},
+    "agent_grant": {"type": "boolean"},
+    "preferred_agent": {"type": "string", "minLength": 1, "maxLength": 80},
+    "preferred_gpu_engine": {"type": "string", "minLength": 1, "maxLength": 80},
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pdf_ocr_enabled", "physical_deletion_enabled"],
+      "properties": {
+        "pdf_ocr_enabled": {"type": "boolean"},
+        "physical_deletion_enabled": {"type": "boolean"}
+      }
+    },
+    "synthesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "block_codec": {"enum": ["json1", "zstd1"]},
+        "ocr_dpi": {"type": "integer", "minimum": 150, "maximum": 600},
+        "ocr_max_pages": {"type": "integer", "minimum": 0, "maximum": 2000},
+        "ocr_languages": {"type": "string", "minLength": 1},
+        "ocr_quality_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+        "allow_degraded_representation": {"type": "boolean"},
+        "max_escalations_per_page": {"type": "integer", "minimum": 0},
+        "evidence_dpi": {"type": "integer", "minimum": 150, "maximum": 600},
+        "budget_usd8": {"type": ["integer", "null"], "minimum": 0},
+        "disabled_tools": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/tool_switch"}
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/agent_profile"}
+    },
+    "task_routes": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/task_route"}
+    },
+    "benchmark_matrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "combinations": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/benchmark_combination"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "tool_switch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "model": {"type": "string"},
+        "endpoint": {"type": ["string", "null"]},
+        "allowed_hosts": {"type": "array", "items": {"type": "string"}},
+        "timeout_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
+        "max_calls_per_run": {"type": "integer", "minimum": 0},
+        "auth_home": {"type": ["string", "null"]}
+      }
+    },
+    "input_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_image_bytes": {"type": "integer", "minimum": 1024},
+        "max_image_pixels": {"type": "integer", "minimum": 1024},
+        "max_dpi": {"type": "integer", "minimum": 72, "maximum": 600},
+        "supports_direct_pdf": {"type": "boolean"},
+        "supports_multi_image": {"type": "boolean"},
+        "max_output_bytes": {"type": "integer", "minimum": 1024}
+      }
+    },
+    "agent_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["driver", "kind", "enabled", "model", "model_family"],
+      "properties": {
+        "driver": {"type": "string", "minLength": 1, "maxLength": 64},
+        "kind": {"enum": ["cli", "http", "local_gpu"]},
+        "enabled": {"type": "boolean"},
+        "model": {"type": "string", "maxLength": 160},
+        "model_family": {"type": "string", "minLength": 1, "maxLength": 64},
+        "effort": {"enum": [null, "none", "low", "medium", "high", "xhigh", "max"]},
+        "capabilities": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 64}
+        },
+        "input_limits": {"$ref": "#/$defs/input_limits"},
+        "privacy_tier": {"enum": ["local_offline", "cli_sandbox", "external_https"]},
+        "priority": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "cost_tier": {"enum": ["free_local", "low", "medium", "high"]},
+        "timeout_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
+        "max_calls_per_run": {"type": "integer", "minimum": 0},
+        "memory_limit_mb": {"type": "integer", "minimum": 0},
+        "auth_home": {"type": ["string", "null"]},
+        "endpoint": {"type": ["string", "null"]},
+        "allowed_hosts": {"type": "array", "items": {"type": "string"}},
+        "api_key_env": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "binary_path": {"type": ["string", "null"]},
+        "extra_args": {"type": "array", "items": {"type": "string"}},
+        "verify_model_identity": {"type": "boolean"},
+        "require_reported_model": {"type": "boolean"}
+      }
+    },
+    "task_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidates"],
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 80}
+        },
+        "max_privacy_tier": {"enum": [null, "local_offline", "cli_sandbox", "external_https"]},
+        "max_cost_tier": {"enum": [null, "free_local", "low", "medium", "high"]}
+      }
+    },
+    "benchmark_combination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "local_ocr", "agent_profile", "task_id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 120},
+        "local_ocr": {"type": "string", "minLength": 1, "maxLength": 64},
+        "agent_profile": {"type": "string", "minLength": 1, "maxLength": 80},
+        "task_id": {"type": "string", "minLength": 1, "maxLength": 64}
+      }
+    }
+  }
+}

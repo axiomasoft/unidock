@@ -423,3 +423,24 @@ class EvidenceBundle:
             media_resolutions=self.media_resolutions,
             response_mode=response_mode,
         )
+
+    def to_artifact(self) -> Any:
+        """Convert this Blind-First EvidenceBundle to a decoupled MediaArtifact."""
+        from adapters.providers.models import ImageInput, MediaArtifact
+
+        extras = tuple(
+            ImageInput(png_bytes=raw, size=self.image_size, dpi=self.dpi, label=f"extra_{i}")
+            for i, raw in enumerate(self.extra_pngs, 1)
+        )
+        return MediaArtifact.from_image_bytes(
+            self.png_bytes,
+            size=self.image_size,
+            address=self.address,
+            dpi=self.dpi,
+            packing_mode=self.packing_mode,
+            extra_images=extras,
+            slot_map=self.slot_map,
+            header=self.header,
+            footnotes=self.footnotes,
+            artifact_id=self.bundle_id,
+        )

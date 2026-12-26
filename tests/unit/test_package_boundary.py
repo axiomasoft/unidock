@@ -374,3 +374,142 @@ print("AUDITHOOK_OK")
         )
         self.assertEqual(res.returncode, 0, f"stdout={res.stdout}\nstderr={res.stderr}")
         self.assertIn("AUDITHOOK_OK", res.stdout)
+
+    def test_no_inline_json_schema_dicts_in_python(self) -> None:
+        violations: list[str] = []
+        for pkg in ("adapters", "ops", "tools", "benchmarks"):
+            base = ROOT / pkg
+            if not base.is_dir():
+                continue
+            for path in sorted(base.rglob("*.py")):
+                rel = path.relative_to(ROOT).as_posix()
+                tree = ast.parse(path.read_bytes(), filename=str(path))
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Dict):
+                        continue
+                    str_keys = {
+                        k.value
+                        for k in node.keys
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                    }
+                    if "$schema" in str_keys or (
+                        "additionalProperties" in str_keys and "properties" in str_keys
+                    ):
+                        violations.append(f"{rel}:{node.lineno}")
+        self.assertEqual(
+            violations,
+            [],
+            f"inline JSON Schema dict(s) found outside schemas/: {violations}",
+        )
+
+    def test_providers_no_ocr_cascade_import(self) -> None:
+        providers_dir = ROOT / "adapters/providers"
+        violations: list[str] = []
+        for path in sorted(providers_dir.rglob("*.py")):
+            tree = ast.parse(path.read_bytes(), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    if node.module.startswith("adapters.ocr.cascade") or node.module == "adapters.ocr.engines.tools_config":
+                        violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{node.module}")
+                elif isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name.startswith("adapters.ocr.cascade") or alias.name == "adapters.ocr.engines.tools_config":
+                            violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{alias.name}")
+        self.assertEqual(violations, [], f"circular import in adapters/providers/: {violations}")
+
+    def test_all_drivers_max_retries_zero(self) -> None:
+        from adapters.providers.drivers import default_driver_registry
+
+        reg = default_driver_registry()
+        self.assertTrue(reg.list_ids())
+        for drv in reg.all():
+            self.assertEqual(drv.max_retries, 0, drv.driver_id)
+
+    def test_no_provider_internals_in_callers(self) -> None:
+        banned_names = {
+            "DirectCliConfig",
+            "AgyDirectAdapter",
+            "CodexDirectAdapter",
+            "build_cli_adapter",
+        }
+        violations: list[str] = []
+        for pkg in ("benchmarks", "tools"):
+            base = ROOT / pkg
+            if not base.is_dir():
+                continue
+            for path in sorted(base.rglob("*.py")):
+                rel = path.relative_to(ROOT).as_posix()
+                tree = ast.parse(path.read_bytes(), filename=str(path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ImportFrom) and node.module:
+                        if node.module.startswith(("adapters.providers.drivers", "adapters.providers.transports")):
+                            violations.append(f"{rel}:{node.lineno}:{node.module}")
+                        for alias in node.names:
+                            if alias.name in banned_names:
+                                violations.append(f"{rel}:{node.lineno}:{alias.name}")
+                    elif isinstance(node, ast.Import):
+                        for alias in node.names:
+                            if alias.name.startswith(("adapters.providers.drivers", "adapters.providers.transports")):
+                                violations.append(f"{rel}:{node.lineno}:{alias.name}")
+                    elif isinstance(node, ast.Call):
+                        if (
+                            isinstance(node.func, ast.Attribute)
+                            and node.func.attr == "which"
+                            and isinstance(node.func.value, ast.Name)
+                            and node.func.value.id == "shutil"
+                            and node.args
+                            and isinstance(node.args[0], ast.Constant)
+                            and node.args[0].value in ("agy", "codex")
+                        ):
+                            violations.append(f"{rel}:{node.lineno}:shutil.which({node.args[0].value})")
+        self.assertEqual(violations, [], f"provider internals leaked into callers: {violations}")
+
+    def test_no_prompt_override_in_callers(self) -> None:
+        violations: list[str] = []
+        for pkg in ("benchmarks", "tools"):
+            base = ROOT / pkg
+            if not base.is_dir():
+                continue
+            for path in sorted(base.rglob("*.py")):
+                rel = path.relative_to(ROOT).as_posix()
+                tree = ast.parse(path.read_bytes(), filename=str(path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Call):
+                        for kw in node.keywords:
+                            if kw.arg == "prompt_override":
+                                violations.append(f"{rel}:{node.lineno}")
+        self.assertEqual(violations, [], f"inline prompt_override found in callers: {violations}")
+
+    def test_no_direct_provider_cli_subprocess_outside_providers(self) -> None:
+        violations: list[str] = []
+        providers_dir = (ROOT / "adapters/providers").resolve()
+        for pkg in ("adapters", "ops", "tools", "benchmarks"):
+            base = ROOT / pkg
+            if not base.is_dir():
+                continue
+            for path in sorted(base.rglob("*.py")):
+                if path.resolve().is_relative_to(providers_dir):
+                    continue
+                tree = ast.parse(path.read_bytes(), filename=str(path))
+                uses_subprocess = False
+                cli_literals: list[int] = []
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        if any(alias.name == "subprocess" for alias in node.names):
+                            uses_subprocess = True
+                    elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+                        uses_subprocess = True
+                    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "subprocess":
+                        uses_subprocess = True
+                    elif isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+                        first = node.elts[0]
+                        if isinstance(first, ast.Constant) and first.value in ("agy", "codex"):
+                            cli_literals.append(node.lineno)
+                if uses_subprocess and cli_literals:
+                    rel = path.relative_to(ROOT).as_posix()
+                    violations.append(f"{rel}:{cli_literals}")
+        self.assertEqual(
+            violations,
+            [],
+            f"direct CLI provider subprocess call(s) outside adapters/providers/: {violations}",
+        )

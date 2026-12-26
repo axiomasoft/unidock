@@ -238,6 +238,65 @@ class ReferenceSnapshotsTests(unittest.TestCase):
         self.assertFalse(rep_flip.passed)
         self.assertEqual(len(rep_flip.human_escalations), 1)
 
+    def test_compressed_grouped_archive_and_guards(self) -> None:
+        from tools.eval.snapshots import load_snapshot, reserved_families, write_sha256sums
+
+        with Scratch() as tmp:
+            archive = Path(tmp) / "refs"
+            p1 = save_snapshot(
+                archive,
+                _sample_snapshot("DOC-1", "fam_x", "validation"),
+                compressed=True,
+                subdir="common",
+                update_manifest=False,
+            )
+            p2 = save_snapshot(
+                archive,
+                _sample_snapshot("DOC-2", "fam_y", "validation"),
+                compressed=True,
+                subdir="estimates",
+                update_manifest=False,
+            )
+            self.assertEqual(p1.name, "DOC-1.snapshot.json.gz")
+            self.assertEqual(p2.name, "DOC-2.snapshot.json.gz")
+            # Deterministic gzip output
+            raw1 = p1.read_bytes()
+            save_snapshot(
+                archive,
+                _sample_snapshot("DOC-1", "fam_x", "validation"),
+                compressed=True,
+                subdir="common",
+                update_manifest=False,
+            )
+            self.assertEqual(p1.read_bytes(), raw1)
+
+            write_sha256sums(archive, recursive=True)
+            loaded = load_archive(archive, recursive=True)
+            self.assertEqual([s["snapshot_id"] for s in loaded], ["DOC-1", "DOC-2"])
+            self.assertEqual(reserved_families(loaded), frozenset({"fam_x", "fam_y"}))
+
+            with self.assertRaisesRegex(ValueError, "unsafe_subdir"):
+                save_snapshot(
+                    archive,
+                    _sample_snapshot("DOC-3", "fam_z", "validation"),
+                    compressed=True,
+                    subdir="../escape",
+                )
+
+            # Corrupt gzip rejected cleanly
+            bad_gz = archive / "common" / "BAD.snapshot.json.gz"
+            bad_gz.write_bytes(b"not-a-gzip")
+            write_sha256sums(archive, recursive=True)
+            with self.assertRaisesRegex(ValueError, "corrupt_gzip_snapshot"):
+                load_snapshot(bad_gz)
+
+            # Unlisted file rejected cleanly
+            bad_gz.unlink()
+            write_sha256sums(archive, recursive=True)
+            (archive / "estimates" / "ROGUE.snapshot.json.gz").write_bytes(raw1)
+            with self.assertRaisesRegex(ValueError, "snapshot manifest mismatch"):
+                load_archive(archive, recursive=True)
+
 
 if __name__ == "__main__":
     unittest.main()

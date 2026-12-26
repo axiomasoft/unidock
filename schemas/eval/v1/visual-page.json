@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:visual-page:1",
+  "title": "unidock visual-page/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["blocks"],
+  "properties": {
+    "global_modifiers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "factor", "scope"],
+        "properties": {
+          "kind": {"type": "string"},
+          "factor": {
+            "type": "string",
+            "description": "Plain decimal numeric factor only, e.g. '20', '1.2', '1000'. No % sign or words."
+          },
+          "scope": {"type": "string"},
+          "text": {"type": "string"}
+        }
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "bbox_norm", "text", "criticality"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "header",
+              "title",
+              "paragraph",
+              "table",
+              "cell",
+              "footnote",
+              "stamp",
+              "signature",
+              "sidebar",
+              "drawing_callout",
+              "unreadable"
+            ]
+          },
+          "bbox_norm": {
+            "type": "array",
+            "items": {"type": "number"},
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "text": {"type": "string"},
+          "visibility": {
+            "type": "string",
+            "enum": ["visible", "hidden", "ocg_off", "annotation"]
+          },
+          "criticality": {
+            "type": "string",
+            "enum": ["critical", "normal", "context"]
+          },
+          "value_state": {
+            "type": "string",
+            "enum": ["present", "zero", "empty", "absent", "gap"]
+          },
+          "table": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rows", "cols", "cells"],
+            "properties": {
+              "rows": {"type": "integer", "minimum": 0},
+              "cols": {"type": "integer", "minimum": 0},
+              "cells": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["row", "col", "text"],
+                  "properties": {
+                    "row": {"type": "integer", "minimum": 0},
+                    "col": {"type": "integer", "minimum": 0},
+                    "rowspan": {"type": "integer", "minimum": 1},
+                    "colspan": {"type": "integer", "minimum": 1},
+                    "text": {"type": "string"},
+                    "critical": {"type": "boolean"},
+                    "value_state": {
+                      "type": "string",
+                      "enum": ["present", "zero", "empty", "absent", "gap"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
