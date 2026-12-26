@@ -607,6 +607,9 @@
       "order_209_banned_coeffs": ["1.03", "1.15"],
       "order_210_sp_min": "36",
       "order_210_sp_max": "140",
+      "order_42_effective_date": "2026-01-01",
+      "min_cost_coverage_ratio": "0.95",
+      "nmck_variance_ratio": "0.10",
       "non_reaskable_codes": [
         "scale_thousand_detected",
         "vat_rate_inertia_20_vs_22",
@@ -621,7 +624,13 @@
         "missing_prices",
         "audit_209_pr_banned_coeff",
         "audit_210_pr_sp_range",
+        "audit_42_pr_outdated_base",
+        "audit_42_pr_missing_index_letter",
+        "nmck_exceeded",
         "nmck_variance_recorded",
+        "nmck_deflator_mismatch",
+        "cost_coverage_incomplete",
+        "mds_column_6_7_swap_corrected",
         "model_unreadable_fields",
         "rounding_policy_gap"
       ]

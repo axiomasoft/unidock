@@ -26,7 +26,13 @@ DEFAULT_NON_REASKABLE_CODES = frozenset(
         "missing_prices",
         "audit_209_pr_banned_coeff",
         "audit_210_pr_sp_range",
+        "audit_42_pr_outdated_base",
+        "audit_42_pr_missing_index_letter",
+        "nmck_exceeded",
         "nmck_variance_recorded",
+        "nmck_deflator_mismatch",
+        "cost_coverage_incomplete",
+        "mds_column_6_7_swap_corrected",
         "model_unreadable_fields",
         "rounding_policy_gap",
     }
@@ -51,24 +57,26 @@ def build_repair_targets(
         severity = str(_diag_field(diag, "severity", ""))
         non_reaskable = bool(_diag_field(diag, "non_reaskable", False)) or code in DEFAULT_NON_REASKABLE_CODES
         if severity != "error" or non_reaskable:
-            continue
+            if code != "position_number_gap":
+                continue
         ridx = _diag_field(diag, "row_index")
         delta = _diag_field(diag, "delta")
         expected = _diag_field(diag, "expected")
         actual = _diag_field(diag, "actual")
-        targets.append(
-            {
-                "estimate_ordinal": est_ord,
-                "reason": code,
-                "level": int(_diag_field(diag, "level", 1)),
-                "row_index": ridx if isinstance(ridx, int) else None,
-                "declared_subtotal": actual,
-                "computed_subtotal": expected,
-                "delta": delta,
-                "message": str(_diag_field(diag, "message", "")),
-                "section_count": len(section_computed or {}),
-            }
-        )
+        target: dict[str, Any] = {
+            "estimate_ordinal": est_ord,
+            "reason": code,
+            "level": int(_diag_field(diag, "level", 1)),
+            "row_index": ridx if isinstance(ridx, int) else None,
+            "declared_subtotal": actual,
+            "computed_subtotal": expected,
+            "delta": delta,
+            "message": str(_diag_field(diag, "message", "")),
+            "section_count": len(section_computed or {}),
+        }
+        if code == "position_number_gap":
+            target["missing_position_numbers"] = True
+        targets.append(target)
     return targets
 
 

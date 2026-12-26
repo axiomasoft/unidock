@@ -8,6 +8,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from adapters.extensions.sanitizer import (
+    SanitizationReceipt,
+    SanitizerPolicy,
+    UntrustedDocumentSanitizer,
+)
+
 _EXT_ROOT = Path(__file__).resolve().parents[1]
 _PROMPTS_DIR = _EXT_ROOT / "prompts"
 _DEFAULT_MODEL_PATH = _EXT_ROOT / "model.json"
@@ -86,4 +92,24 @@ def load_prompt_bundle(
         "user": user_part,
         "rules_hash": hashlib.sha256(hash_payload).hexdigest(),
         "dictionaries": dictionaries,
+    }
+
+
+def build_sanitized_escalation_prompt(
+    step: str,
+    document_text: str,
+    *,
+    sanitizer: UntrustedDocumentSanitizer | None = None,
+    model_weights: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load prompt bundle and safely fence untrusted document text for external escalation."""
+    bundle = load_prompt_bundle(step, model_weights=model_weights)
+    san = sanitizer or UntrustedDocumentSanitizer()
+    payload = san.sanitize(document_text)
+    user_parts = [p for p in (bundle["user"], payload.framed_text) if p]
+    return {
+        **bundle,
+        "user": "\n\n".join(user_parts),
+        "sanitized_text": payload.text,
+        "sanitization_receipt": payload.receipt.to_dict(),
     }

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
+from extensions.estimates.engine.page_reorder import reorder_auto, reorder_by_page_order
 from extensions.estimates.engine.stitch_crf import (
     RESOURCE_STATES,
     RESOURCE_STATE_TO_TYPE,

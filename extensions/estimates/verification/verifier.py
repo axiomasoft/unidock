@@ -10,6 +10,11 @@ from adapters.extensions.structural import parse_decimal_exact
 from adapters.ocr.verifier import verify_math_graph
 
 from extensions.estimates.verification.arithmetic import check_dual_rounding_equation
+from extensions.estimates.verification.audit_rules import (
+    verify_cost_coverage,
+    verify_nmck,
+    verify_regulatory_2026,
+)
 from extensions.estimates.verification.graph_compiler import compile_estimate_to_math_graph
 from extensions.estimates.verification.ks_acts import verify_ks2_against_lsr, verify_ks3
 from extensions.estimates.verification.models import (
@@ -18,9 +23,58 @@ from extensions.estimates.verification.models import (
     detect_whole_ruble_mode,
     round_money,
 )
+from extensions.estimates.verification.nr_sp_usn import (
+    verify_item_cost_breakdown,
+    verify_item_nr_sp,
+    verify_position_sequence,
+    verify_usn_compensation,
+)
+from extensions.estimates.verification.rules_registry import (
+    VerificationContext,
+    VerificationPolicy,
+    VerificationRule,
+    VerificationRuleRegistry,
+)
 from extensions.estimates.verification.taxes import verify_tax_totals
 from extensions.estimates.verification.triage import build_repair_targets, triage_discrepancies
 from extensions.estimates.verification.vor import verify_vor
+
+
+def default_verification_registry() -> VerificationRuleRegistry:
+    """Build default typed rule registry across Levels 1-4."""
+    return VerificationRuleRegistry(
+        rules=(
+            VerificationRule("nr_sp_dual_rounding", 1, lambda c: verify_item_nr_sp(c.estimate.get("items", ()), c.policy)),
+            VerificationRule("item_cost_breakdown", 1, lambda c: verify_item_cost_breakdown(c.estimate.get("items", ()), c.policy)),
+            VerificationRule("position_sequence", 2, lambda c: verify_position_sequence(c.estimate.get("items", ()))[0]),
+            VerificationRule(
+                "usn_input_vat_compensation",
+                3,
+                lambda c: verify_usn_compensation(
+                    c.estimate.get("totals", ()), c.estimate.get("passport") or {}, c.policy, c.tax_regime
+                ),
+            ),
+            VerificationRule(
+                "cost_coverage",
+                3,
+                lambda c: verify_cost_coverage(
+                    c.estimate.get("items", ()), c.estimate.get("totals", ()), c.item_sum, c.policy
+                ) if c.has_priced_item else [],
+            ),
+            VerificationRule(
+                "nmck_limit",
+                4,
+                lambda c: verify_nmck(c.estimate, c.auth_total, c.policy, nmck_limit=c.nmck_limit),
+            ),
+            VerificationRule(
+                "regulatory_2026",
+                4,
+                lambda c: verify_regulatory_2026(
+                    c.estimate, c.estimate.get("items", ()), c.estimate.get("passport") or {}, c.tax_regime, c.policy
+                ),
+            ),
+        )
+    )
 
 
 def _collect_item_factors(item: Mapping[str, Any]) -> list[Decimal]:
@@ -217,76 +271,6 @@ def _verify_level2_sections(
     return section_computed
 
 
-def _verify_level4_audit(
-    items: Sequence[Mapping[str, Any]],
-    *,
-    passport: Mapping[str, Any],
-    order_209_date: str,
-    banned_nr_items: set[int],
-    banned_nr_coeffs: set[Decimal],
-    sp_min: Decimal,
-    sp_max: Decimal,
-    diagnostics: list[VerificationDiagnostic],
-) -> None:
-    frsn_date = passport.get("frsn_date")
-    order_209_active = frsn_date is None or str(frsn_date) >= order_209_date
-    order_210_active = frsn_date is not None and str(frsn_date) >= order_209_date
-
-    for it in items:
-        if it.get("row_type", "item") != "item":
-            continue
-        attrs = it.get("attributes") if isinstance(it.get("attributes"), Mapping) else {}
-        nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else (
-            it.get("nr_sp") if isinstance(it.get("nr_sp"), Mapping) else {}
-        )
-        if not attrs and not nr_sp:
-            continue
-        ridx = it.get("row_index", it.get("row"))
-        nr_item = nr_sp.get("nr_table_item") if nr_sp.get("nr_table_item") is not None else attrs.get("nr_table_item")
-        if order_209_active and isinstance(nr_item, int) and nr_item in banned_nr_items:
-            candidates: list[Decimal] = []
-            nr_coeff_raw = nr_sp.get("nr_coeff") if nr_sp.get("nr_coeff") is not None else attrs.get("nr_coeff")
-            if nr_coeff_raw is not None:
-                c = parse_decimal_exact(str(nr_coeff_raw))
-                if c is not None:
-                    candidates.append(c)
-            for mod in attrs.get("modifiers", ()):
-                if isinstance(mod, Mapping) and mod.get("value") is not None:
-                    c = parse_decimal_exact(str(mod["value"]))
-                    if c is not None:
-                        candidates.append(c)
-            for c_val in candidates:
-                if c_val in banned_nr_coeffs:
-                    diagnostics.append(
-                        VerificationDiagnostic(
-                            code="audit_209_pr_banned_coeff",
-                            level=4,
-                            severity="warning",
-                            message=f"Аудит 209/пр (п. 27.1 812/пр): коэффициент K={c_val} запрещён для п. {nr_item} таблицы НР.",
-                            non_reaskable=True,
-                            row_index=ridx if isinstance(ridx, int) else None,
-                            actual=str(c_val),
-                        )
-                    )
-                    break
-
-        sp_raw = nr_sp.get("sp_rate_base") if nr_sp.get("sp_rate_base") is not None else attrs.get("sp_rate_base")
-        if order_210_active and sp_raw is not None:
-            sp_val = parse_decimal_exact(str(sp_raw))
-            if sp_val is not None and (sp_val < sp_min or sp_val > sp_max):
-                diagnostics.append(
-                    VerificationDiagnostic(
-                        code="audit_210_pr_sp_range",
-                        level=4,
-                        severity="warning",
-                        message=f"Аудит 210/пр: ставка СП {sp_val}% выходит за допустимый диапазон {sp_min}%–{sp_max}%.",
-                        non_reaskable=True,
-                        row_index=ridx if isinstance(ridx, int) else None,
-                        actual=str(sp_val),
-                    )
-                )
-
-
 def verify_estimate(
     estimate: Mapping[str, Any],
     *,
@@ -299,25 +283,23 @@ def verify_estimate(
     previous_ks3: Mapping[str, Any] | None = None,
     paired_ks2_acts: Sequence[Mapping[str, Any]] = (),
     direct_costs_without_ks2: Decimal | str | None = None,
+    nmck_limit: Decimal | str | None = None,
+    rule_registry: VerificationRuleRegistry | None = None,
     analysis_track: str | None = None,
     ocr_page_ratio: float | None = None,
 ) -> dict[str, Any]:
     """Runs all 4 deterministic exact verification levels plus `math-graph/1` global audit."""
     cfg = policy or {}
-    line_tol_rub = Decimal(str(cfg.get("line_rounding_tolerance_rub", "0.00")))
-    line_tol_pct = Decimal(str(cfg.get("line_rounding_tolerance_pct", "0")))
-    section_tol_pct = Decimal(str(cfg.get("section_tolerance_pct", "0")))
-    scale_thousand_tol = Decimal(str(cfg.get("scale_thousand_tolerance_rub", "5.00")))
-    sum_policy = str(cfg.get("sum_policy", "A"))
-    whole_min_rows = int(cfg.get("whole_ruble_min_rows", 5))
-    whole_ratio = Decimal(str(cfg.get("whole_ruble_ratio", "0.9")))
-    allowed_vat_rates = tuple(str(r) for r in cfg.get("allowed_vat_rates", ("22", "20", "10", "7", "5", "0")))
-    incl_vat_tokens = tuple(str(t) for t in cfg.get("inclusive_vat_tokens", ("в т.ч. ндс", "в том числе ндс", "включая ндс")))
-    order_209_date = str(cfg.get("order_209_effective_date", "2026-10-20"))
-    banned_nr_items = {int(x) for x in cfg.get("order_209_banned_nr_items", (109, 110, 112, 113))}
-    banned_nr_coeffs = {Decimal(str(x)) for x in cfg.get("order_209_banned_coeffs", ("1.03", "1.15"))}
-    sp_min = Decimal(str(cfg.get("order_210_sp_min", "36")))
-    sp_max = Decimal(str(cfg.get("order_210_sp_max", "140")))
+    vpol = VerificationPolicy.from_mapping(cfg)
+    line_tol_rub = vpol.line_rounding_tolerance_rub
+    line_tol_pct = vpol.line_rounding_tolerance_pct
+    section_tol_pct = vpol.section_tolerance_pct
+    scale_thousand_tol = vpol.scale_thousand_tolerance_rub
+    sum_policy = vpol.sum_policy
+    whole_min_rows = vpol.whole_ruble_min_rows
+    whole_ratio = vpol.whole_ruble_ratio
+    allowed_vat_rates = vpol.allowed_vat_rates
+    incl_vat_tokens = vpol.inclusive_vat_tokens
 
     items: Sequence[Mapping[str, Any]] = estimate.get("items", ())
     sections: Sequence[Mapping[str, Any]] = estimate.get("sections", ())
@@ -393,16 +375,18 @@ def verify_estimate(
         scale_thousand_tol=scale_thousand_tol,
         inclusive_vat_tokens=incl_vat_tokens,
     )
-    _verify_level4_audit(
-        items,
-        passport=passport,
-        order_209_date=order_209_date,
-        banned_nr_items=banned_nr_items,
-        banned_nr_coeffs=banned_nr_coeffs,
-        sp_min=sp_min,
-        sp_max=sp_max,
-        diagnostics=diagnostics,
+    registry = rule_registry or default_verification_registry()
+    v_ctx = VerificationContext(
+        estimate=estimate,
+        policy=vpol,
+        item_sum=item_sum,
+        has_priced_item=has_priced_item,
+        auth_total=auth_total,
+        tax_regime=tax_regime,
+        resolved_vat_rate=resolved_vat_rate,
+        nmck_limit=nmck_limit,
     )
+    diagnostics.extend(registry.run(v_ctx))
     if est_type == "act" and paired_lsr is not None:
         diagnostics.extend(
             verify_ks2_against_lsr(

@@ -6,12 +6,14 @@ from extensions.estimates.engine.ocr_projection import (
     default_ocr_policy,
     tables_to_domain_document,
 )
-from extensions.estimates.engine.stitcher import stitch_estimate
+from extensions.estimates.engine.stitcher import reorder_auto, reorder_by_page_order, stitch_estimate
 
 __all__ = [
     "EstimateExtension",
     "EstimateOcrPolicy",
     "default_ocr_policy",
+    "reorder_auto",
+    "reorder_by_page_order",
     "stitch_estimate",
     "tables_to_domain_document",
 ]

@@ -28,6 +28,12 @@ from adapters.extensions.provenance import (
     ensure_acyclic,
 )
 from adapters.extensions.registry import DomainOrchestrator
+from adapters.extensions.sanitizer import (
+    SanitizationReceipt,
+    SanitizedPayload,
+    SanitizerPolicy,
+    UntrustedDocumentSanitizer,
+)
 from adapters.extensions.schema_cache import (
     SCHEMA_INDUCTION_MAX_RETRIES,
     SchemaCacheEntry,
@@ -66,8 +72,12 @@ __all__ = [
     "ProvDagBuilder",
     "ProvEdge",
     "SCHEMA_INDUCTION_MAX_RETRIES",
+    "SanitizationReceipt",
+    "SanitizedPayload",
+    "SanitizerPolicy",
     "SchemaCacheEntry",
     "SchemaInductionCache",
+    "UntrustedDocumentSanitizer",
     "calibrate_domain_module_crc",
     "classify_discrepancy",
     "column_type_signature",

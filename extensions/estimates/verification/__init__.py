@@ -5,9 +5,28 @@ from extensions.estimates.verification.arithmetic import (
     inspect_bim_rim_column_swap,
     inspect_mds_81_35_column_swap,
 )
+from extensions.estimates.verification.audit_rules import (
+    verify_cost_coverage,
+    verify_nmck,
+    verify_regulatory_2026,
+)
 from extensions.estimates.verification.models import (
     VerificationDiagnostic,
     detect_whole_ruble_mode,
+)
+from extensions.estimates.verification.nr_sp_usn import (
+    UsnCompensationResult,
+    calculate_usn_input_vat_compensation,
+    verify_item_cost_breakdown,
+    verify_item_nr_sp,
+    verify_position_sequence,
+    verify_usn_compensation,
+)
+from extensions.estimates.verification.rules_registry import (
+    VerificationContext,
+    VerificationPolicy,
+    VerificationRule,
+    VerificationRuleRegistry,
 )
 from extensions.estimates.verification.taxes import (
     classify_tax_regime,
@@ -35,7 +54,10 @@ from extensions.estimates.verification.triage import (
     decide_reask,
     triage_discrepancies,
 )
-from extensions.estimates.verification.verifier import verify_estimate
+from extensions.estimates.verification.verifier import (
+    default_verification_registry,
+    verify_estimate,
+)
 from extensions.estimates.verification.vor import verify_vor
 
 __all__ = [
@@ -45,12 +67,19 @@ __all__ = [
     "DETERMINISTIC_TRACKS",
     "INCLUSIVE_VAT_DENOMINATORS",
     "QuantityFormulaResult",
+    "UsnCompensationResult",
+    "VerificationContext",
     "VerificationDiagnostic",
+    "VerificationPolicy",
+    "VerificationRule",
+    "VerificationRuleRegistry",
     "build_repair_targets",
+    "calculate_usn_input_vat_compensation",
     "check_dual_rounding_equation",
     "classify_tax_regime",
     "compile_estimate_to_math_graph",
     "decide_reask",
+    "default_verification_registry",
     "detect_whole_ruble_mode",
     "evaluate_quantity_formula",
     "inspect_bim_rim_column_swap",
@@ -58,8 +87,15 @@ __all__ = [
     "is_inclusive_vat_label",
     "resolve_authoritative_grand_total",
     "triage_discrepancies",
+    "verify_cost_coverage",
     "verify_estimate",
+    "verify_item_cost_breakdown",
+    "verify_item_nr_sp",
     "verify_ks2_against_lsr",
     "verify_ks3",
+    "verify_nmck",
+    "verify_position_sequence",
+    "verify_regulatory_2026",
+    "verify_usn_compensation",
     "verify_vor",
 ]
