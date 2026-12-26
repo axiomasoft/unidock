@@ -56,12 +56,21 @@ docker compose -f deploy/compose.yaml stop
 
 ## Desktop GUI и сверка эталонов
 
+Однокомандный запуск на Linux (поднимает локальный API на loopback, хранит временные файлы в локальном `tmp/`, запускает release-бинарник `apps/client/target/release/unidock-client` и завершает сервер при закрытии окна):
+
+```bash
+./ops/studio.sh --reviewer <name>
+./ops/studio.sh --check
+```
+
+Ручной запуск (при необходимости):
+
 ```bash
 python3 -B -m adapters.host.review --port 8765
 cd apps/client && cargo run -- --api http://127.0.0.1:8765 --reviewer <name>
 ```
 
-Локальный сервер обслуживает нейтральные API `/v1/review/*` и `/v1/control/*` (переопределения профилей сохраняются в `target/runtime/tools-active.json`, шаблон `deploy/tools.example.json` остаётся неизменным и выключенным fail-closed).
+Локальный сервер обслуживает нейтральные API `/v1/review/*` и `/v1/control/*` (переопределения профилей сохраняются в `target/runtime/tools-active.json`, шаблон `deploy/tools.example.json` остаётся неизменным и выключенным fail-closed). Подробности — в [apps/client/README.md](apps/client/README.md).
 
 ## Проверка и контрольный baseline
 

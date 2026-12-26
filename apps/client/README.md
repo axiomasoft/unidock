@@ -10,36 +10,40 @@
 
 ## Структура модулей
 
-- `src/api/` — чистый stdlib HTTP/1.1 клиент (loopback TCP и Unix-сокет) и типизированные serde-модели по схемам `schemas/host/v1/review-api.json` и `schemas/host/v1/control-api.json`.
-- `src/state/` — состояние приложения, математика панорамирования/зума/hit-testing для `bbox`-оверлеев (`viewport.rs`) и фоновый рабочий поток (`worker.rs`), чтобы запросы и декодирование PNG не блокировали UI.
-- `src/views/` — экраны:
-  - `Review` — список документов с фильтрами (`silver` / `gold_verified` / `disputed`, формат, поиск), Side-by-Side просмотр (PNG + pan/zoom + кликабельные `bbox`-оверлеи слева, блоки, таблицы с `rowspan`/`colspan`, бейджи `0`/`""`/`absent`/`gap`/`hidden`, редактор правок и кнопки `Approve` / `Dispute` с явным `reviewer` справа);
-  - `Providers` — просмотр и переключение профилей `tools-config/2` и флагов управления (fail-closed);
-  - `Benchmarks` — матрица `local_ocr × agent_profile` и запуск `dry-run`;
-  - `Audit` — сводка аудита корпуса (`corpus-synthesis-audit.json`) с быстрым переходом к документу;
-  - `Training` — статус `gold_verified`, изоляция когорт по `family_id` и пороги Readiness Gate для `MultiTaskCellCriticV2` / `PP-OCRv6 LoRA` (`tesseract-best` — фиксированный фолбэк).
+- `src/api/` — чистый stdlib HTTP/1.1 клиент (loopback TCP и Unix-сокет, вкл. скачивание оригинала `GET /v1/review/documents/{id}/original`) и типизированные serde-модели по схемам `schemas/host/v1/review-api.json` и `schemas/host/v1/control-api.json`.
+- `src/original_opener.rs` — безопасное сохранение скачанного оригинала строго в локальный `tmp/` проекта (отказ от `/tmp` и `/var/tmp`, режим `0600`) и запуск системного просмотрщика Linux (`xdg-open`).
+- `src/state/` — состояние приложения (`mod.rs`), обработка событий рабочего потока (`events.rs`), математика панорамирования/зума/hit-testing для `bbox`-оверлеев (`viewport.rs`) и фоновый рабочий поток (`worker.rs`), чтобы запросы и декодирование PNG не блокировали UI.
+- `src/views/` — русскоязычные экраны (с автоматическим подбором системных шрифтов кириллицы через `cyrillic_font_set()`):
+  - **«Сверка эталонов»** (открыта по умолчанию) — верхний прогресс-бар `Эталоны gold: X / N (PDF: Y / M)`, поле имени ревьюера, быстрые чипы-фильтры (`Все`, `PDF`, `Ждут проверки (silver)`, `Эталоны (gold)`, `Спорные (disputed)`), поиск и бейджи статуса/аудита; по центру — рендер страницы (`150/200/300 DPI`), зум/панорамирование, кликабельные `bbox`-рамки, карточка метаданных для офисных форматов и кнопка **«Открыть оригинал»** (для любого формата); справа — сводка последнего аудита, переключатель **«Читаемый вид»** (блоки и прокручиваемые таблицы с `rowspan`/`colspan`, бейджами `0`/`""`/`absent`/`gap`/`hidden`) / **«Редактирование»** (инлайн-правка и «Сохранить правку») и закреплённая снизу панель решения (**«Утвердить эталон (gold_verified)»**, **«Отметить спорным (disputed)»**, **«Вернуть в silver»**, **«Следующий непроверенный →»**);
+  - **«Провайдеры»** — просмотр и переключение профилей `tools-config/2` и флагов управления (fail-closed);
+  - **«Бенчмарки»** — матрица `local_ocr × agent_profile` и запуск `dry-run`;
+  - **«Аудит корпуса»** — сводка аудита корпуса (`corpus-synthesis-audit.json`) с быстрым переходом к документу;
+  - **«Обучение»** — статус `gold_verified`, изоляция когорт по `family_id` и пороги Readiness Gate для `MultiTaskCellCriticV2` / `PP-OCRv6 LoRA` (`tesseract-best` — фиксированный фолбэк);
+  - `hotkeys.rs` — горячие клавиши (`Alt+↑/↓` документ, `PageUp/PageDown` страница, `Ctrl+=/Ctrl+-/Ctrl+0` масштаб, `B` вкл/выкл `bbox`).
 
 ## Команды
 
-Запуск backend API (в корне репозитория):
+Однокомандный запуск на Linux (рекомендуемый способ — поднимает API на loopback, хранит временные файлы в локальном `tmp/`, запускает release-клиент и корректно останавливает сервер при закрытии окна):
 
 ```bash
-python3 -B -m adapters.host.review --port 8765
+./ops/studio.sh --reviewer <your-name>
+./ops/studio.sh --check
 ```
 
-Сборка, проверки и запуск клиента:
+Сборка и проверки клиента (внутри `apps/client`):
 
 ```bash
 cd apps/client
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-cargo run -- --api http://127.0.0.1:8765 --reviewer <your-name>
+cargo build --release
 ```
 
-Подключение через Unix-сокет:
+Ручной запуск backend API и клиента (по TCP loopback или Unix-сокету):
 
 ```bash
-cd apps/client
-cargo run -- --socket /path/to/review.sock --reviewer <your-name>
+python3 -B -m adapters.host.review --port 8765
+cd apps/client && cargo run -- --api http://127.0.0.1:8765 --reviewer <your-name>
+cd apps/client && cargo run -- --socket /path/to/review.sock --reviewer <your-name>
 ```

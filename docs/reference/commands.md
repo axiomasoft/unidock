@@ -32,7 +32,7 @@
 | `python3 -B -m tools.eval.acceptance {validate-manifest,check-annotations,promote-archive,evaluate-gates,check-mutations,meta-eval}` | Готовый CLI приёмки `D15` (без генерации синтетической выборки или разметки людей) |
 | `python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only` | Доменно-нейтральный 12-осевой хаос-генератор с проверкой обратного warp `< 0.00051 pt` |
 | `python3 -B -m tools.eval.emit_passport` | Формирование `release-quality-passport/1` |
-| `python3 -B -m tools.learning {check-env,check-gold,export,train,evaluate,revoke,cycle}` | Двухконтурное обучение (`MultiTaskCellCriticV2` + `PP-OCRv6` LoRA), проверка `gold_verified`-гейта (`check-gold`) и `Exact Unlearning` |
+| `python3 -B -m tools.learning {check-env,check-gold,generate-synthetic,init-dev-cohort,export-dev-bundle,export,train,evaluate,revoke,cycle}` | Двухконтурное обучение (`MultiTaskCellCriticV2` + `PP-OCRv6` LoRA), генерация синтетики (`target/learning/synthetic`), изолированная когорта `development` (`family_id`-disjoint от `validation`), проверка `gold_verified`-гейта (`check-gold --synthetic-dir ...`) и `Exact Unlearning` |
 | `python3 -Bu -m benchmarks.corpus verify` | Подготовка и двойной прогон 71 входа корпуса (выходной путь передаётся в `benchmarks.corpus.regression`) |
 | `python3 -B -m benchmarks.corpus.regression "$REPORT"` | Сверка прогона с [контрольным baseline](../../benchmarks/baseline/regression.json) (другой файл задаётся через `--baseline`) |
 
@@ -40,9 +40,10 @@
 
 | Команда | Назначение |
 |---|---|
-| `python3 -B -m adapters.host.review --port 8765 [--unix-socket PATH]` | Локальный сервер нейтральных API `/v1/review/*` и `/v1/control/*` (переопределения профилей пишутся в `target/runtime/tools-active.json`, шаблон `deploy/tools.example.json` не изменяется) |
+| `./ops/studio.sh [--reviewer NAME] [--port PORT] [--check]` | Однокомандный запуск unidock Studio на Linux (использует локальный `tmp/` через `ops/scratch.py`, поднимает `adapters.host.review` на loopback, запускает release-бинарник `apps/client/target/release/unidock-client`, останавливает сервер при выходе) |
+| `python3 -B -m adapters.host.review --port 8765 [--unix-socket PATH]` | Локальный сервер нейтральных API `/v1/review/*` и `/v1/control/*` (вкл. `GET /v1/review/documents/{id}/original` и рендер `150/200/300 DPI`; переопределения профилей пишутся в `target/runtime/tools-active.json`, шаблон `deploy/tools.example.json` не изменяется) |
 | `python3 -B -m adapters.host.review --check` | Проверка целостности архива слепков для Review API (`total`, `approved`) |
-| `cd apps/client && cargo run -- --api http://127.0.0.1:8765 --reviewer <name>` | Запуск независимого desktop GUI-клиента (`cpui`; проверка: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`) |
+| `cd apps/client && cargo build --release` | Сборка release-бинарника desktop GUI-клиента (`cpui`; проверка: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`) |
 | `python3 -B -m benchmarks.corpus.synthesize {build,verify,audit,approve}` | Сборка, проверка 71 слепка `corpus/snapshots/`, аудит локального синтеза (`target/reports/corpus-synthesis-audit.json`) и ручное подтверждение `silver → gold_verified` человеком |
 | `python3 -B -m benchmarks.ocr.matrix --dry-run [--gold-only \| --allow-silver-preview] [--run-eval]` | Матрица комбинаций `local_ocr × agent_profile` (по умолчанию закрыта гейтом `gold_verified`, с проверкой семейств `D15`) |
 
