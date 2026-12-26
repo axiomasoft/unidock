@@ -90,6 +90,34 @@ def check_backlog():
     print(f"backlog: {len(dirs)} tasks")
 
 
+def check_apps():
+    client_dir = ROOT / "apps/client"
+    if not client_dir.is_dir():
+        return
+    cargo_toml = client_dir / "Cargo.toml"
+    require(cargo_toml.is_file() and not cargo_toml.is_symlink(), "missing apps/client/Cargo.toml")
+    cargo_lock = client_dir / "Cargo.lock"
+    require(cargo_lock.is_file() and not cargo_lock.is_symlink(), "missing apps/client/Cargo.lock")
+    client_manifest = cargo_toml.read_text(encoding="utf-8")
+    require("[workspace]" in client_manifest, "apps/client/Cargo.toml must declare its own [workspace]")
+    for banned_dep in ("sqlx", "postgres", "tokio-postgres", "unidock-pg"):
+        require(
+            not re.search(rf"^\s*{re.escape(banned_dep)}\s*=", client_manifest, re.M),
+            f"forbidden DB dependency {banned_dep} in apps/client/Cargo.toml",
+        )
+    root_manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    require("apps/" not in root_manifest, "root Cargo.toml must not include apps/")
+    src_dir = client_dir / "src"
+    if src_dir.is_dir():
+        for rs in sorted(src_dir.rglob("*.rs")):
+            text = rs.read_text(encoding="utf-8")
+            lines = len(text.splitlines())
+            require(lines <= 500, f"{rs.relative_to(ROOT)} has {lines} lines (>500)")
+            prod = text.split("#[cfg(test)]", 1)[0]
+            for leak in ("estimates_domain", "tz_domain", "procurement_reconcile", "extensions/"):
+                require(leak not in prod, f"domain leak {leak!r} in {rs.relative_to(ROOT)}")
+
+
 def check_hygiene():
     for forbidden_dir in (
         "reports",
@@ -197,6 +225,7 @@ def check_hygiene():
             require(tcfg.get("enabled") is False, f"deploy/tools.example.json tool {tname} must be disabled")
         for apid, apcfg in (tc_data.get("agents") or {}).items():
             require(apcfg.get("enabled") is False, f"deploy/tools.example.json agent {apid} must be disabled")
+    check_apps()
     print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), snapshots: {n_snaps}, engine_sums: {engine_sums}")
 
 
@@ -206,10 +235,12 @@ def check_links():
     ext_readmes = sorted((ROOT / "extensions").glob("*/README.md"))
     eng_readmes = sorted((ROOT / "engines").glob("*/README.md"))
     skill_pages = sorted((ROOT / ".agents/skills").rglob("*.md")) if (ROOT / ".agents/skills").is_dir() else []
+    app_pages = [ROOT / "apps/client/README.md"] if (ROOT / "apps/client/README.md").is_file() else []
     pages = [
         ROOT / "README.md",
         ROOT / "AGENTS.md",
         *skill_pages,
+        *app_pages,
         *doc_pages,
         *backlog_pages,
         BASELINE / "README.md",

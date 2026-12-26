@@ -1,0 +1,172 @@
+//! Typed client for the neutral `/v1/review/*` and `/v1/control/*` APIs.
+
+pub mod control_types;
+pub mod http;
+pub mod types;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+pub use control_types::*;
+pub use http::{ApiEndpoint, HttpResponse};
+pub use types::*;
+
+use http::{encode_path_segment, http_request};
+
+#[derive(Debug, Clone)]
+pub struct ApiClient {
+    endpoint: ApiEndpoint,
+}
+
+impl ApiClient {
+    pub fn new(endpoint: ApiEndpoint) -> Self {
+        Self { endpoint }
+    }
+
+    pub fn endpoint(&self) -> &ApiEndpoint {
+        &self.endpoint
+    }
+
+    fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+        let resp = http_request(&self.endpoint, "GET", path, None)?;
+        if !resp.is_success() {
+            return Err(resp.error_message());
+        }
+        serde_json::from_slice(&resp.body).map_err(|e| format!("decode {path}: {e}"))
+    }
+
+    fn post_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        payload: &B,
+    ) -> Result<T, String> {
+        let body = serde_json::to_vec(payload).map_err(|e| format!("encode {path}: {e}"))?;
+        let resp = http_request(&self.endpoint, "POST", path, Some(&body))?;
+        if !resp.is_success() {
+            return Err(resp.error_message());
+        }
+        serde_json::from_slice(&resp.body).map_err(|e| format!("decode {path}: {e}"))
+    }
+
+    pub fn list_documents(&self) -> Result<ReviewList, String> {
+        self.get_json("/v1/review/documents")
+    }
+
+    pub fn get_document(&self, doc_id: &str) -> Result<ReviewDocument, String> {
+        let path = format!("/v1/review/documents/{}", encode_path_segment(doc_id));
+        self.get_json(&path)
+    }
+
+    pub fn render_page_png(
+        &self,
+        doc_id: &str,
+        page_no: usize,
+        dpi: u16,
+    ) -> Result<Vec<u8>, String> {
+        let path = format!(
+            "/v1/review/documents/{}/pages/{page_no}/render?dpi={dpi}",
+            encode_path_segment(doc_id)
+        );
+        let resp = http_request(&self.endpoint, "GET", &path, None)?;
+        if !resp.is_success() {
+            return Err(resp.error_message());
+        }
+        Ok(resp.body)
+    }
+
+    pub fn apply_amendments(
+        &self,
+        doc_id: &str,
+        req: &AmendmentRequest,
+    ) -> Result<AmendmentResponse, String> {
+        let path = format!(
+            "/v1/review/documents/{}/amendments",
+            encode_path_segment(doc_id)
+        );
+        self.post_json(&path, req)
+    }
+
+    pub fn set_status(&self, doc_id: &str, req: &StatusRequest) -> Result<StatusResponse, String> {
+        let path = format!(
+            "/v1/review/documents/{}/status",
+            encode_path_segment(doc_id)
+        );
+        self.post_json(&path, req)
+    }
+
+    pub fn get_audit(&self) -> Result<AuditSummary, String> {
+        self.get_json("/v1/control/audit")
+    }
+
+    pub fn get_providers(&self) -> Result<ProvidersView, String> {
+        self.get_json("/v1/control/providers")
+    }
+
+    pub fn update_profile(
+        &self,
+        profile_id: &str,
+        req: &ProfileUpdateRequest,
+    ) -> Result<ProvidersView, String> {
+        let path = format!(
+            "/v1/control/providers/profiles/{}",
+            encode_path_segment(profile_id)
+        );
+        self.post_json(&path, req)
+    }
+
+    pub fn update_settings(&self, req: &SettingsUpdateRequest) -> Result<ProvidersView, String> {
+        self.post_json("/v1/control/providers/settings", req)
+    }
+
+    pub fn get_benchmark_matrix(&self) -> Result<BenchmarkMatrixView, String> {
+        self.get_json("/v1/control/benchmarks/matrix")
+    }
+
+    pub fn run_benchmark_matrix(
+        &self,
+        req: &BenchmarkRunRequest,
+    ) -> Result<BenchmarkMatrixView, String> {
+        self.post_json("/v1/control/benchmarks/matrix/run", req)
+    }
+
+    pub fn get_training_status(&self) -> Result<TrainingStatusView, String> {
+        self.get_json("/v1/control/training/status")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+    use std::thread;
+
+    #[test]
+    fn unix_socket_review_list_round_trip() {
+        let dir = std::env::current_dir().unwrap().join("target");
+        let _ = std::fs::create_dir_all(&dir);
+        let sock = dir.join(format!("test-client-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+
+        let listener = UnixListener::bind(&sock).unwrap();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let body = r#"{"schema":"review-list/1","total":1,"approved":0,"documents":[{"doc_id":"DOC-1","group":"common","format":"txt","family_id":"fam_1","status":"silver","human_verified":false,"reviewer":null,"reviewed_at":null,"generator":"native-ir/1","model":"txt","pages":1,"blocks":2,"gaps":0,"discrepancies":0,"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(resp.as_bytes()).unwrap();
+        });
+
+        let client = ApiClient::new(ApiEndpoint::unix_socket(sock.clone()).unwrap());
+        let list = client.list_documents().unwrap();
+        assert_eq!(list.total, 1);
+        assert_eq!(list.approved, 0);
+        assert_eq!(list.documents[0].status, "silver");
+        handle.join().unwrap();
+        let _ = std::fs::remove_file(&sock);
+    }
+}

@@ -9,6 +9,7 @@
 | Каталог | Назначение | Что запрещено |
 |---|---|---|
 | `crates/`, `bins/` | Rust workspace (`unidock`, `reader-worker`, `pdf-render-worker` и 9 библиотек ядра, вкл. `doc-geom`, `verifier-core`) | Ссылки на `extensions/`, `integrations/`, `plan/`, `experiments/` |
+| `apps/` | Изолированные desktop GUI-клиенты (например, `apps/client/` — отдельный Cargo-workspace на `cpui`, работающий строго через `/v1/review/*` и `/v1/control/*` по loopback HTTP или Unix-сокету) | Включение в корневой `Cargo.toml`, прямой доступ к PG19 (`sqlx`/`postgres`), ссылки на `extensions/`, доменный хардкод и обход `human_verified` |
 | `migrations/` | DDL-миграции PostgreSQL 19 (`pg19/001..014`), скрипты установки (`install/`), базовые сиды (`seeds/`) и эталонный SQL получателя (`consumer/`) | Предметные сиды и хардкод доменов |
 | `schemas/` | **Единственный источник истины** для JSON Schema и протокольных JSON (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`) + `SHA256SUMS` | Исполняемый код |
 | `adapters/` | Чистые Python-пакеты адаптеров (`host/`, `batch/`, `extensions/`, `ocr/`, `providers/`, `wire.py`) | Файлы `.json`, `.sql`, `.lock`, импорты из `benchmarks/`, `tests/`, `extensions/`, `tools/` |
@@ -39,5 +40,5 @@
 
 Инварианты этого стандарта проверяются в офлайн-режиме при каждом запуске `./tests/verify.sh`:
 
-- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов/файлов (включая централизованный `DECISIONS.md`) и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, чистота корня `docs/`, отсутствие `test_stage*`, наличие и целостность 19 базовых схем (всего 37 схем в `schemas/SHA256SUMS`), валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`, `engines/*/`) и всех локальных Markdown-ссылок и якорей.
+- `python3 -B -m tests.check_repo` — индекс `backlog/`, отсутствие запрещённых каталогов/файлов (включая централизованный `DECISIONS.md`) и смешанных `.json`/`.sql`/`.lock` в `adapters/` и `tools/`, изоляция `apps/client/` (отдельный Cargo-workspace без PG19 и доменных утечек), чистота корня `docs/`, отсутствие `test_stage*`, наличие и целостность 19 базовых схем и полного манифеста `schemas/SHA256SUMS`, валидность `SHA256SUMS` (`benchmarks/baseline/`, `migrations/pg19/`, `schemas/`, `corpus/snapshots/`, `engines/*/`) и всех локальных Markdown-ссылок и якорей.
 - `python3 -B -m unittest tests.unit.test_package_boundary` — неизменность контрольных сумм D18 v1, отсутствие `sys.path.insert`, инвертированных импортов, доменных утечек и валидность `engines/ocr/method.lock`.
