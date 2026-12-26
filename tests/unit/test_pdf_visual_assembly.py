@@ -14,7 +14,7 @@ from adapters.ocr.layout import cv_lsd
 from adapters.ocr.layout import page as ocr_page
 from adapters.ocr.layout import ruled
 from adapters.ocr.layout.ink_assign import Token, glue_unary_signs
-from adapters.ocr.layout.milp_tiling import solve_rectangular_tiling
+from adapters.ocr.layout.milp_tiling import score_grid_edges, solve_rectangular_tiling
 from adapters.ocr.layout.ruled_components import passes_table_quality_gate
 from adapters.ocr.layout.tiling import deduplicate_tile_words
 from benchmarks.corpus.snapshot_visual import _is_non_document_photo
@@ -250,6 +250,61 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         fn = next(b for b in blocks if b["role"] == "footnote")
         self.assertEqual(fn["text"], "10")
         self.assertEqual(fn["criticality"], "context")
+
+    def test_deduplicate_tile_words_sorts_tall_digits_by_x0_not_y0(self) -> None:
+        words = [
+            {"text": "40", "block": 1, "paragraph": 1, "line": 1, "confidence": 95.0, "quad": [[100, 8], [130, 8], [130, 26], [100, 26]]},
+            {"text": "диаметр", "block": 1, "paragraph": 1, "line": 1, "confidence": 94.0, "quad": [[10, 12], [90, 12], [90, 26], [10, 26]]},
+        ]
+        kept = deduplicate_tile_words(words)
+        self.assertEqual([w["text"] for w in kept], ["диаметр", "40"])
+
+    def test_score_grid_edges_preserves_strong_cv_rule_with_grazing_token(self) -> None:
+        x_axes = [0.0, 100.0, 200.0]
+        y_axes = [0.0, 50.0, 100.0]
+        # Padded token box slightly crosses the interior vertical line x=100.
+        grazing = [Token(1, (85.0, 10.0, 115.0, 40.0), "1234")]
+        cv_h = [[0.95, 0.95], [0.90, 0.90], [0.95, 0.95]]
+        cv_v = [[0.95, 0.88, 0.95], [0.95, 0.88, 0.95]]
+        h_s, v_s = score_grid_edges(x_axes, y_axes, cv_h_probs=cv_h, cv_v_probs=cv_v, tokens=grazing)
+        self.assertGreater(v_s[0][0], 0.0)
+        res = solve_rectangular_tiling(h_s, v_s)
+        self.assertEqual(len(res.rectangles), 4)
+
+        # Missing/weak line (pc=0.10) still merges cleanly.
+        cv_h_weak = [[0.95, 0.95], [0.10, 0.10], [0.95, 0.95]]
+        h_sw, v_sw = score_grid_edges(x_axes, y_axes, cv_h_probs=cv_h_weak, cv_v_probs=cv_v, tokens=())
+        self.assertLess(h_sw[0][0], 0.0)
+        res_w = solve_rectangular_tiling(h_sw, v_sw)
+        self.assertEqual(len(res_w.rectangles), 2)
+
+    def test_sparse_psm_fallback_rejects_low_conf_noise(self) -> None:
+        im = Image.new("RGB", (400, 300), (255, 255, 255))
+        draw = ImageDraw.Draw(im)
+        draw.text((40, 40), "1 4 13 52", fill=(20, 20, 20))
+        meta = {
+            "page": 1,
+            "geometry": {"object": [1, 0], "rotate": 0, "media": [0, 0, 400, 300], "crop": [0, 0, 400, 300], "unit": 1},
+            "native": {"visible": "", "hidden": "", "glyphs": []},
+            "raster": [],
+            "operators": {},
+        }
+        psm3_words = [
+            {"text": "13", "confidence": 92.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [30, 10], [30, 28], [10, 28]]},
+            {"text": "52", "confidence": 91.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[40, 10], [60, 10], [60, 28], [40, 28]]},
+        ]
+        psm6_noise = [
+            {"text": "УУУУУУ", "confidence": 28.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [60, 10], [60, 28], [10, 28]]},
+        ]
+        def _fake_tess(_img, _dpi, psm=3, paragraphs=False):
+            del paragraphs
+            return psm3_words if psm == 3 else psm6_noise
+        with (
+            patch.object(ocr_page.worker, "rasterize", return_value=im),
+            patch.object(ocr_page.worker, "tesseract", side_effect=_fake_tess),
+        ):
+            res = ocr_page.read("dummy.pdf", 1, "prepared", preview=(meta, im))
+        self.assertEqual([w["text"] for w in res["words"]], ["13", "52"])
 
 
 if __name__ == "__main__":

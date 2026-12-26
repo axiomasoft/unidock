@@ -120,7 +120,7 @@ def decide(scores):
 
 def _ocr_tiled(path, page, plan, *, paragraphs=False):
     collected = []
-    gutter = 24
+    gutter = 2
     for tile_idx, (tx, ty, tw, th) in enumerate(plan.tiles):
         tile_rgb = _render_page(path, page, plan.dpi, tile=(tx, ty, tw, th))
         branch_a = run_branch_a(tile_rgb)
@@ -194,6 +194,8 @@ def _probe_vertical_orientation(deskewed):
     best_q, second_q = qualities[best_a], qualities[second_a]
     if best_q <= 0.0:
         return None
+    if raw_conf[90] < 25.0 and raw_conf[270] < 25.0 and (raw_conf[0] >= 25.0 or best_q < max(1e-6, 1.6 * second_q)):
+        return (0.72, 0.09, 0.10, 0.09)
     if raw_conf[best_a] >= 25.0 and best_q >= max(1e-6, 1.6 * second_q):
         temp = max(18.0, 0.22 * best_q)
         exps = [math.exp((qualities[a] - best_q) / temp) for a in ANGLES]
@@ -392,9 +394,13 @@ def read(path, page, mode, preview=None):
         non_empty = sum(1 for w in words if w.get("text", "").strip())
         if non_empty < 15:
             alt_words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
-            mass_a = sum(sum(c.isalnum() for c in w.get("text", "")) for w in words)
-            mass_b = sum(sum(c.isalnum() for c in w.get("text", "")) for w in alt_words)
-            if mass_b > mass_a:
+            def _wm(ws):
+                return sum(max(0.0, float(w.get("confidence", 0.0))) * sum(c.isalnum() for c in w.get("text", "")) for w in ws)
+            def _mc(ws):
+                cs = [float(w.get("confidence", 0.0)) for w in ws if any(c.isalnum() for c in w.get("text", ""))]
+                return (sum(cs) / len(cs)) if cs else 0.0
+            mc_a, mc_b = _mc(words), _mc(alt_words)
+            if _wm(alt_words) > _wm(words) * 1.15 and mc_b >= 60.0 and (not words or mc_b >= mc_a - 5.0):
                 words = alt_words
     else:
         words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)

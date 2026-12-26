@@ -178,7 +178,8 @@ def score_grid_edges(
                 "gap_ratio": max(0.0, 1.0 - cont),
             })
             return weights.edge_bias + sum(w * f for w, f in zip(weights.edge_weights, feats)) - beta * tok_cut
-        w_sum = weights.bias
+        cv_only = has_cv and not vec_observed and not has_tsr and not has_ws
+        w_sum = -0.35 if cv_only else weights.bias
         if vec_observed:
             w_sum += weights.w_vec * (pv - 0.35)
         if has_cv:
@@ -187,7 +188,8 @@ def score_grid_edges(
             w_sum += weights.w_tsr * (pt - 0.35)
         if has_ws:
             w_sum += weights.w_ws * (pw - 0.35)
-        return w_sum - beta * tok_cut
+        tok_pen = min(beta * tok_cut, 0.45) if (cv_only and pc >= 0.65) else (beta * tok_cut)
+        return w_sum - tok_pen
 
     h_scores = [
         [

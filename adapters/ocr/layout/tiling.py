@@ -191,8 +191,8 @@ def deduplicate_tile_words(
             int(w.get("block", 0)),
             int(w.get("paragraph", 0)),
             int(w.get("line", 0)),
-            y0,
             x0,
+            y0,
             idx,
         )
 
