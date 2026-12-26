@@ -1,6 +1,6 @@
 # Устранение блокеров и пробелов контракта интеграции внешнего хоста (`host-integration-protocol-hardening`)
 
-- **Позиция:** Задача 17 (интеграция внешнего хоста — протокол, SDK, развёртывание)
+- **Позиция:** Задача 17 (Сессия 2 — интеграция внешнего хоста: протокол, SDK, развёртывание)
 - **Зависит от:** —
 - **Разблокирует:** `estimates-extension-parity`, промышленный запуск внешнего хоста в режиме `shadow`/`primary`
 - **Связанная документация:** [API хоста](../../docs/integration/host-api.md) · [Интеграция хоста](../../docs/integration/host-integration.md) · [Установка](../../docs/getting-started/installation.md) · [Предметные модули](../../docs/architecture/domain-modules.md) · [Сводка готовности](../../docs/reference/readiness.md)

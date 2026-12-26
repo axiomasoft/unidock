@@ -1,6 +1,6 @@
 # Сбор сложных документов (`development`), дообучение локальных моделей и gradual offloading (`hard-case-mining-and-local-model-training`)
 
-- **Позиция:** Задача 20 (Сессия 2 — расширение выборки и боевое дообучение)
+- **Позиция:** Задача 20 (Сессия 4 — расширение выборки и боевое дообучение)
 - **Зависит от:** `local-ocr-convergence-and-training` (Задача 19, завершена)
 - **Разблокирует:** `d15-independent-acceptance` (Задача 15)
 - **Связанная документация:** [Контуры обучения](../../docs/internals/learning-pipeline.md) · [Протокол оценки (D10/D15)](../../docs/internals/evaluation-protocol.md) · [Карта команд](../../docs/reference/commands.md)

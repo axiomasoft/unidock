@@ -1,6 +1,6 @@
 # Паритет и полнота расширения смет (`estimates-extension-parity`)
 
-- **Позиция:** Задача 18 (предметный модуль `extensions/estimates/` — паритет и перенос наработок)
+- **Позиция:** Задача 18 (Сессия 3 — предметный модуль `extensions/estimates/`: паритет и перенос наработок)
 - **Зависит от:** `host-integration-protocol-hardening` (построчные `address/1` и физические координаты в `snapshot_bridge.py`)
 - **Разблокирует:** перевод внешнего хоста со старого сметного пайплайна на `unidock` (`primary`) и вывод дублирующего кода из эксплуатации
 - **Связанная документация:** [Предметные модули (D12)](../../docs/architecture/domain-modules.md) · [Протокол оценки](../../docs/internals/evaluation-protocol.md) · [Схемы и миграции](../../docs/reference/schemas.md)
