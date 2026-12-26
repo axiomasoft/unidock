@@ -253,6 +253,23 @@ def read(path, page, mode, preview=None):
                 mass11, mc11, _cnt11 = _reliable_score(alt11)
                 if mass11 > best_mass * 1.20 and mc11 >= 62.0:
                     words = alt11
+        # Post-OCR 90°/270° re-probe for non-tabular rotated pages that passed initial anisotropy.
+        if q_eff == 0 and sum(rectified.histogram()[:245]) >= 3000:
+            h_mass = _horizontal_mass(words)
+            h_conf = float(score(words, horizontal=True))
+            if h_mass < 25 or (h_conf < 58.0 and meta.get("volume_consensus_cw") in (90, 270)):
+                re_probs = _probe_vertical_orientation(deskewed)
+                if re_probs is not None:
+                    best_idx = max(range(4), key=lambda i: re_probs[i])
+                    alt_q = ANGLES[best_idx]
+                    if alt_q in (90, 270) and re_probs[best_idx] >= max(0.55, re_probs[0] * 1.8):
+                        q_eff = alt_q
+                        turn_cw = alt_q
+                        quad_m = clockwise(deskewed.size, q_eff)
+                        out_size = (h, w)
+                        fused_m = chain(deskew_m, quad_m)
+                        rectified = fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
+                        words = worker.tesseract(rectified, dpi, psm=3, paragraphs=preview is not None)
     else:
         words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
 

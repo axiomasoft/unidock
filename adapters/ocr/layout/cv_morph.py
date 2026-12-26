@@ -205,8 +205,8 @@ def _detect_axis_candidates(
     min_coverage: float,
     tol: float,
     max_axes: int,
+    tokens: Sequence[Any] = (),
 ) -> list[float]:
-    del orient
     raw_counts = [raw_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
     min_px = max(12, int(w * min_coverage))
     raw_hits: list[float] = []
@@ -224,6 +224,9 @@ def _detect_axis_candidates(
         is_sharp_rule = r_cnt >= max(6.0, 2.0 * max(a_avg, b_avg))
         is_strong_solid = r_cnt >= 0.65 * w and max(a_avg, b_avg) < 0.70 * r_cnt
         if is_strong_solid or is_sharp_rule:
+            if orient == "H" and tokens and (r_cnt / max(1, w)) < 0.45:
+                if _token_cut_ratio("H", float(y), 0.0, float(w), tokens) > 0.30:
+                    continue
             raw_hits.append(float(y))
     return _cluster_coords(raw_hits, tol, max_count=max_axes)
 

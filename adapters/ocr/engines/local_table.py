@@ -100,7 +100,7 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
         return []
     out_all = []
     total_cells = 0
-    page_retry_budget = 96
+    page_retry_budget = 160
     page_retries_used = 0
     for xs, ys, cells, diag in tables:
         if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
@@ -138,7 +138,7 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
             ]
 
         initial = layout(cells)
-        tbl_budget = min(64, max(0, page_retry_budget - page_retries_used))
+        tbl_budget = min(96, max(0, page_retry_budget - page_retries_used))
         if tbl_budget > 0:
             try:
                 from adapters.ocr.layout.cell_clean import is_single_text_line, strip_cell_borders

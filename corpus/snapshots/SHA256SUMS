@@ -4,7 +4,7 @@ eadb4cbb3d4a944fa99500926ab91c4d5ca8a0b35f224814874f7536d109a03d  common/ARC-ZIP
 890db9660890c2d4812b56ca931d32a563e55703e2561cd8124dafcf93e1f228  common/CONT-DOCX-001.snapshot.json.gz
 831295eb5f2761f2d80bf342e84c8265392d1789ab4bb8fd8559421a3ae3f47b  common/CONT-PDF-001.snapshot.json.gz
 9e1bb8f4c5b8b0ff4cbcc9e115f367b659ae57044cfdaf4ea74a82cd464710e3  common/CONT-RTF-001.snapshot.json.gz
-a94ad9f4ed7f25ca557d2538b29c5bb870552268319d73cfad3d4a371dd3a3b1  common/DRAW-PDF-001.snapshot.json.gz
+4d5657922da8cb0ad25c37afb3bd0f08f0b2068c2863105662931eac6368f8ce  common/DRAW-PDF-001.snapshot.json.gz
 889f67268422d2e3a6ac27942a4a3763fd71a59d4a5c9676261be1c8937073b7  common/MAT-GGE-001.snapshot.json.gz
 20b9798776cf1e6fb5c35f02f8de3e9a4ad238cc59d0d86a71268728f124808c  common/MEETING-TXT-001.snapshot.json.gz
 0a31825f67e7c738f5dbf365c997603de975c567f96692516e83568544f829a4  common/MIX-PDF-001.snapshot.json.gz
@@ -25,7 +25,7 @@ feb7178fce3ab35055843861789d86df9c8f379157b9e40cf765e1a1e05549fd  estimates/EST-
 c68981c8924c8f024dbaf369dcf70639d3372a2889a7ecf0a1f84c923ef0a796  estimates/EST-PDF-COM-001.snapshot.json.gz
 f15da0db4fc32e75b0ffbe7fa3f52cdfc3b87dcd4f9af558c6502f8ecd18fc98  estimates/EST-PDF-SCAN-003.snapshot.json.gz
 00a8f1c97620e38ca5fb675c49daf7f4b6a10d9845690ff8f178da29286761e5  estimates/EST-PDF-SSR-001.snapshot.json.gz
-774982485dcf9d615a404888f198a4655201446abaf8edf863de1ec83cd76acd  estimates/EST-PDF-SSR-002.snapshot.json.gz
+fd8c97a74b69de7fc72afb35dc947423fd8619efbbd5195dfd7988aca4b14395  estimates/EST-PDF-SSR-002.snapshot.json.gz
 2930ecf1604f41a7faa4032fca6242d31aeb696ff9cf184af84dfd415a359542  estimates/EST-PDF-SSR-003.snapshot.json.gz
 12e075fc58daca8ed97724fc3b7811fe31bc12a6c2bf7bbe007f72b8e37a4b1c  estimates/EST-RTF-SSR-001.snapshot.json.gz
 a2e489c3152d8906ebd0163818657a6fd3e0e461ce056afa7f08666cae6db248  estimates/EST-XLS-KS2-001.snapshot.json.gz

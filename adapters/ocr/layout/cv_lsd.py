@@ -220,13 +220,22 @@ def extract_cv_lines(
     v_raw = _transpose_bytes(h_raw, w, h)
     k_open_h = max(24, int(w * 0.04)) if min(w, h) >= 300 else max(12, int(w * 0.12))
     k_open_v = max(18, int(h * 0.022)) if min(w, h) >= 300 else max(12, int(h * 0.12))
-    h_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(h_raw, w, h, k=11), w, h, k_open_h)
+    h_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(h_raw, w, h, k=7), w, h, k_open_h)
     v_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(v_raw, h, w, k=11), h, w, k_open_v)
     eff_tol = max(cluster_tol_px, max(w, h) * 0.003)
-    y_work = _detect_axis_candidates(h_raw, h_closed, w, h, "H", min_coverage=0.14, tol=eff_tol, max_axes=max_rows)
+    y_work = _detect_axis_candidates(h_raw, h_closed, w, h, "H", min_coverage=0.14, tol=eff_tol, max_axes=max_rows, tokens=scaled_tokens)
     x_work = _detect_axis_candidates(v_raw, v_closed, h, w, "V", min_coverage=0.04, tol=eff_tol, max_axes=max_cols)
+    from adapters.ocr.layout.cv_probes import probe_band_vertical_axes, probe_tilted_vertical_axes, sheared_v_prob
+
+    shear_slope = 0.0
+    if len(y_work) >= 2:
+        shear_slope, x_work = probe_tilted_vertical_axes(h_raw, w, h, y_work, x_work, tol=eff_tol)
+        x_work = probe_band_vertical_axes(h_raw, w, h, y_work, x_work, tol=eff_tol, tokens=scaled_tokens)
+        if len(x_work) > max_cols:
+            x_work = x_work[:max_cols]
     diffs_y = sorted(b - a for a, b in zip(y_work, y_work[1:]) if b > a)
     h_row = diffs_y[len(diffs_y) // 2] if diffs_y else 20.0
+    y_mid_band = 0.5 * (y_work[0] + y_work[-1]) if len(y_work) >= 2 else 0.0
     h_probs = (
         tuple(
             tuple(
@@ -238,17 +247,18 @@ def extract_cv_lines(
         if len(x_work) >= 2 and len(y_work) >= 2
         else ()
     )
-    v_probs = (
-        tuple(
-            tuple(
-                round(_segment_prob_along_axis(v_raw, v_closed, h, w, round(x), round(a), round(b), orient="V", tokens=scaled_tokens, h_row=h_row), 4)
-                for x in x_work
-            )
-            for a, b in zip(y_work, y_work[1:])
-        )
-        if len(x_work) >= 2 and len(y_work) >= 2
-        else ()
-    )
+    if len(x_work) >= 2 and len(y_work) >= 2:
+        vp_rows = []
+        for a, b in zip(y_work, y_work[1:]):
+            row_vals = []
+            for x in x_work:
+                p_orth = _segment_prob_along_axis(v_raw, v_closed, h, w, round(x), round(a), round(b), orient="V", tokens=scaled_tokens, h_row=h_row)
+                p_band = sheared_v_prob(h_raw, w, h, x, a, b, slope=shear_slope, y_mid=y_mid_band) if (abs(shear_slope) > 0.0 or (b - a) >= 18) else 0.0
+                row_vals.append(round(max(p_orth, p_band), 4))
+            vp_rows.append(tuple(row_vals))
+        v_probs = tuple(vp_rows)
+    else:
+        v_probs = ()
     h_segs = _snap_and_join_segments(_extract_runs(h_closed, w, h, "H", min_len=max(16, int(w * 0.04))), snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
     v_segs = _snap_and_join_segments(_extract_runs(v_closed, h, w, "V", min_len=max(16, int(h * 0.03))), snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
     out_segs = tuple(Segment(s.orientation, s.x0 * sx, s.y0 * sy, s.x1 * sx, s.y1 * sy, s.thickness, s.kind, s.dashed, s.prob, s.source) for s in (h_segs + v_segs))

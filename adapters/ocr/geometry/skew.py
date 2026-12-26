@@ -114,9 +114,14 @@ def estimate_skew(image: Image.Image) -> SkewEstimate:
             key=lambda item: item[0],
         )
         base_e = _dual_projection_energy(small, 0.0)
-        if cand[0] > base_e * 1.02 or abs(coarse) >= SKEW_DEAD_ZONE_DEG:
-            chosen = fold_to_pm45(cand[1] if cand[0] >= _dual_projection_energy(small, coarse) else coarse)
-            final = 0.0 if abs(chosen) < SKEW_DEAD_ZONE_DEG else chosen
+        cand_e = cand[0]
+        if cand_e > base_e * 1.02 or abs(coarse) >= SKEW_DEAD_ZONE_DEG:
+            chosen = fold_to_pm45(cand[1] if cand_e >= _dual_projection_energy(small, coarse) else coarse)
+            # Reject extreme skew (> 12 deg) on sparse pages without overwhelming projection evidence.
+            if abs(chosen) > 12.0 and (n_inliers < 400 or cand_e < base_e * 1.25):
+                final = 0.0
+            else:
+                final = 0.0 if abs(chosen) < SKEW_DEAD_ZONE_DEG else chosen
             return SkewEstimate(
                 angle_deg=round(final, 3),
                 method="grad_ortho_h180",

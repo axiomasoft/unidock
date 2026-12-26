@@ -101,6 +101,13 @@ def assemble_pdf_page_blocks(
 
             text, w_ids = extract_cell_reading(c_item)
             consumed_word_ids.update(w_ids)
+            # Always mark original prepared/ocr word IDs consumed so retry wins never leak raw lines.
+            raw_readings = c_item.get("readings")
+            if isinstance(raw_readings, Mapping):
+                for rk in ("prepared", "ocr"):
+                    rv = raw_readings.get(rk)
+                    if isinstance(rv, Mapping):
+                        consumed_word_ids.update(int(w) for w in (rv.get("words") or ()) if isinstance(w, int))
             bb = _proj(c_item.get("pdf_mpt"))
             cell_boxes.append(bb)
             vstate, is_num = classify_cell_decimal(text)
@@ -150,12 +157,15 @@ def assemble_pdf_page_blocks(
         area = max(0.0, bb[2] - bb[0]) * max(0.0, bb[3] - bb[1])
         if area <= 0.0:
             return False
+        total_inter = 0.0
         for tb in table_boxes:
             ix = max(0.0, min(bb[2], tb[2]) - max(bb[0], tb[0]))
             iy = max(0.0, min(bb[3], tb[3]) - max(bb[1], tb[1]))
-            if (ix * iy) / area >= 0.60:
+            inter = ix * iy
+            if inter / area >= 0.60:
                 return True
-        return False
+            total_inter += inter
+        return (total_inter / area) >= 0.55
 
     raw_line_items: list[tuple[str, list[float]]] = []
     for ln in ocr_lines:

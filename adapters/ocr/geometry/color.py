@@ -179,13 +179,16 @@ def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...
                 continue
             if s.chromatic_ratio < 0.035:
                 continue
+            # Reject sparse elongated cursive signatures (low fill + stretched bbox).
+            if s.chromatic_ratio < 0.055 and aspect > 1.8:
+                continue
             filtered.append(s)
         merged = filtered
     return tuple(merged)
 
 
 def run_branch_a(image: Image.Image, *, layout_has_seal: bool = False) -> BranchAResult:
-    """Preserve immutable RGB evidence SHA-256 and extract CIELAB chromatic seal mask."""
+    """Preserve immutable RGB evidence SHA-256 and extract CIELAB chromatic + monochrome circular seals."""
     rgb = image.convert("RGB")
     raw = rgb.tobytes()
     digest = hashlib.sha256(raw).hexdigest()
@@ -204,6 +207,16 @@ def run_branch_a(image: Image.Image, *, layout_has_seal: bool = False) -> Branch
     ratio = chromatic / n if n else 0.0
     triggered = ratio > SEAL_AREA_TRIGGER_RATIO or layout_has_seal
     seals = _extract_seal_boxes(bytes(mask), w, h) if triggered else ()
+    if min(w, h) >= 400:
+        from adapters.ocr.geometry.mono_seal import detect_monochrome_circular_seals
+
+        mono_seals = detect_monochrome_circular_seals(
+            rgb.convert("L"),
+            exclude_boxes=[s.bbox for s in seals],
+            seal_cls=SealCandidate,
+        )
+        if mono_seals:
+            seals = (*seals, *mono_seals)
     return BranchAResult(
         evidence_rgb_sha256=digest,
         chromatic_mask_ratio=ratio,

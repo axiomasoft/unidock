@@ -122,6 +122,13 @@ def local(image, cell, to_pdf, image_from_pdf, mode, words, *, dpi=300, offset=0
         hits.append((offset + len(words) + len(hits), bounds(quad), w_copy["text"]))
     if not hits:
         return dict(evidence, status="empty")
+    # Never pollute an originally empty cell with low-confidence punctuation/border noise.
+    was_empty = not any(v.get("text", "").strip() for v in cell["readings"].values())
+    if was_empty:
+        alnum_words = [w for w in accepted_words if any(ch.isalnum() for ch in w["text"])]
+        mean_conf = (sum(float(w.get("confidence", 0.0)) for w in alnum_words) / len(alnum_words)) if alnum_words else 0.0
+        if not alnum_words or mean_conf < 55.0:
+            return dict(evidence, status="low_conf_empty")
     words.extend(accepted_words)
     cell["readings"][mode] = ordered(hits)
     return dict(evidence, status="read")

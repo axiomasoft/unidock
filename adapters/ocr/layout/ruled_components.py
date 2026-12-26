@@ -8,6 +8,11 @@ from typing import Any
 
 from adapters.ocr.layout.cv_lsd import CV_MAX_COLS, CV_MAX_ROWS
 from adapters.ocr.layout.milp_tiling import score_grid_edges, solve_rectangular_tiling
+from adapters.ocr.layout.ruled_filters import (
+    is_cad_drawing_region,
+    prune_phantom_axes,
+    split_stacked_tables,
+)
 
 
 def is_outer_drawing_frame(xs: Sequence[int], ys: Sequence[int], width: int, height: int) -> bool:
@@ -151,17 +156,6 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
             keep = inner
 
     comps = _components(keep)
-    # Single component covering most of the page uses clean ev.x_axes / ev.y_axes directly.
-    if len(comps) == 1:
-        xs, ys = ev_xs, ev_ys
-        if 2 <= len(xs) <= CV_MAX_COLS and 2 <= len(ys) <= CV_MAX_ROWS and not is_outer_drawing_frame(xs, ys, width, height):
-            h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=ev.h_probs, cv_v_probs=ev.v_probs, tokens=tokens)
-            tiling = solve_rectangular_tiling(h_s, v_s)
-            if passes_table_quality_gate(tiling.rectangles, xs, ys, tokens):
-                cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-                return [(xs, ys, cells, dict(vertical=ev.v_probs, horizontal=ev.h_probs, recovered=[], solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary))]
-        return []
-
     tables = []
     for comp in comps:
         ch = [segs[i] for i in comp if segs[i].orientation == "H"]
@@ -172,6 +166,7 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
         cx1 = max(max(s.x1 for s in ch), max(s.x1 for s in cv))
         cy0 = min(min(s.y0 for s in ch), min(s.y0 for s in cv))
         cy1 = max(max(s.y1 for s in ch), max(s.y1 for s in cv))
+        # Always clip axes to the component's real bounds (even when len(comps) == 1).
         x_idx = [i for i, x in enumerate(ev_xs) if cx0 - tol <= x <= cx1 + tol]
         y_idx = [i for i, y in enumerate(ev_ys) if cy0 - tol <= y <= cy1 + tol]
         if len(x_idx) < 2 or len(y_idx) < 2 or len(x_idx) > CV_MAX_COLS or len(y_idx) > CV_MAX_ROWS:
@@ -182,11 +177,20 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
             continue
         h_probs = _slice_probs(ev.h_probs, y_idx, x_idx, is_h=True)
         v_probs = _slice_probs(ev.v_probs, y_idx, x_idx, is_h=False)
-        h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=h_probs, cv_v_probs=v_probs, tokens=tokens)
-        tiling = solve_rectangular_tiling(h_s, v_s)
-        if not passes_table_quality_gate(tiling.rectangles, xs, ys, tokens):
-            continue
-        cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-        tables.append((xs, ys, cells, dict(vertical=v_probs, horizontal=h_probs, recovered=[], solver=f"comp_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary)))
+        for s_xs, s_ys, s_hp, s_vp in split_stacked_tables(xs, ys, h_probs, v_probs, segs, tol):
+            p_xs, p_ys, p_hp, p_vp = prune_phantom_axes(s_xs, s_ys, s_hp, s_vp, tokens)
+            if len(p_xs) < 2 or len(p_ys) < 2:
+                continue
+            if is_outer_drawing_frame(p_xs, p_ys, width, height):
+                continue
+            h_s, v_s = score_grid_edges([float(x) for x in p_xs], [float(y) for y in p_ys], cv_h_probs=p_hp, cv_v_probs=p_vp, tokens=tokens)
+            tiling = solve_rectangular_tiling(h_s, v_s)
+            if not passes_table_quality_gate(tiling.rectangles, p_xs, p_ys, tokens):
+                continue
+            if is_cad_drawing_region(ev.lines_bin, p_xs, p_ys, tiling.rectangles, tokens):
+                continue
+            cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[p_xs[c0], p_ys[r0], p_xs[c1], p_ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
+            solver_tag = tiling.backend if len(comps) == 1 else f"comp_{tiling.backend}"
+            tables.append((p_xs, p_ys, cells, dict(vertical=p_vp, horizontal=p_hp, recovered=[], solver=solver_tag, degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary)))
     tables.sort(key=lambda t: (t[1][0], t[0][0]))
     return tables

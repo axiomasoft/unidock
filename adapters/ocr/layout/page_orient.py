@@ -128,11 +128,11 @@ def _orient_rgb_two_branch(
     aniso = glyph_nn_anisotropy_probs(deskewed)
     if four_view_probs is not None:
         model_probs = four_view_probs
-    elif volume_consensus_cw in ANGLES and aniso[1] > aniso[0] * 1.15:
+    elif volume_consensus_cw in ANGLES and aniso[1] > aniso[0] * 0.90:
         probs = [0.06, 0.06, 0.06, 0.06]
         probs[ANGLES.index(volume_consensus_cw)] = 0.82
         model_probs = tuple(probs)
-    elif allow_orientation_probe and aniso[1] > aniso[0] * 1.15:
+    elif allow_orientation_probe and (aniso[1] > aniso[0] * 0.90 or volume_consensus_cw in (90, 270)):
         probed = _probe_vertical_orientation(deskewed)
         model_probs = probed if probed is not None else (0.12, 0.38, 0.12, 0.38)
     elif pdf_rotate_hint_cw == 0 and abs(aniso[0] - aniso[1]) <= 0.08:

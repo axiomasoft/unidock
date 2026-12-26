@@ -10,10 +10,14 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 from adapters.ocr.geometry.color import _extract_seal_boxes
+from adapters.ocr.geometry.mono_seal import detect_monochrome_circular_seals
+from adapters.ocr.geometry.skew import estimate_skew
 from adapters.ocr.layout import cv_lsd
 from adapters.ocr.layout import cell_clean
+from adapters.ocr.layout import cv_probes
 from adapters.ocr.layout import page as ocr_page
 from adapters.ocr.layout import ruled
+from adapters.ocr.layout import ruled_filters
 from adapters.ocr.layout.ink_assign import Token, glue_unary_signs
 from adapters.ocr.layout.milp_tiling import score_grid_edges, solve_rectangular_tiling
 from adapters.ocr.layout.ruled_components import passes_table_quality_gate
@@ -403,6 +407,89 @@ class PdfVisualAssemblyTests(unittest.TestCase):
             probs = ocr_page._probe_vertical_orientation(im.convert("L"))
         self.assertIsNotNone(probs)
         self.assertGreater(probs[0], 0.7)
+
+    def test_tilted_vertical_and_band_header_probes(self) -> None:
+        w, h = 400, 300
+        im = Image.new("L", (w, h), 255)
+        draw = ImageDraw.Draw(im)
+        # Draw 4 vertical lines tilted by ~0.85 deg (slope=0.015).
+        y_top, y_bot = 30, 270
+        y_mid = 0.5 * (y_top + y_bot)
+        for x0 in (40, 140, 240, 340):
+            draw.line(
+                (x0 + 0.015 * (y_top - y_mid), y_top, x0 + 0.015 * (y_bot - y_mid), y_bot),
+                fill=0,
+                width=2,
+            )
+        raw = bytes(0 if p < 128 else 255 for p in im.tobytes())
+        slope, cols = cv_probes.probe_tilted_vertical_axes(raw, w, h, [30.0, 270.0], [40.0, 340.0], tol=4.0)
+        self.assertGreater(slope, 0.0)
+        self.assertGreaterEqual(len(cols), 4)
+
+        # Short header-only vertical dividers spanning row 0 only (y=30..70).
+        im2 = Image.new("L", (400, 260), 255)
+        d2 = ImageDraw.Draw(im2)
+        for y in (30, 70, 230):
+            d2.line((20, y, 380, y), fill=0, width=2)
+        for x in (20, 100, 180, 260, 380):
+            d2.line((x, 30, x, 70), fill=0, width=2)
+        raw2 = bytes(0 if p < 128 else 255 for p in im2.tobytes())
+        band_xs = cv_probes.probe_band_vertical_axes(raw2, 400, 260, [30.0, 70.0, 230.0], [20.0, 380.0], tol=4.0)
+        self.assertGreaterEqual(len(band_xs), 5)
+
+    def test_stacked_table_split_and_cad_filter(self) -> None:
+        xs = [0, 100, 200, 300, 400, 500, 600]
+        ys = [0, 30, 60, 120, 150, 180]
+        hp = [[0.9] * 6 for _ in range(6)]
+        vp = [
+            [0.9] * 7,
+            [0.9] * 7,
+            [0.0] * 7,  # white gap between row 2 and row 3
+            [0.9] * 7,
+            [0.9] * 7,
+        ]
+        chunks = ruled_filters.split_stacked_tables(xs, ys, hp, vp, [], tol=4.0)
+        self.assertEqual(len(chunks), 2)
+        self.assertEqual(chunks[0][1], [0, 30, 60])
+        self.assertEqual(chunks[1][1], [120, 150, 180])
+
+        # CAD floor-plan: 12+ sparse cells with heavy non-grid non-text diagonal strokes.
+        cad_im = Image.new("L", (620, 320), 255)
+        cd = ImageDraw.Draw(cad_im)
+        for x in (10, 110, 210, 310, 410, 510, 610):
+            cd.line((x, 10, x, 310), fill=0, width=2)
+        for y in (10, 110, 210, 310):
+            cd.line((10, y, 610, y), fill=0, width=2)
+        for off in range(0, 200, 18):
+            cd.line((25 + off, 25, 225 + off, 295), fill=0, width=2)
+        rects = [(r, r + 1, c, c + 1) for r in range(3) for c in range(6)]
+        self.assertTrue(ruled_filters.is_cad_drawing_region(cad_im, [10, 110, 210, 310, 410, 510, 610], [10, 110, 210, 310], rects, []))
+
+    def test_monochrome_circular_seal_and_sparse_skew_guard(self) -> None:
+        im = Image.new("L", (800, 1000), 255)
+        draw = ImageDraw.Draw(im)
+        # Draw a crisp monochrome circular stamp with inner ring/text lines.
+        draw.ellipse((550, 650, 670, 770), outline=30, width=4)
+        draw.ellipse((568, 668, 652, 752), outline=45, width=2)
+        draw.line((585, 710, 635, 710), fill=35, width=3)
+        # Also draw a straight table grid that must NOT produce false circular stamps.
+        for x in (40, 200, 360):
+            draw.line((x, 40, x, 400), fill=20, width=2)
+        for y in (40, 120, 200, 280, 400):
+            draw.line((40, y, 360, y), fill=20, width=2)
+        seals = detect_monochrome_circular_seals(im)
+        self.assertEqual(len(seals), 1)
+        sx0, sy0, sx1, sy1 = seals[0].bbox
+        self.assertTrue(520 <= sx0 <= 580 and 620 <= sy0 <= 680)
+        self.assertTrue(640 <= sx1 <= 700 and 740 <= sy1 <= 800)
+
+        # Sparse page with a single diagonal slash must NOT trigger extreme >12° deskew.
+        sparse = Image.new("L", (400, 300), 255)
+        sd = ImageDraw.Draw(sparse)
+        sd.line((100, 200, 200, 100), fill=20, width=3)
+        sd.text((40, 40), "2 200", fill=20)
+        est = estimate_skew(sparse)
+        self.assertLessEqual(abs(est.angle_deg), 12.0)
 
 
 if __name__ == "__main__":
