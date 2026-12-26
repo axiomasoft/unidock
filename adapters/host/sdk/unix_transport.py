@@ -9,6 +9,7 @@ from pathlib import Path
 import socket
 import struct
 import subprocess
+import tempfile
 from typing import Any
 
 from adapters.wire import encode
@@ -203,11 +204,15 @@ class UnidockBinaryTransport:
         local_binding: str | None = None,
         host_binding: str | None = None,
         timeout_s: float = 60.0,
+        scratch_dir: str | Path | None = None,
+        stream: bool = False,
     ) -> None:
         self.binary = str(binary)
         self.local_binding = local_binding or os.environ.get("FS_LOCAL") or "11001:33:local"
         self.host_binding = host_binding or os.environ.get("FS_HOST") or "11002:33:host"
         self.timeout_s = timeout_s
+        self.scratch_dir = Path(scratch_dir) if scratch_dir is not None else None
+        self.stream = stream
 
     def _env(self) -> dict[str, str]:
         return {
@@ -216,20 +221,17 @@ class UnidockBinaryTransport:
             "FS_HOST": self.host_binding,
         }
 
-    def _stage_and_call(self, op: str, manifest: dict[str, Any], data: bytes | None) -> dict[str, Any]:
-        from ops.scratch import Scratch
-
-        with Scratch() as tmp:
-            folder = Path(tmp)
-            manifest_path = folder / "manifest.json"
-            manifest_path.write_bytes(encode(manifest))
-            data_path = folder / "payload.bin"
-            data_path.write_bytes(data if data is not None else b"")
-            cmd = [self.binary, op, str(data_path), f"@{manifest_path}"]
-            try:
-                proc = subprocess.run(cmd, env=self._env(), capture_output=True, timeout=self.timeout_s)
-            except subprocess.TimeoutExpired as exc:
-                raise TransportLostError("transport_timeout", code="Unavailable", retry="lookup") from exc
+    def _run_binary(self, cmd: list[str], *, pass_fds: tuple[int, ...] = ()) -> dict[str, Any]:
+        try:
+            proc = subprocess.run(
+                cmd,
+                env=self._env(),
+                capture_output=True,
+                timeout=self.timeout_s,
+                pass_fds=pass_fds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TransportLostError("transport_timeout", code="Unavailable", retry="lookup") from exc
         if not proc.stdout:
             raise AuthorityUnavailableError(
                 proc.stderr.decode("utf-8", errors="replace").strip() or "empty_reply",
@@ -241,6 +243,57 @@ class UnidockBinaryTransport:
         if proc.returncode != 0 and reply.get("status") != "error":
             raise TransportLostError("transport_failed", code="Unavailable", retry="lookup")
         return reply
+
+    def _call_via_memfd(self, op: str, manifest: dict[str, Any], data: bytes | None) -> dict[str, Any]:
+        if not hasattr(os, "memfd_create"):
+            raise AuthorityUnavailableError("memfd_unsupported", code="Unavailable", retry="none")
+        manifest_bytes = encode(manifest)
+        payload_bytes = data if data is not None else b""
+        data_fd = os.memfd_create("unidock-payload", 0)
+        manifest_fd = os.memfd_create("unidock-manifest", 0)
+        try:
+            for fd, blob in ((data_fd, payload_bytes), (manifest_fd, manifest_bytes)):
+                view = memoryview(blob)
+                written = 0
+                while written < len(view):
+                    written += os.write(fd, view[written:])
+                os.lseek(fd, 0, os.SEEK_SET)
+            cmd = [self.binary, op, f"/proc/self/fd/{data_fd}", f"@/proc/self/fd/{manifest_fd}"]
+            return self._run_binary(cmd, pass_fds=(data_fd, manifest_fd))
+        finally:
+            os.close(data_fd)
+            os.close(manifest_fd)
+
+    def _call_via_scratch_dir(
+        self, op: str, manifest: dict[str, Any], data: bytes | None, base_dir: Path
+    ) -> dict[str, Any]:
+        if base_dir.is_symlink() or not base_dir.is_dir():
+            raise SchemaError(f"scratch_dir must be a regular directory: {base_dir}", code="BadSchema")
+        with tempfile.TemporaryDirectory(prefix="fs-", dir=base_dir) as tmp:
+            folder = Path(tmp)
+            os.chmod(folder, 0o700)
+            manifest_path = folder / "manifest.json"
+            data_path = folder / "payload.bin"
+            manifest_path.write_bytes(encode(manifest))
+            os.chmod(manifest_path, 0o600)
+            data_path.write_bytes(data if data is not None else b"")
+            os.chmod(data_path, 0o600)
+            return self._run_binary([self.binary, op, str(data_path), f"@{manifest_path}"])
+
+    def _stage_and_call(self, op: str, manifest: dict[str, Any], data: bytes | None) -> dict[str, Any]:
+        if self.stream:
+            return self._call_via_memfd(op, manifest, data)
+        if self.scratch_dir is not None:
+            return self._call_via_scratch_dir(op, manifest, data, self.scratch_dir)
+        from ops.scratch import Scratch
+
+        with Scratch() as tmp:
+            folder = Path(tmp)
+            manifest_path = folder / "manifest.json"
+            manifest_path.write_bytes(encode(manifest))
+            data_path = folder / "payload.bin"
+            data_path.write_bytes(data if data is not None else b"")
+            return self._run_binary([self.binary, op, str(data_path), f"@{manifest_path}"])
 
     def ingest(self, manifest: dict[str, Any], data: bytes) -> dict[str, Any]:
         return self._stage_and_call("send", manifest, data)

@@ -453,7 +453,15 @@ class HostSdkTests(unittest.TestCase):
         self.assertEqual(len(doc.blocks), 2)
         self.assertEqual(doc.blocks[0].role, "table")
         self.assertEqual(doc.blocks[0].metadata["sheet_name"], "Sheet1")
-        self.assertEqual(len(doc.blocks[0].table["cells"]), 2)
+        cells = doc.blocks[0].table["cells"]
+        self.assertEqual(len(cells), 3)
+        by_cell = {c["cell"]: c for c in cells}
+        self.assertEqual(by_cell["A1"]["visibility"], "visible")
+        self.assertEqual(by_cell["B1"]["visibility"], "visible")
+        self.assertEqual(by_cell["C1"]["visibility"], "hidden")
+        self.assertTrue(by_cell["C1"]["visibility_detail"]["row"])
+        self.assertEqual(by_cell["A1"]["physical_row"], 1)
+        self.assertEqual(by_cell["A1"]["address"]["selector"], {"cell": "A1"})
         self.assertEqual(doc.blocks[1].role, "unreadable")
         self.assertEqual(doc.blocks[1].text, "ocr_unavailable")
 

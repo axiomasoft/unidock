@@ -29,6 +29,10 @@ from .schemas import (
 )
 
 
+DEFAULT_POLL_ATTEMPTS = 300
+DEFAULT_POLL_INTERVAL_S = 0.1
+
+
 class HostClient:
     """High-level host-side D18 client wrapping transport, manifest builder, and policy hook."""
 
@@ -38,10 +42,16 @@ class HostClient:
         *,
         policy: PolicyHook | None = None,
         builder: IngestManifestBuilder | None = None,
+        default_poll_attempts: int = DEFAULT_POLL_ATTEMPTS,
+        default_poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
+        default_pending_timeout_s: float | None = None,
     ) -> None:
         self.transport = transport
         self.policy = policy if policy is not None else PolicyHook()
         self.builder = builder if builder is not None else IngestManifestBuilder()
+        self.default_poll_attempts = max(1, default_poll_attempts)
+        self.default_poll_interval_s = max(0.0, default_poll_interval_s)
+        self.default_pending_timeout_s = default_pending_timeout_s
 
     def _validate_ingest_reply(self, reply: Mapping[str, Any]) -> dict[str, Any]:
         obj = json.loads(encode(dict(reply)))
@@ -110,14 +120,51 @@ class HostClient:
             raise ReceiptConflictError("address_mismatch", code="Conflict")
         return result
 
+    def _wait_for_page(
+        self,
+        receipt: Mapping[str, Any],
+        *,
+        after: Mapping[str, Any] | None,
+        limit: int,
+        poll_attempts: int | None,
+        poll_interval_s: float | None,
+        pending_timeout_s: float | None,
+    ) -> dict[str, Any]:
+        interval = self.default_poll_interval_s if poll_interval_s is None else max(0.0, poll_interval_s)
+        timeout = self.default_pending_timeout_s if pending_timeout_s is None else pending_timeout_s
+        deadline = (time.monotonic() + timeout) if timeout is not None else None
+        max_tries = (
+            max(1, poll_attempts)
+            if poll_attempts is not None
+            else (None if deadline is not None else self.default_poll_attempts)
+        )
+        attempts = 0
+        while True:
+            res = self.read_page(receipt, after=after, limit=limit)
+            state = res["state"]
+            if state == "page":
+                return res
+            if state == "failed":
+                raise HostClientError(res["reason"], code=res["reason"])
+            if state != "pending":
+                raise SchemaError(f"unexpected_read_state:{state}", code="BadSchema")
+            attempts += 1
+            if (max_tries is not None and attempts >= max_tries) or (
+                deadline is not None and time.monotonic() >= deadline
+            ):
+                raise AuthorityUnavailableError("snapshot_pending_timeout", code="Unavailable")
+            if interval > 0:
+                time.sleep(interval)
+
     def read_all(
         self,
         receipt: Mapping[str, Any],
         consumer: ResultConsumer,
         *,
         limit: int = 128,
-        poll_attempts: int = 24,
-        poll_interval_s: float = 0.1,
+        poll_attempts: int | None = None,
+        poll_interval_s: float | None = None,
+        pending_timeout_s: float | None = None,
         max_pages: int = 10_000,
     ) -> dict[str, Any]:
         after = consumer.load_cursor(receipt)
@@ -129,21 +176,14 @@ class HostClient:
         last_meta: dict[str, Any] = {}
 
         while pages < max_pages:
-            page_data = None
-            for _ in range(max(1, poll_attempts)):
-                res = self.read_page(receipt, after=after, limit=limit)
-                state = res["state"]
-                if state == "page":
-                    page_data = res
-                    break
-                if state == "pending":
-                    time.sleep(poll_interval_s)
-                    continue
-                if state == "failed":
-                    raise HostClientError(res["reason"], code=res["reason"])
-                raise SchemaError(f"unexpected_read_state:{state}", code="BadSchema")
-            if page_data is None:
-                raise AuthorityUnavailableError("snapshot_pending_timeout", code="Unavailable")
+            page_data = self._wait_for_page(
+                receipt,
+                after=after,
+                limit=limit,
+                poll_attempts=poll_attempts,
+                poll_interval_s=poll_interval_s,
+                pending_timeout_s=pending_timeout_s,
+            )
 
             meta = {k: page_data[k] for k in ("space", "rev", "snap", "reader")}
             if first_meta is None:

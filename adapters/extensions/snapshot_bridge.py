@@ -6,7 +6,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.extensions.base import DomainBlock, DomainDocument, NumericObservation
+from adapters.extensions.snapshot_segments import reassemble_part_items
 from adapters.extensions.structural import parse_decimal_exact
+from adapters.host.projections.docx_tables import extract_tables as extract_docx_tables
 
 
 def _col_letters_to_index(cell_ref: str) -> int | None:
@@ -63,36 +65,52 @@ def _part_metadata(part: Mapping[str, Any], page: int) -> dict[str, Any]:
     }
 
 
+def _cell_visibility(cell_obj: Mapping[str, Any], sheet_vis: str) -> tuple[str, dict[str, Any]]:
+    raw_vis = cell_obj.get("visibility")
+    row_hidden = bool(raw_vis.get("row")) if isinstance(raw_vis, Mapping) else False
+    col_hidden = bool(raw_vis.get("col")) if isinstance(raw_vis, Mapping) else False
+    sheet_hidden = sheet_vis in ("hidden", "veryHidden")
+    vis_label = "hidden" if (row_hidden or col_hidden or sheet_hidden) else "visible"
+    return vis_label, {"row": row_hidden, "col": col_hidden, "sheet": sheet_vis}
+
+
 def _build_spreadsheet_blocks(
     part: Mapping[str, Any],
     part_items: Sequence[Mapping[str, Any]],
     page: int,
+    *,
+    include_hidden: bool = True,
 ) -> list[DomainBlock]:
     meta = _part_metadata(part, page)
     vis = str(meta["visibility"])
     grid_cells: list[dict[str, Any]] = []
+    row_addresses: dict[int, dict[str, Any] | None] = {}
+    row_numbers: dict[int, int] = {}
+    phys_row_addresses: dict[str, dict[str, Any] | None] = {}
+    row_map: list[dict[str, Any]] = []
     max_row = 0
     max_col = 0
     first_addr: dict[str, Any] | None = None
 
-    sorted_items = sorted(
-        part_items,
-        key=lambda it: int((it.get("value") or {}).get("row", 0)),
-    )
+    sorted_items = sorted(part_items, key=lambda it: int((it.get("value") or {}).get("row", 0)))
     for r_idx, item in enumerate(sorted_items):
         val = item.get("value") or {}
         cells_map = val.get("cells")
         if not isinstance(cells_map, Mapping):
             continue
         strings = val.get("strings") if isinstance(val.get("strings"), Mapping) else {}
-        if first_addr is None and isinstance(item.get("address"), dict):
-            first_addr = dict(item["address"])
-        row_has_visible = False
+        phys_row = int(val["row"]) if isinstance(val.get("row"), int) and not isinstance(val["row"], bool) else r_idx + 1
+        row_addr = dict(item["address"]) if isinstance(item.get("address"), Mapping) else None
+        if first_addr is None and row_addr is not None:
+            first_addr = row_addr
+        row_has_kept = False
+        row_hidden_any = False
         for cell_key, cell_obj in cells_map.items():
             if not isinstance(cell_obj, Mapping):
                 continue
-            cell_vis = cell_obj.get("visibility")
-            if isinstance(cell_vis, Mapping) and (cell_vis.get("row") or cell_vis.get("col")):
+            cell_vis_str, vis_detail = _cell_visibility(cell_obj, vis)
+            row_hidden_any = row_hidden_any or bool(vis_detail["row"])
+            if not include_hidden and (vis_detail["row"] or vis_detail["col"]):
                 continue
             col_idx = _col_letters_to_index(str(cell_key))
             if col_idx is None:
@@ -100,14 +118,39 @@ def _build_spreadsheet_blocks(
             text = _cell_display_text(cell_obj, strings).strip()
             if not text:
                 continue
-            row_has_visible = True
-            grid_cells.append({"row": r_idx, "col": col_idx, "text": text})
+            cell_addr = {**row_addr, "selector": {"cell": str(cell_key)}} if row_addr is not None else None
+            grid_cells.append(
+                {
+                    "row": r_idx,
+                    "physical_row": phys_row,
+                    "col": col_idx,
+                    "cell": str(cell_key),
+                    "text": text,
+                    "address": cell_addr,
+                    "row_address": row_addr,
+                    "visibility": cell_vis_str,
+                    "visibility_detail": vis_detail,
+                }
+            )
+            row_has_kept = True
             max_col = max(max_col, col_idx + 1)
-        if row_has_visible:
+        if row_has_kept:
             max_row = max(max_row, r_idx + 1)
+            row_addresses[r_idx] = row_addr
+            row_numbers[r_idx] = phys_row
+            phys_row_addresses[str(phys_row)] = row_addr
+            row_map.append(
+                {
+                    "row": r_idx,
+                    "physical_row": phys_row,
+                    "address": row_addr,
+                    "visibility": "hidden" if (row_hidden_any or vis in ("hidden", "veryHidden")) else "visible",
+                }
+            )
 
     if not grid_cells:
         return []
+    block_meta = {**meta, "row_addresses": phys_row_addresses, "row_map": row_map}
     return [
         DomainBlock(
             block_id=f"{meta['part_id'] or f'p{page}'}-grid",
@@ -117,10 +160,109 @@ def _build_spreadsheet_blocks(
             text="",
             address=first_addr,
             visibility=vis,
-            table={"rows": max_row, "cols": max_col, "cells": grid_cells},
-            metadata=meta,
+            table={
+                "rows": max_row,
+                "cols": max_col,
+                "cells": grid_cells,
+                "row_addresses": row_addresses,
+                "row_numbers": row_numbers,
+            },
+            metadata=block_meta,
         )
     ]
+
+
+def _can_extract_docx_tables(part_items: Sequence[Mapping[str, Any]]) -> bool:
+    identity: tuple[Any, ...] | None = None
+    seen_rows: set[int] = set()
+    for item in part_items:
+        addr = item.get("address")
+        val = item.get("value")
+        if not isinstance(addr, Mapping) or not isinstance(val, Mapping):
+            return False
+        rec_row = val.get("row")
+        if not isinstance(rec_row, int) or isinstance(rec_row, bool) or rec_row in seen_rows:
+            return False
+        cur = (addr.get("space"), addr.get("rev"), addr.get("snap"), addr.get("part"))
+        identity = cur if identity is None else identity
+        if (
+            cur != identity
+            or addr.get("v") != 1
+            or addr.get("selector") != {"kind": "record", "path": [str(rec_row)]}
+            or addr.get("ref") != f"{addr.get('part')}-row{rec_row}"
+        ):
+            return False
+        seen_rows.add(rec_row)
+    return bool(seen_rows)
+
+
+def _docx_table_block(tbl: Any, meta: dict[str, Any], page: int) -> tuple[int, DomainBlock, set[int]]:
+    vis = str(meta["visibility"])
+    cells: list[dict[str, Any]] = []
+    row_addresses: dict[int, dict[str, Any] | None] = {}
+    row_numbers: dict[int, int] = {}
+    phys_row_addresses: dict[str, dict[str, Any] | None] = {}
+    covered_rows: set[int] = set()
+    first_addr: dict[str, Any] | None = None
+    min_doc_row: int | None = None
+
+    for r_idx, row in enumerate(tbl.rows):
+        row_addr: dict[str, Any] | None = None
+        phys_row = row[0].row if row else r_idx + 1
+        for cell in row:
+            addrs = [dict(a) for a in cell.addresses]
+            c_addr = addrs[0] if addrs else None
+            if row_addr is None and c_addr is not None:
+                row_addr = c_addr
+            if first_addr is None and c_addr is not None:
+                first_addr = c_addr
+            for a in addrs:
+                sel_path = (a.get("selector") or {}).get("path") or ()
+                if sel_path and str(sel_path[0]).isdigit():
+                    rn = int(sel_path[0])
+                    covered_rows.add(rn)
+                    min_doc_row = rn if min_doc_row is None else min(min_doc_row, rn)
+            cells.append(
+                {
+                    "row": r_idx,
+                    "physical_row": cell.row,
+                    "col": cell.column - 1,
+                    "physical_col": cell.column,
+                    "text": cell.text,
+                    "visibility": vis,
+                    "address": c_addr,
+                    "addresses": addrs,
+                }
+            )
+        row_addresses[r_idx] = row_addr
+        row_numbers[r_idx] = phys_row
+        phys_row_addresses[str(phys_row)] = row_addr
+
+    block_meta = {
+        **meta,
+        "docx_table_index": tbl.index,
+        "docx_table_path": tbl.path,
+        "row_addresses": phys_row_addresses,
+    }
+    pid = str(meta["part_id"] or f"p{page}")
+    block = DomainBlock(
+        block_id=f"{pid}-tbl{tbl.index}",
+        page=page,
+        logical_page=page,
+        role="table",
+        text="",
+        address=first_addr,
+        visibility=vis,
+        table={
+            "rows": len(tbl.rows),
+            "cols": tbl.column_count,
+            "cells": cells,
+            "row_addresses": row_addresses,
+            "row_numbers": row_numbers,
+        },
+        metadata=block_meta,
+    )
+    return (min_doc_row if min_doc_row is not None else 0), block, covered_rows
 
 
 def _build_record_blocks(
@@ -133,8 +275,11 @@ def _build_record_blocks(
     blocks: list[DomainBlock] = []
     for idx, item in enumerate(part_items, 1):
         val = item.get("value") or {}
-        addr = dict(item["address"]) if isinstance(item.get("address"), dict) else None
+        addr = dict(item["address"]) if isinstance(item.get("address"), Mapping) else None
         bid = str(val.get("block_id") or (addr or {}).get("ref") or f"{meta['part_id']}-r{idx}")
+        item_meta = {**meta}
+        if "_segment_addresses" in item:
+            item_meta["segment_addresses"] = item["_segment_addresses"]
         if isinstance(val.get("table"), Mapping):
             blocks.append(
                 DomainBlock(
@@ -146,7 +291,7 @@ def _build_record_blocks(
                     address=addr,
                     table=dict(val["table"]),
                     visibility=str(val.get("visibility", vis)),
-                    metadata=meta,
+                    metadata=item_meta,
                 )
             )
             continue
@@ -155,7 +300,6 @@ def _build_record_blocks(
             text = "\n".join(str(ln) for ln in val["lines"])
         if not text:
             continue
-        role = str(val.get("role") or "paragraph")
         nums = (
             tuple(NumericObservation.from_mapping(n) for n in val["numbers"])
             if isinstance(val.get("numbers"), Sequence) and not isinstance(val.get("numbers"), (str, bytes))
@@ -166,15 +310,41 @@ def _build_record_blocks(
                 block_id=bid,
                 page=int(val.get("page") or page),
                 logical_page=int(val["logical_page"]) if val.get("logical_page") is not None else page,
-                role=role,
+                role=str(val.get("role") or "paragraph"),
                 text=text,
                 address=addr,
-                visibility=str(val.get("visibility", vis)),
+                visibility="hidden" if val.get("hidden") is True else str(val.get("visibility", vis)),
                 numbers=nums,
-                metadata=meta,
+                metadata=item_meta,
             )
         )
     return blocks
+
+
+def _build_docx_blocks(
+    part: Mapping[str, Any],
+    part_items: Sequence[Mapping[str, Any]],
+    page: int,
+) -> list[DomainBlock]:
+    if not _can_extract_docx_tables(part_items):
+        return _build_record_blocks(part, part_items, page)
+    tables = extract_docx_tables(part_items)
+    if not tables:
+        return _build_record_blocks(part, part_items, page)
+    meta = _part_metadata(part, page)
+    ordered: list[tuple[int, DomainBlock]] = []
+    covered_rows: set[int] = set()
+    for tbl in tables:
+        order_key, blk, tbl_rows = _docx_table_block(tbl, meta, page)
+        ordered.append((order_key, blk))
+        covered_rows.update(tbl_rows)
+    remaining = [it for it in part_items if int((it.get("value") or {}).get("row", -1)) not in covered_rows]
+    for it in remaining:
+        rn = int((it.get("value") or {}).get("row", 0))
+        for blk in _build_record_blocks(part, (it,), page):
+            ordered.append((rn, blk))
+    ordered.sort(key=lambda pair: pair[0])
+    return [blk for _, blk in ordered]
 
 
 def snapshot_to_domain_document(
@@ -185,17 +355,16 @@ def snapshot_to_domain_document(
     family_id: str = "unknown",
     cohort: str = "unknown",
     source_sha: str | None = None,
+    include_hidden: bool = True,
 ) -> DomainDocument:
     """Convert D18 host.read parts and items into a neutral DomainDocument preserving address/1 and gaps."""
     items_by_part: dict[str, list[Mapping[str, Any]]] = {}
     for item in items:
         addr = item.get("address") or {}
-        pid = str(addr.get("part", ""))
-        items_by_part.setdefault(pid, []).append(item)
+        items_by_part.setdefault(str(addr.get("part", "")), []).append(item)
 
     blocks: list[DomainBlock] = []
-    ordered_parts = sorted(parts, key=lambda p: int(p.get("ordinal", 0)))
-    for fallback_idx, part in enumerate(ordered_parts, 1):
+    for fallback_idx, part in enumerate(sorted(parts, key=lambda p: int(p.get("ordinal", 0))), 1):
         pid = str(part.get("id", ""))
         page = int(part.get("ordinal", fallback_idx - 1)) + 1
         meta = _part_metadata(part, page)
@@ -212,14 +381,19 @@ def snapshot_to_domain_document(
                 )
             )
             continue
-        part_items = items_by_part.get(pid, ())
-        if not part_items:
+        raw_items = items_by_part.get(pid, ())
+        if not raw_items:
             continue
-        has_sheet_cells = any(isinstance((it.get("value") or {}).get("cells"), Mapping) for it in part_items)
-        if has_sheet_cells:
-            blocks.extend(_build_spreadsheet_blocks(part, part_items, page))
+        resolved_items, seg_gaps = reassemble_part_items(raw_items, meta, page)
+        blocks.extend(seg_gaps)
+        if not resolved_items:
+            continue
+        if any(isinstance((it.get("value") or {}).get("cells"), Mapping) for it in resolved_items):
+            blocks.extend(_build_spreadsheet_blocks(part, resolved_items, page, include_hidden=include_hidden))
+        elif meta.get("format") == "docx":
+            blocks.extend(_build_docx_blocks(part, resolved_items, page))
         else:
-            blocks.extend(_build_record_blocks(part, part_items, page))
+            blocks.extend(_build_record_blocks(part, resolved_items, page))
 
     return DomainDocument(
         doc_id=doc_id,

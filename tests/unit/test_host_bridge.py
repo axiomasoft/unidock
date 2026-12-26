@@ -2,15 +2,26 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import socket
+import stat
 import subprocess
 import threading
+import tomllib
 import unittest
+from unittest.mock import patch
 
-from adapters.host import AllowAllPolicyHook, HostClient, PolicyDeniedError, SchemaError
+from adapters.host import AllowAllPolicyHook, AuthorityUnavailableError, HostClient, PolicyDeniedError, SchemaError
 from adapters.host.sdk.bridge import BridgePolicyHook
-from adapters.host.sdk.unix_transport import MAX_INGEST_BYTES, UnixSocketTransport, _recv_frame, _send_frame
+from adapters.host.sdk.client import DEFAULT_POLL_ATTEMPTS, DEFAULT_POLL_INTERVAL_S
+from adapters.host.sdk.unix_transport import (
+    MAX_INGEST_BYTES,
+    UnidockBinaryTransport,
+    UnixSocketTransport,
+    _recv_frame,
+    _send_frame,
+)
 from adapters.wire import encode
 from ops.scratch import Scratch
 
@@ -146,6 +157,106 @@ class HostBridgeAndHardeningTests(unittest.TestCase):
         strict = BridgePolicyHook(mode="strict_allowlist", allowed_acls=["namespace_*"])
         with self.assertRaises(PolicyDeniedError):
             strict.before_ingest(m_ok)
+
+    def test_binary_transport_scratch_dir_and_stream_memfd(self) -> None:
+        stub_src = """#!/usr/bin/env python3
+import hashlib, json, sys
+op, data_arg, manifest_arg = sys.argv[1], sys.argv[2], sys.argv[3]
+assert manifest_arg.startswith("@"), manifest_arg
+with open(manifest_arg[1:], "rb") as f:
+    manifest = json.loads(f.read().decode("utf-8"))
+with open(data_arg, "rb") as f:
+    payload = f.read()
+assert len(payload) == manifest["bytes"]
+assert hashlib.sha256(payload).hexdigest() == manifest["sha"]
+print(json.dumps({
+    "v": 1, "id": "send", "epoch": 1, "status": "ok", "retry": "none", "error": None,
+    "data": {"state": "accepted", "doc": "d1", "rev": "r1", "request_sha": "a" * 64, "replica_alive": True},
+}))
+"""
+        with Scratch() as tmp:
+            base = Path(tmp)
+            stub = base / "fake-unidock"
+            stub.write_text(stub_src, encoding="utf-8")
+            stub.chmod(stat.S_IRWXU)
+            alt_scratch = base / "alt-scratch"
+            alt_scratch.mkdir(mode=0o700)
+
+            client = HostClient(object(), policy=AllowAllPolicyHook())  # type: ignore[arg-type]
+            manifest, data = client.builder.build_direct(b"memfd payload", object_key="m1")
+
+            # Custom scratch_dir avoids ops.scratch.Scratch (<unidock_root>/tmp).
+            with patch("ops.scratch.Scratch", side_effect=AssertionError("must not touch package tmp")):
+                t_dir = UnidockBinaryTransport(stub, scratch_dir=alt_scratch, timeout_s=10.0)
+                r_dir = t_dir.ingest(manifest, data)
+                self.assertEqual(r_dir["data"]["state"], "accepted")
+                self.assertEqual(list(alt_scratch.iterdir()), [])
+
+                # Stream mode uses memfd_create + /proc/self/fd without any disk staging.
+                if hasattr(os, "memfd_create"):
+                    t_stream = UnidockBinaryTransport(stub, stream=True, timeout_s=10.0)
+                    r_stream = t_stream.ingest(manifest, data)
+                    self.assertEqual(r_stream["data"]["state"], "accepted")
+
+    def test_host_client_pending_wait_defaults_and_timeout(self) -> None:
+        self.assertEqual(DEFAULT_POLL_ATTEMPTS, 300)
+        self.assertEqual(DEFAULT_POLL_INTERVAL_S, 0.1)
+
+        class _PendingTransport:
+            def __init__(self, pending_count: int) -> None:
+                self.pending_count = pending_count
+                self.calls = 0
+
+            def ingest(self, manifest, data):
+                raise AssertionError
+
+            def status(self, manifest):
+                raise AssertionError
+
+            def feedback(self, receipt, payload):
+                raise AssertionError
+
+            def read(self, receipt, query):
+                self.calls += 1
+                if self.calls <= self.pending_count:
+                    return {
+                        "v": 1, "id": "read", "epoch": 1, "retry": "none", "status": "ok",
+                        "error": None, "data": {"state": "pending"},
+                    }
+                return {
+                    "v": 1, "id": "read", "epoch": 1, "retry": "none", "status": "ok", "error": None,
+                    "data": {
+                        "state": "page", "space": "s1", "snap": "sn1", "rev": "r1",
+                        "reader": "a" * 64, "inventory": "complete", "reason": None, "expected": 1,
+                        "part": {
+                            "id": "p1", "ordinal": 0, "state": "empty", "blocks": 0,
+                            "reason": "verified_empty", "name": "S1", "visibility": "visible",
+                            "format": "xlsx", "date1904": False,
+                        },
+                        "items": [], "next": None,
+                    },
+                }
+
+        from adapters.host import CollectingResultConsumer
+
+        receipt = {"state": "accepted", "doc": "d1", "rev": "r1", "request_sha": "a" * 64, "replica_alive": True}
+        tr = _PendingTransport(pending_count=35)
+        client = HostClient(tr, policy=AllowAllPolicyHook(), default_poll_interval_s=0.0)
+        summary = client.read_all(receipt, CollectingResultConsumer())
+        self.assertEqual(summary["pages"], 1)
+        self.assertEqual(tr.calls, 36)
+
+        tr_timeout = _PendingTransport(pending_count=10_000)
+        client2 = HostClient(tr_timeout, policy=AllowAllPolicyHook())
+        with self.assertRaisesRegex(AuthorityUnavailableError, "snapshot_pending_timeout"):
+            client2.read_all(receipt, CollectingResultConsumer(), pending_timeout_s=0.02, poll_interval_s=0.01)
+
+    def test_pyproject_includes_extensions_and_jsonschema_pin(self) -> None:
+        data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertIn("jsonschema==4.26.0", data["project"]["dependencies"])
+        include = data["tool"]["setuptools"]["packages"]["find"]["include"]
+        self.assertIn("extensions*", include)
+        self.assertIn("adapters*", include)
 
 
 if __name__ == "__main__":
