@@ -203,6 +203,53 @@ class PaddleEngine:
         )
 
 
+class EslavLineRecognizer:
+    """Instance-owned lazy ONNX recognizer for eslav_PP-OCRv5_mobile_rec (zero global caches)."""
+
+    def __init__(self, *, weights_dir=None, enabled: bool = False) -> None:
+        self.spec = EngineSpec("eslav_rec", "eslav-pp-ocrv5-mobile", EngineTier.CPU_OCR, requires_gpu=False, enabled=enabled)
+        self._weights_dir = weights_dir
+        self._sessions = None
+        self._init_attempted = False
+
+    def _get_sessions(self):
+        if not self._init_attempted:
+            self._init_attempted = True
+            try:
+                from adapters.ocr.engines.paddle_onnx import PaddleOnnxSessions, discover_paddle_weights
+
+                layout = discover_paddle_weights(self._weights_dir)
+                if layout is not None and "eslav_pp_ocrv5_mobile_rec" in layout.available_recognizers():
+                    sess = PaddleOnnxSessions(layout)
+                    sess._get_rec("eslav_pp_ocrv5_mobile_rec")
+                    self._sessions = sess
+            except Exception:
+                self._sessions = None
+        return self._sessions
+
+    def recognize_line(self, image) -> dict | None:
+        if not self.spec.enabled:
+            return None
+        sess = self._get_sessions()
+        if sess is None:
+            return None
+        try:
+            return sess.recognize_crop_fast(image, model_id="eslav_pp_ocrv5_mobile_rec")
+        except Exception:
+            return None
+
+    def run(self, request: EngineRequest) -> EngineResult:
+        if not self.spec.enabled:
+            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", gaps=("eslav_rec_disabled",))
+        start = time.monotonic_ns()
+        res = self.recognize_line(request.image)
+        elapsed = (time.monotonic_ns() - start) // 1_000_000
+        if not isinstance(res, dict):
+            return EngineResult(self.spec.engine_id, self.spec.version, "WEIGHTS_UNAVAILABLE", gaps=("eslav_weights_unavailable",), elapsed_ms=elapsed)
+        conf = float(res.get("confidence", 0.0))
+        return EngineResult(self.spec.engine_id, self.spec.version, "OK", observations=(res,), confidence=round(max(0.0, min(1.0, conf)), 4), elapsed_ms=elapsed)
+
+
 class MultiTaskCriticV2Engine:
     """Neural network #2 adapter: FP32 MultiTaskCellCriticV2 (RGB 48x192x3 + FiLM + 3 heads)."""
 
@@ -238,23 +285,24 @@ class MultiTaskCriticV2Engine:
         try:
             if self._model is not None:
                 readings = request.metadata.get("readings") or {}
-                priority = ("cell_symbol", "cell_line", "cell_block", "eslav", "paddle", "prepared")
-                same_tier: list[str] = []
-                for pk in priority:
-                    rv = readings.get(pk)
-                    if isinstance(rv, dict) and str(rv.get("text") or "").strip():
-                        same_tier.append(str(rv["text"]).strip())
-                for rk, rv in readings.items():
-                    if rk in priority or rk == "ocr":
-                        continue
-                    if isinstance(rv, dict) and str(rv.get("text") or "").strip():
-                        same_tier.append(str(rv["text"]).strip())
-                if not same_tier and isinstance(readings.get("ocr"), dict):
-                    ot = str(readings["ocr"].get("text") or "").strip()
-                    if ot:
-                        same_tier.append(ot)
-                y1 = same_tier[0] if len(same_tier) >= 1 else ""
-                y2 = same_tier[1] if len(same_tier) >= 2 else ""
+                res_meta = request.metadata.get("resolution") if isinstance(request.metadata.get("resolution"), dict) else None
+                if "y1" in request.metadata:
+                    y1 = str(request.metadata.get("y1") or "").strip()
+                    y2 = str(request.metadata.get("y2") or "").strip()
+                elif res_meta is not None and res_meta.get("resolved_conflict") and res_meta.get("winner") in readings:
+                    y1 = str((readings.get(res_meta["winner"]) or {}).get("text") or "").strip()
+                    y2 = ""
+                else:
+                    priority = ("cell_symbol", "eslav", "cell_line", "cell_block", "paddle", "prepared")
+                    same_tier = [
+                        str(readings[pk]["text"]).strip()
+                        for pk in priority
+                        if isinstance(readings.get(pk), dict) and str(readings[pk].get("text") or "").strip()
+                    ]
+                    if not same_tier and isinstance(readings.get("ocr"), dict) and str(readings["ocr"].get("text") or "").strip():
+                        same_tier.append(str(readings["ocr"]["text"]).strip())
+                    y1 = same_tier[0] if same_tier else ""
+                    y2 = next((t for t in same_tier[1:] if t != y1), "")
                 ctc_stats = request.metadata.get("ctc_stats")
                 if ctc_stats is None:
                     from adapters.common.text import synthesize_ctc_stats_from_word_confs
@@ -309,12 +357,15 @@ def default_registry(
     paddle_runner=None,
     paddleocr_vl_runner=None,
     paddleocr_vl_endpoint: str | None = None,
+    eslav_enabled: bool = False,
+    eslav_weights_dir=None,
 ) -> EngineRegistry:
     from adapters.ocr.engines.vlm_gpu import VlmGpuEngine
 
     registry = EngineRegistry()
     registry.register(TesseractEngine())
     registry.register(PaddleEngine(runner=paddle_runner))
+    registry.register(EslavLineRecognizer(weights_dir=eslav_weights_dir, enabled=eslav_enabled))
     if critic_scorer is not None or critic_model is not None:
         registry.register(MultiTaskCriticV2Engine(scorer=critic_scorer, model=critic_model))
     registry.register(
@@ -357,6 +408,7 @@ __all__ = [
     "EngineResult",
     "EngineSpec",
     "EngineTier",
+    "EslavLineRecognizer",
     "MultiTaskCriticV2Engine",
     "OcrEngine",
     "PaddleEngine",

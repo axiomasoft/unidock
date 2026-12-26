@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+import re
 from typing import Any
 
 from PIL import Image
@@ -15,6 +16,7 @@ from adapters.ocr.contracts.evidence import EvidenceBundle, crop_evidence_png
 DEFAULT_WALL_THRESHOLD = 0.5
 DEFAULT_MAX_COST = 2.4
 DEFAULT_MIN_MARGIN = 0.45
+_NUMERIC_BODY_RE = re.compile(r"^[0-9]{1,3}(?:[\s\u00a0\u202f][0-9]{3})*(?:[.,][0-9]+)?$|^[0-9]+(?:[.,][0-9]+)?$")
 _ABSENT_MARKERS = frozenset({"—", "–", "-", "n/a", "N/A"})
 
 

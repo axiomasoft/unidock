@@ -1,0 +1,288 @@
+"""Page observation pipeline preserving PageGeometryContext and rectified RGB for critics."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+import subprocess
+from typing import Any
+
+from adapters.ocr.cascade.confidence import arithmetic_by_cell, cell_confidence, region_confidence
+from adapters.ocr.contracts import (
+    ObservationWireCodec,
+    PageGeometryContext,
+    PageObservationResult,
+)
+from adapters.ocr.engines.registry import EngineRegistry, EslavLineRecognizer
+from adapters.ocr.geometry.dag import GAP_TRANSFORM_INVALID
+from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
+from adapters.ocr.layout.align import align
+from adapters.ocr.layout.geometry import corners, decimals, transform
+from adapters.ocr.layout.page import (
+    RenderFailedError,
+    STATUS_EMPTY_RENDER,
+    STATUS_NATIVE_ONLY,
+    STATUS_OCR_EMPTY,
+    STATUS_OK,
+    STATUS_RENDER_FAILED,
+    chain,
+    inverse,
+    pt,
+    read,
+    worker,
+)
+from adapters.ocr.service.local_table import fits, points, table
+
+
+def build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
+    """Enumerate PDF page inventory into local.observe() request dicts."""
+    inv = worker.inventory(source_path)
+    n_pages = int(inv.get("pages") or 0)
+    reqs: list[dict[str, Any]] = []
+    for pno in range(1, n_pages + 1):
+        meta, _ = worker.render(source_path, pno, 72)
+        geo = meta.get("geometry") or {}
+        reqs.append({"page": pno, "object": geo.get("object", pno), "rotate": geo.get("rotate", 0), "images": []})
+    return reqs
+
+
+def crop_dims_mpt(crop: Sequence[Any] | None, unit: Any = "1") -> tuple[float, float]:
+    """Compute page `(width_mpt, height_mpt)` from PDF cropbox and user unit."""
+    try:
+        u = float(unit)
+    except (TypeError, ValueError):
+        u = 1.0
+    if u <= 0:
+        u = 1.0
+    if isinstance(crop, Sequence) and not isinstance(crop, (str, bytes)) and len(crop) == 4:
+        try:
+            vals = [float(v) for v in crop]
+            w = abs(vals[2] - vals[0]) * u * 1000.0
+            h = abs(vals[3] - vals[1]) * u * 1000.0
+            if w > 0 and h > 0:
+                return round(w, 2), round(h, 2)
+        except (TypeError, ValueError):
+            pass
+    return 595000.0, 842000.0
+
+
+def minimal_region(request: Mapping[str, Any], gaps: list[str], status: str) -> dict[str, Any]:
+    return dict(
+        kind="region",
+        status=status,
+        object=request["object"],
+        rotate=request["rotate"],
+        crop=["0", "0", "0", "0"],
+        unit="1",
+        glyphs=0,
+        profiles={},
+        gaps=gaps,
+        engine=worker.BINARY,
+        weights=worker.ACTIVE.model("rus").sha,
+    )
+
+
+def _matrix_3x3(m: Sequence[float] | None) -> tuple[tuple[float, float, float], ...]:
+    if not m or len(m) != 6:
+        return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    a, b, c, d, e, f = (float(v) for v in m)
+    return ((a, c, e), (b, d, f), (0.0, 0.0, 1.0))
+
+
+def _resolve_eslav_engine(registry: EngineRegistry | None) -> Any:
+    if registry is not None:
+        eng = registry.get("eslav_rec")
+        if eng is not None and eng.spec.enabled:
+            return eng
+    return EslavLineRecognizer(enabled=True)
+
+
+def _score_page_cells(rows: list[dict[str, Any]], region: dict[str, Any]) -> None:
+    word_confs: dict[int, float] = {}
+    for idx, rec in enumerate(rows, 1):
+        if rec.get("kind") == "word":
+            try:
+                word_confs[idx] = float(rec["confidence"])
+            except (KeyError, TypeError, ValueError):
+                pass
+    arith = arithmetic_by_cell(rows)
+    cell_idx = 0
+    from adapters.ocr.arbitration.reading_arbiter import winning_word_confs
+
+    for rec in rows:
+        if rec.get("kind") == "cell":
+            confs = winning_word_confs(rec, word_confs)
+            rec["confidence"] = cell_confidence(rec, confs or None, arithmetic_status=arith.get(cell_idx)).score
+            cell_idx += 1
+    summary = region_confidence(rows)
+    region["uncertainty_summary"] = summary
+    region["confidence"] = summary["page_confidence"]
+
+
+def _append_primary_metadata(primary: dict[str, Any], preview: Any, request: Mapping[str, Any], region: dict[str, Any], rows: list[dict[str, Any]], gaps: list[str]) -> None:
+    g = primary["geometry"]
+    native = primary["native"]
+    region.update(object=g["object"], rotate=g["rotate"], crop=[str(x) for x in g["crop"]], unit=str(g["unit"]), glyphs=len(native["glyphs"]))
+    if native["hidden"]:
+        gaps.append("hidden_layer")
+    if primary.get("suspicious_text_layer") and "suspicious_text_layer" not in gaps:
+        gaps.append("suspicious_text_layer")
+    for layer in ("visible", "hidden"):
+        for i, text in enumerate(native[layer].splitlines()):
+            if text:
+                rows.append(dict(kind="native", layer=layer, number=i + 1, text=text))
+    resources = {" ".join(map(str, pair)) for pair in request["images"]}
+    if resources != {r["placement"]["image"] for r in primary["images"]}:
+        gaps.append("different_image_sets")
+    for hit in primary["images"]:
+        p = hit["placement"]
+        item = dict(kind="placement", image=p["image"], ordinal=hit["ordinal"], size=[hit["info"]["width"], hit["info"]["height"]])
+        try:
+            steps = transform(preview[0], 72, None, hit)["placement"]
+            forward = chain(*(tuple(map(float, s["forward"])) for s in steps))
+            item["pdf_to_image"] = decimals(inverse(forward))
+            item["pdf_mpt"] = points([pt(forward, xy) for xy in corners((0, 0, *item["size"]))])
+        except Exception:
+            gaps.append("placement_unresolved")
+        rows.append(item)
+
+
+def _append_words_and_lines(page: dict[str, Any], mode: str, rows: list[dict[str, Any]], readings: dict[str, list[Any]], region: dict[str, Any], gaps: list[str]) -> None:
+    region["profiles"][mode] = dict(dpi=page["dpi"], correction=page["correction_cw"], inverse=decimals(page["inverse"]), psm=3 if mode == "prepared" else 6)
+    first = len(rows)
+    words = readings[mode] = []
+    lines: dict[tuple[Any, Any, Any], list[int]] = defaultdict(list)
+    for word in page["words"]:
+        if not word["text"].strip():
+            continue
+        row = len(rows) + 1
+        rows.append(dict(kind="word", profile=mode, text=word["text"], px=word["quad"], confidence=str(word["confidence"]), pdf_mpt=points(word["pdf_pt"])))
+        lines[word["block"], word["paragraph"], word["line"]].append(row)
+        words.append((row, word))
+    for (block, paragraph, line), ids in lines.items():
+        rows.append(dict(kind="line", profile=mode, block=block, paragraph=paragraph, line=line, words=ids))
+    if not fits(rows):
+        del rows[first:]
+        del readings[mode], region["profiles"][mode]
+        gaps.append(mode + "_limit")
+        return
+    if page["native"]["visible"] and page["images"]:
+        text = "\n".join(" ".join(rows[i - 1]["text"] for i in ids) for ids in lines.values())
+        if align(page["native"]["visible"], text) is None:
+            gaps.append(mode + "_layers_unresolved")
+
+
+def observe_page(
+    path: Path,
+    request: Mapping[str, Any],
+    *,
+    registry: EngineRegistry | None = None,
+    retain_rectified_rgb: bool = False,
+    wire_version: int = 2,
+) -> PageObservationResult:
+    """Observe a single PDF page preserving PageGeometryContext and optional rectified RGB."""
+    n = request["page"]
+    info = worker.inventory(path)
+    worker.require(1 <= n <= info["pages"] == info.get("renderer", info.get("poppler")), "page count")
+    gaps = list(info["gaps"])
+    region: dict[str, Any] = dict(kind="region", gaps=gaps, profiles={}, engine=worker.BINARY, weights=worker.ACTIVE.model("rus").sha)
+    rows: list[dict[str, Any]] = [region]
+    readings: dict[str, list[Any]] = {}
+    try:
+        preview = worker.render(path, n, 72)
+    except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
+        gaps.append("render_failed")
+        return PageObservationResult((minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED)
+    if isinstance(preview[0], dict):
+        if "operators" in request:
+            preview[0]["operators"] = request["operators"]
+        if "volume_consensus_cw" in request:
+            preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
+        if retain_rectified_rgb:
+            preview[0]["retain_rectified_rgb"] = True
+    primary = primary_rectified = primary_rgb = None
+    saw_render_failed = False
+    for mode in ("prepared", "ocr"):
+        try:
+            if mode == "ocr" and primary is not None and primary.get("correction_cw") is not None and isinstance(preview[0], dict) and "volume_consensus_cw" not in preview[0]:
+                preview[0]["volume_consensus_cw"] = primary["correction_cw"]
+            page = read(path, n, mode, preview)
+        except RenderFailedError:
+            saw_render_failed = True
+            gaps.append(mode + "_render_failed")
+            continue
+        except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
+            gaps.append(mode + "_unavailable")
+            continue
+        g = page["geometry"]
+        worker.require(g["object"] == request["object"] and g["rotate"] == request["rotate"], "identity")
+        if primary is None:
+            primary_rectified = page.pop("_rectified_img", None)
+            primary_rgb = page.pop("_rectified_rgb", None)
+            primary = page
+            _append_primary_metadata(primary, preview, request, region, rows, gaps)
+        else:
+            page.pop("_rectified_img", None)
+            page.pop("_rectified_rgb", None)
+        if page["inverse"] is None:
+            break
+        if page["correction_cw"] is None:
+            gaps.append(GAP_ORIENTATION_AMBIGUOUS)
+        if isinstance(page.get("transform_dag"), dict) and (page["transform_dag"].get("roundtrip") or {}).get("valid") is False and GAP_TRANSFORM_INVALID not in gaps:
+            gaps.append(GAP_TRANSFORM_INVALID)
+        if mode == "prepared":
+            seal_inv = page.get("page_inverse") or page.get("inverse")
+            for seal in page.get("seal_candidates") or ():
+                if seal_inv is not None:
+                    rows.append(dict(kind="seal", pdf_mpt=points([pt(seal_inv, p) for p in corners(seal.bbox)]), chromatic_ratio=round(float(seal.chromatic_ratio), 6), confidence=round(float(seal.confidence), 4)))
+        _append_words_and_lines(page, mode, rows, readings, region, gaps)
+    if primary is None and saw_render_failed:
+        gaps.append("render_failed")
+        return PageObservationResult((minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED)
+    worker.require(primary is not None, "no engine")
+    p_status = primary.get("status", STATUS_OK)
+    if p_status == STATUS_EMPTY_RENDER:
+        region["status"] = STATUS_EMPTY_RENDER
+        gaps.append("empty_render")
+    elif p_status == STATUS_NATIVE_ONLY:
+        region["status"] = STATUS_NATIVE_ONLY
+    elif not any(readings.values()):
+        region["status"] = STATUS_OCR_EMPTY
+        gaps.append("ocr_empty")
+    else:
+        region["status"] = STATUS_OK
+    if "prepared" in readings and primary["correction_cw"] is not None:
+        try:
+            eslav_eng = _resolve_eslav_engine(registry)
+            extra = table(path, n, primary, readings, rows, rectified_img=primary_rectified, eslav_engine=eslav_eng, operators=request.get("operators"))
+            if fits(rows + extra):
+                for mode in {w["profile"] for w in extra if w["kind"] == "word"}:
+                    region["profiles"][mode] = dict(correction=primary["correction_cw"], basis="cell_attempt")
+                rows.extend(extra)
+            else:
+                gaps.append("table_limit")
+        except Exception:
+            gaps.append("table_unavailable")
+    _score_page_cells(rows, region)
+    encoded = ObservationWireCodec.encode_records(rows, version=wire_version)
+    raw_sz = tuple(primary.get("raw_size") or (0, 0))
+    rect_sz = tuple(primary.get("rectified_size") or raw_sz)
+    dag = primary.get("transform_dag") or {}
+    geom = PageGeometryContext(
+        page_num=int(n),
+        raw_size=(int(raw_sz[0]), int(raw_sz[1])),
+        rectified_size=(int(rect_sz[0]), int(rect_sz[1])),
+        dpi=int(primary.get("dpi") or 300),
+        skew_deg=float(primary.get("skew_deg") or 0.0),
+        quadrant_cw=int(primary.get("correction_cw") or 0),
+        fused_matrix=_matrix_3x3(primary.get("fused_m")),
+        inverse_matrix=_matrix_3x3(primary.get("inverse")),
+        evidence_rgb_sha256=str((primary.get("branch_a") or {}).get("evidence_rgb_sha256") or ""),
+        transform_dag_sha=str(dag.get("sha256") or ""),
+    )
+    seals = tuple(primary.get("seal_candidates") or ())
+    return PageObservationResult(tuple(encoded), geometry=geom, rectified_rgb=primary_rgb, seals=seals, status=region["status"])
+
+
+__all__ = ["build_pdf_requests", "crop_dims_mpt", "minimal_region", "observe_page"]

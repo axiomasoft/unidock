@@ -160,6 +160,8 @@ def apply_hard_veto(
     if state in ("gap", "unreadable"):
         return True, (state,)
     if not (cell.get("readings") or {}):
+        if state == "empty":
+            return False, ()
         return True, ("empty_cell",)
     if arithmetic_status in ("mismatch", "unresolved_conflict"):
         return True, ("arithmetic_mismatch",)
@@ -195,7 +197,9 @@ def extract_cell_features(
         disp = sum(dists) / len(dists)
     else:
         disp = 0.0 if distinct else _NAN
-    conflict = bool(cell.get("conflict")) or len(distinct) > 1
+    resolution = cell.get("resolution") if isinstance(cell.get("resolution"), Mapping) else None
+    resolved_conflict = bool(resolution and resolution.get("resolved_conflict"))
+    conflict = False if resolved_conflict else (bool(cell.get("conflict")) or len(distinct) > 1)
     vis, dft = visual_features or {}, drift_features or {}
     c_prob = _clamp01(critic_score) if critic_score is not None else _NAN
     c_logit = _logit(c_prob) if critic_score is not None else _NAN
@@ -259,6 +263,9 @@ def cell_confidence(
 ) -> ConfidenceScore:
     """Run the 3-layer confidence estimator with strict `score > threshold` routing."""
     stratum = infer_cell_stratum(cell, modality=modality)
+    state = str(cell.get("value_state") or cell.get("state") or "").lower()
+    if state == "empty" and not (cell.get("readings") or {}):
+        return ConfidenceScore(1.0, ("ink_verified_empty",), False, False, False, stratum, "auto_accept")
     veto, veto_sigs = apply_hard_veto(cell, arithmetic_status=arithmetic_status)
     if veto:
         return ConfidenceScore(0.0, veto_sigs, "arithmetic_mismatch" in veto_sigs, True, True, stratum, "escalate")
@@ -341,7 +348,9 @@ def region_confidence(
     for rec_pos, rec in enumerate(records, 1):
         if rec.get("kind") != "cell":
             continue
-        confs = [word_confs[w] for r in (rec.get("readings") or {}).values() for w in (r.get("words") or ()) if w in word_confs]
+        from adapters.ocr.arbitration.reading_arbiter import winning_word_confs
+
+        confs = winning_word_confs(rec, word_confs)
         st = infer_cell_stratum(rec, modality=modality)
         lam_auto, lam_rev = stratum_thresholds.get(st, (1.0, 1.0)) if stratum_thresholds is not None else (threshold, threshold if review_threshold is None else review_threshold)
         cs = cell_confidence(

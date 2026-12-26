@@ -12,6 +12,7 @@ from adapters.ocr.contracts.cascade import CascadePolicy, CascadeScheme
 from adapters.ocr.engines.registry import (
     DeepSeekGpuEngine,
     EngineRegistry,
+    EslavLineRecognizer,
     MultiTaskCriticV2Engine,
     PaddleEngine,
     TesseractEngine,
@@ -26,9 +27,9 @@ from adapters.providers.config import (
     synthesize_profiles_from_tools,
 )
 from adapters.providers.facade import AgentFacade
-from adapters.providers.transports.cli_live import AgyDirectAdapter, CodexDirectAdapter, DirectCliConfig
 from adapters.providers.transports.transport import TransportPolicy
 
+DEFAULT_ENGINE_SWITCHES: dict[str, "ToolSwitch"] = {}
 _TOOL_NAMES = (
     "tesseract",
     "paddle",
@@ -276,13 +277,21 @@ class ToolsConfig:
         gpu_available: bool = False,
         gpu_runner=None,
         critic_scorer=None,
+        critic_model=None,
+        paddle_runner=None,
+        eslav_enabled: bool = False,
     ) -> EngineRegistry:
         registry = EngineRegistry()
         registry.register(TesseractEngine(enabled=self.tesseract.enabled))
-        registry.register(PaddleEngine(enabled=self.paddle.enabled))
-        if critic_scorer is not None or self.multitask_critic_v2.enabled:
+        registry.register(PaddleEngine(runner=paddle_runner, enabled=self.paddle.enabled))
+        registry.register(EslavLineRecognizer(enabled=eslav_enabled))
+        if critic_scorer is not None or critic_model is not None or self.multitask_critic_v2.enabled:
             registry.register(
-                MultiTaskCriticV2Engine(scorer=critic_scorer, enabled=self.multitask_critic_v2.enabled)
+                MultiTaskCriticV2Engine(
+                    scorer=critic_scorer,
+                    model=critic_model,
+                    enabled=(critic_model is not None or self.multitask_critic_v2.enabled),
+                )
             )
         registry.register(
             VlmGpuEngine(
@@ -367,29 +376,10 @@ class ToolsConfig:
             pdf_rasterizer=pdf_rasterizer,
         )
 
-    def build_cli_adapters(self) -> dict[str, AgyDirectAdapter | CodexDirectAdapter]:
-        return {
-            "agy": AgyDirectAdapter(
-                DirectCliConfig(
-                    agy_enabled=self.agy.enabled,
-                    model=self.agy.model,
-                    timeout_s=self.agy.timeout_s,
-                    max_calls_per_run=self.agy.max_calls_per_run,
-                    memory_limit_mb=0 if self.agy.auth_home else 512,
-                    auth_home=self.agy.auth_home,
-                )
-            ),
-            "codex": CodexDirectAdapter(
-                DirectCliConfig(
-                    codex_enabled=self.codex.enabled,
-                    model=self.codex.model,
-                    timeout_s=self.codex.timeout_s,
-                    max_calls_per_run=self.codex.max_calls_per_run,
-                    memory_limit_mb=0 if self.codex.auth_home else 512,
-                    auth_home=self.codex.auth_home,
-                )
-            ),
-        }
+    @property
+    def engines(self) -> dict[str, ToolSwitch]:
+        """Open dict view over all configured tool/engine switches."""
+        return {name: getattr(self, name) for name in _TOOL_NAMES}
 
     def build_transport_policy(
         self,

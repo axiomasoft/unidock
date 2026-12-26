@@ -61,7 +61,7 @@ def _interior_ink_pixels(fixed, cell, xs, ys):
     )
 
 
-def table(path, n, primary, readings, rows, *, rectified_img=None):
+def table(path, n, primary, readings, rows, *, rectified_img=None, eslav_engine=None, operators=None):
     dpi = primary["dpi"]
     q_cw = primary["correction_cw"] or 0
     if rectified_img is not None:
@@ -95,6 +95,7 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
         for row, w in layout_words
         if w["text"].strip()
     ]
+    del operators
     tables = ruled.detect_multi(fixed, tokens=raw_hits, dpi=dpi)
     if not tables:
         return []
@@ -102,6 +103,7 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
     total_cells = 0
     page_retry_budget = 280
     page_retries_used = 0
+    clean_cache = {}
     for xs, ys, cells, diag in tables:
         if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
             rows[0]["gaps"].append("degraded_grid")
@@ -119,6 +121,7 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
             dark = _interior_ink_pixels(fixed, cell, xs, ys)
             if dark is not None and dark < 16:
                 cell["readings"].clear()
+                cell["value_state"] = "empty"
             cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
             ruled.compare(cell)
 
@@ -141,11 +144,11 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
         tbl_budget = min(220, max(0, page_retry_budget - page_retries_used))
         if tbl_budget > 0:
             try:
-                from adapters.ocr.layout.cell_clean import is_single_text_line, strip_cell_borders
+                from adapters.ocr.verification.cell_clean import clean_cell_once, is_single_text_line
 
                 extra = []
                 revised = copy.deepcopy(cells)
-                targets = retry.disputed(fixed, revised, tbl_budget)
+                targets = retry.disputed(fixed, revised, tbl_budget, clean_cache=clean_cache)
                 page_retries_used += len(targets)
                 for i in targets:
                     cell = revised[i]
@@ -153,8 +156,8 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
                     cl, ct, cr, cb = (int(v) for v in cell["box"])
                     single_line = False
                     if cr - cl >= 8 and cb - ct >= 8:
-                        clean_probe, _ = strip_cell_borders(fixed.crop((cl + 1, ct + 1, cr - 1, cb - 1)))
-                        single_line = is_single_text_line(clean_probe)
+                        cached_probe = clean_cell_once(fixed, (cl, ct, cr, cb), cache=clean_cache)
+                        single_line = cached_probe.crop is not None and is_single_text_line(cached_probe.crop)
                     mode_order = ("cell_line", "cell_block") if single_line else ("cell_block", "cell_line")
                     for m_idx, mode in enumerate(mode_order):
                         words = []
@@ -167,6 +170,8 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
                             words,
                             dpi=dpi,
                             offset=len(rows) + len(out_all) + len(extra) + 1,
+                            eslav_engine=eslav_engine,
+                            clean_cache=clean_cache,
                         )
                         meta["crop_to_deskew"] = decimals(meta["crop_to_deskew"])
                         cell["attempts"][mode] = meta

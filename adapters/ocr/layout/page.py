@@ -210,10 +210,16 @@ def read(path, page, mode, preview=None):
     w, h = deskewed.size
     out_size = (h, w) if q_eff in (90, 270) else (w, h)
     fused_m = chain(deskew_m, quad_m)
+    retain_rgb = bool(meta.get("retain_rectified_rgb"))
     rectified = (
         fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
         if (skew_est.angle_deg or q_eff)
         else branch_b.ocr_gray
+    )
+    rectified_rgb = (
+        fused_remap_single_pass(source_rgb.convert("RGB"), Affine2D(fused_m), out_size, fill=(255, 255, 255))
+        if retain_rgb and (skew_est.angle_deg or q_eff)
+        else (source_rgb.convert("RGB") if retain_rgb else None)
     )
     tiling_info = plan.to_dict()
     if memory_capped_dpi is not None:
@@ -269,6 +275,8 @@ def read(path, page, mode, preview=None):
                         out_size = (h, w)
                         fused_m = chain(deskew_m, quad_m)
                         rectified = fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
+                        if retain_rgb:
+                            rectified_rgb = fused_remap_single_pass(source_rgb.convert("RGB"), Affine2D(fused_m), out_size, fill=(255, 255, 255))
                         words = worker.tesseract(rectified, dpi, psm=3, paragraphs=preview is not None)
     else:
         words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
@@ -293,7 +301,8 @@ def read(path, page, mode, preview=None):
         correction_cw=turn_cw, skew_deg=skew_est.angle_deg, orientation=dag_doc["orientation"],
         branch_a=branch_a.to_summary_dict(), branch_b=branch_b.to_summary_dict(),
         seal_candidates=branch_a.seal_candidates, transform_dag=dag_doc, dpi=dpi,
-        inverse=back, page_inverse=page_inv, _rectified_img=rectified, words=words,
+        inverse=back, page_inverse=page_inv, _rectified_img=rectified, _rectified_rgb=rectified_rgb,
+        raw_size=source_rgb.size, rectified_size=out_size, fused_m=fused_m, words=words,
         trust=trust.to_dict(), suspicious_text_layer=trust.suspicious_text_layer, tiling=tiling_info,
     )
 

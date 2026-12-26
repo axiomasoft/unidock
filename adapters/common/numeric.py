@@ -67,6 +67,19 @@ def parse_decimal_strict(
     return _to_finite_decimal(norm.replace(" ", "").replace(",", "."))
 
 
+def _normalize_mixed_separators(raw: str, cleaned: str) -> str | None:
+    n_comma, n_dot = cleaned.count(","), cleaned.count(".")
+    if n_comma > 1 or n_dot > 1:
+        return None
+    if n_comma == 1 and n_dot == 1:
+        return (
+            cleaned.replace(".", "").replace(",", ".")
+            if cleaned.rfind(",") > cleaned.rfind(".")
+            else cleaned.replace(",", "")
+        )
+    return cleaned.replace(",", ".") if n_comma == 1 else cleaned
+
+
 def parse_decimal_flexible(
     text: str | int | Decimal | None,
     *,
@@ -90,24 +103,15 @@ def parse_decimal_flexible(
         cleaned = cleaned[1:]
     if not cleaned or not all(ch.isdigit() or ch in (",", ".") for ch in cleaned):
         return None
-    n_comma, n_dot = cleaned.count(","), cleaned.count(".")
-    if n_comma > 1 or n_dot > 1:
+    had_dot_only = cleaned.count(".") == 1 and cleaned.count(",") == 0 and "." in raw
+    norm = _normalize_mixed_separators(raw, cleaned)
+    if norm is None or norm.startswith(".") or norm.endswith("."):
         return None
-    if n_comma == 1 and n_dot == 1:
-        cleaned = (
-            cleaned.replace(".", "").replace(",", ".")
-            if cleaned.rfind(",") > cleaned.rfind(".")
-            else cleaned.replace(",", "")
-        )
-    elif n_comma == 1:
-        cleaned = cleaned.replace(",", ".")
-    if cleaned.startswith(".") or cleaned.endswith("."):
-        return None
-    if reject_single_digit_dot3 and n_dot == 1 and n_comma == 0 and "." in raw:
-        left, right = cleaned.split(".")
+    if reject_single_digit_dot3 and had_dot_only:
+        left, right = norm.split(".")
         if len(right) == 3 and len(left) == 1 and left != "0":
             return None
-    val = _to_finite_decimal(cleaned)
+    val = _to_finite_decimal(norm)
     if val is None:
         return None
     return -val if negative and val != 0 else val

@@ -13,14 +13,19 @@ from PIL import Image
 
 from adapters.ocr.engines import worker
 from adapters.ocr.service import local
-from benchmarks.corpus.snapshot_visual_blocks import (
+from adapters.ocr.assembly.page_blocks import (
     assemble_pdf_page_blocks,
     classify_cell_decimal,
     poly_bbox_mpt,
 )
+from adapters.ocr.assembly.photo_gate import is_non_document_photo as _is_non_document_photo
+from adapters.ocr.assembly.volume_consensus import compute_volume_consensus, should_reobserve_page
+from adapters.ocr.service.page_pipeline import (
+    build_pdf_requests as _build_pdf_requests,
+    crop_dims_mpt as _crop_dims_mpt,
+)
 from benchmarks.corpus.snapshot_visual_provider import (
     VISUAL_CACHE_DIR,
-    _crop_dims_mpt,
     synthesize_visual_with_provider,
 )
 from tools.eval.snapshots import validate_snapshot
@@ -69,49 +74,6 @@ def _local_pdf_page(
 def _local_pdf_page_worker(args: tuple[str, dict[str, Any], int | None]) -> tuple[dict[str, Any], int | None]:
     src_str, req, consensus = args
     return _local_pdf_page(Path(src_str), req, volume_consensus_cw=consensus)
-
-
-def _build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
-    inv = worker.inventory(source_path)
-    n_pages = int(inv.get("pages") or 0)
-    reqs: list[dict[str, Any]] = []
-    for pno in range(1, n_pages + 1):
-        meta, _ = worker.render(source_path, pno, 72)
-        geo = meta.get("geometry") or {}
-        reqs.append(
-            {
-                "page": pno,
-                "object": geo.get("object", pno),
-                "rotate": geo.get("rotate", 0),
-                "images": [],
-            }
-        )
-    return reqs
-
-
-def _is_non_document_photo(rgb: Image.Image, words: list[dict[str, Any]]) -> bool:
-    """Reject natural photographs without paper background or reliable document text."""
-    thumb = rgb.resize((128, 128), Image.Resampling.BILINEAR)
-    raw = thumb.tobytes()
-    n = 128 * 128
-    paper_px = 0
-    for i in range(0, len(raw), 3):
-        r, g, b = raw[i], raw[i + 1], raw[i + 2]
-        if min(r, g, b) > 190 and (max(r, g, b) - min(r, g, b)) < 30:
-            paper_px += 1
-    paper_ratio = paper_px / n
-    if paper_ratio >= 0.20:
-        return False
-    confs = sorted(float(w.get("confidence", 0.0)) for w in words if str(w.get("text") or "").strip())
-    if not confs:
-        return True
-    med_conf = confs[len(confs) // 2]
-    strong_alpha = sum(
-        1
-        for w in words
-        if float(w.get("confidence", 0.0)) >= 70.0 and sum(c.isalpha() for c in str(w.get("text") or "")) >= 3
-    )
-    return med_conf < 55.0 or strong_alpha < 3
 
 
 def synthesize_visual_local(
@@ -172,15 +134,11 @@ def synthesize_visual_local(
             tasks = [(str(source_path), req, None) for req in reqs]
             with ProcessPoolExecutor(max_workers=eff_pw) as pool:
                 results = list(pool.map(_local_pdf_page_worker, tasks))
-            votes = [cw for _, cw in results if cw in (0, 90, 180, 270)]
-            if votes:
-                maj_cw, maj_cnt = Counter(votes).most_common(1)[0]
-                if maj_cw in (90, 270) and maj_cnt >= 0.6 * len(votes):
-                    for idx, (pg, cw) in enumerate(results):
-                        has_gap = any(b.get("text") == "gap:orientation_ambiguous" for b in pg["blocks"])
-                        has_tbl = any(b.get("role") == "table" for b in pg["blocks"])
-                        if cw != maj_cw and (cw is None or has_gap or not has_tbl):
-                            results[idx] = _local_pdf_page(source_path, reqs[idx], volume_consensus_cw=maj_cw)
+            maj_cw = compute_volume_consensus([cw for _, cw in results])
+            if maj_cw is not None:
+                for idx, (pg, cw) in enumerate(results):
+                    if should_reobserve_page(pg["blocks"], cw, maj_cw):
+                        results[idx] = _local_pdf_page(source_path, reqs[idx], volume_consensus_cw=maj_cw)
             results.sort(key=lambda pair: int(pair[0]["page"]))
             for pg, _ in results:
                 for b in pg["blocks"]:

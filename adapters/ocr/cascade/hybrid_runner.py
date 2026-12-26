@@ -117,34 +117,74 @@ class HybridCascadeExecutor:
         gpu_available: bool = False,
         gpu_runner: Any = None,
         critic_scorer: Any = None,
+        critic_model: Any = None,
+        paddle_runner: Any = None,
         wallet: USD8Wallet | None = None,
         identity_monitor: RouteIdentityMonitor | None = None,
         threshold: float = 0.85,
     ) -> tuple["HybridCascadeExecutor", EngineRegistry, CascadePolicy]:
-        """Build executor, registry, and policy from ToolsConfig, honoring disabled tools fail-closed."""
+        """Build executor, registry, and policy from ToolsConfig via AgentFacade (zero cli_live)."""
         registry = config.build_registry(
             gpu_available=gpu_available,
             gpu_runner=gpu_runner,
             critic_scorer=critic_scorer,
+            critic_model=critic_model,
+            paddle_runner=paddle_runner,
         )
         policy = config.build_cascade_policy(gpu_available=gpu_available, threshold=threshold)
         doc_wallet = wallet
         if doc_wallet is None and policy.budget_usd8 is not None:
             doc_wallet = USD8Wallet(policy.budget_usd8)
         facade = config.build_agent_facade(identity_monitor=identity_monitor, wallet=doc_wallet)
-        agents = {
-            name: adapter
-            for name, adapter in config.build_cli_adapters().items()
-            if adapter.spec.enabled and not config.synthesis.is_disabled(name)
-        }
         executor = cls(
-            agents=agents,
+            agents={},
             wallet=doc_wallet,
             identity_monitor=identity_monitor,
             max_agent_calls_per_page=policy.max_escalations_per_page,
             facade=facade,
         )
         return executor, registry, policy
+
+    def _dispatch_bundle(
+        self,
+        bundle: Any,
+        route: str,
+        *,
+        policy: CascadePolicy | None = None,
+        is_arbitration: bool = False,
+    ) -> tuple[str, int, dict[str, Any] | None, tuple[str, ...]]:
+        """Unified dispatcher preferring AgentFacade; falls back to injected test adapters."""
+        agent_map = self.arbitration_agents if is_arbitration else self.agents
+        allow_facade = (self.facade is not None) and (policy is None or policy.agent_grant)
+        if allow_facade and route not in agent_map and bundle is not None:
+            from adapters.providers import MediaArtifact, SelectionPolicy
+
+            art = MediaArtifact(
+                artifact_id=str(bundle.bundle_id),
+                address=dict(bundle.address or {}),
+                png_bytes=bundle.png_bytes,
+                packing_mode=getattr(bundle, "packing_mode", "cell"),
+            )
+            f_resp = self.facade.execute("cell_transcribe", art, constraints=SelectionPolicy(preferred_profile=route))
+            prov = f_resp.provenance
+            meta = {
+                "reported_model": prov.reported_model if prov is not None else None,
+                "answer": f_resp.data if f_resp.ok else None,
+                "actual_usd8": (self.arbitration_call_cost_usd8 if is_arbitration else self.default_call_cost_usd8) if f_resp.ok else 0,
+            }
+            if self.identity_monitor is not None and f_resp.ok and prov is not None:
+                self.identity_monitor.observe_reported_model(prov.reported_model)
+            status = "OK" if f_resp.ok else str(f_resp.status or "PROVIDER_ERROR").upper()
+            return status, (int(prov.latency_ms) if prov is not None else 0), meta, tuple(f_resp.gaps)
+        adapter = agent_map.get(route)
+        if adapter is not None and bundle is not None:
+            res: EngineResult = _invoke_bundle(adapter, bundle)
+            meta = res.observations[0] if res.observations else {}
+            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
+                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
+            return res.status, res.elapsed_ms, meta, res.gaps
+        gap = "agent_adapter_missing" if adapter is None else "missing_evidence_bundle"
+        return gap.upper(), 0, None, (gap,)
 
     def _try_arbitrate(
         self, dec: CascadeDecision, primary_slot: dict[str, Any], primary_route: str, *,
@@ -163,15 +203,16 @@ class HybridCascadeExecutor:
             return base
         if self.wallet is not None and not self.wallet.reserve(f"arb:{dec.target_id}:{arb_route}", self.arbitration_call_cost_usd8, pool="arbitration"):
             return base
-        arb_res = _invoke_bundle(self.arbitration_agents[arb_route], dec.bundle)
-        if arb_res.status == "TIMEOUT" and self.wallet is not None:
+        arb_res_status, _arb_ms, arb_meta, _arb_gaps = self._dispatch_bundle(dec.bundle, arb_route, is_arbitration=True)
+        arb_meta = arb_meta or {}
+        if arb_res_status == "TIMEOUT" and self.wallet is not None:
             self.wallet.freeze(f"arb:{dec.target_id}:{arb_route}", reason="unknown_outcome")
             return base
-        if arb_res.status != "OK" or not arb_res.observations:
+        if arb_res_status != "OK" or not arb_meta:
             return base
         if self.wallet is not None:
             self.wallet.settle(f"arb:{dec.target_id}:{arb_route}", self.arbitration_call_cost_usd8)
-        arb_ans = arb_res.observations[0].get("answer") or {}
+        arb_ans = arb_meta.get("answer") or {}
         arb_slots = arb_ans.get("slots") if isinstance(arb_ans, dict) else None
         if not isinstance(arb_slots, list) or not arb_slots:
             return base
@@ -193,19 +234,17 @@ class HybridCascadeExecutor:
         last_status = "OK"
         total_paid = 0
         for vb in view_bundles:
-            res: EngineResult = _invoke_bundle(adapter, vb)
-            total_ms += res.elapsed_ms
-            meta = res.observations[0] if res.observations else {}
-            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
-                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
-            if res.status == "TIMEOUT":
+            d_status, d_ms, meta, d_gaps = self._dispatch_bundle(vb, route)
+            total_ms += d_ms
+            meta = meta or {}
+            if d_status == "TIMEOUT":
                 timed_out = True
                 last_status = "TIMEOUT"
-                all_gaps.extend(res.gaps)
+                all_gaps.extend(d_gaps)
                 continue
-            if res.status != "OK":
-                last_status = res.status
-                all_gaps.extend(res.gaps)
+            if d_status != "OK":
+                last_status = d_status
+                all_gaps.extend(d_gaps)
                 continue
             actual = meta.get("actual_usd8")
             paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
@@ -266,41 +305,8 @@ class HybridCascadeExecutor:
         *,
         policy: CascadePolicy,
     ) -> tuple[str, int, dict[str, Any] | None, tuple[str, ...]]:
-        """Dispatch a single disputed bundle via legacy adapter or AgentFacade (max_retries=0)."""
-        adapter = self.agents.get(route)
-        if adapter is not None and dec.bundle is not None:
-            res: EngineResult = _invoke_bundle(adapter, dec.bundle)
-            meta = res.observations[0] if res.observations else {}
-            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
-                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
-            return res.status, res.elapsed_ms, meta, res.gaps
-        if self.facade is not None and policy.agent_grant and dec.bundle is not None:
-            from adapters.providers import MediaArtifact, SelectionPolicy
-
-            art = MediaArtifact(
-                artifact_id=str(dec.bundle.bundle_id),
-                address=dict(dec.bundle.address or {}),
-                png_bytes=dec.bundle.png_bytes,
-                packing_mode="cell",
-            )
-            f_resp = self.facade.execute(
-                "cell_transcribe",
-                art,
-                constraints=SelectionPolicy(preferred_profile=route),
-            )
-            prov = f_resp.provenance
-            meta = {
-                "reported_model": prov.reported_model if prov is not None else None,
-                "answer": f_resp.data if f_resp.ok else None,
-                "actual_usd8": self.default_call_cost_usd8 if f_resp.ok else 0,
-            }
-            if self.identity_monitor is not None and f_resp.ok and prov is not None:
-                self.identity_monitor.observe_reported_model(prov.reported_model)
-            status = "OK" if f_resp.ok else str(f_resp.status or "PROVIDER_ERROR").upper()
-            latency = int(prov.latency_ms) if prov is not None else 0
-            return status, latency, meta, tuple(f_resp.gaps)
-        gap = "agent_adapter_missing" if adapter is None else "missing_evidence_bundle"
-        return gap.upper(), 0, None, (gap,)
+        """Dispatch a single disputed bundle via unified _dispatch_bundle()."""
+        return self._dispatch_bundle(dec.bundle, route, policy=policy)
 
     def execute_page(
         self, records, *, page_image=None, policy: CascadePolicy,
@@ -408,8 +414,7 @@ class HybridCascadeExecutor:
         if self.identity_monitor is not None and self.identity_monitor.quarantined:
             return MathVerificationLoopReport(initial, initial, (), 0)
         route = policy.preferred_agent
-        adapter = self.agents.get(route)
-        if adapter is None:
+        if route not in self.agents and not (self.facade is not None and policy.agent_grant):
             return MathVerificationLoopReport(initial, initial, (), 0)
         nodes_by_id = {n.node_id: n for n in graph.nodes}
         overlays: list[OverlayRecord] = []
@@ -422,20 +427,18 @@ class HybridCascadeExecutor:
             if self.wallet is not None and not self.wallet.reserve(rkey, self.default_call_cost_usd8, pool="primary"):
                 break
             probes_sent += 1
-            res = _invoke_bundle(adapter, bundle)
-            meta = res.observations[0] if res.observations else {}
+            r_status, _r_ms, meta, _r_gaps = self._dispatch_bundle(bundle, route, policy=policy)
+            meta = meta or {}
             if self.wallet is not None:
-                if res.status == "TIMEOUT":
+                if r_status == "TIMEOUT":
                     self.wallet.freeze(rkey, reason="unknown_outcome")
-                elif res.status == "OK":
+                elif r_status == "OK":
                     actual = meta.get("actual_usd8")
                     paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
                     self.wallet.settle(rkey, paid)
-            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
-                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
-            ans = meta.get("answer") if res.status == "OK" else None
+            ans = meta.get("answer") if r_status == "OK" else None
             slots = ans.get("slots") if isinstance(ans, dict) else None
-            if res.status != "OK" or not isinstance(slots, list) or not slots:
+            if r_status != "OK" or not isinstance(slots, list) or not slots:
                 continue
             outcome = self._try_arbitrate(CascadeDecision(probe.node_id, "escalate_agent", "math_voi_probe", 0.0, route, bundle), slots[0], route, arithmetic_status="mismatch", equation_addresses=(node.address,))
             verified_str = str(outcome.value_decimal) if outcome.value_decimal is not None else None

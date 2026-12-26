@@ -226,6 +226,8 @@ def number(text, *, unit_pattern=None):
 
 
 def compare(cell, *, unit_pattern=None):
+    from adapters.ocr.arbitration.reading_arbiter import ReadingArbiter
+
     values = defaultdict(list)
     for mode, reading in cell["readings"].items():
         text = reading["text"]
@@ -239,7 +241,9 @@ def compare(cell, *, unit_pattern=None):
                 reading["unit"] = key
         values[key].append(mode)
     cell["alternatives"] = list(values.values())
-    cell["conflict"] = len(values) > 1
+    arb = ReadingArbiter().arbitrate(cell)
+    cell["resolution"] = arb.to_resolution_dict()
+    cell["conflict"] = len(values) > 1 and not arb.resolved_conflict
     cell["cross_engine"] = any("paddle" in m and len(m) > 1 for m in values.values())
 
 

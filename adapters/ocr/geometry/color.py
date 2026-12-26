@@ -8,22 +8,20 @@ import math
 
 from PIL import Image, ImageFilter
 
-CHROMATIC_THRESHOLD = 18.0
-SEAL_AREA_TRIGGER_RATIO = 0.002
-NMF_DARK_BLUE_RATIO = 0.65
-NICK_K_DEFAULT = -0.15
+from adapters.ocr.contracts.page import SealCandidate
+from adapters.ocr.geometry.config import ColorPolicy, SealPolicy
+from adapters.ocr.geometry.seals import SealPipeline
+
+_COLOR_POLICY = ColorPolicy()
+CHROMATIC_THRESHOLD = _COLOR_POLICY.chromatic_threshold
+SEAL_AREA_TRIGGER_RATIO = _COLOR_POLICY.seal_area_trigger_ratio
+NMF_DARK_BLUE_RATIO = _COLOR_POLICY.nmf_dark_blue_ratio
+NICK_K_DEFAULT = _COLOR_POLICY.nick_k_default
 
 _SRGB_LUT = [
     (i / 255.0) / 12.92 if (i / 255.0) <= 0.04045 else (((i / 255.0) + 0.055) / 1.055) ** 2.4
     for i in range(256)
 ]
-
-
-@dataclass(frozen=True)
-class SealCandidate:
-    bbox: tuple[int, int, int, int]
-    chromatic_ratio: float
-    confidence: float
 
 
 @dataclass(frozen=True)
@@ -74,143 +72,21 @@ def rgb_to_cielab(r: int, g: int, b: int) -> tuple[float, float, float]:
     return 116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)
 
 
-def _merge_nearby_seals(boxes: list[SealCandidate], pad: int, w: int, h: int) -> list[SealCandidate]:
-    """Merge overlapping or near-adjacent seal fragments into consolidated boxes."""
-    if len(boxes) <= 1:
-        return boxes
-    merged = list(boxes)
-    changed = True
-    while changed:
-        changed = False
-        out: list[SealCandidate] = []
-        used = [False] * len(merged)
-        for i, a in enumerate(merged):
-            if used[i]:
-                continue
-            x0, y0, x1, y1 = a.bbox
-            pixels = a.chromatic_ratio * max(1, (x1 - x0) * (y1 - y0))
-            conf = a.confidence
-            used[i] = True
-            for j in range(i + 1, len(merged)):
-                if used[j]:
-                    continue
-                bx0, by0, bx1, by1 = merged[j].bbox
-                if not (bx0 > x1 + pad or bx1 < x0 - pad or by0 > y1 + pad or by1 < y0 - pad):
-                    x0, y0 = min(x0, bx0), min(y0, by0)
-                    x1, y1 = max(x1, bx1), max(y1, by1)
-                    pixels += merged[j].chromatic_ratio * max(1, (bx1 - bx0) * (by1 - by0))
-                    conf = max(conf, merged[j].confidence)
-                    used[j] = True
-                    changed = True
-            x0, y0 = max(0, x0), max(0, y0)
-            x1, y1 = min(w, x1), min(h, y1)
-            area = max(1, (x1 - x0) * (y1 - y0))
-            cr = min(1.0, pixels / area)
-            out.append(SealCandidate(bbox=(x0, y0, x1, y1), chromatic_ratio=cr, confidence=min(0.99, conf)))
-        merged = out
-    return merged
-
-
-def _is_cursive_signature_candidate(mask: bytes, w: int, bbox: tuple[int, int, int, int]) -> bool:
-    """Reject sparse blue handwritten cursive signatures by CC fragmentation vs real stamps."""
-    from adapters.common.cc import connected_components_mask
-
-    x0, y0, x1, y1 = bbox
-    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
-    sub = bytearray(bw * bh)
-    for yy in range(bh):
-        src = (y0 + yy) * w + x0
-        dst = yy * bw
-        sub[dst : dst + bw] = mask[src : src + bw]
-    comps = [c.area for c in connected_components_mask(sub, bw, bh, connectivity=4, min_area=3)]
-    if not comps:
-        return True
-    total = sum(comps) or 1
-    small_glyphs = sum(1 for c in comps if 4 <= c <= 200)
-    max_cc_frac = max(comps) / total
-    return small_glyphs < 18 or max_cc_frac > 0.78
-
-
 def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...]:
-    step = max(1, max(w, h) // 160)
-    gw = (w + step - 1) // step
-    gh = (h + step - 1) // step
-    grid = [0] * (gw * gh)
-    for y in range(h):
-        row = y * w
-        gy = (y // step) * gw
-        for x in range(w):
-            if mask[row + x]:
-                grid[gy + x // step] += 1
-    # Suppress isolated chromatic speckles on full-resolution pages.
-    min_cell_hits = max(2, (step * step) // 16) if step >= 4 else 1
-    page_area = w * h
-    min_pixels = max(12, int(page_area * 0.0003))
-    min_side = max(8, int(min(w, h) * 0.025))
-    visited = bytearray(gw * gh)
-    out: list[SealCandidate] = []
-    for sy in range(gh):
-        for sx in range(gw):
-            start = sy * gw + sx
-            if visited[start] or grid[start] < min_cell_hits:
-                continue
-            visited[start] = 1
-            stack = [(sx, sy)]
-            min_x = max_x = sx
-            min_y = max_y = sy
-            total = 0
-            while stack:
-                cx, cy = stack.pop()
-                total += grid[cy * gw + cx]
-                if cx < min_x:
-                    min_x = cx
-                if cx > max_x:
-                    max_x = cx
-                if cy < min_y:
-                    min_y = cy
-                if cy > max_y:
-                    max_y = cy
-                for dy in (-1, 0, 1):
-                    for dx in (-1, 0, 1):
-                        nx, ny = cx + dx, cy + dy
-                        if 0 <= nx < gw and 0 <= ny < gh:
-                            ni = ny * gw + nx
-                            if not visited[ni] and grid[ni] >= min_cell_hits:
-                                visited[ni] = 1
-                                stack.append((nx, ny))
-            x0, y0 = min_x * step, min_y * step
-            x1, y1 = min(w, (max_x + 1) * step), min(h, (max_y + 1) * step)
-            bw, bh = x1 - x0, y1 - y0
-            area = max(1, bw * bh)
-            cr = min(1.0, total / area)
-            if total >= min_pixels and bw >= min_side and bh >= min_side and cr >= 0.02:
-                conf = min(0.99, 0.55 + 0.45 * min(cr, 0.6) / 0.6)
-                out.append(SealCandidate(bbox=(x0, y0, x1, y1), chromatic_ratio=cr, confidence=conf))
-    merged = _merge_nearby_seals(out, pad=max(4, step * 2), w=w, h=h)
-    if min(w, h) >= 400:
-        filtered: list[SealCandidate] = []
-        for s in merged:
-            bx0, by0, bx1, by1 = s.bbox
-            bw, bh = max(1, bx1 - bx0), max(1, by1 - by0)
-            aspect = max(bw / bh, bh / bw)
-            if aspect > 2.6:
-                continue
-            if bw > 0.42 * w or bh > 0.42 * h:
-                continue
-            if s.chromatic_ratio < 0.035:
-                continue
-            # Reject sparse elongated cursive signatures (low fill + stretched bbox).
-            if s.chromatic_ratio < 0.055 and aspect > 1.8:
-                continue
-            if s.chromatic_ratio < 0.14 and _is_cursive_signature_candidate(mask, w, s.bbox):
-                continue
-            filtered.append(s)
-        merged = filtered
-    return tuple(merged)
+    """Compatibility wrapper delegating to SealPipeline chromatic extraction + filter."""
+    from adapters.ocr.geometry.seals import extract_chromatic_seals, filter_chromatic_seals
+
+    return filter_chromatic_seals(extract_chromatic_seals(mask, w, h), mask, w, h)
 
 
-def run_branch_a(image: Image.Image, *, layout_has_seal: bool = False) -> BranchAResult:
-    """Preserve immutable RGB evidence SHA-256 and extract CIELAB chromatic + monochrome circular seals."""
+def run_branch_a(
+    image: Image.Image,
+    *,
+    layout_has_seal: bool = False,
+    color_policy: ColorPolicy = _COLOR_POLICY,
+    seal_policy: SealPolicy = SealPolicy(),
+) -> BranchAResult:
+    """Preserve immutable RGB evidence SHA-256 and run SealPipeline (CIELAB + monochrome)."""
     rgb = image.convert("RGB")
     raw = rgb.tobytes()
     digest = hashlib.sha256(raw).hexdigest()
@@ -220,25 +96,16 @@ def run_branch_a(image: Image.Image, *, layout_has_seal: bool = False) -> Branch
     chromatic = 0
     for i in range(n):
         r, g, b = raw[i * 3], raw[i * 3 + 1], raw[i * 3 + 2]
-        if max(r, g, b) - min(r, g, b) < 14:
+        if max(r, g, b) - min(r, g, b) < color_policy.chroma_diff_min:
             continue
         _, a, lab_b = rgb_to_cielab(r, g, b)
-        if math.hypot(a, lab_b) > CHROMATIC_THRESHOLD:
+        if math.hypot(a, lab_b) > color_policy.chromatic_threshold:
             mask[i] = 1
             chromatic += 1
     ratio = chromatic / n if n else 0.0
-    triggered = ratio > SEAL_AREA_TRIGGER_RATIO or layout_has_seal
-    seals = _extract_seal_boxes(bytes(mask), w, h) if triggered else ()
-    if min(w, h) >= 400:
-        from adapters.ocr.geometry.mono_seal import detect_monochrome_circular_seals
-
-        mono_seals = detect_monochrome_circular_seals(
-            rgb.convert("L"),
-            exclude_boxes=[s.bbox for s in seals],
-            seal_cls=SealCandidate,
-        )
-        if mono_seals:
-            seals = (*seals, *mono_seals)
+    triggered = ratio > color_policy.seal_area_trigger_ratio or layout_has_seal
+    mask_bytes = bytes(mask)
+    seals = SealPipeline(policy=seal_policy).detect(rgb, mask_bytes, chromatic_triggered=triggered)
     return BranchAResult(
         evidence_rgb_sha256=digest,
         chromatic_mask_ratio=ratio,
@@ -246,7 +113,7 @@ def run_branch_a(image: Image.Image, *, layout_has_seal: bool = False) -> Branch
         seal_candidates=seals,
         mask_width=w,
         mask_height=h,
-        mask_bytes=bytes(mask),
+        mask_bytes=mask_bytes,
     )
 
 

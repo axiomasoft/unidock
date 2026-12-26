@@ -291,7 +291,7 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
         fake_docs = [{"code": "SYN-DOC", "file": "syn.pdf"}]
         fake_reqs = [{"page": p, "object": [p, 0], "rotate": 0, "images": []} for p in (1, 2, 3)]
         with (
-            patch.object(ocr_matrix, "_build_pdf_requests", return_value=fake_reqs),
+            patch.object(ocr_matrix, "build_pdf_requests", return_value=fake_reqs),
             patch.object(ocr_matrix, "_observe_and_route_page", side_effect=_fake_obs),
         ):
             ocr_matrix._run_pdf_pages_flat(fake_docs, ROOT, tools_cfg_str="x", cw_str=None, threshold=0.8, workers=1)

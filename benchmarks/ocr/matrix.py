@@ -13,10 +13,13 @@ from pathlib import Path
 import shutil
 from typing import Any
 
+from adapters.ocr.assembly.page_blocks import assemble_pdf_page_blocks
+from adapters.ocr.assembly.volume_consensus import compute_volume_consensus
 from adapters.ocr.cascade.cascade import CascadeRouter
 from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
 from adapters.ocr.engines import worker
 from adapters.ocr.service import local
+from adapters.ocr.service.page_pipeline import build_pdf_requests, crop_dims_mpt, observe_page
 from adapters.ocr.engines.critic_v2 import MultiTaskCellCriticV2Model
 from adapters.ocr.engines.paddle_onnx import discover_paddle_weights
 from adapters.ocr.engines.paddle_runner import PaddleOcrV6Runner
@@ -24,9 +27,6 @@ from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.engines.tools_config import ToolsConfig
 from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
-from benchmarks.corpus.snapshot_visual import _build_pdf_requests
-from benchmarks.corpus.snapshot_visual_blocks import assemble_pdf_page_blocks
-from benchmarks.corpus.snapshot_visual_provider import _crop_dims_mpt
 from benchmarks.ocr.matrix_report import render_matrix_markdown
 from tools.eval.comparator import TwoLevelComparator
 from tools.eval.snapshots import filter_approved_gold, load_archive, validate_family_splits
@@ -130,12 +130,13 @@ def _observe_and_route_page(
     cur_req = dict(req)
     if consensus is not None:
         cur_req["volume_consensus_cw"] = consensus
-    rows = local.observe(source_path, cur_req)
+    obs = observe_page(source_path, cur_req, retain_rectified_rgb=True)
+    rows = list(obs.records)
     region = rows[0] if rows else {}
     prep = (region.get("profiles") or {}).get("prepared") or {}
     corr = prep.get("correction")
     corr_int = int(corr) % 360 if corr in (0, 90, 180, 270) else None
-    w_mpt, h_mpt = _crop_dims_mpt(region.get("crop"), region.get("unit", "1"))
+    w_mpt, h_mpt = crop_dims_mpt(region.get("crop"), region.get("unit", "1"))
     rot = int(region.get("rotate") or 0) % 360
     if rot in (90, 270):
         w_mpt, h_mpt = h_mpt, w_mpt
@@ -143,23 +144,19 @@ def _observe_and_route_page(
     blocks = assemble_pdf_page_blocks(rows, page_no=pno, w_mpt=w_mpt, h_mpt=h_mpt)
     page_dict = {"page": pno, "width_mpt": w_mpt, "height_mpt": h_mpt, "rotation": rot, "blocks": blocks}
     cfg = ToolsConfig.from_file(Path(tools_cfg_str))
-    _executor, _reg, policy = HybridCascadeExecutor.from_tools_config(cfg, threshold=threshold)
-    registry, _ = _load_critic(Path(critic_weights_str) if critic_weights_str else None)
-    page_img = None
-    if registry is not None:
-        prep_dpi = int(prep.get("dpi") or 300)
-        prep_rot = int(prep.get("correction") or 0) % 360
-        try:
-            raw_im = worker.rasterize(source_path, pno, dpi=prep_dpi).convert("RGB")
-            page_img = raw_im.rotate(-prep_rot, expand=True) if prep_rot else raw_im
-        except Exception:
-            page_img = None
+    critic_model = None
+    if critic_weights_str and Path(critic_weights_str).is_file():
+        critic_model = MultiTaskCellCriticV2Model.from_canonical_bytes(Path(critic_weights_str).read_bytes())
+    _executor, registry, policy = HybridCascadeExecutor.from_tools_config(
+        cfg, critic_model=critic_model, threshold=threshold
+    )
+    page_img = obs.rectified_rgb
     router = CascadeRouter()
     addr = {"code": doc_code, "page": pno}
     critic_scores = None
     critic_scored = 0
-    if registry is not None and page_img is not None:
-        critic_scores = router._collect_critic_scores(
+    if critic_model is not None and page_img is not None:
+        critic_scores = router.collect_critic_scores(
             rows, page_image=page_img, policy=policy, registry=registry, address_base=addr
         )
         critic_scored = len(critic_scores)
@@ -190,7 +187,7 @@ def _run_pdf_pages_flat(
     p_tasks: list[tuple[str, dict[str, Any], str, str, str | None, float, int | None]] = []
     for doc in pdf_docs:
         src = unpacked / doc["file"]
-        for req in _build_pdf_requests(src):
+        for req in build_pdf_requests(src):
             p_tasks.append((str(src), req, doc["code"], tools_cfg_str, cw_str, threshold, None))
     if workers > 1 and len(p_tasks) > 1:
         with ProcessPoolExecutor(max_workers=min(workers, len(p_tasks))) as pool:
@@ -208,11 +205,8 @@ def _run_pdf_pages_flat(
     retry_keys: list[tuple[str, int]] = []
     retry_tasks: list[tuple[str, dict[str, Any], str, str, str | None, float, int | None]] = []
     for code, rows in grouped.items():
-        votes = [corr for _pno, corr, *_rest in rows if corr in (0, 90, 180, 270)]
-        if not votes:
-            continue
-        maj_cw, maj_cnt = Counter(votes).most_common(1)[0]
-        if maj_cw in (90, 270) and maj_cnt >= 0.6 * len(votes):
+        maj_cw = compute_volume_consensus([corr for _pno, corr, *_rest in rows])
+        if maj_cw is not None:
             for pno, corr, *_rest in rows:
                 if corr != maj_cw:
                     src_s, req, dc, tc, cw, thr, _old = task_by_key[(code, pno)]

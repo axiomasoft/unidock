@@ -95,9 +95,9 @@ class ToolsConfigTests(unittest.TestCase):
         self.assertEqual(reg.require("tesseract").run(req).status, "DISABLED")
         self.assertEqual(reg.require("paddle").run(req).status, "DISABLED")
 
-        # CLI adapter respects disabled switch; HTTPS transport enforces max_retries=0.
-        adapters = cfg.build_cli_adapters()
-        self.assertFalse(adapters["codex"].spec.enabled)
+        # AgentFacade respects disabled switch; HTTPS transport enforces max_retries=0.
+        facade = cfg.build_agent_facade()
+        self.assertFalse(facade.config.profiles["codex"].enabled)
         tp = cfg.build_transport_policy("openai_responses")
         self.assertTrue(tp.enabled)
         self.assertEqual(tp.max_retries, 0)

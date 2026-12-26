@@ -97,19 +97,29 @@ def _synthesize_ctc_stats(word_confs: list[float]) -> dict[str, float] | None:
 
 
 def _cell_critic_metadata(cell: dict, word_confs: dict[int, float]) -> dict[str, Any]:
-    readings = cell.get("readings") or {}
-    confs: list[float] = []
+    from adapters.ocr.arbitration.reading_arbiter import ReadingArbiter, winning_word_confs
+    from adapters.ocr.contracts import ObservationWireCodec
+
+    merged = ObservationWireCodec.merged_cell_readings(cell)
+    arb = ReadingArbiter().arbitrate(cell)
+    raw_confs = winning_word_confs(cell, word_confs)
+    confs = [max(0.0, min(1.0, c / 100.0 if c > 1.0 else c)) for c in raw_confs]
     explicit_ctc: dict[str, Any] | None = None
     mixed = False
-    for rk in ([k for k in readings if k != "ocr"] or list(readings)):
-        rd = readings.get(rk)
+    for rk in ([k for k in merged if k != "ocr"] or list(merged)):
+        rd = merged.get(rk)
         if not isinstance(rd, dict):
             continue
         if explicit_ctc is None and isinstance(rd.get("ctc_stats"), dict):
             explicit_ctc = dict(rd["ctc_stats"])
         mixed = mixed or _mixed_script(str(rd.get("text") or ""))
-        confs.extend(max(0.0, min(1.0, word_confs[w] / 100.0 if word_confs[w] > 1.0 else word_confs[w])) for w in (rd.get("words") or ()) if w in word_confs)
-    return {"readings": readings, "word_confidences": confs, "ctc_stats": explicit_ctc if explicit_ctc is not None else _synthesize_ctc_stats(confs), "mixed_script": mixed}
+    y1 = arb.text
+    y2 = "" if arb.resolved_conflict else next((t for t in arb.alternatives if t != y1), "")
+    return {
+        "readings": merged, "word_confidences": confs,
+        "ctc_stats": explicit_ctc if explicit_ctc is not None else _synthesize_ctc_stats(confs),
+        "mixed_script": mixed, "y1": y1, "y2": y2, "resolution": arb.to_resolution_dict(),
+    }
 
 
 def _build_bundle(
@@ -136,7 +146,7 @@ def _build_bundle(
 class CascadeRouter:
     """Routes OCR regions and disputed cells across local CPU, GPU VLM and agent tiers."""
 
-    def _collect_critic_scores(
+    def collect_critic_scores(
         self, records, *, page_image, policy: CascadePolicy,
         registry: EngineRegistry | None, address_base: dict | None,
     ) -> dict[int, float]:
@@ -236,7 +246,7 @@ class CascadeRouter:
         threshold = policy.effective_threshold()
         scoring = policy.scoring_threshold()
         resolved_critic = critic_scores if critic_scores is not None else (
-            self._collect_critic_scores(records, page_image=page_image, policy=policy, registry=registry, address_base=address_base) or None
+            self.collect_critic_scores(records, page_image=page_image, policy=policy, registry=registry, address_base=address_base) or None
         )
         stratum_map: dict[tuple[str, str], tuple[float, float]] | None = None
         if policy.certificates is not None:
