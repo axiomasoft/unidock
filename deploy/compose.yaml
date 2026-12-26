@@ -24,6 +24,7 @@ x-app: &app
     FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
     FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
     FS_DISABLED_TOOLS: ${FS_DISABLED_TOOLS:-deepseek_ocr_2}
+    UNIDOCK_BLOB_DIR: ${UNIDOCK_BLOB_DIR:-/originals/lib_blob}
     <<: &bindings
       FS_LOCAL: ${FS_LOCAL:-11001:33:local}
       FS_HOST: ${FS_HOST:-11002:33:host}

@@ -188,3 +188,167 @@ fn e14_crypto_shredding_worm_backup_restore() -> Result<()> {
     println!("E14 crypto-shredding WORM restore OK: held readable, shredded permanently denied");
     Ok(())
 }
+
+#[tokio::test]
+async fn e14_raster_ref_dek_crypto_shredding_and_cold_backup() -> Result<()> {
+    use serde_json::{Value, json};
+    use sqlx::Connection;
+    use unidock_core::PolicyGate;
+    use unidock_core::shredding::ShredEnvelope;
+    use unidock_io::shredding::DekKeyStore;
+    use unidock_model::{Accepted, Address, HostCommand, hash};
+    use unidock_pg::{blocks, connect, pages};
+
+    let mut lab = Lab::new(false).await?;
+    let input = book()?;
+    let cmd: HostCommand = serde_json::from_value(json!({
+        "v": 1,
+        "delivery_key": "e14_raster_dek",
+        "external": {
+            "kind": "document",
+            "object_key": "e14_raster_dek",
+            "version_key": "1",
+            "occurrence": "direct"
+        },
+        "version_no": 1,
+        "origin": [],
+        "acl": "acl",
+        "bytes": input.len(),
+        "sha": hash(&input),
+    }))?;
+    let accepted: Accepted = serde_json::from_value(
+        lab.exchange(packet(&cmd, false), Some(input), Cut::None, false)
+            .await?["data"]
+            .clone(),
+    )?;
+    let (snap, _) = blocks::start(
+        &mut lab.db,
+        &cmd,
+        &accepted,
+        &lab.gate.require(&cmd, "build")?,
+        &lab.worker.ready()?,
+    )
+    .await?;
+    let epoch = lab.gate.require(&cmd, "plan")?.epoch;
+    let loc1 = json!({"part": "p1", "page": 1, "kind": "page"});
+    let loc2 = json!({"part": "p2", "page": 2, "kind": "page"});
+    blocks::plan(&mut lab.db, &snap, &[loc1.clone(), loc2.clone()], epoch).await?;
+
+    let png1_hex = "89504e470d0a1a0a0000000d4948445200000004000000040802000000269309290000001049444154789c6360f8ff1f8188e300002d311fe1371a73700000000049454e44ae426082";
+    let png2_hex = "89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a730000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082";
+    let png1_bytes = hex::decode(png1_hex)?;
+    let png2_bytes = hex::decode(png2_hex)?;
+    let png1_sha_hex = hash(&png1_bytes);
+    let png2_sha_hex = hash(&png2_bytes);
+    let sel1 = json!({"page": 1, "layer": "raster", "transform": hash("t1"), "polygon": [{"x":0,"y":0},{"x":4000000,"y":0},{"x":4000000,"y":4000000},{"x":0,"y":4000000}]});
+    let sel2 = json!({"page": 2, "layer": "raster", "transform": hash("t2"), "polygon": [{"x":0,"y":0},{"x":2000000,"y":0},{"x":2000000,"y":2000000},{"x":0,"y":2000000}]});
+
+    for (part, anchor, sel, hex_body, sha_hex) in [
+        ("p1", "p1-img", &sel1, png1_hex, &png1_sha_hex),
+        ("p2", "p2-img", &sel2, png2_hex, &png2_sha_hex),
+    ] {
+        let ticket = pages::take(&mut lab.db, &snap, part, "read", epoch).await?;
+        let mut tx = lab.db.begin().await?;
+        pages::store(
+            &mut tx,
+            &ticket,
+            &[json!({
+                "ref": anchor,
+                "selector": sel,
+                "codec": "png1",
+                "hex": hex_body,
+                "sha": sha_hex,
+                "affine_err_mpt": 0
+            })],
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    blocks::seal(
+        &mut lab.db,
+        &snap,
+        &accepted.rev,
+        epoch,
+        &json!({"count": 2, "inventory": [loc1, loc2]}),
+        false,
+    )
+    .await?;
+
+    let raster_rows: i64 = query_scalar(
+        "SELECT count(*) FROM fs.lib_ir_raster_ref WHERE snap=$1 AND storage_volume='lib_blob'",
+    )
+    .bind(&snap)
+    .fetch_one(&mut lab.db)
+    .await?;
+    assert_eq!(raster_rows, 2);
+    let blob_dir = pages::blob_volume_dir()?;
+    assert!(blob_dir.join(&png1_sha_hex).is_file());
+    assert!(blob_dir.join(&png2_sha_hex).is_file());
+
+    let permit = lab.gate.require(&cmd, "read")?;
+    let addr1 = Address::<Value> {
+        v: 1,
+        space: lab.space.clone(),
+        rev: accepted.rev.clone(),
+        snap: snap.clone(),
+        part: "p1".into(),
+        anchor: "p1-img".into(),
+        selector: sel1,
+    };
+    let addr2 = Address::<Value> {
+        v: 1,
+        space: lab.space.clone(),
+        rev: accepted.rev.clone(),
+        snap: snap.clone(),
+        part: "p2".into(),
+        anchor: "p2-img".into(),
+        selector: sel2,
+    };
+    assert_eq!(
+        pages::read(&mut lab.db, &permit, &cmd, &addr1).await?,
+        png1_bytes
+    );
+    assert_eq!(
+        pages::read(&mut lab.db, &permit, &cmd, &addr2).await?,
+        png2_bytes
+    );
+
+    // Seal both out-of-line raster payloads with per-object DEKs and capture cold backup copies.
+    let keystore_dir = lab.tmp.path().join("raster_keystore");
+    let backup_dir = lab.tmp.path().join("raster_cold_backup");
+    std::fs::create_dir_all(&backup_dir)?;
+    let store = DekKeyStore::new(keystore_dir)?;
+    let env1 = store.seal_object(&png1_sha_hex, &png1_bytes)?;
+    let env2 = store.seal_object(&png2_sha_hex, &png2_bytes)?;
+    std::fs::write(backup_dir.join("r1.json"), serde_json::to_vec(&env1)?)?;
+    std::fs::write(backup_dir.join("r2.json"), serde_json::to_vec(&env2)?)?;
+
+    // Shred DEK and block lib_blob row for raster 2 (simulating coordinated erasure).
+    assert!(store.shred_dek(&png2_sha_hex)?);
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("UPDATE fs.lib_blob SET blocked = true WHERE sha = $1")
+        .bind(sha(&png2_bytes))
+        .execute(&mut admin)
+        .await?;
+
+    // Restore cold backup envelopes: raster 1 remains readable, raster 2 is denied in both layers.
+    let restored1: ShredEnvelope =
+        serde_json::from_slice(&std::fs::read(backup_dir.join("r1.json"))?)?;
+    let restored2: ShredEnvelope =
+        serde_json::from_slice(&std::fs::read(backup_dir.join("r2.json"))?)?;
+    assert_eq!(store.open_object(&restored1)?, png1_bytes);
+    assert_eq!(
+        Error::from_anyhow(&store.open_object(&restored2).unwrap_err()),
+        Some(Error::Denied)
+    );
+    assert_eq!(
+        pages::read(&mut lab.db, &permit, &cmd, &addr1).await?,
+        png1_bytes
+    );
+    let err2 = pages::read(&mut lab.db, &permit, &cmd, &addr2)
+        .await
+        .unwrap_err();
+    assert_eq!(Error::from_anyhow(&err2), Some(Error::Denied));
+    Ok(())
+}

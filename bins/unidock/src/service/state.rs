@@ -141,34 +141,36 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
         .open("/journal/opens")
         .context(Error::Journal)?;
     let anchor_path = Path::new("/journal/anchor.json");
-    if anchor_path.exists() {
-        let anchor = unidock_io::anchor::read_anchor(anchor_path)?;
-        let pitr = pg::gate::read_gate_pitr_state(db).await?;
-        let tl = pg::gate::query_timeline_id(db).await?;
-        match unidock_io::anchor::verify_against_live(
-            &anchor,
-            &pitr.space,
-            &pitr.incarnation_id,
-            tl,
-            pitr.acl_epoch,
-        ) {
-            unidock_io::anchor::AnchorCheck::Ok => {}
-            unidock_io::anchor::AnchorCheck::AdvanceNeeded {
+    if !anchor_path.exists() {
+        let _ = pg::gate::halt_gate_on_pitr(db, "anchor_missing").await;
+        anyhow::bail!(Error::Journal);
+    }
+    let anchor = unidock_io::anchor::read_anchor(anchor_path)?;
+    let pitr = pg::gate::read_gate_pitr_state(db).await?;
+    let tl = pg::gate::query_timeline_id(db).await?;
+    match unidock_io::anchor::verify_against_live(
+        &anchor,
+        &pitr.space,
+        &pitr.incarnation_id,
+        tl,
+        pitr.acl_epoch,
+    ) {
+        unidock_io::anchor::AnchorCheck::Ok => {}
+        unidock_io::anchor::AnchorCheck::AdvanceNeeded {
+            timeline_id,
+            acl_epoch,
+        } => {
+            let updated = unidock_io::anchor::PitrAnchor::new(
+                pitr.space,
+                pitr.incarnation_id,
                 timeline_id,
                 acl_epoch,
-            } => {
-                let updated = unidock_io::anchor::PitrAnchor::new(
-                    pitr.space,
-                    pitr.incarnation_id,
-                    timeline_id,
-                    acl_epoch,
-                );
-                unidock_io::anchor::write_anchor(anchor_path, &updated)?;
-            }
-            unidock_io::anchor::AnchorCheck::ForkDetected { reason } => {
-                let _ = pg::gate::halt_gate_on_pitr(db, reason).await;
-                anyhow::bail!(Error::Journal);
-            }
+            );
+            unidock_io::anchor::write_anchor(anchor_path, &updated)?;
+        }
+        unidock_io::anchor::AnchorCheck::ForkDetected { reason } => {
+            let _ = pg::gate::halt_gate_on_pitr(db, reason).await;
+            anyhow::bail!(Error::Journal);
         }
     }
     let manifest = unidock_cli::reader_spec(&worker()?).context(Error::Worker)?;

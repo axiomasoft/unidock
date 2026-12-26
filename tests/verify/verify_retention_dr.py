@@ -281,6 +281,19 @@ def main() -> None:
             ).stdout.decode().strip()
             assert exists_check == "absent", exists_check
 
+            # Confirm /journal/anchor.json exists on both live project and restored clone.
+            for label, proj in (("project", project), ("clone", clone)):
+                anchor_check = utility(
+                    proj,
+                    "journal",
+                    "sh",
+                    "-c",
+                    'test -f /store/anchor.json && echo present || echo missing',
+                    "check-anchor",
+                    capture_output=True,
+                ).stdout.decode().strip()
+                assert anchor_check == "present", f"{label} anchor.json {anchor_check}"
+
             # Confirm held document reads identically after restore.
             restored_cell = json.loads(_app(clone, "read", held_addr_json))
             assert restored_cell["cache"]["lexeme"] == "600" and restored_cell["formula"]["source"] == "D3*E3"
@@ -296,6 +309,11 @@ def main() -> None:
             assert dr["metrics"]["schema"] == "observability/1", dr
             assert dr["metrics"]["unlinked_open_fds"] == 0, dr
 
+            # 6. Deleting /journal/anchor.json on disposable clone must fail closed in /unidock ready.
+            utility(clone, "journal", "rm", "-f", "--", "/store/anchor.json", write=True)
+            missing_anchor_out = _app(clone, "ready", fail=True)
+            assert "journal" in missing_anchor_out.lower(), missing_anchor_out
+
             print(
                 json.dumps(
                     {
@@ -304,6 +322,8 @@ def main() -> None:
                         "clone": clone,
                         "e06_fail_closed": True,
                         "multi_owner_holds": True,
+                        "anchor_present_after_restore": True,
+                        "missing_anchor_fail_closed": True,
                         "retired_state_after_restore": clone_state,
                         "retired_file_after_restore": exists_check,
                         "held_lexeme_after_restore": restored_cell["cache"]["lexeme"],
