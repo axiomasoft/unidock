@@ -62,7 +62,7 @@ def fused_remap_single_pass(
     forward_affine: Affine2D,
     out_size: tuple[int, int],
     *,
-    fill: int = 255,
+    fill: int | tuple[int, ...] = 255,
 ) -> Image.Image:
     """Single-pass inverse affine remap using Mitchell-Netravali (`B=1/3, C=1/3`) cubic kernel.
 
@@ -86,7 +86,9 @@ def fused_remap_single_pass(
         return Image.frombytes("L", (dst_w, dst_h), bytes(out))
     # For large full-page images, use Pillow's single-pass BICUBIC affine warp (no Lanczos ringing).
     a, b, c, d, e, f = inv.m
-    fill_val: int | tuple[int, ...] = fill if image.mode == "L" else (fill,) * len(image.getbands())
+    fill_val: int | tuple[int, ...] = (
+        fill if isinstance(fill, tuple) or image.mode == "L" else (fill,) * len(image.getbands())
+    )
     return image.transform(
         (dst_w, dst_h),
         Image.Transform.AFFINE,
