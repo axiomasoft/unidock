@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -137,6 +138,14 @@ def _corrupt_text(text: str, defects: dict[str, int], rng: random.Random) -> str
     return text + "|"
 
 
+def _synthesize_ctc_from_conf(w_min: float, w_mean: float) -> dict[str, float]:
+    """Match CascadeRouter._collect_critic_scores word-confidence -> CTC proxy formula."""
+    lo, mu = _clamp01(w_min), _clamp01(w_mean)
+    p = max(1e-4, min(1.0 - 1e-4, mu))
+    ent = -(p * math.log(p) + (1.0 - p) * math.log(1.0 - p)) * 2.0
+    return {"min_margin": round(_clamp01(2.0 * lo - 1.0), 4), "mean_margin": round(_clamp01(2.0 * mu - 1.0), 4), "mean_entropy": round(ent, 4), "mean_confidence": round(mu, 4)}
+
+
 def build_synthetic_critic_dataset(
     synthetic_dir: Path,
     out_dir: Path,
@@ -174,23 +183,37 @@ def build_synthetic_critic_dataset(
         is_error = int(any(defects.values()))
         base_text = str(e.get("text") or "")
         if is_error:
-            hard_overlap = rng.random() < 0.08
+            hard_overlap = rng.random() < 0.12
             y1 = _corrupt_text(base_text, defects, rng)
-            y2 = base_text if rng.random() < 0.7 else _corrupt_text(base_text, defects, rng)
-            ctc_stats = (
-                {"min_margin": round(rng.uniform(0.45, 0.78), 4), "mean_margin": round(rng.uniform(0.55, 0.85), 4), "mean_entropy": round(rng.uniform(0.25, 0.75), 4), "mean_confidence": round(rng.uniform(0.68, 0.88), 4)}
-                if hard_overlap else
-                {"min_margin": round(rng.uniform(0.03, 0.42), 4), "mean_margin": round(rng.uniform(0.15, 0.60), 4), "mean_entropy": round(rng.uniform(0.60, 2.20), 4), "mean_confidence": round(rng.uniform(0.32, 0.76), 4)}
-            )
+            if rng.random() < 0.40:
+                y2 = ""
+            else:
+                y2 = base_text if rng.random() < 0.7 else _corrupt_text(base_text, defects, rng)
+            if hard_overlap:
+                w_mean = rng.uniform(0.68, 0.86)
+                w_min = max(0.0, w_mean - rng.uniform(0.0, 0.12))
+            else:
+                w_mean = rng.uniform(0.25, 0.76)
+                w_min = max(0.0, w_mean - rng.uniform(0.0, 0.18))
+            ctc_stats = _synthesize_ctc_from_conf(w_min, w_mean)
             mixed_script = rng.random() < 0.25
         else:
-            hard_overlap = rng.random() < 0.05
-            y1 = y2 = base_text
-            ctc_stats = (
-                {"min_margin": round(rng.uniform(0.35, 0.65), 4), "mean_margin": round(rng.uniform(0.50, 0.78), 4), "mean_entropy": round(rng.uniform(0.30, 0.85), 4), "mean_confidence": round(rng.uniform(0.62, 0.84), 4)}
-                if hard_overlap else
-                {"min_margin": round(rng.uniform(0.65, 0.99), 4), "mean_margin": round(rng.uniform(0.78, 0.99), 4), "mean_entropy": round(rng.uniform(0.02, 0.38), 4), "mean_confidence": round(rng.uniform(0.84, 0.99), 4)}
-            )
+            hard_overlap = rng.random() < 0.08
+            y1 = base_text
+            mode_roll = rng.random()
+            if mode_roll < 0.50:
+                y2 = ""  # Single-voice clean cell (matches real OCR cells without retry/2nd voice).
+            elif mode_roll < 0.85:
+                y2 = base_text
+            else:
+                y2 = base_text.replace("  ", " ").strip()
+            if hard_overlap:
+                w_mean = rng.uniform(0.62, 0.80)
+                w_min = max(0.0, w_mean - rng.uniform(0.0, 0.10))
+            else:
+                w_mean = rng.uniform(0.76, 0.99)
+                w_min = max(0.0, w_mean - rng.uniform(0.0, 0.08))
+            ctc_stats = _synthesize_ctc_from_conf(w_min, w_mean)
             mixed_script = False
 
         row = {

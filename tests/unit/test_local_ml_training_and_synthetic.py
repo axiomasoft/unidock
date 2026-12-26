@@ -241,6 +241,27 @@ class SyntheticAndDomainGapTests(unittest.TestCase):
         self.assertLessEqual(cal["clean_escalation_rate"], 0.05)
         self.assertEqual(cal["error_recall"], 1.0)
 
+    def test_realistic_single_voice_synthetic_critic_dataset(self) -> None:
+        from tools.learning.dev_cohort import generate_synthetic_crops
+        from tools.learning.synthetic_train import build_synthetic_critic_dataset
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            syn = root / "syn"
+            ds = root / "ds"
+            generate_synthetic_crops(syn, count=60, seed=11)
+            man, _val = build_synthetic_critic_dataset(syn, ds, train_families=4, seed=11)
+            rows = man["rows"]
+            clean_single = [r for r in rows if r["is_error"] == 0 and r["y2"] == ""]
+            err_rows = [r for r in rows if r["is_error"] == 1]
+            self.assertTrue(clean_single or len(err_rows) == len(rows))
+            for r in rows:
+                cs = r["ctc_stats"]
+                self.assertIn("mean_confidence", cs)
+                self.assertIn("min_margin", cs)
+                self.assertIn("mean_entropy", cs)
+                self.assertTrue(0.0 <= cs["min_margin"] <= 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

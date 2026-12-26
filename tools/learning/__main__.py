@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sys
 
-from . import dev_cohort, pipeline, repro, synthetic_train
+from . import dev_cohort, dev_cohort_intake, pipeline, repro, synthetic_train
 
 
 def _print_json(data: dict) -> None:
@@ -36,6 +36,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init-dev-cohort", help="Initialize isolated development cohort workspace disjoint from validation")
     p_init.add_argument("--out", type=Path, default=Path("target/learning/dev-cohort"))
     p_init.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+
+    p_in = sub.add_parser("intake-dev-cohort", help="Validate D15 non-overlap, register dev docs, and emit hard-case taxonomy report")
+    p_in.add_argument("--dev-cohort", type=Path, default=Path("target/learning/dev-cohort"))
+    p_in.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+    p_in.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
+    p_in.add_argument("--register-file", type=Path, default=None)
+    p_in.add_argument("--family-id", default=None)
+    p_in.add_argument("--category", default=None)
+    p_in.add_argument("--notes", default="")
+    p_in.add_argument("--out", type=Path, default=None)
+    p_in.add_argument("--md-out", type=Path, default=None)
 
     p_eb = sub.add_parser("export-dev-bundle", help="Export human-approved development cohort into a D15 bundle.json")
     p_eb.add_argument("--train-snapshots", type=Path, required=True)
@@ -122,6 +133,36 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init-dev-cohort":
         _print_json(dev_cohort.init_dev_cohort(args.out, validation_snapshots_dir=args.validation_snapshots))
         return 0
+    if args.command == "intake-dev-cohort":
+        if args.register_file is not None:
+            if not args.family_id or not args.category:
+                _print_json({"ok": False, "error": "register_requires_family_id_and_category"})
+                return 2
+            try:
+                dev_cohort_intake.register_dev_document(
+                    args.dev_cohort,
+                    args.register_file,
+                    family_id=args.family_id,
+                    category=args.category,
+                    validation_snapshots_dir=args.validation_snapshots,
+                    notes=args.notes,
+                )
+            except ValueError as exc:
+                _print_json({"ok": False, "error": str(exc)})
+                return 2
+        rep = dev_cohort_intake.inspect_dev_cohort(
+            args.dev_cohort,
+            validation_snapshots_dir=args.validation_snapshots,
+            synthetic_dir=args.synthetic_dir,
+        )
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(rep, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if args.md_out is not None:
+            args.md_out.parent.mkdir(parents=True, exist_ok=True)
+            args.md_out.write_text(dev_cohort_intake.render_taxonomy_markdown(rep), encoding="utf-8")
+        _print_json(rep)
+        return 0 if rep["cohort_isolation_ok"] else 2
     if args.command == "export-dev-bundle":
         _print_json(
             dev_cohort.export_dev_bundle(

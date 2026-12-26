@@ -117,6 +117,77 @@ class DevCohortPipelineTests(unittest.TestCase):
             self.assertEqual(len(auth.records), 150)
             self.assertEqual(meta["cohorts"], ["development"])
 
+    def test_dev_cohort_intake_validator_and_cli_exit_codes(self) -> None:
+        from tools.learning import __main__ as cli_main
+        from tools.learning.dev_cohort_intake import inspect_dev_cohort, register_dev_document
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            val_dir = root / "val"
+            save_snapshot(val_dir, _snap("VAL-1", "fam_reserved", cohort="validation"), compressed=True, subdir="common", update_manifest=True)
+            cohort_dir = root / "dev"
+            init_dev_cohort(cohort_dir, validation_snapshots_dir=val_dir)
+
+            sample_pdf = cohort_dir / "unpacked" / "new_doc.pdf"
+            sample_pdf.write_bytes(b"%PDF-1.7\nhello-new-doc\n")
+            rec = register_dev_document(
+                cohort_dir,
+                sample_pdf,
+                family_id="dev_fam_new_01",
+                category="superscripts_and_symbols",
+                validation_snapshots_dir=val_dir,
+            )
+            self.assertEqual(rec["cohort"], "development")
+
+            # Family overlap against validation archive MUST fail closed.
+            with self.assertRaisesRegex(ValueError, "validation_family_overlap"):
+                register_dev_document(
+                    cohort_dir,
+                    sample_pdf,
+                    family_id="fam_reserved",
+                    category="skew_1_5deg",
+                    validation_snapshots_dir=val_dir,
+                )
+
+            # SHA overlap against validation archive MUST fail closed.
+            import hashlib
+            val_sha = hashlib.sha256(sample_pdf.read_bytes()).hexdigest()
+            s_dup = _snap("VAL-2", "fam_other", cohort="validation")
+            s_dup["source_sha"] = val_sha
+            save_snapshot(val_dir, s_dup, compressed=True, subdir="common", update_manifest=True)
+            with self.assertRaisesRegex(ValueError, "validation_sha_overlap"):
+                register_dev_document(
+                    cohort_dir,
+                    sample_pdf,
+                    family_id="dev_fam_new_02",
+                    category="skew_1_5deg",
+                    validation_snapshots_dir=val_dir,
+                )
+
+            # CLI returns 2 on SHA overlap and 0 on clean cohort.
+            md_out = root / "tax.md"
+            rc_bad = cli_main.main([
+                "intake-dev-cohort",
+                "--dev-cohort", str(cohort_dir),
+                "--validation-snapshots", str(val_dir),
+                "--md-out", str(md_out),
+            ])
+            self.assertEqual(rc_bad, 2)
+            self.assertTrue(md_out.is_file())
+
+            # Clean cohort returns 0.
+            clean_cohort = root / "dev_clean"
+            init_dev_cohort(clean_cohort, validation_snapshots_dir=val_dir)
+            rep_clean = inspect_dev_cohort(clean_cohort, validation_snapshots_dir=val_dir, synthetic_dir=None)
+            self.assertTrue(rep_clean["cohort_isolation_ok"])
+            self.assertEqual(rep_clean["unique_dev_families"], 0)
+            rc_ok = cli_main.main([
+                "intake-dev-cohort",
+                "--dev-cohort", str(clean_cohort),
+                "--validation-snapshots", str(val_dir),
+            ])
+            self.assertEqual(rc_ok, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

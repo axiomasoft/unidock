@@ -278,8 +278,14 @@ class SyntheticCellGenerator:
         samples: list[SyntheticSample] = []
         for idx in range(count):
             text, text_defects = self._sample_text()
-            canvas = Image.new("RGB", (CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT), (255, 255, 255))
+            is_clean_hint = not any(text_defects.values())
+            paper_tint = self.rng.randint(242, 255) if is_clean_hint else 255
+            canvas = Image.new("RGB", (CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT), (paper_tint, paper_tint, paper_tint))
             draw = ImageDraw.Draw(canvas)
+            if is_clean_hint and self.rng.random() < 0.25:
+                # Realistic clean outer cell border that does not cross text (teaches border_ink_ratio != error).
+                b_tone = self.rng.randint(90, 160)
+                draw.rectangle((0, 0, CRITIC_IMAGE_WIDTH - 1, CRITIC_IMAGE_HEIGHT - 1), outline=(b_tone, b_tone, b_tone), width=1)
             font_sz = self.rng.randint(16, 26)
             font = self._load_font(font_sz)
             x = self.rng.randint(6, 18)
