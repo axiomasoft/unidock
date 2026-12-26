@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:host:control-api:1",
+  "title": "unidock neutral control API v1",
+  "$defs": {
+    "audit_format_stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "passed", "failed", "missing_blocks", "critical_mismatches", "topology_diffs", "native_gaps"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "missing_blocks": {"type": "integer", "minimum": 0},
+        "critical_mismatches": {"type": "integer", "minimum": 0},
+        "topology_diffs": {"type": "integer", "minimum": 0},
+        "native_gaps": {"type": "integer", "minimum": 0}
+      }
+    },
+    "audit_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "format", "ref_status", "passed", "matched", "missing_blocks", "extra_blocks", "critical_mismatches", "topology_diffs", "native_gaps", "page_set_iou", "cdm"],
+      "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "format": {"type": "string"},
+        "ref_status": {"type": "string"},
+        "passed": {"type": "boolean"},
+        "matched": {"type": "integer", "minimum": 0},
+        "missing_blocks": {"type": "integer", "minimum": 0},
+        "extra_blocks": {"type": "integer", "minimum": 0},
+        "critical_mismatches": {"type": "integer", "minimum": 0},
+        "topology_diffs": {"type": "integer", "minimum": 0},
+        "native_gaps": {"type": "array", "items": {"type": "string"}},
+        "page_set_iou": {"type": ["number", "null"]},
+        "cdm": {"type": ["number", "null"]}
+      }
+    },
+    "audit_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "available", "total", "passed", "failed", "by_format", "rows"],
+      "properties": {
+        "schema": {"const": "control-audit/1"},
+        "available": {"type": "boolean"},
+        "total": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "by_format": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/audit_format_stats"}
+        },
+        "rows": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/audit_row"}
+        }
+      }
+    },
+    "agent_profile_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile_id", "driver", "kind", "enabled", "model", "model_family",
+        "effort", "privacy_tier", "cost_tier", "priority", "available",
+        "unavailable_reason", "hard_disabled", "capabilities"
+      ],
+      "properties": {
+        "profile_id": {"type": "string", "minLength": 1},
+        "driver": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["cli", "http", "local_gpu"]},
+        "enabled": {"type": "boolean"},
+        "model": {"type": "string"},
+        "model_family": {"type": "string"},
+        "effort": {"type": ["string", "null"]},
+        "privacy_tier": {"enum": ["local_offline", "cli_sandbox", "external_https"]},
+        "cost_tier": {"enum": ["free_local", "low", "medium", "high"]},
+        "priority": {"type": "integer", "minimum": 0},
+        "available": {"type": "boolean"},
+        "unavailable_reason": {"type": ["string", "null"]},
+        "hard_disabled": {"type": "boolean"},
+        "capabilities": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "providers_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "config_schema", "source_path", "is_runtime_override",
+        "cascade_scheme", "preferred_agent", "agent_grant",
+        "pdf_ocr_enabled", "physical_deletion_enabled", "disabled_tools", "profiles"
+      ],
+      "properties": {
+        "schema": {"const": "control-providers/1"},
+        "config_schema": {"enum": ["tools-config/1", "tools-config/2"]},
+        "source_path": {"type": "string"},
+        "is_runtime_override": {"type": "boolean"},
+        "cascade_scheme": {"enum": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"]},
+        "preferred_agent": {"type": "string"},
+        "agent_grant": {"type": "boolean"},
+        "pdf_ocr_enabled": {"type": "boolean"},
+        "physical_deletion_enabled": {"type": "boolean"},
+        "disabled_tools": {"type": "array", "items": {"type": "string"}},
+        "profiles": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/agent_profile_view"}
+        }
+      }
+    },
+    "profile_update_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor"],
+      "properties": {
+        "actor": {"type": "string", "minLength": 1},
+        "enabled": {"type": "boolean"},
+        "model": {"type": "string", "maxLength": 160},
+        "effort": {"enum": [null, "none", "low", "medium", "high", "xhigh", "max"]}
+      }
+    },
+    "settings_update_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor"],
+      "properties": {
+        "actor": {"type": "string", "minLength": 1},
+        "agent_grant": {"type": "boolean"},
+        "pdf_ocr_enabled": {"type": "boolean"},
+        "physical_deletion_enabled": {"type": "boolean"},
+        "cascade_scheme": {"enum": ["cpu-only", "cpu-hybrid-agent", "gpu-hybrid"]},
+        "preferred_agent": {"type": "string", "minLength": 1, "maxLength": 80}
+      }
+    },
+    "benchmark_combo_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "local_ocr", "agent_profile", "task_id", "driver", "model",
+        "model_family", "effort", "enabled", "eligible", "failure_status", "rejections"
+      ],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "local_ocr": {"type": "string"},
+        "agent_profile": {"type": "string"},
+        "task_id": {"type": "string"},
+        "driver": {"type": "string"},
+        "model": {"type": "string"},
+        "model_family": {"type": "string"},
+        "effort": {"type": ["string", "null"]},
+        "enabled": {"type": "boolean"},
+        "eligible": {"type": "boolean"},
+        "failure_status": {"type": ["string", "null"]},
+        "rejections": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        }
+      }
+    },
+    "benchmark_matrix_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "dry_run", "gold_approved_count", "total_snapshots",
+        "formal_eval_ready", "report_path", "combinations"
+      ],
+      "properties": {
+        "schema": {"const": "control-matrix/1"},
+        "dry_run": {"type": "boolean"},
+        "gold_approved_count": {"type": "integer", "minimum": 0},
+        "total_snapshots": {"type": "integer", "minimum": 0},
+        "formal_eval_ready": {"type": "boolean"},
+        "report_path": {"type": ["string", "null"]},
+        "combinations": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/benchmark_combo_view"}
+        }
+      }
+    },
+    "benchmark_run_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor", "dry_run"],
+      "properties": {
+        "actor": {"type": "string", "minLength": 1},
+        "dry_run": {"type": "boolean"}
+      }
+    },
+    "training_branch_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "branch", "model_name", "contour", "ready",
+        "min_real_rows", "min_families", "min_synthetic_rows",
+        "current_real_rows", "current_families", "reasons"
+      ],
+      "properties": {
+        "branch": {"type": "string"},
+        "model_name": {"type": "string"},
+        "contour": {"type": "string"},
+        "ready": {"type": "boolean"},
+        "min_real_rows": {"type": "integer", "minimum": 0},
+        "min_families": {"type": "integer", "minimum": 0},
+        "min_synthetic_rows": {"type": "integer", "minimum": 0},
+        "current_real_rows": {"type": "integer", "minimum": 0},
+        "current_families": {"type": "integer", "minimum": 0},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "training_status_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "fixed_fallback_ocr", "total_snapshots", "gold_verified",
+        "silver", "disputed", "unique_families", "validation_cohort_count",
+        "cohort_isolation_ok", "training_eligible_gold", "catalog_epoch",
+        "registered_models", "branches"
+      ],
+      "properties": {
+        "schema": {"const": "control-training/1"},
+        "fixed_fallback_ocr": {"type": "string"},
+        "total_snapshots": {"type": "integer", "minimum": 0},
+        "gold_verified": {"type": "integer", "minimum": 0},
+        "silver": {"type": "integer", "minimum": 0},
+        "disputed": {"type": "integer", "minimum": 0},
+        "unique_families": {"type": "integer", "minimum": 0},
+        "validation_cohort_count": {"type": "integer", "minimum": 0},
+        "cohort_isolation_ok": {"type": "boolean"},
+        "training_eligible_gold": {"type": "integer", "minimum": 0},
+        "catalog_epoch": {"type": "integer", "minimum": 0},
+        "registered_models": {"type": "integer", "minimum": 0},
+        "branches": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/training_branch_view"}
+        }
+      }
+    }
+  }
+}

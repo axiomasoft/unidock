@@ -200,7 +200,7 @@
       "driver": "codex",
       "kind": "cli",
       "enabled": false,
-      "model": "gpt-6.1-tera",
+      "model": "gpt-5.6-terra",
       "model_family": "openai",
       "effort": "medium",
       "capabilities": ["cell_transcribe", "observation_first", "visual_page_extract", "semantic_arbiter"],

@@ -16,6 +16,8 @@
 | [schemas/host/v1/feedback.json](../../schemas/host/v1/feedback.json) | Регистрация исправления (G14–G17) |
 | [schemas/host/v1/evaluation.json](../../schemas/host/v1/evaluation.json) | Независимый обмен для оценки качества |
 | [schemas/host/v1/telemetry.json](../../schemas/host/v1/telemetry.json) | Агрегированная телеметрия эффективности хоста (`host-telemetry/1`) |
+| [schemas/host/v1/review-api.json](../../schemas/host/v1/review-api.json) | Нейтральный Review/Inspection API `/v1/review/*` (`review-list/1`, правки и перевод `silver`/`gold_verified`/`disputed`) |
+| [schemas/host/v1/control-api.json](../../schemas/host/v1/control-api.json) | Нейтральный Control API `/v1/control/*` для `apps/client` (аудит корпуса, профили `tools-config/2`, матрица бенчмарков, статус обучения) |
 
 Четыре базовых контракта (`host-ingest.json`, `host-response.json`, `host-read.json`, `address.json`) дополнительно закреплены контрольными суммами в [tests/unit/test_package_boundary.py](../../tests/unit/test_package_boundary.py).
 

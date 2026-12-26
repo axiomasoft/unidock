@@ -200,3 +200,39 @@ pub struct TrainingBranchView {
     #[serde(default)]
     pub reasons: Vec<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_control_api_v1_payloads() {
+        let audit: AuditSummary = serde_json::from_str(
+            r#"{"schema":"control-audit/1","available":true,"total":71,"passed":58,"failed":13,"by_format":{"pdf":{"total":13,"passed":0,"failed":13,"missing_blocks":151,"critical_mismatches":21,"topology_diffs":15,"native_gaps":39}},"rows":[{"code":"DRAW-PDF-001","format":"pdf","ref_status":"silver","passed":false,"matched":0,"missing_blocks":4,"extra_blocks":5,"critical_mismatches":1,"topology_diffs":0,"native_gaps":["gap:degraded_grid"],"page_set_iou":0.329,"cdm":0.0}]}"#,
+        )
+        .unwrap();
+        assert_eq!(audit.total, 71);
+        assert_eq!(audit.rows[0].page_set_iou, Some(0.329));
+
+        let prov: ProvidersView = serde_json::from_str(
+            r#"{"schema":"control-providers/1","config_schema":"tools-config/2","source_path":"deploy/tools.example.json","is_runtime_override":false,"cascade_scheme":"cpu-only","preferred_agent":"agy-helium","agent_grant":false,"pdf_ocr_enabled":false,"physical_deletion_enabled":false,"disabled_tools":["deepseek_ocr_2"],"profiles":[{"profile_id":"codex-tera","driver":"codex","kind":"cli","enabled":false,"model":"gpt-5.6-terra","model_family":"openai","effort":"medium","privacy_tier":"cli_sandbox","cost_tier":"high","priority":35,"available":true,"unavailable_reason":null,"hard_disabled":false,"capabilities":["cell_transcribe"]}]}"#,
+        )
+        .unwrap();
+        assert!(!prov.agent_grant);
+        assert_eq!(prov.profiles[0].model, "gpt-5.6-terra");
+
+        let mat: BenchmarkMatrixView = serde_json::from_str(
+            r#"{"schema":"control-matrix/1","dry_run":true,"gold_approved_count":0,"total_snapshots":71,"formal_eval_ready":false,"report_path":null,"combinations":[{"id":"tesseract_plus_codex_tera","local_ocr":"tesseract","agent_profile":"codex-tera","task_id":"cell_transcribe","driver":"codex","model":"gpt-5.6-terra","model_family":"openai","effort":"medium","enabled":false,"eligible":false,"failure_status":"NO_ELIGIBLE_AGENT","rejections":[["codex-tera","disabled"]]}]}"#,
+        )
+        .unwrap();
+        assert!(!mat.formal_eval_ready);
+        assert_eq!(mat.combinations.len(), 1);
+
+        let tr: TrainingStatusView = serde_json::from_str(
+            r#"{"schema":"control-training/1","fixed_fallback_ocr":"tesseract-best","total_snapshots":71,"gold_verified":0,"silver":71,"disputed":0,"unique_families":35,"validation_cohort_count":71,"cohort_isolation_ok":true,"training_eligible_gold":0,"catalog_epoch":1,"registered_models":0,"branches":[{"branch":"critic_v2","model_name":"MultiTaskCellCriticV2","contour":"Contour A (CPU)","ready":false,"min_real_rows":150,"min_families":15,"min_synthetic_rows":5000,"current_real_rows":0,"current_families":0,"reasons":["insufficient_train_gold:0<150"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(tr.fixed_fallback_ocr, "tesseract-best");
+        assert!(tr.cohort_isolation_ok);
+    }
+}

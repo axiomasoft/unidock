@@ -1,14 +1,17 @@
-"""Stdlib ThreadingHTTPServer exposing the neutral 6-endpoint /v1/review/* API and GET / UI."""
+"""Stdlib HTTP server exposing /v1/review/*, /v1/control/*, and optional GET / UI."""
 
 from __future__ import annotations
 
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import re
+import socketserver
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from adapters.host.review.control import ControlStore
 from adapters.host.review.store import SnapshotArchiveReviewStore
 from adapters.host.review.ui_html import REVIEW_UI_HTML
 
@@ -17,10 +20,14 @@ _RENDER_RE = re.compile(r"^/v1/review/documents/([^/]+)/pages/([0-9]+)/render$")
 _ORIG_RE = re.compile(r"^/v1/review/documents/([^/]+)/original$")
 _AMEND_RE = re.compile(r"^/v1/review/documents/([^/]+)/amendments$")
 _STATUS_RE = re.compile(r"^/v1/review/documents/([^/]+)/status$")
+_CTRL_PROFILE_RE = re.compile(r"^/v1/control/providers/profiles/([^/]+)$")
 _MAX_JSON_BODY = 4 * 1024 * 1024
 
 
-def _make_handler(store: SnapshotArchiveReviewStore) -> type[BaseHTTPRequestHandler]:
+def _make_handler(
+    store: SnapshotArchiveReviewStore,
+    control: ControlStore,
+) -> type[BaseHTTPRequestHandler]:
     class ReviewHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -85,6 +92,18 @@ def _make_handler(store: SnapshotArchiveReviewStore) -> type[BaseHTTPRequestHand
                     self.end_headers()
                     self.wfile.write(raw)
                     return
+                if path == "/v1/control/audit":
+                    self._send_json(HTTPStatus.OK, control.get_audit_summary())
+                    return
+                if path == "/v1/control/providers":
+                    self._send_json(HTTPStatus.OK, control.get_providers())
+                    return
+                if path == "/v1/control/benchmarks/matrix":
+                    self._send_json(HTTPStatus.OK, control.get_benchmark_matrix())
+                    return
+                if path == "/v1/control/training/status":
+                    self._send_json(HTTPStatus.OK, control.get_training_status())
+                    return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
             except FileNotFoundError as exc:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
@@ -118,6 +137,19 @@ def _make_handler(store: SnapshotArchiveReviewStore) -> type[BaseHTTPRequestHand
                     )
                     self._send_json(HTTPStatus.OK, res)
                     return
+                m = _CTRL_PROFILE_RE.match(path)
+                if m:
+                    body = self._read_json()
+                    self._send_json(HTTPStatus.OK, control.update_profile(unquote(m.group(1)), body))
+                    return
+                if path == "/v1/control/providers/settings":
+                    body = self._read_json()
+                    self._send_json(HTTPStatus.OK, control.update_settings(body))
+                    return
+                if path == "/v1/control/benchmarks/matrix/run":
+                    body = self._read_json()
+                    self._send_json(HTTPStatus.OK, control.run_benchmark_matrix(body))
+                    return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
             except FileNotFoundError as exc:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
@@ -129,12 +161,32 @@ def _make_handler(store: SnapshotArchiveReviewStore) -> type[BaseHTTPRequestHand
     return ReviewHandler
 
 
+class ThreadingUnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def finish_request(self, request: Any, client_address: Any) -> None:
+        self.RequestHandlerClass(request, ("127.0.0.1", 0), self)
+
+
 def create_review_server(
     store: SnapshotArchiveReviewStore,
     *,
+    control: ControlStore | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
-) -> ThreadingHTTPServer:
+    unix_socket: Path | None = None,
+) -> ThreadingHTTPServer | ThreadingUnixHTTPServer:
+    eff_control = control if control is not None else ControlStore(store)
+    handler = _make_handler(store, eff_control)
+    if unix_socket is not None:
+        sock_path = Path(unix_socket)
+        if sock_path.exists():
+            sock_path.unlink()
+        sock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        server = ThreadingUnixHTTPServer(str(sock_path), handler)
+        sock_path.chmod(0o600)
+        return server
     if host not in ("127.0.0.1", "localhost"):
         raise ValueError(f"review_server_must_bind_loopback:{host}")
-    return ThreadingHTTPServer((host, port), _make_handler(store))
+    return ThreadingHTTPServer((host, port), handler)

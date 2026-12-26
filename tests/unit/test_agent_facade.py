@@ -276,6 +276,98 @@ class AgentFacadeTests(unittest.TestCase):
             )
             self.assertFalse(priv_dec.ok)
 
+    def test_codex_resilience_and_agy_codex_parity(self) -> None:
+        from adapters.providers.protocol import som_tag
+        from adapters.providers.schemas import project_observation_first_schema
+
+        strict_obs = project_strict_openai_schema(project_observation_first_schema((som_tag(0),)))
+        self.assertNotIn("$schema", strict_obs)
+        self.assertNotIn("$schema", strict_obs["properties"]["slots"]["items"])
+        self.assertNotIn("$id", strict_obs["properties"]["slots"]["items"])
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            # Noisy stdout + warning item error + transient error + agent_message fallback (no -o file) + code fence.
+            fake_codex_fallback = _make_fake_cli(
+                root,
+                "codex_fallback",
+                r'''import json
+print("diagnostic non-json banner")
+print(json.dumps({"type":"item.completed","item":{"id":"i0","type":"error","message":"metadata warning"}}))
+print(json.dumps({"type":"error","message":"Reconnecting..."}))
+print(json.dumps({"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"```json\n{\"value\": \"{\\\"value\\\": \\\"99,10\\\"}\"}\n```","model":"gpt-5.6-terra"}}))
+print(json.dumps({"type":"turn.completed"}))
+''',
+            )
+            fake_codex_failed = _make_fake_cli(
+                root,
+                "codex_failed",
+                'import json\nprint(json.dumps({"type":"turn.failed","error":{"message":"model_rejected"}}))\n',
+            )
+            fake_codex_obs = _make_fake_cli(
+                root,
+                "codex_obs",
+                'import json, sys\nout=sys.argv[sys.argv.index("-o")+1]\nopen(out,"w").write(json.dumps({"slots":[{"slot_id":"AA","visual_quality":"sharp","cell_state":"value_present","raw_lexeme":"99,10","uncertainty_reason":"none","decimal_check_str":"99.10"}]}))\nprint(json.dumps({"type":"turn.completed"}))\n',
+            )
+            fake_agy_obs = _make_fake_cli(
+                root,
+                "agy_obs",
+                'import json\nprint(json.dumps({"status":"SUCCESS","structured_output":{"slots":[{"slot_id":"AA","visual_quality":"sharp","cell_state":"value_present","raw_lexeme":"99,10","uncertainty_reason":"none","decimal_check_str":"99.10"}]}}))\n',
+            )
+            bundle = AgentConfigBundle(
+                profiles={
+                    "codex-fb": AgentProfile(
+                        profile_id="codex-fb", driver="codex", kind="cli", enabled=True,
+                        model="gpt-5.6-terra", model_family="openai", effort="low",
+                        capabilities=("cell_transcribe",), binary_path=str(fake_codex_fallback),
+                        verify_model_identity=False,
+                    ),
+                    "codex-fail": AgentProfile(
+                        profile_id="codex-fail", driver="codex", kind="cli", enabled=True,
+                        model="gpt-5.6-terra", model_family="openai", effort="low",
+                        capabilities=("cell_transcribe",), binary_path=str(fake_codex_failed),
+                        verify_model_identity=False,
+                    ),
+                    "codex-obs": AgentProfile(
+                        profile_id="codex-obs", driver="codex", kind="cli", enabled=True,
+                        model="gpt-5.6-terra", model_family="openai", effort="low",
+                        capabilities=("observation_first",), binary_path=str(fake_codex_obs),
+                        verify_model_identity=False,
+                    ),
+                    "agy-obs": AgentProfile(
+                        profile_id="agy-obs", driver="agy", kind="cli", enabled=True,
+                        model="gemini-helium-low", model_family="gemini", effort="low",
+                        capabilities=("observation_first",), binary_path=str(fake_agy_obs),
+                        verify_model_identity=False,
+                    ),
+                },
+                task_routes={
+                    "cell_transcribe": TaskRouteSpec(("codex-fb", "codex-fail")),
+                    "observation_first": TaskRouteSpec(("codex-obs", "agy-obs")),
+                },
+                benchmark_matrix=(),
+                preferred_agent="codex-fb",
+                agent_grant=True,
+            )
+            facade = AgentFacade(bundle)
+            cell_art = MediaArtifact.from_image_bytes(_make_png(), size=(64, 32), address={"c": "B2"})
+            r_fb = facade.execute("cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fb"))
+            self.assertTrue(r_fb.ok, r_fb.gaps)
+            self.assertEqual(r_fb.data, {"value": "99,10"})
+            assert r_fb.provenance is not None
+            self.assertEqual(r_fb.provenance.reported_model, "gpt-5.6-terra")
+
+            r_fail = facade.execute("cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fail"))
+            self.assertEqual(r_fail.status, "INVALID_OUTPUT")
+            self.assertIn("codex_turn_failed:model_rejected", str((r_fail.raw_meta or {}).get("error_detail")))
+
+            obs_art = MediaArtifact.from_image_bytes(_make_png(), size=(64, 32), address={"c": "B2"}, packing_mode="contact_sheet_3x3_som")
+            r_cx = facade.execute("observation_first", obs_art, targets=(som_tag(0),), constraints=SelectionPolicy(preferred_profile="codex-obs"))
+            r_ag = facade.execute("observation_first", obs_art, targets=(som_tag(0),), constraints=SelectionPolicy(preferred_profile="agy-obs"))
+            self.assertTrue(r_cx.ok, r_cx.gaps)
+            self.assertTrue(r_ag.ok, r_ag.gaps)
+            self.assertEqual(r_cx.data, r_ag.data)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -98,6 +98,8 @@ def _strictify_node(node: Any) -> Any:
     if not isinstance(node, dict):
         return node
     out = copy.deepcopy(node)
+    out.pop("$schema", None)
+    out.pop("$id", None)
     if out.get("type") == "object" and isinstance(out.get("properties"), dict):
         orig_req = set(out.get("required") or ())
         new_props: dict[str, Any] = {}
