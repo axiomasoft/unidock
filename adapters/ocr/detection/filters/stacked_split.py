@@ -34,7 +34,7 @@ def _is_divider_free_gutter(
     if max(float(v) for v in row_vp[1:-1]) >= policy.gutter_inner_v_max or band_h < policy.gutter_band_med_ratio * med_h:
         return False
     n_v = len(row_vp)
-    above_ratio = max((sum(1 for v in v_probs[k] if float(v) >= 0.45) / n_v for k in (r - 1, r - 2) if k >= 0), default=0.0)
+    above_ratio = sum(1 for v in v_probs[r - 1] if float(v) >= 0.45) / n_v
     below_ratio = max((sum(1 for v in v_probs[k] if float(v) >= 0.45) / n_v for k in (r + 1, r + 2) if k < len(v_probs)), default=0.0)
     if above_ratio < policy.gutter_neighbor_strong_ratio or below_ratio < policy.gutter_neighbor_strong_ratio:
         return False

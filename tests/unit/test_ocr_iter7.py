@@ -154,6 +154,57 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
         ]
         self.assertEqual(len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_footer, [], tol=4.0, tokens=[])), 1)
 
+    def test_stacked_split_rejects_merged_subtotal_above_and_low_below_ratio(self) -> None:
+        # 13 vertical walls: merged subtotal row at r-1 (only 2/13 strong) even though r-2 has 13/13 walls.
+        sxs = [i * 50 for i in range(13)]
+        sys_ = [i * 40 for i in range(9)]
+        shp = [[0.9] * 12 for _ in range(9)]
+        svp_subtotal = [
+            [0.9] * 13,
+            [0.9] * 13,
+            [0.9] * 13,  # r-2 strong
+            [0.95] + [0.0] * 11 + [0.95],  # r-1 merged subtotal (2/13 < 0.70)
+            [0.95] + [0.0] * 11 + [0.95],  # r blank gutter
+            [0.9] * 13,
+            [0.9] * 13,
+            [0.9] * 13,
+        ]
+        tok_subtotal = [Token(1, (100.0, 130.0, 260.0, 150.0), "Subtotal")]
+        self.assertEqual(len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_subtotal, [], tol=4.0, tokens=tok_subtotal)), 1)
+
+        # Below row ratio 8/13 (~0.615) is < 0.70 -> must NOT split.
+        svp_low_below = [
+            [0.9] * 13,
+            [0.9] * 13,
+            [0.9] * 13,
+            [0.95] + [0.0] * 11 + [0.95],  # r blank gutter
+            [0.9] * 8 + [0.0] * 5,
+            [0.9] * 8 + [0.0] * 5,
+            [0.9] * 13,
+            [0.9] * 13,
+        ]
+        self.assertEqual(len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_low_below, [], tol=4.0, tokens=[])), 1)
+
+    def test_probe_band_vertical_axes_rejects_phantom_axis_in_35pct_gap(self) -> None:
+        from adapters.ocr.detection.channels.cv_lines import probe_band_vertical_axes
+
+        # 10-row table spanning x=[0..1000] with a 35% wide column gap [300..650].
+        w, h = 1020, 440
+        raw = bytearray([255] * (w * h))
+        # Outer and interior table rules spanning full height y=[20..420].
+        xs = [20.0, 120.0, 300.0, 650.0, 820.0, 980.0]
+        ys = [float(20 + r * 40) for r in range(11)]
+        for x in xs:
+            ix = int(x)
+            for y in range(20, 420):
+                raw[y * w + ix] = 0
+        # Short 1-row vertical stroke at x=475 (header glyph noise) that cuts body tokens below.
+        for y in range(20, 100):
+            raw[y * w + 475] = 0
+        toks = [Token(i + 1, (380.0, ys[r] + 8.0, 560.0, ys[r] + 30.0), "81,25*2+14") for i, r in enumerate(range(2, 10))]
+        got = probe_band_vertical_axes(bytes(raw), w, h, ys, xs, tol=3.5, tokens=toks)
+        self.assertEqual(got, xs)
+
     def test_one_row_strip_gate_and_cad_filter_strengthening(self) -> None:
         xs = [0, 100, 200, 300, 400]
         ys = [0, 40]

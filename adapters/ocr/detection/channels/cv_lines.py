@@ -238,6 +238,13 @@ def probe_band_vertical_axes(
         for cx in best_cols:
             if tokens and sheared_v_prob(raw_ink, w, h, cx, float(ya), float(yb), slope=best_slope, y_mid=y_mid) < 0.94 and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > 0.25:
                 continue
+            if (
+                n_rows > 4
+                and tokens
+                and sheared_v_prob(raw_ink, w, h, cx, float(y_axes[0]), float(y_axes[-1]), slope=best_slope, y_mid=0.5 * (y_axes[0] + y_axes[-1])) < 0.50
+                and _token_cut_ratio("V", cx, float(y_axes[0]), float(y_axes[-1]), tokens) > 0.15
+            ):
+                continue
             if not any(abs(cx - ex) <= max(tol, 6.0) for ex in (*existing_x, *added)):
                 added.append(cx)
     if not added or len(existing_x) + len(added) > max(24, len(existing_x) + 12):

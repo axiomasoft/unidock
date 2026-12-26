@@ -64,8 +64,8 @@ class StackedSplitPolicy:
     gap_band_med_ratio: float = 1.15
     gutter_min_v_walls: int = 5
     gutter_inner_v_max: float = 0.20
-    gutter_band_med_ratio: float = 0.30
-    gutter_neighbor_strong_ratio: float = 0.60
+    gutter_band_med_ratio: float = 0.75
+    gutter_neighbor_strong_ratio: float = 0.70
 
 
 @dataclass(frozen=True)
