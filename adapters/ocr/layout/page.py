@@ -5,10 +5,19 @@ import subprocess
 
 from adapters.ocr.engines import worker
 from adapters.ocr.geometry.color import run_branch_a, run_branch_b
-from adapters.ocr.geometry.dag import Affine2D, TransformDag, TransformNode
+from adapters.ocr.geometry.dag import Affine2D
 from adapters.ocr.geometry.remap import fused_remap_single_pass
-from adapters.ocr.geometry.skew import arbitrate_quadrant, estimate_skew, glyph_nn_anisotropy_probs
 from adapters.ocr.layout.geometry import chain, device, inverse, pt, turn
+from adapters.ocr.layout.page_orient import (
+    ANGLES,
+    _horizontal_mass,
+    _orient_rgb_two_branch,
+    _probe_vertical_orientation,
+    build_page_transform_dag,
+    clockwise,
+    decide,
+    score,
+)
 from adapters.ocr.layout.tiling import (
     SINGLE_PASS_MAX_PIXELS,
     deduplicate_tile_words,
@@ -17,7 +26,6 @@ from adapters.ocr.layout.tiling import (
 from adapters.ocr.layout.trust import text_layer_trustworthy
 
 ROOT = Path(__file__).resolve().parents[3]
-ANGLES = (0, 90, 180, 270)
 VECTOR_OPERATORS = frozenset({"m", "l", "c", "v", "y", "re", "S", "s", "f", "f*", "B", "B*"})
 
 STATUS_OK = "OK"
@@ -94,30 +102,6 @@ def _render_memory_safe_fallback(path, page, width_pt, height_pt, user_unit, pla
     raise last_exc if last_exc is not None else RenderFailedError("memory_safe_render_failed")
 
 
-def clockwise(size, angle):
-    w, h = size
-    return {0: (1, 0, 0, 1, 0, 0), 90: (0, 1, -1, 0, h, 0),
-            180: (-1, 0, 0, -1, w, h), 270: (0, -1, 1, 0, 0, w)}[angle]
-
-
-def score(words, horizontal):
-    mass = total = 0
-    for word in words:
-        (x, y), _, (r, b), _ = word["quad"]
-        n = sum(c.isalnum() for c in word["text"])
-        if n >= 2 and (not horizontal or r-x > b-y):
-            mass += n
-            total += n * word["confidence"]
-    return round(total / mass, 3) if mass >= (30 if horizontal else 6) else 0
-
-
-def decide(scores):
-    first, second = sorted(scores, key=scores.get, reverse=True)[:2]
-    if scores[first] >= 75 and scores[first] - scores[second] >= 10:
-        return first
-    return None
-
-
 def _ocr_tiled(path, page, plan, *, paragraphs=False):
     collected = []
     gutter = 2
@@ -130,7 +114,6 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
             xs = [p[0] for p in word["quad"]]
             ys = [p[1] for p in word["quad"]]
             lx0, ly0, lx1, ly1 = min(xs), min(ys), max(xs), max(ys)
-            # Exclude truncated words touching an interior overlapping tile boundary.
             if tx > 0 and lx0 < gutter:
                 continue
             if tx + tw < plan.width_px and lx1 > tw - gutter:
@@ -144,107 +127,6 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
             shifted["quad"] = [[u + tx, v + ty] for u, v in word["quad"]]
             collected.append(shifted)
     return deduplicate_tile_words(collected, iou_threshold=0.45)
-
-
-def _horizontal_mass(words):
-    mass = 0
-    for word in words:
-        (x, y), _, (r, b), _ = word["quad"]
-        n = sum(c.isalnum() for c in word["text"])
-        if n >= 2 and r - x > b - y:
-            mass += n
-    return mass
-
-
-def _probe_vertical_orientation(deskewed):
-    """Preview probe across (0, 90, 270) weighted by confidence and alphanumeric mass."""
-    from PIL import Image
-
-    scale = min(1.0, 1600.0 / max(1, max(deskewed.size)))
-    if scale < 1.0:
-        preview = deskewed.resize(
-            (max(1, int(deskewed.width * scale)), max(1, int(deskewed.height * scale))),
-            Image.Resampling.BILINEAR,
-        )
-    else:
-        preview = deskewed
-    raw_conf = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
-    qualities = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
-    for angle in (0, 90, 270):
-        cand = preview if angle == 0 else preview.rotate(-angle, expand=True, fillcolor=255)
-        try:
-            words = worker.tesseract(cand, 150, psm=6)
-        except Exception:
-            return None
-        conf = float(score(words, horizontal=True))
-        mass = _horizontal_mass(words)
-        raw_conf[angle] = conf
-        qualities[angle] = conf * math.log1p(max(0, mass))
-    if max(raw_conf.values()) < 20.0:
-        cand180 = preview.rotate(-180, expand=True, fillcolor=255)
-        try:
-            words180 = worker.tesseract(cand180, 150, psm=6)
-            c180 = float(score(words180, horizontal=True))
-            raw_conf[180] = c180
-            qualities[180] = c180 * math.log1p(max(0, _horizontal_mass(words180)))
-        except Exception:
-            pass
-    ranked = sorted(ANGLES, key=lambda a: qualities[a], reverse=True)
-    best_a, second_a = ranked[0], ranked[1]
-    best_q, second_q = qualities[best_a], qualities[second_a]
-    if best_q <= 0.0:
-        return None
-    if raw_conf[90] < 25.0 and raw_conf[270] < 25.0 and (raw_conf[0] >= 25.0 or best_q < max(1e-6, 1.6 * second_q)):
-        return (0.72, 0.09, 0.10, 0.09)
-    if raw_conf[best_a] >= 25.0 and best_q >= max(1e-6, 1.6 * second_q):
-        temp = max(18.0, 0.22 * best_q)
-        exps = [math.exp((qualities[a] - best_q) / temp) for a in ANGLES]
-        denom = sum(exps) or 1.0
-        return tuple(v / denom for v in exps)
-    total = sum(qualities.values()) or 1.0
-    return tuple(qualities[a] / total for a in ANGLES)
-
-
-def _orient_rgb_two_branch(
-    rgb_image,
-    *,
-    pdf_rotate_hint_cw=0,
-    four_view_probs=None,
-    volume_consensus_cw=None,
-    allow_orientation_probe=True,
-):
-    """Preserve RGB color for Branch A seal detection, deskew first, then arbitrate quadrant."""
-    branch_a = run_branch_a(rgb_image)
-    branch_b = run_branch_b(rgb_image, branch_a)
-    skew_est = estimate_skew(branch_b.ocr_gray)
-    deskew_m = turn(-skew_est.angle_deg, rgb_image.size, rgb_image.size) if skew_est.angle_deg else (1, 0, 0, 1, 0, 0)
-    deskewed = (
-        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(deskew_m), rgb_image.size, fill=255)
-        if skew_est.angle_deg
-        else branch_b.ocr_gray
-    )
-    aniso = glyph_nn_anisotropy_probs(deskewed)
-    if four_view_probs is not None:
-        model_probs = four_view_probs
-    elif volume_consensus_cw in ANGLES and aniso[1] > aniso[0] * 1.15:
-        probs = [0.06, 0.06, 0.06, 0.06]
-        probs[ANGLES.index(volume_consensus_cw)] = 0.82
-        model_probs = tuple(probs)
-    elif allow_orientation_probe and aniso[1] > aniso[0] * 1.15:
-        probed = _probe_vertical_orientation(deskewed)
-        model_probs = probed if probed is not None else (0.12, 0.38, 0.12, 0.38)
-    elif pdf_rotate_hint_cw == 0 and abs(aniso[0] - aniso[1]) <= 0.08:
-        # Sparse or near-isotropic upright page with no strong vertical anisotropy signal.
-        model_probs = (0.72, 0.09, 0.10, 0.09)
-    else:
-        model_probs = (0.62, 0.12, 0.14, 0.12)
-    quad = arbitrate_quadrant(
-        model_probs,
-        aniso,
-        pdf_rotate_hint_cw=pdf_rotate_hint_cw,
-        volume_consensus_cw=volume_consensus_cw,
-    )
-    return branch_a, branch_b, skew_est, deskewed, deskew_m, quad
 
 
 def read(path, page, mode, preview=None):
@@ -271,35 +153,15 @@ def read(path, page, mode, preview=None):
     trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=vec)
     if trust.trustworthy:
         return dict(
-            page=page,
-            status=STATUS_NATIVE_ONLY,
-            geometry=g,
-            images=[],
-            native=meta["native"],
-            scores={},
-            correction_cw=None,
-            dpi=preview_dpi,
-            inverse=None,
-            words=[],
-            trust=trust.to_dict(),
-            suspicious_text_layer=False,
-            tiling=plan.to_dict(),
+            page=page, status=STATUS_NATIVE_ONLY, geometry=g, images=[], native=meta["native"],
+            scores={}, correction_cw=None, dpi=preview_dpi, inverse=None, words=[],
+            trust=trust.to_dict(), suspicious_text_layer=False, tiling=plan.to_dict(),
         )
     if not meta["native"]["visible"] and is_blank_image(thumb):
         return dict(
-            page=page,
-            status=STATUS_EMPTY_RENDER,
-            geometry=g,
-            images=meta["raster"],
-            native=meta["native"],
-            scores={},
-            correction_cw=None,
-            dpi=preview_dpi,
-            inverse=None,
-            words=[],
-            trust=trust.to_dict(),
-            suspicious_text_layer=False,
-            tiling=plan.to_dict(),
+            page=page, status=STATUS_EMPTY_RENDER, geometry=g, images=meta["raster"], native=meta["native"],
+            scores={}, correction_cw=None, dpi=preview_dpi, inverse=None, words=[],
+            trust=trust.to_dict(), suspicious_text_layer=False, tiling=plan.to_dict(),
         )
 
     source_rgb = None
@@ -313,19 +175,9 @@ def read(path, page, mode, preview=None):
                 worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
             status = STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY
             return dict(
-                page=page,
-                status=status,
-                geometry=g,
-                images=meta["raster"],
-                native=meta["native"],
-                scores={},
-                correction_cw=0,
-                dpi=dpi,
-                inverse=back,
-                words=words,
-                trust=trust.to_dict(),
-                suspicious_text_layer=trust.suspicious_text_layer,
-                tiling=plan.to_dict(),
+                page=page, status=status, geometry=g, images=meta["raster"], native=meta["native"],
+                scores={}, correction_cw=0, dpi=dpi, inverse=back, words=words,
+                trust=trust.to_dict(), suspicious_text_layer=trust.suspicious_text_layer, tiling=plan.to_dict(),
             )
         except RenderFailedError:
             source_rgb, memory_capped_dpi = _render_memory_safe_fallback(
@@ -345,7 +197,6 @@ def read(path, page, mode, preview=None):
         else:
             source_rgb = thumb
 
-    # Renderer already applies PDF /Rotate; avoid double-counting it in arbitration.
     branch_a, branch_b, skew_est, deskewed, deskew_m, quad = _orient_rgb_two_branch(
         source_rgb,
         pdf_rotate_hint_cw=0,
@@ -358,7 +209,6 @@ def read(path, page, mode, preview=None):
     quad_m = clockwise(deskewed.size, q_eff)
     w, h = deskewed.size
     out_size = (h, w) if q_eff in (90, 270) else (w, h)
-    # Single-pass fused Mitchell-Netravali remap (deskew + quadrant together).
     fused_m = chain(deskew_m, quad_m)
     rectified = (
         fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
@@ -371,22 +221,12 @@ def read(path, page, mode, preview=None):
 
     if is_blank_image(rectified):
         return dict(
-            page=page,
-            status=STATUS_EMPTY_RENDER,
-            geometry=g,
-            images=meta["raster"],
-            native=meta["native"],
+            page=page, status=STATUS_EMPTY_RENDER, geometry=g, images=meta["raster"], native=meta["native"],
             scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, quad.probabilities)},
-            correction_cw=turn_cw,
-            dpi=dpi,
-            inverse=None,
-            words=[],
-            trust=trust.to_dict(),
-            suspicious_text_layer=trust.suspicious_text_layer,
-            tiling=tiling_info,
+            correction_cw=turn_cw, dpi=dpi, inverse=None, words=[],
+            trust=trust.to_dict(), suspicious_text_layer=trust.suspicious_text_layer, tiling=tiling_info,
         )
 
-    # Single OCR pass; on sparse pages where psm=3 drops isolated digits, compare psm=6.
     if mode == "paddle":
         words, _ = worker.paddle(rectified)
     elif prepared:
@@ -394,11 +234,14 @@ def read(path, page, mode, preview=None):
         non_empty = sum(1 for w in words if w.get("text", "").strip())
         if non_empty < 15:
             alt_words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
+
             def _wm(ws):
                 return sum(max(0.0, float(w.get("confidence", 0.0))) * sum(c.isalnum() for c in w.get("text", "")) for w in ws)
+
             def _mc(ws):
                 cs = [float(w.get("confidence", 0.0)) for w in ws if any(c.isalnum() for c in w.get("text", ""))]
                 return (sum(cs) / len(cs)) if cs else 0.0
+
             mc_a, mc_b = _mc(words), _mc(alt_words)
             if _wm(alt_words) > _wm(words) * 1.15 and mc_b >= 60.0 and (not words or mc_b >= mc_a - 5.0):
                 words = alt_words
@@ -412,77 +255,48 @@ def read(path, page, mode, preview=None):
         word["pdf_pt"] = [pt(back, p) for p in word["quad"]]
         worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
 
-    dag = TransformDag(
-        page=page,
-        region="page",
-        renderer=worker.BINARY,
-        raw_crop=[round(v * 1e6) for v in crop],
-        crop=[round(v * 1e6) for v in crop],
-        user_unit=round(user_unit * 1e6),
-        rotate=int(g.get("rotate", 0)) % 360,
-        dpi=dpi,
-        buffer_px=list(out_size),
-        branch_a=branch_a.to_summary_dict(),
-        branch_b=branch_b.to_summary_dict(),
-        orientation={
-            "skew_deg": skew_est.angle_deg,
-            "skew_method": skew_est.method,
-            "quadrant_cw": turn_cw,
-            "margin_delta_p": quad.margin_delta_p,
-            "ambiguous": quad.ambiguous,
-            "volume_consensus_applied": quad.volume_consensus_applied,
-        },
+    dag_doc = build_page_transform_dag(
+        page=page, crop=crop, user_unit=user_unit, rotate=g.get("rotate", 0),
+        dpi=dpi, out_size=out_size, branch_a=branch_a, branch_b=branch_b,
+        skew_est=skew_est, quad=quad, turn_cw=turn_cw, q_eff=q_eff,
+        matrix=matrix, fused_m=fused_m, width_pt=width_pt, height_pt=height_pt,
     )
-    dag.add_node(
-        TransformNode(
-            id="n_render",
-            parent=None,
-            depth=0,
-            source="pdf_pt",
-            target="page_px",
-            level="page_root",
-            kind="affine",
-            op="render",
-            provenance="CropBox intersect MediaBox, nominal DPI",
-            affine_fwd=Affine2D(matrix),
-        )
-    )
-    dag.add_node(
-        TransformNode(
-            id="n_deskew_quad",
-            parent="n_render",
-            depth=1,
-            source="page_px",
-            target="upright_px",
-            level="page_root",
-            kind="affine",
-            op="so2_deskew_and_quadrant",
-            provenance=f"{skew_est.method} skew={skew_est.angle_deg} cw={q_eff}",
-            affine_fwd=Affine2D(fused_m),
-        )
-    )
-    dag_doc = dag.to_dict(width_pt, height_pt)
     status = STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY
     return dict(
-        page=page,
-        status=status,
-        geometry=g,
-        images=meta["raster"],
-        native=meta["native"],
+        page=page, status=status, geometry=g, images=meta["raster"], native=meta["native"],
         scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, quad.probabilities)},
-        correction_cw=turn_cw,
-        skew_deg=skew_est.angle_deg,
-        orientation=dag_doc["orientation"],
-        branch_a=branch_a.to_summary_dict(),
-        branch_b=branch_b.to_summary_dict(),
-        seal_candidates=branch_a.seal_candidates,
-        transform_dag=dag_doc,
-        dpi=dpi,
-        inverse=back,
-        page_inverse=page_inv,
-        _rectified_img=rectified,
-        words=words,
-        trust=trust.to_dict(),
-        suspicious_text_layer=trust.suspicious_text_layer,
-        tiling=tiling_info,
+        correction_cw=turn_cw, skew_deg=skew_est.angle_deg, orientation=dag_doc["orientation"],
+        branch_a=branch_a.to_summary_dict(), branch_b=branch_b.to_summary_dict(),
+        seal_candidates=branch_a.seal_candidates, transform_dag=dag_doc, dpi=dpi,
+        inverse=back, page_inverse=page_inv, _rectified_img=rectified, words=words,
+        trust=trust.to_dict(), suspicious_text_layer=trust.suspicious_text_layer, tiling=tiling_info,
     )
+
+
+__all__ = [
+    "ANGLES",
+    "ROOT",
+    "STATUS_EMPTY_RENDER",
+    "STATUS_NATIVE_ONLY",
+    "STATUS_OCR_EMPTY",
+    "STATUS_OK",
+    "STATUS_RENDER_FAILED",
+    "VECTOR_OPERATORS",
+    "RenderFailedError",
+    "_horizontal_mass",
+    "_orient_rgb_two_branch",
+    "_probe_vertical_orientation",
+    "chain",
+    "clockwise",
+    "decide",
+    "device",
+    "inverse",
+    "is_blank_image",
+    "is_vector_drawing",
+    "pt",
+    "read",
+    "score",
+    "should_skip_ocr",
+    "turn",
+    "worker",
+]

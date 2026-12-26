@@ -88,27 +88,12 @@ def call_render_worker(payload, pdf_path=None):
     hdr_bytes = json.dumps(header, separators=(",", ":")).encode("utf-8")
     frame = struct.pack(">I", len(hdr_bytes)) + hdr_bytes + pdf_bytes
 
-    cmd = [
-        "prlimit",
-        "--as=536870912",
-        "--cpu=30",
-        "--core=0",
-        "--",
-        str(binary),
-    ]
+    cmd = ["prlimit", "--as=536870912", "--cpu=30", "--core=0", "--", str(binary)]
     start = time.monotonic_ns()
-    proc = subprocess.run(
-        cmd,
-        input=frame,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=35,
-        check=False,
-    )
-    elapsed_us = (time.monotonic_ns() - start) // 1000
+    proc = subprocess.run(cmd, input=frame, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35, check=False)
     STATS.append({
         "op": f"render_worker:{payload.get('op', 'unknown')}",
-        "us": elapsed_us,
+        "us": (time.monotonic_ns() - start) // 1000,
         "rss_kib": 0,
         "exit": proc.returncode,
     })
@@ -125,48 +110,26 @@ def call_render_worker(payload, pdf_path=None):
     return meta, png_bytes
 
 
+def _affinity_slice(width=3):
+    avail = sorted(os.sched_getaffinity(0))
+    if len(avail) <= width:
+        return avail
+    off = (os.getpid() * width) % len(avail)
+    return [avail[(off + i) % len(avail)] for i in range(width)]
+
+
 def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
     """Run Tesseract inside a minimal bwrap sandbox with zero host FS/network."""
     require(cmd[0] == "/tesseract", "unsupported_bwrap_binary")
     args = [
-        "bwrap",
-        "--unshare-all",
-        "--die-with-parent",
-        "--new-session",
-        "--clearenv",
-        "--setenv",
-        "RAYON_NUM_THREADS",
-        "3",
-        "--setenv",
-        "RTEN_NUM_THREADS",
-        "3",
-        "--setenv",
-        "OMP_THREAD_LIMIT",
-        "1",
-        "--setenv",
-        "MALLOC_ARENA_MAX",
-        "2",
-        "--setenv",
-        "LC_ALL",
-        "C",
-        "--ro-bind",
-        "/usr/lib",
-        "/usr/lib",
-        "--symlink",
-        "usr/lib",
-        "/lib",
-        "--symlink",
-        "usr/lib64",
-        "/lib64",
-        "--ro-bind",
-        "/usr/lib64",
-        "/usr/lib64",
-        "--dev",
-        "/dev",
-        "--proc",
-        "/proc",
-        "--tmpfs",
-        "/tmp",
+        "bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
+        "--setenv", "RAYON_NUM_THREADS", "3", "--setenv", "RTEN_NUM_THREADS", "3",
+        "--setenv", "OMP_THREAD_LIMIT", "1", "--setenv", "MALLOC_ARENA_MAX", "2",
+        "--setenv", "LC_ALL", "C",
+        "--ro-bind", "/usr/lib", "/usr/lib",
+        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--ro-bind", "/usr/lib64", "/usr/lib64",
+        "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
     ]
     if path is not None:
         require(Path(path).stat().st_size <= PDF_INPUT_LIMIT, "input_limit")
@@ -187,46 +150,30 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
             "--setenv", "TESSDATA_PREFIX", "/lang",
         ])
     start = time.monotonic_ns()
+    cores = _affinity_slice(3)
     with Scratch() as scratch_dir:
         dest_path = Path(scratch_dir) / "stdout.bin"
         log_path = Path(scratch_dir) / "stderr.log"
         with dest_path.open("w+b") as dest, log_path.open("w+b") as log:
             proc = subprocess.run(
                 [
-                    "taskset",
-                    "-c",
-                    ",".join(map(str, sorted(os.sched_getaffinity(0))[:3])),
+                    "taskset", "-c", ",".join(map(str, cores)),
                     "prlimit",
                     "--as=1610612736" if bundle is None else "--as=268435456",
                     "--cpu=30",
                     "--fsize=100663296" if bundle is None else "--fsize=1048576",
-                    "--core=0",
-                    "--",
+                    "--core=0", "--",
                     *args,
-                    "--ro-bind",
-                    "/usr/bin/time",
-                    "/time",
-                    "--",
-                    "/time",
-                    "-f",
-                    "rss=%M",
+                    "--ro-bind", "/usr/bin/time", "/time", "--",
+                    "/time", "-f", "rss=%M",
                     *cmd,
                 ],
-                input=data,
-                stdout=dest,
-                stderr=log,
-                timeout=35,
-                check=False,
+                input=data, stdout=dest, stderr=log, timeout=35, check=False,
             )
             log.seek(max(0, log.tell() - 2048))
             err = log.read().decode(errors="replace")
             rss = int(err.split("rss=")[-1].strip()) if "rss=" in err else 0
-            STATS.append({
-                "op": op,
-                "us": (time.monotonic_ns() - start) // 1000,
-                "rss_kib": rss,
-                "exit": proc.returncode,
-            })
+            STATS.append({"op": op, "us": (time.monotonic_ns() - start) // 1000, "rss_kib": rss, "exit": proc.returncode})
             if proc.returncode:
                 raise RuntimeError(f"{op}: {err[-280:]}")
             dest.seek(0)
@@ -239,25 +186,17 @@ def inventory(path):
     meta, _ = call_render_worker({"op": "inventory"}, path)
     pages = int(meta["pages"])
     return {
-        "pages": pages,
-        "renderer": pages,
-        "declared": pages,
-        "backend": meta.get("backend"),
-        "objects": [None] * pages,
-        "files": [],
-        "gaps": [],
-        "repairs": 0,
+        "pages": pages, "renderer": pages, "declared": pages,
+        "backend": meta.get("backend"), "objects": [None] * pages,
+        "files": [], "gaps": [], "repairs": 0,
     }
 
 
 def render_page(path, page, dpi, *, tile=None, strip_annotations=False, extract_native=True, ink_check=True):
     payload = {
-        "op": "render",
-        "page": int(page),
-        "dpi": int(dpi),
+        "op": "render", "page": int(page), "dpi": int(dpi),
         "strip_annotations": bool(strip_annotations),
-        "extract_native": bool(extract_native),
-        "ink_check": bool(ink_check),
+        "extract_native": bool(extract_native), "ink_check": bool(ink_check),
     }
     if tile is not None:
         payload["tile"] = [int(v) for v in tile]
@@ -269,29 +208,15 @@ def render_page(path, page, dpi, *, tile=None, strip_annotations=False, extract_
     native = resp.get("native") or {"visible": "", "hidden": "", "glyphs": []}
     native.setdefault("glyphs", [])
     meta = {
-        "page": page,
-        "size": [im.width, im.height],
-        "geometry": geo,
-        "native": native,
-        "ink_check": resp.get("ink_check"),
-        "stripped_sig_annots": resp.get("stripped_sig_annots", 0),
-        "render_backend": resp.get("backend"),
-        "raster": [],
-        "operators": [],
+        "page": page, "size": [im.width, im.height], "geometry": geo, "native": native,
+        "ink_check": resp.get("ink_check"), "stripped_sig_annots": resp.get("stripped_sig_annots", 0),
+        "render_backend": resp.get("backend"), "raster": [], "operators": [],
     }
     return meta, im
 
 
 def rasterize(path, page, dpi, *, tile=None, strip_annotations=False):
-    _, im = render_page(
-        path,
-        page,
-        dpi,
-        tile=tile,
-        strip_annotations=strip_annotations,
-        extract_native=False,
-        ink_check=False,
-    )
+    _, im = render_page(path, page, dpi, tile=tile, strip_annotations=strip_annotations, extract_native=False, ink_check=False)
     return im
 
 
@@ -301,9 +226,7 @@ def render(path, page, dpi, *, tile=None, strip_annotations=False):
 
 
 def mixed(s):
-    return any("а" <= c <= "я" or c == "ё" for c in s.lower()) and any(
-        "a" <= c <= "z" for c in s.lower()
-    )
+    return any("а" <= c <= "я" or c == "ё" for c in s.lower()) and any("a" <= c <= "z" for c in s.lower())
 
 
 def paddle(im, models=True, testing=False, *, runner=None, weights_dir=None):
@@ -317,11 +240,8 @@ def paddle(im, models=True, testing=False, *, runner=None, weights_dir=None):
         gap = result.gaps[0] if result.gaps else result.status.lower()
         raise RuntimeError(gap)
     return list(result.words), dict(
-        status=result.status,
-        backend=result.backend,
-        model_id=result.model_id,
-        second_voice_calls=result.second_voice_calls,
-        gaps=list(result.gaps),
+        status=result.status, backend=result.backend, model_id=result.model_id,
+        second_voice_calls=result.second_voice_calls, gaps=list(result.gaps),
         diagnostics=dict(result.diagnostics),
     )
 
@@ -332,21 +252,8 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, par
     im.convert("RGB").save(buf, format="PPM")
     raw = run(
         "tesseract",
-        [
-            "/tesseract",
-            "stdin",
-            "stdout",
-            "-l",
-            lang,
-            "--dpi",
-            str(dpi),
-            "--psm",
-            str(profile.psm if psm is None else psm),
-            "tsv",
-        ],
-        data=buf.getvalue(),
-        tess_lang=lang,
-        bundle=bundle,
+        ["/tesseract", "stdin", "stdout", "-l", lang, "--dpi", str(dpi), "--psm", str(profile.psm if psm is None else psm), "tsv"],
+        data=buf.getvalue(), tess_lang=lang, bundle=bundle,
     )
     rows = []
     for line in raw.decode().splitlines():
@@ -355,43 +262,16 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, par
             continue
         x, y, w, h = map(int, fields[6:10])
         rows.append({
-            "text": fields[-1],
-            "mixed": mixed(fields[-1]),
-            "confidence": float(fields[10]),
-            "block": int(fields[2]),
-            "line": int(fields[4]),
+            "text": fields[-1], "mixed": mixed(fields[-1]), "confidence": float(fields[10]),
+            "block": int(fields[2]), "line": int(fields[4]),
             **({"paragraph": int(fields[3])} if paragraphs else {}),
-            "quad": [
-                [u, v] for u, v in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-            ],
+            "quad": [[u, v] for u, v in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]],
         })
     return rows
 
 
 __all__ = [
-    "ACTIVE",
-    "BINARY",
-    "ENGINE",
-    "LIMIT",
-    "PDF_INPUT_LIMIT",
-    "PIXEL_LIMIT",
-    "ROOT",
-    "STATS",
-    "TESS",
-    "WORK",
-    "call_render_worker",
-    "encode",
-    "find_render_worker",
-    "inventory",
-    "mixed",
-    "paddle",
-    "rasterize",
-    "render",
-    "render_page",
-    "require",
-    "run",
-    "sha",
-    "stream_pdf_to_path",
-    "tesseract",
-    "unique",
+    "ACTIVE", "BINARY", "ENGINE", "LIMIT", "PDF_INPUT_LIMIT", "PIXEL_LIMIT", "ROOT", "STATS", "TESS", "WORK",
+    "call_render_worker", "encode", "find_render_worker", "inventory", "mixed", "paddle", "rasterize",
+    "render", "render_page", "require", "run", "sha", "stream_pdf_to_path", "tesseract", "unique",
 ]

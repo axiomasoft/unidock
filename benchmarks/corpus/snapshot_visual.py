@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 from pathlib import Path
 from typing import Any
@@ -63,6 +65,11 @@ def _local_pdf_page(
     )
 
 
+def _local_pdf_page_worker(args: tuple[str, dict[str, Any], int | None]) -> tuple[dict[str, Any], int | None]:
+    src_str, req, consensus = args
+    return _local_pdf_page(Path(src_str), req, volume_consensus_cw=consensus)
+
+
 def _build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
     inv = worker.inventory(source_path)
     n_pages = int(inv.get("pages") or 0)
@@ -109,6 +116,8 @@ def _is_non_document_photo(rgb: Image.Image, words: list[dict[str, Any]]) -> boo
 def synthesize_visual_local(
     doc_meta: Mapping[str, Any],
     source_path: Path,
+    *,
+    page_workers: int = 1,
 ) -> dict[str, Any]:
     """Build local baseline reference-snapshot/1 for a PDF or JPG."""
     code = str(doc_meta["code"])
@@ -156,16 +165,37 @@ def synthesize_visual_local(
                 )
         pages.append({"page": 1, "width_mpt": w_mpt, "height_mpt": h_mpt, "rotation": 0, "blocks": blocks})
     else:
-        votes: list[int] = []
-        for req in _build_pdf_requests(source_path):
-            consensus = max(set(votes), key=votes.count) if votes else None
-            pg, corr_cw = _local_pdf_page(source_path, req, volume_consensus_cw=consensus)
-            if corr_cw is not None and corr_cw in (0, 90, 180, 270):
-                votes.append(corr_cw)
-            for b in pg["blocks"]:
-                if b.get("value_state") == "gap":
-                    discrepancies.append({"type": "ocr_gap", "page": pg["page"], "reason": b["text"]})
-            pages.append(pg)
+        reqs = _build_pdf_requests(source_path)
+        eff_pw = max(1, min(int(page_workers), len(reqs)))
+        if eff_pw > 1 and len(reqs) > 1:
+            tasks = [(str(source_path), req, None) for req in reqs]
+            with ProcessPoolExecutor(max_workers=eff_pw) as pool:
+                results = list(pool.map(_local_pdf_page_worker, tasks))
+            votes = [cw for _, cw in results if cw in (0, 90, 180, 270)]
+            if votes:
+                maj_cw, maj_cnt = Counter(votes).most_common(1)[0]
+                if maj_cw in (90, 270) and maj_cnt >= 0.6 * len(votes):
+                    for idx, (pg, cw) in enumerate(results):
+                        has_gap = any(b.get("text") == "gap:orientation_ambiguous" for b in pg["blocks"])
+                        if cw != maj_cw and (cw is None or has_gap):
+                            results[idx] = _local_pdf_page(source_path, reqs[idx], volume_consensus_cw=maj_cw)
+            results.sort(key=lambda pair: int(pair[0]["page"]))
+            for pg, _ in results:
+                for b in pg["blocks"]:
+                    if b.get("value_state") == "gap":
+                        discrepancies.append({"type": "ocr_gap", "page": pg["page"], "reason": b["text"]})
+                pages.append(pg)
+        else:
+            votes = []
+            for req in reqs:
+                consensus = max(set(votes), key=votes.count) if votes else None
+                pg, corr_cw = _local_pdf_page(source_path, req, volume_consensus_cw=consensus)
+                if corr_cw is not None and corr_cw in (0, 90, 180, 270):
+                    votes.append(corr_cw)
+                for b in pg["blocks"]:
+                    if b.get("value_state") == "gap":
+                        discrepancies.append({"type": "ocr_gap", "page": pg["page"], "reason": b["text"]})
+                pages.append(pg)
 
     return validate_snapshot(
         {

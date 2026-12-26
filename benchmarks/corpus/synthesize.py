@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
+import time
 from typing import Any
 
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
@@ -189,73 +190,199 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit_one_doc(args: tuple[dict[str, Any], str, str, dict[str, Any], str | None, int]) -> dict[str, Any]:
+    doc, src_str, worker_bin_str, ref, dump_dir_str, page_workers = args
+    code = doc["code"]
+    fmt = doc["format"].lower()
+    src = Path(src_str)
+    worker_bin = Path(worker_bin_str)
+    t0 = time.monotonic()
+    native_gaps: list[str] = []
+    if fmt in VISUAL_FORMATS:
+        actual = synthesize_visual_local(doc, src, page_workers=page_workers)
+        native_gaps = [d["reason"] for d in actual["provenance"].get("discrepancies", [])]
+    else:
+        raw_res = read_native_document(src.read_bytes(), worker_bin=worker_bin) if fmt != "zip" else None
+        if raw_res is not None:
+            native_gaps = [f"{g['part']}:{g['reason']}" for g in raw_res["gaps"]]
+        actual = synthesize_native_snapshot(doc, src, worker_bin=worker_bin, native_result=raw_res)
+
+    rep = TwoLevelComparator().compare(ref, actual)
+    elapsed_s = round(time.monotonic() - t0, 2)
+    veto_counts = {k: len(v) for k, v in rep.veto_vector.items() if v}
+
+    manifest_entry: dict[str, Any] | None = None
+    if dump_dir_str is not None and fmt in VISUAL_FORMATS:
+        dump_root = Path(dump_dir_str)
+        dumps_dir = dump_root / "dumps"
+        dumps_dir.mkdir(parents=True, exist_ok=True)
+        loc_p = dumps_dir / f"{code}_local.json"
+        ref_p = dumps_dir / f"{code}_ref.json"
+        dif_p = dumps_dir / f"{code}_diff.json"
+        loc_p.write_text(json.dumps(actual, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        ref_p.write_text(json.dumps(ref, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        diff_doc = {
+            "code": code,
+            "passed": rep.passed,
+            "matched": rep.matched,
+            "missing_blocks": rep.missing_blocks,
+            "extra_blocks": rep.extra_blocks,
+            "critical_mismatches": rep.critical_mismatches,
+            "topology_diffs": rep.topology_diffs,
+            "diagnostics": rep.diagnostics,
+            "native_gaps": native_gaps,
+        }
+        dif_p.write_text(json.dumps(diff_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        pages_dir = ROOT / "target/reports/visual-critic/iter1/pages"
+        page_imgs = [
+            str(pages_dir / f"{code}_p{pg['page']}.png")
+            for pg in actual.get("pages") or ()
+            if (pages_dir / f"{code}_p{pg['page']}.png").is_file()
+        ]
+        tbls = [
+            f"p{pg['page']}:{b['table']['rows']}x{b['table']['cols']}({len(b['table']['cells'])})"
+            for pg in actual.get("pages") or ()
+            for b in pg.get("blocks") or ()
+            if b.get("role") == "table" and isinstance(b.get("table"), dict)
+        ]
+        manifest_entry = {
+            "code": code,
+            "format": fmt,
+            "pages": page_imgs,
+            "page_count": len(actual.get("pages") or ()),
+            "ref_json": str(ref_p),
+            "local_json": str(loc_p),
+            "diff_json": str(dif_p),
+            "seconds": elapsed_s,
+            "passed": rep.passed,
+            "matched": rep.matched,
+            "missing": len(rep.missing_blocks),
+            "extra": len(rep.extra_blocks),
+            "crit": len(rep.critical_mismatches),
+            "topo": len(rep.topology_diffs),
+            "iou": rep.diagnostics.get("page_set_iou"),
+            "teds": rep.diagnostics.get("teds_struct"),
+            "cdm": rep.diagnostics.get("cdm"),
+            "native_gaps": native_gaps,
+            "tables": tbls,
+        }
+
+    return {
+        "row": {
+            "code": code,
+            "format": fmt,
+            "ref_status": ref["status"],
+            "passed": rep.passed,
+            "matched": rep.matched,
+            "missing_blocks": len(rep.missing_blocks),
+            "extra_blocks": len(rep.extra_blocks),
+            "critical_mismatches": len(rep.critical_mismatches),
+            "topology_diffs": len(rep.topology_diffs),
+            "unresolved_gray_zone": len(rep.unresolved_gray_zone),
+            "reading_order_violations": len(rep.reading_order_violations),
+            "veto": veto_counts,
+            "native_gaps": native_gaps,
+            "diagnostics": rep.diagnostics,
+            "seconds": elapsed_s,
+        },
+        "solver_counts": dict(
+            Counter(
+                str(b.get("solver") or "")
+                for pg in actual.get("pages") or ()
+                for b in pg.get("blocks") or ()
+                if b.get("solver")
+            )
+        ),
+        "manifest_entry": manifest_entry,
+    }
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
+    t_start = time.monotonic()
     unpacked = prepare()
     docs = _load_docs(args.codes, only_native=args.only_native, only_visual=args.only_visual)
     snaps = {s["snapshot_id"]: s for s in load_archive(args.out, recursive=True)}
-    cmp = TwoLevelComparator()
-
+    workers = max(1, int(args.workers))
+    dump_dir_str = str(args.dump_dir) if args.dump_dir is not None else None
     rows: list[dict[str, Any]] = []
-    fmt_stats: dict[str, Counter[str]] = {}
-
+    manifest_docs: list[dict[str, Any]] = []
+    tasks: list[tuple[dict[str, Any], str, str, dict[str, Any], str | None, int]] = []
     for doc in docs:
         code = doc["code"]
-        fmt = doc["format"].lower()
         ref = snaps.get(code)
         if ref is None:
-            rows.append({"code": code, "format": fmt, "passed": False, "error": "missing_snapshot"})
+            rows.append({"code": code, "format": doc["format"].lower(), "passed": False, "error": "missing_snapshot"})
             continue
-        src = unpacked / doc["file"]
-        native_gaps: list[str] = []
-        if fmt in VISUAL_FORMATS:
-            actual = synthesize_visual_local(doc, src)
-            native_gaps = [d["reason"] for d in actual["provenance"].get("discrepancies", [])]
-        else:
-            raw_res = read_native_document(src.read_bytes(), worker_bin=args.worker_bin) if fmt != "zip" else None
-            if raw_res is not None:
-                native_gaps = [f"{g['part']}:{g['reason']}" for g in raw_res["gaps"]]
-            actual = synthesize_native_snapshot(doc, src, worker_bin=args.worker_bin, native_result=raw_res)
+        pw = int(args.page_workers) if args.page_workers else (4 if workers <= 1 else 1)
+        tasks.append((doc, str(unpacked / doc["file"]), str(args.worker_bin), ref, dump_dir_str, max(1, pw)))
 
-        rep = cmp.compare(ref, actual)
-        veto_counts = {k: len(v) for k, v in rep.veto_vector.items() if v}
+    if workers == 1 or len(tasks) <= 1:
+        # Single-doc mode can safely parallelize pages across workers.
+        if len(tasks) == 1 and workers > 1 and tasks[0][0]["format"].lower() in VISUAL_FORMATS:
+            doc, src_s, wb_s, ref, dd_s, _pw = tasks[0]
+            results = [_audit_one_doc((doc, src_s, wb_s, ref, dd_s, min(12, workers)))]
+        else:
+            results = [_audit_one_doc(t) for t in tasks]
+    else:
+        # Dispatch pages of multi-page PDFs inside doc workers when enough CPU headroom exists.
+        if all(t[0]["format"].lower() in VISUAL_FORMATS for t in tasks):
+            adj_tasks: list[tuple[dict[str, Any], str, str, dict[str, Any], str | None, int]] = []
+            for doc, src_s, wb_s, ref, dd_s, _pw in tasks:
+                n_pg = len(ref.get("pages") or ())
+                pw = min(4, n_pg) if n_pg >= 6 else 1
+                adj_tasks.append((doc, src_s, wb_s, ref, dd_s, pw))
+            tasks = adj_tasks
+        with ProcessPoolExecutor(max_workers=min(workers, len(tasks))) as pool:
+            results = list(pool.map(_audit_one_doc, tasks))
+
+    order = {d["code"]: idx for idx, d in enumerate(docs)}
+    fmt_stats: dict[str, Counter[str]] = {}
+    for item in results:
+        r = item["row"]
+        rows.append(r)
+        if item.get("manifest_entry") is not None:
+            manifest_docs.append(item["manifest_entry"])
+        fmt = r["format"]
         bucket = fmt_stats.setdefault(fmt, Counter())
         bucket["total"] += 1
-        bucket["passed" if rep.passed else "failed"] += 1
-        bucket["missing_blocks"] += len(rep.missing_blocks)
-        bucket["critical_mismatches"] += len(rep.critical_mismatches)
-        bucket["topology_diffs"] += len(rep.topology_diffs)
-        bucket["native_gaps"] += len(native_gaps)
-
-        rows.append(
-            {
-                "code": code,
-                "format": fmt,
-                "ref_status": ref["status"],
-                "passed": rep.passed,
-                "matched": rep.matched,
-                "missing_blocks": len(rep.missing_blocks),
-                "extra_blocks": len(rep.extra_blocks),
-                "critical_mismatches": len(rep.critical_mismatches),
-                "topology_diffs": len(rep.topology_diffs),
-                "unresolved_gray_zone": len(rep.unresolved_gray_zone),
-                "reading_order_violations": len(rep.reading_order_violations),
-                "veto": veto_counts,
-                "native_gaps": native_gaps,
-                "diagnostics": rep.diagnostics,
-            }
-        )
+        bucket["passed" if r.get("passed") else "failed"] += 1
+        bucket["missing_blocks"] += int(r.get("missing_blocks", 0))
+        bucket["critical_mismatches"] += int(r.get("critical_mismatches", 0))
+        bucket["topology_diffs"] += int(r.get("topology_diffs", 0))
+        bucket["native_gaps"] += len(r.get("native_gaps") or ())
+    rows.sort(key=lambda r: order.get(r["code"], 9999))
+    elapsed_s = round(time.monotonic() - t_start, 2)
 
     passed = sum(1 for r in rows if r.get("passed"))
     summary = {
         "total": len(rows),
         "passed": passed,
         "failed": len(rows) - passed,
+        "elapsed_s": elapsed_s,
+        "workers": workers,
         "by_format": {k: dict(v) for k, v in sorted(fmt_stats.items())},
         "rows": rows,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Audit: passed={passed}/{len(rows)} report={args.report}")
+    if dump_dir_str is not None:
+        manifest_docs.sort(key=lambda m: m["code"])
+        dump_root = Path(dump_dir_str)
+        dump_root.mkdir(parents=True, exist_ok=True)
+        (dump_root / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "elapsed_s": elapsed_s,
+                    "out_root": str(dump_root),
+                    "audit_passed": f"{passed}/{len(rows)}",
+                    "visual_docs": manifest_docs,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+    print(f"Audit: passed={passed}/{len(rows)} elapsed={elapsed_s:.1f}s workers={workers} report={args.report}")
     for fmt, cnt in sorted(fmt_stats.items()):
         print(f"  {fmt:5s}: passed={cnt['passed']}/{cnt['total']} missing={cnt['missing_blocks']} crit={cnt['critical_mismatches']} topo={cnt['topology_diffs']} gaps={cnt['native_gaps']}")
     visual_rows = [r for r in rows if r.get("format") in VISUAL_FORMATS and "diagnostics" in r]
@@ -316,6 +443,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_audit.add_argument("--codes", nargs="*", default=None)
     p_audit.add_argument("--only-native", action="store_true")
     p_audit.add_argument("--only-visual", action="store_true")
+    p_audit.add_argument("--workers", type=int, default=1)
+    p_audit.add_argument("--page-workers", type=int, default=0)
+    p_audit.add_argument("--dump-dir", type=Path, default=None)
     p_audit.set_defaults(func=cmd_audit)
 
     args = parser.parse_args(argv)

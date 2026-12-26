@@ -1,9 +1,7 @@
 """Private operator socket for the trial build. One authorized original, one page per request."""
 from collections import defaultdict
 from contextlib import contextmanager
-import copy
 import json
-import math
 import os
 from pathlib import Path
 import socket
@@ -12,15 +10,21 @@ import subprocess
 import threading
 import time
 
-from adapters.ocr.geometry.color import run_branch_a, run_branch_b
-from adapters.ocr.geometry.dag import Affine2D, GAP_TRANSFORM_INVALID
-from adapters.ocr.geometry.remap import fused_remap_single_pass
+from adapters.ocr.engines.local_table import (
+    MAX_PAGE_ROWS,
+    MAX_RECORD_BYTES,
+    MAX_RESPONSE_BYTES,
+    MAX_TABLE_CELLS,
+    _interior_ink_pixels,
+    fits,
+    points,
+    table,
+)
+from adapters.ocr.geometry.dag import GAP_TRANSFORM_INVALID
 from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
-from adapters.ocr.layout import grid, ruled
-from adapters.ocr.cascade import retry
 from adapters.ocr.layout.align import align
 from adapters.ocr.cascade.confidence import arithmetic_by_cell, cell_confidence, region_confidence
-from adapters.ocr.layout.geometry import bounds, corners, decimals, device, transform, turn
+from adapters.ocr.layout.geometry import corners, decimals, transform
 from adapters.ocr.layout.page import (
     ROOT,
     RenderFailedError,
@@ -30,7 +34,6 @@ from adapters.ocr.layout.page import (
     STATUS_OK,
     STATUS_RENDER_FAILED,
     chain,
-    clockwise,
     inverse,
     pt,
     read,
@@ -40,10 +43,6 @@ from ops.scratch import Scratch
 
 LOCK = Path(__file__).resolve().parents[3] / "engines/ocr/method.lock"
 FRAME = 1 << 20
-MAX_RESPONSE_BYTES = 32 << 20
-MAX_PAGE_ROWS = 65_536
-MAX_RECORD_BYTES = 262_144
-MAX_TABLE_CELLS = 50_000
 DEFAULT_MAX_OCR_PAGES = 32
 HARD_MAX_OCR_PAGES = 100_000
 
@@ -58,146 +57,13 @@ def max_ocr_pages():
 
 
 def verify():
-    for root, lock in ((ROOT, LOCK), (worker.WORK, worker.ENGINE/"control.lock")):
+    for root, lock in ((ROOT, LOCK), (worker.WORK, worker.ENGINE / "control.lock")):
         for line in lock.read_text().splitlines():
             digest, name = line.split()
-            worker.require(worker.sha((root/name).read_bytes()) == digest, "profile mismatch")
+            worker.require(worker.sha((root / name).read_bytes()) == digest, "profile mismatch")
     worker.require(worker.ACTIVE.name == "best", "unregistered model")
     worker.ACTIVE.check()
     return worker.sha(LOCK.read_bytes())
-
-
-def points(poly):
-    from adapters.ocr.layout.tiling import to_pdf_mpt
-
-    worker.require(
-        3 <= len(poly) <= 64 and all(math.isfinite(x) for p in poly for x in p),
-        "coordinate",
-    )
-    return [[to_pdf_mpt(x) for x in p] for p in poly]
-
-
-def _interior_ink_pixels(fixed, cell, xs, ys):
-    cl, ct, cr, cb = (int(v) for v in cell["box"])
-    ins = max(4, min(8, int(min(cr - cl, cb - ct) * 0.12)))
-    if cr - cl <= 2 * ins or cb - ct <= 2 * ins:
-        return None
-    x0, y0, x1, y1 = cl + ins, ct + ins, cr - ins, cb - ins
-    cw, ch = x1 - x0, y1 - y0
-    r0, r1 = cell["rows"]
-    c0, c1 = cell["columns"]
-    skip_y = {y - y0 for ry in ys[r0 + 1 : r1] for y in range(int(ry) - 2, int(ry) + 3) if y0 <= y < y1}
-    skip_x = {x - x0 for cx in xs[c0 + 1 : c1] for x in range(int(cx) - 2, int(cx) + 3) if x0 <= x < x1}
-    raw = fixed.crop((x0, y0, x1, y1)).convert("L").tobytes()
-    row_dark = [sum(1 for x in range(cw) if raw[y * cw + x] < 160) for y in range(ch)]
-    col_dark = [sum(1 for y in range(ch) if raw[y * cw + x] < 160) for x in range(cw)]
-    if cw >= 28:
-        skip_y.update(y for y, d in enumerate(row_dark) if d >= cw * 0.75)
-    if ch >= 28:
-        skip_x.update(x for x, d in enumerate(col_dark) if d >= ch * 0.75)
-    return sum(
-        1 for y in range(ch) if y not in skip_y
-        for x in range(cw) if x not in skip_x and raw[y * cw + x] < 160
-    )
-
-
-def table(path, n, primary, readings, rows, *, rectified_img=None):
-    dpi = primary["dpi"]
-    q_cw = primary["correction_cw"] or 0
-    if rectified_img is not None:
-        fixed = rectified_img
-        angle = float(primary.get("skew_deg") or 0.0)
-        back = primary["inverse"]
-    else:
-        raw_rgb = worker.rasterize(path, n, dpi)
-        branch_a = run_branch_a(raw_rgb)
-        branch_b = run_branch_b(raw_rgb, branch_a)
-        # Match page.py SO(2) order exactly: deskew -> quadrant, single-pass fused remap.
-        angle = grid.skew(branch_b.ocr_gray)
-        deskew_m = turn(-angle, raw_rgb.size, raw_rgb.size) if angle else (1, 0, 0, 1, 0, 0)
-        quad_m = clockwise(raw_rgb.size, q_cw)
-        w, h = raw_rgb.size
-        out_size = (h, w) if q_cw in (90, 270) else (w, h)
-        fused_m = chain(deskew_m, quad_m)
-        fixed = (
-            fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
-            if (q_cw or angle)
-            else branch_b.ocr_gray
-        )
-        if primary.get("geometry") is not None:
-            _, matrix = device(primary["geometry"], dpi)
-            back = inverse(chain(matrix, fused_m))
-        else:
-            back = primary["inverse"]
-    forward = inverse(back)
-    raw_hits = [
-        (row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
-        for words in readings.values()
-        for row, w in words
-        if w["text"].strip()
-    ]
-    tables = ruled.detect_multi(fixed, tokens=raw_hits, dpi=dpi)
-    if not tables:
-        return []
-    out_all = []
-    total_cells = 0
-    for xs, ys, cells, diag in tables:
-        if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
-            rows[0]["gaps"].append("degraded_grid")
-        total_cells += len(cells)
-        worker.require(total_cells <= MAX_TABLE_CELLS, "table limit")
-        for mode, words in readings.items():
-            hits = [(row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
-                    for row, w in words if w["text"].strip()]
-            ruled.assign(cells, hits, mode)
-        for cell in cells:
-            cell["kind"] = "cell"
-            dark = _interior_ink_pixels(fixed, cell, xs, ys)
-            if dark is not None and dark < 16:
-                cell["readings"].clear()
-            cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
-            ruled.compare(cell)
-
-        def layout(group, _xs=xs, _ys=ys):
-            return [dict(kind="table", x=_xs, y=_ys, inverse=decimals(back), deskew_ccw=str(angle),
-                         **ruled.structure(group, len(_xs)-1), products=ruled.products(group)), *group]
-
-        # Retry only bounded, nonempty crops for single-table pages; keep initial layer on error.
-        initial = layout(cells)
-        if len(tables) == 1:
-            try:
-                extra = []
-                revised = copy.deepcopy(cells)
-                for i in retry.disputed(fixed, revised, 16):
-                    cell = revised[i]
-                    cell["attempts"] = {}
-                    for mode in ("cell_block", "cell_line"):
-                        words = []
-                        meta = retry.local(fixed, cell, back, None, mode, words, dpi=dpi,
-                                           offset=len(rows)+len(out_all)+len(extra)+1)
-                        meta["crop_to_deskew"] = decimals(meta["crop_to_deskew"])
-                        cell["attempts"][mode] = meta
-                        for word in words:
-                            extra.append(dict(kind="word", profile=mode, px=word["quad"], text=word["text"],
-                                              pdf_mpt=points(word["pdf_pt"]), confidence=str(word["confidence"])))
-                    ruled.compare(cell)
-                proposed = extra + layout(revised)
-                if fits(rows + out_all + proposed):
-                    out_all.extend(proposed)
-                    continue
-                rows[0]["gaps"].append("retry_limit")
-            except Exception:
-                rows[0]["gaps"].append("retry_unavailable")
-        out_all.extend(initial)
-    return out_all
-
-
-def fits(rows):
-    return (
-        len(rows) <= MAX_PAGE_ROWS
-        and all(len(worker.encode(row)) <= MAX_RECORD_BYTES for row in rows)
-        and len(worker.encode(rows)) < MAX_RESPONSE_BYTES - 32768
-    )
 
 
 def _minimal_region(request, gaps, status):
@@ -253,7 +119,7 @@ def observe(path, request):
             gaps.append(mode + "_render_failed")
             continue
         except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
-            gaps.append(mode+"_unavailable")
+            gaps.append(mode + "_unavailable")
             continue
         g = page["geometry"]
         worker.require(g["object"] == request["object"] and g["rotate"] == request["rotate"], "identity")
@@ -270,7 +136,7 @@ def observe(path, request):
             for layer in ("visible", "hidden"):
                 for i, text in enumerate(native[layer].splitlines()):
                     if text:
-                        rows.append(dict(kind="native", layer=layer, number=i+1, text=text))
+                        rows.append(dict(kind="native", layer=layer, number=i + 1, text=text))
             resources = {" ".join(map(str, pair)) for pair in request["images"]}
             if resources != {r["placement"]["image"] for r in page["images"]}:
                 gaps.append("different_image_sets")
@@ -311,14 +177,14 @@ def observe(path, request):
                         )
                     )
         region["profiles"][mode] = dict(dpi=page["dpi"], correction=page["correction_cw"],
-                                         inverse=decimals(page["inverse"]), psm=3 if mode=="prepared" else 6)
+                                         inverse=decimals(page["inverse"]), psm=3 if mode == "prepared" else 6)
         first = len(rows)
         words = readings[mode] = []
         lines = defaultdict(list)
         for word in page["words"]:
             if not word["text"].strip():
                 continue
-            row = len(rows)+1
+            row = len(rows) + 1
             rows.append(dict(kind="word", profile=mode, text=word["text"], px=word["quad"],
                              confidence=str(word["confidence"]), pdf_mpt=points(word["pdf_pt"])))
             lines[word["block"], word["paragraph"], word["line"]].append(row)
@@ -328,12 +194,12 @@ def observe(path, request):
         if not fits(rows):
             del rows[first:]
             del readings[mode], region["profiles"][mode]
-            gaps.append(mode+"_limit")
+            gaps.append(mode + "_limit")
             continue
         if native["visible"] and page["images"]:
-            text = "\n".join(" ".join(rows[i-1]["text"] for i in ids) for ids in lines.values())
+            text = "\n".join(" ".join(rows[i - 1]["text"] for i in ids) for ids in lines.values())
             if align(native["visible"], text) is None:
-                gaps.append(mode+"_layers_unresolved")
+                gaps.append(mode + "_layers_unresolved")
     if primary is None and saw_render_failed:
         gaps.append("render_failed")
         return [_minimal_region(request, gaps, STATUS_RENDER_FAILED)]
@@ -349,11 +215,10 @@ def observe(path, request):
         gaps.append("ocr_empty")
     else:
         region["status"] = STATUS_OK
-    # Keep both originals even if table processing fails or is too large.
     if "prepared" in readings and primary["correction_cw"] is not None:
         try:
             extra = table(path, n, primary, readings, rows, rectified_img=primary_rectified)
-            if fits(rows+extra):
+            if fits(rows + extra):
                 for mode in {w["profile"] for w in extra if w["kind"] == "word"}:
                     region["profiles"][mode] = dict(correction=primary["correction_cw"], basis="cell_attempt")
                 rows.extend(extra)
@@ -401,19 +266,19 @@ def handle(sock, method, stats):
         start = time.monotonic()
         worker.STATS.clear()
         with Scratch() as tmp:
-            path = Path(tmp)/"source.pdf"
+            path = Path(tmp) / "source.pdf"
             worker.stream_pdf_to_path(stream, request["bytes"], path, request["sha"])
             rows = observe(path, request)
         frame = worker.encode(dict(request=request, records=rows))
         worker.require(len(frame) <= MAX_RESPONSE_BYTES, "response")
         if request.get("chunked"):
             for offset in range(0, len(frame), FRAME):
-                chunk = frame[offset:offset + FRAME]
+                chunk = frame[offset : offset + FRAME]
                 sock.sendall(struct.pack(">I", len(chunk)) + chunk)
             sock.sendall(struct.pack(">I", 0))
         else:
             sock.sendall(struct.pack(">I", len(frame)) + frame)
-        stats.append(dict(page=request["page"], seconds=round(time.monotonic()-start, 3),
+        stats.append(dict(page=request["page"], seconds=round(time.monotonic() - start, 3),
                           bytes=len(frame), records=len(rows),
                           engine_cpu_s=sum(w.get("cpu_s", 0) for w in worker.STATS),
                           peak_kib=max((w["rss_kib"] for w in worker.STATS), default=0)))
@@ -426,10 +291,9 @@ def serve(path):
     stats = []
     with socket.socket(socket.AF_UNIX) as server:
         server.bind(str(path))
-        # The socket alone is bind-mounted. Its parent is private (0700).
         os.chmod(path, 0o666)
         server.listen(1)
-        server.settimeout(.2)
+        server.settimeout(0.2)
 
         def loop():
             while not stop.is_set():
@@ -452,3 +316,25 @@ def serve(path):
         finally:
             stop.set()
             thread.join()
+
+
+__all__ = [
+    "DEFAULT_MAX_OCR_PAGES",
+    "FRAME",
+    "HARD_MAX_OCR_PAGES",
+    "LOCK",
+    "MAX_PAGE_ROWS",
+    "MAX_RECORD_BYTES",
+    "MAX_RESPONSE_BYTES",
+    "MAX_TABLE_CELLS",
+    "_interior_ink_pixels",
+    "_minimal_region",
+    "fits",
+    "handle",
+    "max_ocr_pages",
+    "observe",
+    "points",
+    "serve",
+    "table",
+    "verify",
+]
