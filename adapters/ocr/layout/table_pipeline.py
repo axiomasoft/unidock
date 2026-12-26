@@ -66,8 +66,7 @@ class TableRecognitionPipeline:
         crop_box: Sequence[float] | None = None,
     ) -> list[tuple[Any, ...]]:
         """Detect one or more verified tables on a rectified page image."""
-        from adapters.ocr.layout.borderless import detect_borderless_grid
-        from adapters.ocr.layout.ink_assign import Token
+        from adapters.ocr.layout.ruled import _borderless_fallback
 
         ch_a = normalize_channel_a_segments(operators, pdf_to_px=pdf_to_px, dpi=dpi, crop_box=crop_box)
         ev_full = extract_cv_lines(
@@ -89,17 +88,9 @@ class TableRecognitionPipeline:
                 if passes_table_quality_gate(tiling.rectangles, axs, ays, tokens, v_probs=vv, policy=self.filter_pipeline.quality_policy):
                     cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[axs[c0], ays[r0], axs[c1], ays[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
                     return [(axs, ays, cells, dict(vertical=vv, horizontal=vh, recovered=[], solver=f"vec_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b=ev_full.branch_b_summary))]
-            # Borderless fallback reusing quality_gate so collapsed mega-grids never slip through.
-            norm_toks = [t if hasattr(t, "box") else Token(token_id=t[0], box=tuple(float(v) for v in t[1]), text=str(t[2])) for t in tokens]
-            bl = detect_borderless_grid(norm_toks, (0.0, 0.0, float(image.width), float(image.height)))
-            if bl.status == "ok" and len(bl.x_axes) >= 3 and len(bl.y_axes) >= 3:
-                bxs, bys = [round(x) for x in bl.x_axes], [round(y) for y in bl.y_axes]
-                hs, vs = score_grid_edges([float(x) for x in bxs], [float(y) for y in bys], ws_h_probs=bl.h_probs, ws_v_probs=bl.v_probs, tokens=norm_toks, weights=self.fusion_weights)
-                tiling = solve_rectangular_tiling(hs, vs, gamma_cont=self.fusion_weights.gamma_cont)
-                if passes_table_quality_gate(tiling.rectangles, bxs, bys, norm_toks, policy=self.filter_pipeline.quality_policy):
-                    cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[bxs[c0], bys[r0], bxs[c1], bys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-                    return [(bxs, bys, cells, dict(vertical=bl.v_probs, horizontal=bl.h_probs, recovered=[], solver=f"borderless_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b={}))]
-            return []
+            # Tightly bounded band-level borderless fallback (never full-page, requires alignment test and >=2 populated cols).
+            b_xs, b_ys, b_cells, b_diag = _borderless_fallback(tokens, (0.0, 0.0, float(image.width), float(image.height)))
+            return [(b_xs, b_ys, b_cells, b_diag)] if b_cells else []
 
         h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=ev_full.h_probs, cv_v_probs=ev_full.v_probs, tokens=tokens, weights=self.fusion_weights)
         tiling = solve_rectangular_tiling(h_s, v_s, gamma_cont=self.fusion_weights.gamma_cont)
