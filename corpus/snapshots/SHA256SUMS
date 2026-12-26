@@ -23,7 +23,7 @@ e8d210904f215f3da89c9c5e97c154abc20a1fe1c3d4d1d473c1181b8f139328  estimates/EST-
 5f0bfde7215f0b4190518e71725e05de5f8f5ef7128763fbfd16c76938409c66  estimates/EST-GSFX-LSR-001.snapshot.json.gz
 feb7178fce3ab35055843861789d86df9c8f379157b9e40cf765e1a1e05549fd  estimates/EST-GSFX-LSR-002.snapshot.json.gz
 c68981c8924c8f024dbaf369dcf70639d3372a2889a7ecf0a1f84c923ef0a796  estimates/EST-PDF-COM-001.snapshot.json.gz
-0c6cf6c1f64bda534d0a09eb6ab4f3122762ef4daf86f17a6fa2d8b2c776c403  estimates/EST-PDF-SCAN-003.snapshot.json.gz
+f15da0db4fc32e75b0ffbe7fa3f52cdfc3b87dcd4f9af558c6502f8ecd18fc98  estimates/EST-PDF-SCAN-003.snapshot.json.gz
 00a8f1c97620e38ca5fb675c49daf7f4b6a10d9845690ff8f178da29286761e5  estimates/EST-PDF-SSR-001.snapshot.json.gz
 774982485dcf9d615a404888f198a4655201446abaf8edf863de1ec83cd76acd  estimates/EST-PDF-SSR-002.snapshot.json.gz
 2930ecf1604f41a7faa4032fca6242d31aeb696ff9cf184af84dfd415a359542  estimates/EST-PDF-SSR-003.snapshot.json.gz
@@ -60,7 +60,7 @@ b099ac42f4953f1bce6f08ad0c92d0f984b3b4cf2f80ddaf811830684925310e  estimates/NEG-
 b832c64fd637dc87a8b5c209f27097977377da09ad3211eb43e68cf3b732fec4  estimates/NEG-JPG-PHOTO-001.snapshot.json.gz
 936385217d9185c443bb79449c599dee901c44c65b9b8be3f2c3fbd26fa55486  estimates/NEG-PDF-AOSR-001.snapshot.json.gz
 97c5683b2a140ee804d37430b41413e799e5040f2274106be68eeed9c691f528  estimates/NEG-PDF-DRAWING-001.snapshot.json.gz
-9ba6390809829ddb944f8a4bd4027601d9c663260fe6601405bec7a2ab4a2cb3  estimates/NEG-PDF-DRAWING-002.snapshot.json.gz
+b49a9ad023c8375087b3c3b578cad84f4304ff012fa69762a9357a0d584d1462  estimates/NEG-PDF-DRAWING-002.snapshot.json.gz
 29572a951fadf51c9be1879203f0feb761be684a624182ff496a9f04fb44edde  estimates/NEG-PDF-JOURNAL-001.snapshot.json.gz
 f3f8bc3669886af39824b0dd4d6adfbd38da5d64d3909f9655955e5a99f01e35  estimates/NEG-PDF-VOLUME-001.snapshot.json.gz
 1a298342b0b60e25267ae9655e7f18d95beb9f00c225f03e9ed7f8fb05854970  estimates/NEG-XLS-AOSR-001.snapshot.json.gz
