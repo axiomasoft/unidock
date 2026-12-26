@@ -13,6 +13,7 @@
 | Сессия | Задача | Трек | Цель сессии | Предусловие / вход |
 |---|---|---|---|---|
 | **Сессия 2** | [`hard-case-mining-and-local-model-training`](hard-case-mining-and-local-model-training/README.md) (`T20`) | Данные + дообучение | Сбор ≥ 15 новых сложных семейств в `target/learning/dev-cohort/` (изолированно от 66 семейств валидации), разметка + `gold_verified` до `check-gold` → `ready: true`, дообучение `MultiTaskCellCriticV2` / `tsr_edges` (Контур A CPU `bwrap`, `Gradual Offloading`, `wrong_address == 0`) | `T19` завершена |
+| **Сессия 2б** *(параллельно с `T20` или перед ней)* | [`core-architecture-and-extensibility-audit`](core-architecture-and-extensibility-audit/README.md) (`T21`) | Архитектура ядра | Устранение костылей и циклов Iter 1–7: синхронизация контракта Python ↔ Rust OCR, замыкание `method.lock`, `adapters/common/`, реестры `GridFilterPipeline` / `SymbolProbeRegistry` / `SealPipeline` / `ReadingArbiter`, перенос сборки из `benchmarks/` и 7 AST-ворот | Аудит `Gemini Neon (XHigh)` |
 | **Сессия 3** *(параллельно с 1–2 при приоритете хоста)* | [`host-integration-protocol-hardening`](host-integration-protocol-hardening/README.md) (`T17`) | Интеграция внешнего хоста | Единый лимит `12 МиБ`/handshake `UnixSocketTransport`, алфавит `acl`, prefixed Compose/read-only bridge, атомарный `revoke`+`reconcile`, построчные `address/1` в `snapshot_bridge.py`, `pyproject.toml`, DR-скрипты и docs | Независимо от `T19`/`T20` |
 | **Сессия 4** | [`estimates-extension-parity`](estimates-extension-parity/README.md) (`T18`) | Расширение `extensions/estimates/` | `source_sheet_name`, Smeta.ru, автодиспетчер `parsers/*`, lossless `unidock_to_attached_v2`, ГГЭ XML (8 семейств + омоглифы), GSFX, МДС 81-35, `PositionManifest`, полный 4-уровневый верификатор и перестановка сканов | Завершена `T17` |
 | **Сессия 5** | [`gpu-hybrid-qualification`](gpu-hybrid-qualification/README.md) (`T14`) | Квалификация GPU / HTTPS | Натурная аттестация `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) на дискретном GPU-узле, живая приёмка `E08` (`USD-8`, `08006`), TCO-замер, кросс-семейность | Внешний GPU-узел и/или живой HTTPS-канал |
@@ -23,21 +24,24 @@
 ```mermaid
 flowchart TD
     T20["T20: hard-case-mining-and-local-model-training (Сессия 2)"]
+    T21["T21: core-architecture-and-extensibility-audit (Сессия 2б)"]
     T17["T17: host-integration-protocol-hardening (Сессия 3)"]
     T18["T18: estimates-extension-parity (Сессия 4)"]
     T14["T14: gpu-hybrid-qualification (Сессия 5)"]
     T15["T15: d15-independent-acceptance (Сессия 6)"]
     T16["T16: e14-physical-deletion-signoff (Сессия 6)"]
     T20 --> T15
+    T21 -.-> T20
     T14 --> T15
     T17 --> T18
 ```
 
-## Открытые задачи (6 задач)
+## Открытые задачи (7 задач)
 
 | Задача | Сессия | Зависит от | Ключевой результат |
 |---|---|---|---|
 | [hard-case-mining-and-local-model-training](hard-case-mining-and-local-model-training/README.md) | 2 | — (`T19` завершена) | Сбор ≥ 15 новых сложных семейств в `target/learning/dev-cohort/`, `check-gold` → `ready: true`, дообучение Контура A (`bwrap`) и `Gradual Offloading` при `wrong_address == 0` |
+| [core-architecture-and-extensibility-audit](core-architecture-and-extensibility-audit/README.md) | 2б | — | Синхронизация контракта Python ↔ Rust OCR, замыкание `method.lock`, `adapters/common/`, реестровая расширяемость (`GridFilterPipeline`, `SymbolProbeRegistry`, `ReadingArbiter`, `SealPipeline`), перенос сборки из `benchmarks/` и 7 AST-ворот |
 | [host-integration-protocol-hardening](host-integration-protocol-hardening/README.md) | 3 | — | Лимит `12 МиБ`/handshake `UnixSocketTransport`, алфавит `acl`, атомарный `revoke`+`reconcile`, prefixed Compose/read-only bridge, построчные `address/1` в `snapshot_bridge.py`, `pyproject.toml`, DR-скрипты и docs |
 | [estimates-extension-parity](estimates-extension-parity/README.md) | 4 | `host-integration-protocol-hardening` | `source_sheet_name`, Smeta.ru, автодиспетчер `parsers/*`, lossless `unidock_to_attached_v2`, ГГЭ XML (8 семейств + омоглифы), GSFX, МДС 81-35, `PositionManifest`, полный 4-уровневый верификатор и перестановка сканов |
 | [gpu-hybrid-qualification](gpu-hybrid-qualification/README.md) | 5 | — | Натурная аттестация `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`), живая приёмка `E08` (`USD-8`, `08006`), TCO-замер, кросс-семейность |
