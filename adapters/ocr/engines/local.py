@@ -128,6 +128,12 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
             ruled.assign(cells, hits, mode)
         for cell in cells:
             cell["kind"] = "cell"
+            cl, ct, cr, cb = (int(v) for v in cell["box"])
+            ins = max(4, min(8, int(min(cr - cl, cb - ct) * 0.12)))
+            if cr - cl > 2 * ins and cb - ct > 2 * ins:
+                dark = sum(fixed.crop((cl + ins, ct + ins, cr - ins, cb - ins)).histogram()[:160])
+                if dark < 16:
+                    cell["readings"].clear()
             cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
             ruled.compare(cell)
 
@@ -141,7 +147,7 @@ def table(path, n, primary, readings, rows, *, rectified_img=None):
             try:
                 extra = []
                 revised = copy.deepcopy(cells)
-                for i in retry.disputed(fixed, revised, 8):
+                for i in retry.disputed(fixed, revised, 16):
                     cell = revised[i]
                     cell["attempts"] = {}
                     for mode in ("cell_block", "cell_line"):

@@ -120,13 +120,27 @@ def decide(scores):
 
 def _ocr_tiled(path, page, plan, *, paragraphs=False):
     collected = []
-    for tx, ty, tw, th in plan.tiles:
+    gutter = 24
+    for tile_idx, (tx, ty, tw, th) in enumerate(plan.tiles):
         tile_rgb = _render_page(path, page, plan.dpi, tile=(tx, ty, tw, th))
         branch_a = run_branch_a(tile_rgb)
         branch_b = run_branch_b(tile_rgb, branch_a)
         tile_words = worker.tesseract(branch_b.ocr_gray, plan.dpi, psm=3, paragraphs=paragraphs)
         for word in tile_words:
+            xs = [p[0] for p in word["quad"]]
+            ys = [p[1] for p in word["quad"]]
+            lx0, ly0, lx1, ly1 = min(xs), min(ys), max(xs), max(ys)
+            # Exclude truncated words touching an interior overlapping tile boundary.
+            if tx > 0 and lx0 < gutter:
+                continue
+            if tx + tw < plan.width_px and lx1 > tw - gutter:
+                continue
+            if ty > 0 and ly0 < gutter:
+                continue
+            if ty + th < plan.height_px and ly1 > th - gutter:
+                continue
             shifted = dict(word)
+            shifted["block"] = tile_idx * 1000 + int(word.get("block", 0))
             shifted["quad"] = [[u + tx, v + ty] for u, v in word["quad"]]
             collected.append(shifted)
     return deduplicate_tile_words(collected, iou_threshold=0.45)
@@ -217,8 +231,8 @@ def _orient_rgb_two_branch(
     elif allow_orientation_probe and aniso[1] > aniso[0] * 1.15:
         probed = _probe_vertical_orientation(deskewed)
         model_probs = probed if probed is not None else (0.12, 0.38, 0.12, 0.38)
-    elif pdf_rotate_hint_cw == 0 and aniso == (0.25, 0.25, 0.25, 0.25):
-        # Sparse-text upright page with no vertical anisotropy signal.
+    elif pdf_rotate_hint_cw == 0 and abs(aniso[0] - aniso[1]) <= 0.08:
+        # Sparse or near-isotropic upright page with no strong vertical anisotropy signal.
         model_probs = (0.72, 0.09, 0.10, 0.09)
     else:
         model_probs = (0.62, 0.12, 0.14, 0.12)
@@ -370,11 +384,20 @@ def read(path, page, mode, preview=None):
             tiling=tiling_info,
         )
 
-    # Single OCR pass (no 4-pass Tesseract OSD loop).
+    # Single OCR pass; on sparse pages where psm=3 drops isolated digits, compare psm=6.
     if mode == "paddle":
         words, _ = worker.paddle(rectified)
+    elif prepared:
+        words = worker.tesseract(rectified, dpi, psm=3, paragraphs=preview is not None)
+        non_empty = sum(1 for w in words if w.get("text", "").strip())
+        if non_empty < 15:
+            alt_words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
+            mass_a = sum(sum(c.isalnum() for c in w.get("text", "")) for w in words)
+            mass_b = sum(sum(c.isalnum() for c in w.get("text", "")) for w in alt_words)
+            if mass_b > mass_a:
+                words = alt_words
     else:
-        words = worker.tesseract(rectified, dpi, psm=3 if prepared else 6, paragraphs=preview is not None)
+        words = worker.tesseract(rectified, dpi, psm=6, paragraphs=preview is not None)
 
     _, matrix = device(g, dpi)
     page_inv = inverse(matrix)

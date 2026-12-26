@@ -16,7 +16,11 @@ from adapters.ocr.layout.cv_lsd import CV_MAX_COLS, CV_MAX_ROWS, extract_cv_line
 from adapters.ocr.layout.grid import continuation, projection, rules
 from adapters.ocr.layout.ink_assign import Token, assign_tokens_ink_aware, glue_unary_signs
 from adapters.ocr.layout.milp_tiling import FusionWeights, fuse_axes, score_grid_edges, solve_rectangular_tiling
-from adapters.ocr.layout.ruled_components import is_outer_drawing_frame as _is_outer_drawing_frame, ruled_component_tables as _ruled_component_tables
+from adapters.ocr.layout.ruled_components import (
+    is_outer_drawing_frame as _is_outer_drawing_frame,
+    passes_table_quality_gate as _passes_table_quality_gate,
+    ruled_component_tables as _ruled_component_tables,
+)
 from adapters.ocr.layout.tiling import to_pdf_mpt
 from adapters.ocr.layout.tsr_tatr import ArchetypeConfig, TsrOnnxRuntime, classify_archetype, run_tatr_striped, split_merged_tables
 from adapters.ocr.layout.verify_grid import build_cell_address, verify_tsr_grid
@@ -176,8 +180,10 @@ def detect_multi(image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 3
         return [(b_xs, b_ys, b_cells, b_diag)] if b_cells else []
     h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=ev_full.h_probs, cv_v_probs=ev_full.v_probs, tokens=tokens)
     tiling = solve_rectangular_tiling(h_s, v_s)
+    if not _passes_table_quality_gate(tiling.rectangles, xs, ys, tokens):
+        return []
     cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-    return [(xs, ys, cells, dict(vertical=ev_full.v_probs, horizontal=ev_full.h_probs, recovered=[], solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev_full.branch_b_summary))] if cells else []
+    return [(xs, ys, cells, dict(vertical=ev_full.v_probs, horizontal=ev_full.h_probs, recovered=[], solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev_full.branch_b_summary))]
 
 
 def ordered(hits):

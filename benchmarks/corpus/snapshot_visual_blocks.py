@@ -135,7 +135,7 @@ def _group_ocr_lines(
     h_med = heights[len(heights) // 2]
     max_split_gap = max(1.6 * h_med, 14000.0)
     tight_merge_gap = 1.2 * h_med
-    col_gap_limit = 0.15 * max(1.0, w_mpt)
+    col_gap_limit = 0.08 * max(1.0, w_mpt)
 
     groups: list[list[tuple[str, list[float]]]] = [[ordered[0]]]
     group_boxes: list[list[float]] = [list(ordered[0][1])]
@@ -165,6 +165,25 @@ def _group_ocr_lines(
     for grp in groups:
         grp.sort(key=lambda it: (it[1][1], it[1][0]))
     return groups
+
+
+def _join_block_lines(line_items: Sequence[tuple[str, list[float]]]) -> str:
+    """Join same-baseline fragments with space and vertically separate rows with newline."""
+    rows: list[list[tuple[str, list[float]]]] = []
+    for txt, bb in sorted(line_items, key=lambda it: (0.5 * (it[1][1] + it[1][3]), it[1][0])):
+        if rows:
+            ref = rows[-1][0][1]
+            v_ov = min(ref[3], bb[3]) - max(ref[1], bb[1])
+            min_h = max(1.0, min(ref[3] - ref[1], bb[3] - bb[1]))
+            if v_ov >= 0.5 * min_h:
+                rows[-1].append((txt, bb))
+                continue
+        rows.append([(txt, bb)])
+    lines_out: list[str] = []
+    for row in rows:
+        row.sort(key=lambda it: it[1][0])
+        lines_out.append(" ".join(t for t, _ in row))
+    return "\n".join(lines_out).strip()
 
 
 def _assign_block_role(bbox: Sequence[float], text: str, *, w_mpt: float, h_mpt: float, h_med: float) -> str:
@@ -364,11 +383,14 @@ def assemble_pdf_page_blocks(
 
     ocr_blocks_emitted = 0
     for b_idx, line_items in enumerate(grouped_blocks, 1):
-        merged_text = "\n".join(txt for txt, _ in line_items).strip()
+        merged_text = _join_block_lines(line_items)
         merged_bbox = union_bbox([bb for _, bb in line_items], [0.0, 0.0, w_mpt, h_mpt])
         role = _assign_block_role(merged_bbox, merged_text, w_mpt=w_mpt, h_mpt=h_mpt, h_med=h_med)
         vstate, _ = classify_cell_decimal(merged_text)
-        crit = "critical" if _has_numeric_value(merged_text) else "normal"
+        if role == "footnote":
+            crit = "context"
+        else:
+            crit = "critical" if _has_numeric_value(merged_text) else "normal"
         blocks.append(
             {
                 "block_id": f"p{page_no}:ocr{b_idx}",

@@ -152,8 +152,11 @@ def deduplicate_tile_words(
     iou_threshold: float = 0.45,
     containment_threshold: float = 0.65,
 ) -> list[dict[str, Any]]:
-    """Deduplicate words and truncated seam fragments across overlapping tile borders."""
-    def _sort_key(w: dict[str, Any]) -> tuple[int, float, float]:
+    """Deduplicate words and truncated seam fragments, restoring reading order (block, para, line, x0)."""
+    indexed = list(enumerate(words))
+
+    def _sort_key(item: tuple[int, dict[str, Any]]) -> tuple[int, float, float]:
+        _idx, w = item
         txt = str(w.get("text") or "").strip()
         quad = w.get("quad")
         area = 0.0
@@ -162,13 +165,13 @@ def deduplicate_tile_words(
             area = max(0.0, bx1 - bx0) * max(0.0, by1 - by0)
         return (len(txt), area, float(w.get("confidence", 0.0)))
 
-    ordered = sorted(words, key=_sort_key, reverse=True)
-    kept: list[dict[str, Any]] = []
+    ordered = sorted(indexed, key=_sort_key, reverse=True)
+    kept_items: list[tuple[int, dict[str, Any]]] = []
     kept_boxes: list[tuple[float, float, float, float]] = []
-    for word in ordered:
+    for idx, word in ordered:
         quad = word.get("quad")
         if not quad or len(quad) != 4:
-            kept.append(word)
+            kept_items.append((idx, word))
             continue
         box = _quad_bbox(quad)
         if any(
@@ -177,9 +180,24 @@ def deduplicate_tile_words(
             for prev in kept_boxes
         ):
             continue
-        kept.append(word)
+        kept_items.append((idx, word))
         kept_boxes.append(box)
-    return kept
+
+    def _reading_key(item: tuple[int, dict[str, Any]]) -> tuple[int, int, int, float, float, int]:
+        idx, w = item
+        quad = w.get("quad")
+        x0, y0 = (_quad_bbox(quad)[:2] if quad and len(quad) == 4 else (0.0, 0.0))
+        return (
+            int(w.get("block", 0)),
+            int(w.get("paragraph", 0)),
+            int(w.get("line", 0)),
+            y0,
+            x0,
+            idx,
+        )
+
+    kept_items.sort(key=_reading_key)
+    return [w for _, w in kept_items]
 
 
 def to_pdf_mpt(coord_pt: float) -> int:

@@ -1,4 +1,4 @@
-"""Connected-component decomposition of intersecting CV/LSD ruled lines into distinct tables."""
+"""Connected-component decomposition preserving clean CV/LSD axes (`ev.x_axes`, `ev.y_axes`)."""
 
 from __future__ import annotations
 
@@ -10,20 +10,6 @@ from adapters.ocr.layout.cv_lsd import CV_MAX_COLS, CV_MAX_ROWS
 from adapters.ocr.layout.milp_tiling import score_grid_edges, solve_rectangular_tiling
 
 
-def cluster_1d(vals: Sequence[float], tol: float) -> list[int]:
-    """Cluster 1D line coordinates within tolerance into integer axis positions."""
-    if not vals:
-        return []
-    ordered = sorted(float(v) for v in vals)
-    groups: list[list[float]] = [[ordered[0]]]
-    for v in ordered[1:]:
-        if v - groups[-1][-1] <= tol:
-            groups[-1].append(v)
-        else:
-            groups.append([v])
-    return [round(sum(g) / len(g)) for g in groups]
-
-
 def is_outer_drawing_frame(xs: Sequence[int], ys: Sequence[int], width: int, height: int) -> bool:
     """Reject a degenerate 1x1 border rectangle framing a drawing or full page."""
     if len(xs) != 2 or len(ys) != 2:
@@ -31,12 +17,79 @@ def is_outer_drawing_frame(xs: Sequence[int], ys: Sequence[int], width: int, hei
     return (xs[1] - xs[0]) > width * 0.55 and (ys[1] - ys[0]) > height * 0.55
 
 
+def _tok_center(tok: Any) -> tuple[float, float]:
+    b = tok.box if hasattr(tok, "box") else tok[1]
+    return 0.5 * (float(b[0]) + float(b[2])), 0.5 * (float(b[1]) + float(b[3]))
+
+
+def passes_table_quality_gate(
+    rects: Sequence[tuple[int, int, int, int]],
+    xs: Sequence[int],
+    ys: Sequence[int],
+    tokens: Sequence[Any],
+) -> bool:
+    """Reject degenerate 1-cell tables and empty/phantom grids (e.g. CAD plans or stamp strokes)."""
+    if len(rects) <= 1:
+        return False
+    if not tokens:
+        return True
+    centers = [_tok_center(t) for t in tokens]
+    pop_cells = 0
+    for r0, r1, c0, c1 in rects:
+        x0, y0, x1, y1 = xs[c0], ys[r0], xs[c1], ys[r1]
+        if any(x0 <= cx <= x1 and y0 <= cy <= y1 for cx, cy in centers):
+            pop_cells += 1
+    if pop_cells < 2:
+        return False
+    if len(rects) >= 12 and (pop_cells / len(rects)) < 0.12:
+        return False
+    return True
+
+
+def _slice_probs(
+    ev_probs: Sequence[Sequence[float]],
+    r_indices: Sequence[int],
+    c_indices: Sequence[int],
+    *,
+    is_h: bool,
+) -> list[list[float]]:
+    if not ev_probs:
+        return []
+    out: list[list[float]] = []
+    if is_h:
+        for ri in r_indices:
+            row_p = ev_probs[ri] if ri < len(ev_probs) else ()
+            out.append(
+                [
+                    max((float(row_p[c]) for c in range(c0, c1) if c < len(row_p)), default=0.0)
+                    for c0, c1 in zip(c_indices, c_indices[1:])
+                ]
+            )
+    else:
+        for r0, r1 in zip(r_indices, r_indices[1:]):
+            out.append(
+                [
+                    max(
+                        (float(ev_probs[r][ci]) for r in range(r0, r1) if r < len(ev_probs) and ci < len(ev_probs[r])),
+                        default=0.0,
+                    )
+                    for ci in c_indices
+                ]
+            )
+    return out
+
+
 def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[Any]):
-    """Split ev.segments into independent intersecting ruled table components (single CV pass)."""
+    """Split ev.segments into independent tables while preserving clean ev.x_axes / ev.y_axes."""
+    ev_xs = [round(x) for x in ev.x_axes]
+    ev_ys = [round(y) for y in ev.y_axes]
+    if len(ev_xs) < 2 or len(ev_ys) < 2:
+        return []
     segs = list(ev.segments)
     if not segs:
         return []
-    tol = max(6.0, max(width, height) * 0.004)
+
+    tol = max(8.0, max(width, height) * 0.006)
     h_idx = [i for i, s in enumerate(segs) if s.orientation == "H"]
     v_idx = [i for i, s in enumerate(segs) if s.orientation == "V"]
     hits: dict[int, list[int]] = defaultdict(list)
@@ -47,7 +100,6 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
             if (hs.x0 - tol <= vs.x0 <= hs.x1 + tol) and (vs.y0 - tol <= hs.y0 <= vs.y1 + tol):
                 hits[hi].append(vi)
                 hits[vi].append(hi)
-    # Discard standalone underlines/ticks with fewer than 2 orthogonal intersections.
     keep = {i for i, nbrs in hits.items() if len(nbrs) >= 2}
     if not keep:
         return []
@@ -72,7 +124,7 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
             groups[_find(i)].append(i)
         return list(groups.values())
 
-    # Strip full-page outer drawing border when interior contains >= 2 disjoint components.
+    # Strip full-page outer drawing border when interior contains >= 2 disjoint ruled components.
     outer = {
         i
         for i in keep
@@ -99,46 +151,42 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
             keep = inner
 
     comps = _components(keep)
+    # Single component covering most of the page uses clean ev.x_axes / ev.y_axes directly.
+    if len(comps) == 1:
+        xs, ys = ev_xs, ev_ys
+        if 2 <= len(xs) <= CV_MAX_COLS and 2 <= len(ys) <= CV_MAX_ROWS and not is_outer_drawing_frame(xs, ys, width, height):
+            h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=ev.h_probs, cv_v_probs=ev.v_probs, tokens=tokens)
+            tiling = solve_rectangular_tiling(h_s, v_s)
+            if passes_table_quality_gate(tiling.rectangles, xs, ys, tokens):
+                cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
+                return [(xs, ys, cells, dict(vertical=ev.v_probs, horizontal=ev.h_probs, recovered=[], solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary))]
+        return []
+
     tables = []
-    min_gap = max(8, round(max(width, height) * 0.004))
     for comp in comps:
         ch = [segs[i] for i in comp if segs[i].orientation == "H"]
         cv = [segs[i] for i in comp if segs[i].orientation == "V"]
         if len(ch) < 2 or len(cv) < 2:
             continue
-        xs = cluster_1d([s.coord for s in cv], max(tol, min_gap))
-        ys = cluster_1d([s.coord for s in ch], max(tol, min_gap))
-        if len(xs) < 2 or len(ys) < 2 or len(xs) > CV_MAX_COLS or len(ys) > CV_MAX_ROWS:
+        cx0 = min(min(s.x0 for s in ch), min(s.x0 for s in cv))
+        cx1 = max(max(s.x1 for s in ch), max(s.x1 for s in cv))
+        cy0 = min(min(s.y0 for s in ch), min(s.y0 for s in cv))
+        cy1 = max(max(s.y1 for s in ch), max(s.y1 for s in cv))
+        x_idx = [i for i, x in enumerate(ev_xs) if cx0 - tol <= x <= cx1 + tol]
+        y_idx = [i for i, y in enumerate(ev_ys) if cy0 - tol <= y <= cy1 + tol]
+        if len(x_idx) < 2 or len(y_idx) < 2 or len(x_idx) > CV_MAX_COLS or len(y_idx) > CV_MAX_ROWS:
             continue
+        xs = [ev_xs[i] for i in x_idx]
+        ys = [ev_ys[i] for i in y_idx]
         if is_outer_drawing_frame(xs, ys, width, height):
             continue
-        n_rows, n_cols = len(ys) - 1, len(xs) - 1
-        h_probs = [[0.0] * n_cols for _ in range(n_rows + 1)]
-        v_probs = [[0.0] * (n_cols + 1) for _ in range(n_rows)]
-        for s in ch:
-            ri = min(range(len(ys)), key=lambda k: abs(ys[k] - s.coord))
-            if abs(ys[ri] - s.coord) > tol * 2:
-                continue
-            for c in range(n_cols):
-                span = max(1, xs[c + 1] - xs[c])
-                if (min(s.x1, xs[c + 1]) - max(s.x0, xs[c])) / span >= 0.45:
-                    h_probs[ri][c] = max(h_probs[ri][c], 0.95)
-        for s in cv:
-            ci = min(range(len(xs)), key=lambda k: abs(xs[k] - s.coord))
-            if abs(xs[ci] - s.coord) > tol * 2:
-                continue
-            for r in range(n_rows):
-                span = max(1, ys[r + 1] - ys[r])
-                if (min(s.y1, ys[r + 1]) - max(s.y0, ys[r])) / span >= 0.45:
-                    v_probs[r][ci] = max(v_probs[r][ci], 0.95)
+        h_probs = _slice_probs(ev.h_probs, y_idx, x_idx, is_h=True)
+        v_probs = _slice_probs(ev.v_probs, y_idx, x_idx, is_h=False)
         h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=h_probs, cv_v_probs=v_probs, tokens=tokens)
         tiling = solve_rectangular_tiling(h_s, v_s)
-        if not tiling.rectangles:
+        if not passes_table_quality_gate(tiling.rectangles, xs, ys, tokens):
             continue
-        cells = [
-            dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]])
-            for r0, r1, c0, c1 in tiling.rectangles
-        ]
+        cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
         tables.append((xs, ys, cells, dict(vertical=v_probs, horizontal=h_probs, recovered=[], solver=f"comp_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary)))
     tables.sort(key=lambda t: (t[1][0], t[0][0]))
     return tables

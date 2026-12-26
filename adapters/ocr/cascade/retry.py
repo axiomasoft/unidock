@@ -26,6 +26,8 @@ def disputed(image, cells, budget):
             if sum(image.crop((l+8,t+8,r-8,b-8)).histogram()[:140]) < 40:
                 continue
             priority = 0 if cell["columns"][0] == 0 else 2
+        elif any(re.search(r"[0-9][|\[\]!]|[|\[\]!][0-9]", v) for v in variants):
+            priority = 0
         elif len(set(variants)) > 1 and any(c.isdecimal() for text in variants for c in text):
             # A trailing separator can hide a lost decimal point or a truncated number.
             # Prioritize this over two well-formed alternatives with different separators.
@@ -38,14 +40,17 @@ def disputed(image, cells, budget):
 
 def local(image, cell, to_pdf, image_from_pdf, mode, words, *, dpi=300, offset=0):
     l, t, r, b = cell["box"]
-    crop = image.crop((l+6, t+6, r-6, b-6))
+    ins = max(4, min(8, int(min(r - l, b - t) * 0.12)))
+    if r - l <= 2 * ins or b - t <= 2 * ins:
+        return dict(psm=0, dpi=dpi, crop_to_deskew=(1, 0, 0, 1, l, t), view_sha="", status="too_small")
+    crop = image.crop((l + ins, t + ins, r - ins, b - ins))
     min_ratio, pad = (1.0, 12) if mode == "cell_block" else (2.0, 12)
     cap_px = min(20.0, max(1.0, (b - t) * 0.55)) if mode == "cell_line" else None
     view, fwd = upscale_crop_if_small(crop, median_cap_px=cap_px, min_ratio=min_ratio, pad=pad)
     eff_sx = fwd.m[0]
     eff_sy = fwd.m[3]
-    psm = 7 if mode == "cell_line" and b-t < 75 else 6
-    matrix = (1 / eff_sx, 0, 0, 1 / eff_sy, l + 6 - pad / eff_sx, t + 6 - pad / eff_sy)
+    psm = 7 if mode == "cell_line" and b - t < 75 else 6
+    matrix = (1 / eff_sx, 0, 0, 1 / eff_sy, l + ins - pad / eff_sx, t + ins - pad / eff_sy)
     eff_dpi = round(dpi * eff_sx)
     evidence = dict(psm=psm, dpi=eff_dpi, crop_to_deskew=matrix, view_sha=sha(view.tobytes()))
     try:

@@ -15,6 +15,7 @@ from adapters.ocr.layout import page as ocr_page
 from adapters.ocr.layout import ruled
 from adapters.ocr.layout.ink_assign import Token, glue_unary_signs
 from adapters.ocr.layout.milp_tiling import solve_rectangular_tiling
+from adapters.ocr.layout.ruled_components import passes_table_quality_gate
 from adapters.ocr.layout.tiling import deduplicate_tile_words
 from benchmarks.corpus.snapshot_visual import _is_non_document_photo
 from benchmarks.corpus.snapshot_visual_blocks import (
@@ -216,6 +217,39 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         self.assertTrue(_is_non_document_photo(photo, noisy_words))
         paper = Image.new("RGB", (200, 200), (250, 250, 248))
         self.assertFalse(_is_non_document_photo(paper, noisy_words))
+
+    def test_deduplicate_tile_words_preserves_reading_order(self) -> None:
+        words = [
+            {"text": "short", "block": 1, "paragraph": 1, "line": 1, "confidence": 90.0, "quad": [[10, 10], [50, 10], [50, 25], [10, 25]]},
+            {"text": "muchlongerword", "block": 1, "paragraph": 1, "line": 1, "confidence": 91.0, "quad": [[60, 10], [200, 10], [200, 25], [60, 25]]},
+            {"text": "end", "block": 1, "paragraph": 1, "line": 1, "confidence": 89.0, "quad": [[210, 10], [240, 10], [240, 25], [210, 25]]},
+        ]
+        kept = deduplicate_tile_words(words)
+        self.assertEqual([w["text"] for w in kept], ["short", "muchlongerword", "end"])
+
+    def test_table_quality_gate_rejects_1x1_and_empty_grids(self) -> None:
+        xs = [0, 100, 200]
+        ys = [0, 50, 100]
+        toks = [Token(1, (10, 10, 50, 30), "A"), Token(2, (110, 10, 150, 30), "B")]
+        self.assertFalse(passes_table_quality_gate([(0, 1, 0, 1)], xs, ys, toks))
+        self.assertFalse(passes_table_quality_gate([(0, 1, 0, 1), (0, 1, 1, 2)], xs, ys, [Token(1, (500, 500, 550, 520), "X")]))
+        self.assertTrue(passes_table_quality_gate([(0, 1, 0, 1), (0, 1, 1, 2)], xs, ys, toks))
+
+    def test_same_baseline_join_and_footnote_not_critical(self) -> None:
+        rows = [
+            {"kind": "region", "crop": ["0", "0", "600", "800"], "unit": "1", "rotate": 0, "gaps": []},
+            {"kind": "word", "profile": "prepared", "text": "120", "pdf_mpt": [[100_000, 500_000], [130_000, 500_000], [130_000, 512_000], [100_000, 512_000]]},
+            {"kind": "word", "profile": "prepared", "text": "600", "pdf_mpt": [[140_000, 501_000], [170_000, 501_000], [170_000, 513_000], [140_000, 513_000]]},
+            {"kind": "word", "profile": "prepared", "text": "10", "pdf_mpt": [[290_000, 20_000], [310_000, 20_000], [310_000, 32_000], [290_000, 32_000]]},
+            {"kind": "line", "profile": "prepared", "block": 1, "paragraph": 1, "words": [2]},
+            {"kind": "line", "profile": "prepared", "block": 2, "paragraph": 1, "words": [3]},
+            {"kind": "line", "profile": "prepared", "block": 3, "paragraph": 1, "words": [4]},
+        ]
+        blocks = assemble_pdf_page_blocks(rows, page_no=1, w_mpt=600_000, h_mpt=800_000)
+        self.assertEqual(blocks[0]["text"], "120 600")
+        fn = next(b for b in blocks if b["role"] == "footnote")
+        self.assertEqual(fn["text"], "10")
+        self.assertEqual(fn["criticality"], "context")
 
 
 if __name__ == "__main__":

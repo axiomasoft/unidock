@@ -440,16 +440,27 @@ def extract_cv_lines(
         (t[0] if not hasattr(t, "box") else t.token_id, ((t.box if hasattr(t, "box") else t[1])[0] / sx, (t.box if hasattr(t, "box") else t[1])[1] / sy, (t.box if hasattr(t, "box") else t[1])[2] / sx, (t.box if hasattr(t, "box") else t[1])[3] / sy), t.text if hasattr(t, "text") else t[2])
         for t in tokens
     ]
-    h_raw = lines_bin.tobytes()
+    raw_buf = bytearray(lines_bin.tobytes())
+    # Suppress <1.8% outer scanner margin shadows and creases on full-page renders.
+    if min(orig_w, orig_h) >= 600:
+        mx, my = max(4, int(w * 0.018)), max(4, int(h * 0.018))
+        for y in range(my):
+            raw_buf[y * w : (y + 1) * w] = b"\xff" * w
+            raw_buf[(h - 1 - y) * w : (h - y) * w] = b"\xff" * w
+        for y in range(my, h - my):
+            row = y * w
+            raw_buf[row : row + mx] = b"\xff" * mx
+            raw_buf[row + w - mx : row + w] = b"\xff" * mx
+    h_raw = bytes(raw_buf)
     v_raw = _transpose_bytes(h_raw, w, h)
     # Bridge dashed/dotted strokes (k=11), open to keep line-like runs, then filter sharp peaks.
     k_open_h = max(24, int(w * 0.04)) if min(w, h) >= 300 else max(12, int(w * 0.12))
-    k_open_v = max(24, int(h * 0.04)) if min(w, h) >= 300 else max(12, int(h * 0.12))
+    k_open_v = max(18, int(h * 0.022)) if min(w, h) >= 300 else max(12, int(h * 0.12))
     h_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(h_raw, w, h, k=11), w, h, k_open_h)
     v_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(v_raw, h, w, k=11), h, w, k_open_v)
     eff_tol = max(cluster_tol_px, max(w, h) * 0.003)
     y_work = _detect_axis_candidates(h_raw, h_closed, w, h, "H", min_coverage=0.14, tol=eff_tol, max_axes=max_rows)
-    x_work = _detect_axis_candidates(v_raw, v_closed, h, w, "V", min_coverage=0.10, tol=eff_tol, max_axes=max_cols)
+    x_work = _detect_axis_candidates(v_raw, v_closed, h, w, "V", min_coverage=0.04, tol=eff_tol, max_axes=max_cols)
     diffs_y = sorted(b - a for a, b in zip(y_work, y_work[1:]) if b > a)
     h_row = diffs_y[len(diffs_y) // 2] if diffs_y else 20.0
     h_probs = tuple(tuple(round(_segment_prob_along_axis(h_raw, h_closed, w, h, round(y), round(a), round(b), orient="H", tokens=scaled_tokens, h_row=h_row), 4) for a, b in zip(x_work, x_work[1:])) for y in y_work) if len(x_work) >= 2 and len(y_work) >= 2 else ()
