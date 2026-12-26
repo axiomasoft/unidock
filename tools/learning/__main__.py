@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sys
 
-from . import pipeline, repro
+from . import dev_cohort, pipeline, repro
 
 
 def _print_json(data: dict) -> None:
@@ -26,6 +26,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_gold.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
     p_gold.add_argument("--train-snapshots", type=Path, default=None)
     p_gold.add_argument("--synthetic-count", type=int, default=0)
+    p_gold.add_argument("--synthetic-dir", type=Path, default=None)
+
+    p_syn = sub.add_parser("generate-synthetic", help="Generate deterministic 48x192 RGB synthetic crops outside Git")
+    p_syn.add_argument("--out", type=Path, default=Path("target/learning/synthetic"))
+    p_syn.add_argument("--count", type=int, default=5000)
+    p_syn.add_argument("--seed", type=int, default=20261224)
+
+    p_init = sub.add_parser("init-dev-cohort", help="Initialize isolated development cohort workspace disjoint from validation")
+    p_init.add_argument("--out", type=Path, default=Path("target/learning/dev-cohort"))
+    p_init.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+
+    p_eb = sub.add_parser("export-dev-bundle", help="Export human-approved development cohort into a D15 bundle.json")
+    p_eb.add_argument("--train-snapshots", type=Path, required=True)
+    p_eb.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
+    p_eb.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+    p_eb.add_argument("--out", type=Path, default=Path("target/learning/dev-bundle"))
+    p_eb.add_argument("--purpose", default="general")
+    p_eb.add_argument("--processor", default="critic_v2")
 
     p_exp = sub.add_parser("export", help="Export eligible reviewed amendments to a SHA-256 dataset")
     p_exp.add_argument("--bundle", type=Path, required=True)
@@ -88,8 +106,27 @@ def main(argv: list[str] | None = None) -> int:
             args.validation_snapshots,
             train_snapshots_dir=args.train_snapshots,
             synthetic_count=args.synthetic_count,
+            synthetic_dir=args.synthetic_dir,
         )
         _print_json(rep)
+        return 0
+    if args.command == "generate-synthetic":
+        _print_json(dev_cohort.generate_synthetic_crops(args.out, count=args.count, seed=args.seed))
+        return 0
+    if args.command == "init-dev-cohort":
+        _print_json(dev_cohort.init_dev_cohort(args.out, validation_snapshots_dir=args.validation_snapshots))
+        return 0
+    if args.command == "export-dev-bundle":
+        _print_json(
+            dev_cohort.export_dev_bundle(
+                args.train_snapshots,
+                args.synthetic_dir,
+                args.out,
+                validation_snapshots_dir=args.validation_snapshots,
+                purpose=args.purpose,
+                processor=args.processor,
+            )
+        )
         return 0
     if args.command == "export":
         _print_json(

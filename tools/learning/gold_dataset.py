@@ -86,12 +86,21 @@ def evaluate_gold_training_readiness(
     *,
     train_snapshots_dir: Path | None = None,
     synthetic_count: int = 0,
+    synthetic_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Summarize D15 Readiness Gate for MultiTaskCellCriticV2 and PP-OCRv6 LoRA."""
     val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
     val_splits = validate_family_splits(val_snaps)
     val_approved = filter_approved_gold(val_snaps)
     status_counts = Counter(str(s.get("status") or "silver") for s in val_snaps)
+
+    eff_synthetic = int(synthetic_count)
+    synthetic_info: dict[str, Any] | None = None
+    if synthetic_dir is not None:
+        from tools.learning.dev_cohort import verify_synthetic_dir
+
+        dir_count, synthetic_info = verify_synthetic_dir(Path(synthetic_dir))
+        eff_synthetic = max(eff_synthetic, dir_count)
 
     train_gold: list[dict[str, Any]] = []
     if train_snapshots_dir is not None and Path(train_snapshots_dir).is_dir():
@@ -116,8 +125,8 @@ def evaluate_gold_training_readiness(
             reasons.append(f"insufficient_real_rows:{kish.n_capped}<{spec['min_real']}")
         if kish.num_families < spec["min_families"]:
             reasons.append(f"insufficient_families:{kish.num_families}<{spec['min_families']}")
-        if synthetic_count < spec["min_synthetic"]:
-            reasons.append(f"insufficient_synthetic_rows:{synthetic_count}<{spec['min_synthetic']}")
+        if eff_synthetic < spec["min_synthetic"]:
+            reasons.append(f"insufficient_synthetic_rows:{eff_synthetic}<{spec['min_synthetic']}")
         if kish.n_eff < float(spec["min_n_eff"]):
             reasons.append(f"insufficient_n_eff:{kish.n_eff:.2f}<{float(spec['min_n_eff']):.2f}")
         branches.append(
@@ -136,7 +145,7 @@ def evaluate_gold_training_readiness(
             }
         )
 
-    return {
+    out: dict[str, Any] = {
         "schema": "gold-training-readiness/1",
         "fixed_fallback_ocr": FIXED_FALLBACK_OCR,
         "validation_archive": {
@@ -150,7 +159,10 @@ def evaluate_gold_training_readiness(
         "training_eligible_gold": len(train_gold),
         "training_unique_families": kish.num_families,
         "training_n_eff": kish.n_eff,
-        "synthetic_count": int(synthetic_count),
+        "synthetic_count": eff_synthetic,
         "cohort_isolation_ok": True,
         "branches": branches,
     }
+    if synthetic_info is not None:
+        out["synthetic_dir"] = synthetic_info
+    return out
