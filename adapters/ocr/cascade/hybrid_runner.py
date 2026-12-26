@@ -107,6 +107,41 @@ class HybridCascadeExecutor:
         self.arbitration_call_cost_usd8 = arbitration_call_cost_usd8
         self.max_agent_calls_per_page = max_agent_calls_per_page
 
+    @classmethod
+    def from_tools_config(
+        cls,
+        config: Any,
+        *,
+        gpu_available: bool = False,
+        gpu_runner: Any = None,
+        critic_scorer: Any = None,
+        wallet: USD8Wallet | None = None,
+        identity_monitor: RouteIdentityMonitor | None = None,
+        threshold: float = 0.85,
+    ) -> tuple["HybridCascadeExecutor", EngineRegistry, CascadePolicy]:
+        """Build executor, registry, and policy from ToolsConfig, honoring disabled tools fail-closed."""
+        registry = config.build_registry(
+            gpu_available=gpu_available,
+            gpu_runner=gpu_runner,
+            critic_scorer=critic_scorer,
+        )
+        policy = config.build_cascade_policy(gpu_available=gpu_available, threshold=threshold)
+        agents = {
+            name: adapter
+            for name, adapter in config.build_cli_adapters().items()
+            if adapter.spec.enabled and not config.synthesis.is_disabled(name)
+        }
+        doc_wallet = wallet
+        if doc_wallet is None and policy.budget_usd8 is not None:
+            doc_wallet = USD8Wallet(policy.budget_usd8)
+        executor = cls(
+            agents=agents,
+            wallet=doc_wallet,
+            identity_monitor=identity_monitor,
+            max_agent_calls_per_page=policy.max_escalations_per_page,
+        )
+        return executor, registry, policy
+
     def _try_arbitrate(
         self, dec: CascadeDecision, primary_slot: dict[str, Any], primary_route: str, *,
         arithmetic_status: str | None, equation_addresses: tuple[dict[str, Any], ...],

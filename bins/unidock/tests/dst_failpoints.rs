@@ -1,7 +1,6 @@
 //! Deterministic simulation tests (seeded `BTreeMap` cluster, Elle checker),
 //! 12 failpoint registry & crash-abort tests (including `coord::after_arm_before_send`
 //! and `coord::after_send_before_observe`), and `PitrAnchor` fork/rollback tests.
-use std::process::Command;
 use unidock_core::failpoints::{ALL_FAILPOINTS, FailAction};
 use unidock_core::sim::{
     Clock, DetRng, ElleOp, ElleTx, PgStore, SimCluster, Transport, TxError, check_elle_cycles,

@@ -8,6 +8,18 @@
     "pdf_ocr_enabled": false,
     "physical_deletion_enabled": false
   },
+  "synthesis": {
+    "block_codec": "zstd1",
+    "ocr_dpi": 300,
+    "ocr_max_pages": 300,
+    "ocr_languages": "rus+eng",
+    "ocr_quality_threshold": 0.1,
+    "allow_degraded_representation": false,
+    "max_escalations_per_page": 16,
+    "evidence_dpi": 300,
+    "budget_usd8": null,
+    "disabled_tools": ["deepseek_ocr_2"]
+  },
   "tools": {
     "tesseract": {
       "enabled": false,

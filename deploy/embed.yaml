@@ -1,0 +1,36 @@
+# Overlay для встраивания unidock внутрь родительского Docker Compose-проекта хоста.
+# Использование:
+#   docker compose -f deploy/compose.yaml -f deploy/embed.yaml up -d --wait
+# или через include в docker-compose.yml хост-приложения.
+services:
+  policy:
+    environment:
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-host_validated_origins}
+      FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
+      FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
+  app:
+    environment:
+      FS_TOOLS_CONFIG: ${FS_TOOLS_CONFIG:-/config/tools.json}
+      FS_DISABLED_TOOLS: ${FS_DISABLED_TOOLS:-deepseek_ocr_2}
+      FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
+      FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
+    volumes:
+      - ${FS_TOOLS_CONFIG_HOST_PATH:-./tools.example.json}:/config/tools.json:ro
+  sender:
+    image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
+    profiles: [sender]
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "${FS_SENDER_USER:-11002:33}"
+    group_add: ["33"]
+    mem_limit: ${FS_SENDER_MEM_LIMIT:-128m}
+    pids_limit: ${FS_SENDER_PIDS_LIMIT:-8}
+    environment:
+      FS_LOCAL: ${FS_LOCAL:-11001:33:local}
+      FS_HOST: ${FS_HOST:-11002:33:host}
+    volumes:
+      - ipc:/ipc:ro
+      - ${FS_INPUT:-./empty}:/input:ro

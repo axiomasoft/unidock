@@ -1,25 +1,34 @@
-name: unidock-local
+name: ${COMPOSE_PROJECT_NAME:-unidock-local}
 x-safe: &safe
   network_mode: none
   pull_policy: never
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
-  pids_limit: 48
-  mem_limit: 512m
-  cpus: 2
+  pids_limit: ${FS_APP_PIDS_LIMIT:-48}
+  mem_limit: ${FS_APP_MEM_LIMIT:-512m}
+  cpus: ${FS_APP_CPUS:-2}
   stop_grace_period: 75s
 x-app: &app
   <<: *safe
-  image: unidock/application:${FS_IMAGE_TAG:-current}
+  image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
   group_add: ["999"]
   environment:
     FS_RUNTIME:
+    FS_CASCADE_SCHEME: ${FS_CASCADE_SCHEME:-cpu-only}
+    FS_TOOLS_CONFIG: ${FS_TOOLS_CONFIG:-}
+    FS_GPU_ENABLED: ${FS_GPU_ENABLED:-false}
+    FS_GPU_ENGINE: ${FS_GPU_ENGINE:-none}
+    FS_AGENT_ROUTE: ${FS_AGENT_ROUTE:-none}
+    FS_AGENT_GRANT: ${FS_AGENT_GRANT:-false}
+    FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
+    FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
+    FS_DISABLED_TOOLS: ${FS_DISABLED_TOOLS:-deepseek_ocr_2}
     <<: &bindings
       FS_LOCAL: ${FS_LOCAL:-11001:33:local}
       FS_HOST: ${FS_HOST:-11002:33:host}
   # The intake, snapshot reader and readiness probe can overlap.
-  tmpfs: ["/scratch:size=96m,uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
+  tmpfs: ["/scratch:size=${FS_SCRATCH_SIZE:-96m},uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
   volumes:
     - pgipc:/pg:ro
     - originals:/originals
@@ -30,8 +39,11 @@ x-app: &app
 services:
   db:
     <<: *safe
-    restart: unless-stopped
-    image: unidock/database:${FS_IMAGE_TAG:-current}
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
+    image: ${FS_IMAGE_PREFIX:-unidock}/database:${FS_IMAGE_TAG:-current}
+    pids_limit: ${FS_DB_PIDS_LIMIT:-48}
+    mem_limit: ${FS_DB_MEM_LIMIT:-512m}
+    cpus: ${FS_DB_CPUS:-2}
     tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
     volumes:
       - data:/var/lib/postgresql
@@ -43,12 +55,14 @@ services:
       retries: 20
   policy:
     <<: *safe
-    restart: unless-stopped
-    image: unidock/application:${FS_IMAGE_TAG:-current}
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
+    image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
     user: "34:33"
     command: [policy]
     environment:
       <<: *bindings
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-strict_allowlist}
+      FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
       FS_ALLOWED_PATHS:
     volumes:
       - policy:/policy
@@ -67,7 +81,7 @@ services:
   app:
     <<: *app
     command: [serve]
-    restart: unless-stopped
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
     depends_on:
       init: {condition: service_completed_successfully}
       policy: {condition: service_healthy}
@@ -79,7 +93,7 @@ services:
       retries: 4
   client:
     <<: *safe
-    image: unidock/application:${FS_IMAGE_TAG:-current}
+    image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
     profiles: [client]
     user: "${FS_CLIENT_USER:-11001:33}"
     group_add: ["33"]

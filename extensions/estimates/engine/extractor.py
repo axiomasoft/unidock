@@ -41,6 +41,7 @@ from extensions.estimates.engine.classify import (
     extract_tax_rate,
     is_resource_row,
     is_returnable_label,
+    is_service_sheet,
     is_title,
     norm_text,
     update_passport_from_text,
@@ -154,6 +155,10 @@ class EstimateExtension(DomainModule):
                 current["source_page_end"] = max(current["source_page_end"], logical_page)
 
             for b in page_blocks:
+                sheet_name = b.metadata.get("sheet_name") if isinstance(b.metadata, Mapping) else None
+                if sheet_name and is_service_sheet(weights, str(sheet_name), b.visibility):
+                    ignored_reasons[b.block_id] = "service_sheet_excluded"
+                    continue
                 if b.role in ("title", "header") and is_title(weights, b.text):
                     accepted_block_ids.add(b.block_id)
                     if b.address is None:

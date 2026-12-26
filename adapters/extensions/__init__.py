@@ -35,6 +35,7 @@ from adapters.extensions.schema_cache import (
     compute_k_schema,
     delexicalize_tokens,
 )
+from adapters.extensions.snapshot_bridge import snapshot_to_domain_document
 from adapters.extensions.structural import (
     column_type_signature,
     discover_arithmetic_triples,
@@ -82,5 +83,6 @@ __all__ = [
     "order_pages_structurally",
     "parse_decimal_exact",
     "signature_similarity",
+    "snapshot_to_domain_document",
     "table_rows",
 ]

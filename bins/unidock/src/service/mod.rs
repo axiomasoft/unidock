@@ -77,7 +77,7 @@ async fn build(db: &mut PgConnection, rev: &str, codec: pg::blocks::BlockCodec) 
     .await?;
     Ok(())
 }
-async fn tick(listener: &UnixListener, settings: Settings, shedder: &SharedShedder) -> Result<()> {
+async fn tick(listener: &UnixListener, settings: &Settings, shedder: &SharedShedder) -> Result<()> {
     let mut db = settings.connection("coordinator").await?;
     let p = pressure::sample_pressure(&mut db)
         .await
@@ -148,7 +148,7 @@ async fn tick(listener: &UnixListener, settings: Settings, shedder: &SharedShedd
         }
     }
 }
-async fn process_one(settings: Settings, shedder: &SharedShedder) -> Result<bool> {
+async fn process_one(settings: &Settings, shedder: &SharedShedder) -> Result<bool> {
     let mut db = settings.connection("coordinator").await?;
     let p = pressure::sample_pressure(&mut db)
         .await
@@ -207,7 +207,7 @@ fn drain(
         .enable_all()
         .build()?;
     while !stopping() {
-        match rt.block_on(process_one(settings, &shedder)) {
+        match rt.block_on(process_one(&settings, &shedder)) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => eprintln!("queue refused reason={}", reason(&e)),
@@ -233,15 +233,16 @@ async fn serve(settings: Settings) -> Result<Value> {
     let mut listener = listen(SOCKET)?;
     let shedder = std::sync::Arc::new(SharedShedder::new());
     let queue_shedder = shedder.clone();
+    let queue_settings = settings.clone();
     let (wake, rx) = std::sync::mpsc::sync_channel(1);
-    let queue = std::thread::spawn(move || drain(settings, rx, queue_shedder));
+    let queue = std::thread::spawn(move || drain(queue_settings, rx, queue_shedder));
     let mut last = None;
     while !stopping() {
         if !Path::new(SOCKET).try_exists()? {
             listener = listen(SOCKET)?;
         }
         ensure!(!queue.is_finished(), "queue");
-        let result = tick(&listener, settings, &shedder).await;
+        let result = tick(&listener, &settings, &shedder).await;
         let _ = wake.try_send(());
         match result {
             Ok(()) => last = None,

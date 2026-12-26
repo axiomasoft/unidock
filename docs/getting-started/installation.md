@@ -36,6 +36,14 @@ docker compose -f deploy/compose.yaml up -d --wait
 | error_backoff_ms | 250 | 25–10000 мс |
 | postgres.statement_ms | 5000 | 2–60000 мс |
 | postgres.lock_ms | 3000 | От 1 мс до statement_ms исключительно |
+| synthesis.cascade_scheme | `"cpu-only"` | `"cpu-only"` \| `"cpu-hybrid-agent"` \| `"gpu-hybrid"` (несовместимые с включёнными движками значения отклоняются) |
+| synthesis.pdf_ocr_enabled | `false` | Включать только после приёмки D15 |
+| synthesis.deepseek_ocr_enabled | `false` | Запрещён при наличии `"deepseek_ocr_2"` в `disabled_engines` |
+| synthesis.disabled_engines | `["deepseek_ocr_2"]` | Идентификаторы жёстко отключённых движков |
+| synthesis.ocr_dpi / ocr_max_pages | `300` / `300` | `150..600` DPI / `0..2000` страниц |
+| synthesis.max_input_bytes | `MAX` (16 МиБ) | `1024..MAX` (только сужение лимита) |
+
+Для встраивания в родительский Compose-проект используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) совместно с переменными `FS_POLICY_MODE` (`strict_allowlist` | `host_direct_and_allowlist` | `host_validated_origins`), `FS_ALLOWED_ACLS`, `FS_TOOLS_CONFIG_HOST_PATH` и `FS_DISABLED_TOOLS`.
 
 Эти настройки не дают права на документ, отправку агенту и обучение. Смена квоты не увеличивает защитные лимиты чтения файла. Для изменения существующих квот остановите входящие поставки и сохраните копию. С теми же привязками и новым `FS_RUNTIME` выполните
 

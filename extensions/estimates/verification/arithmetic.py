@@ -197,6 +197,16 @@ def inspect_bim_rim_column_swap(
                         tc_exp = round_money(tb_act * nums[c_c])
                         if abs(tb_exp - tb_act) <= tolerance and abs(tc_exp - round_money(tc)) <= tolerance:
                             b_ok += 1
+                        else:
+                            # Canonical per-unit 12-col BIM variant: col9=pb, col10=idx, col11=pc, col12=qty*pc.
+                            pc_bim = round_money(nums[c_a] * nums[c_b])
+                            tc_bim = round_money(q * pc_bim)
+                            if (
+                                abs(nums[c_a] - pb) <= tolerance
+                                and abs(pc_bim - round_money(nums[c_c])) <= tolerance
+                                and abs(tc_bim - round_money(tc)) <= tolerance
+                            ):
+                                b_ok += 1
 
                         r_checked += 1
                         pc_exp = round_money(pb * nums[c_a])

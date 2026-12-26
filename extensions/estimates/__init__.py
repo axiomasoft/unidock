@@ -1,5 +1,14 @@
 """Standalone estimates D12 extension package (outside unidock core)."""
 
+from extensions.estimates.contracts import (
+    PROMPT_STEPS,
+    attached_v2_to_unidock,
+    compact_v3_from_attached_v2,
+    hydrate_compact_v3,
+    load_prompt_bundle,
+    normalize_composite_index_values,
+    unidock_to_attached_v2,
+)
 from extensions.estimates.engine import (
     EstimateExtension,
     EstimateOcrPolicy,
@@ -20,25 +29,45 @@ from extensions.estimates.parsers import (
 )
 from extensions.estimates.training import (
     LinearMultiClassHead,
+    attached_v2_to_training_example,
     export_training_dataset,
     load_classifier_weights,
     save_classifier_weights,
+    train_and_evaluate,
     train_estimate_classifiers,
 )
-from extensions.estimates.verification import VerificationDiagnostic, verify_estimate
+from extensions.estimates.verification import (
+    VerificationDiagnostic,
+    decide_reask,
+    evaluate_quantity_formula,
+    triage_discrepancies,
+    verify_estimate,
+    verify_ks2_against_lsr,
+    verify_ks3,
+    verify_vor,
+)
 
 __all__ = [
     "EstimateExtension",
     "EstimateOcrPolicy",
     "LinearMultiClassHead",
+    "PROMPT_STEPS",
     "VerificationDiagnostic",
+    "attached_v2_to_training_example",
+    "attached_v2_to_unidock",
     "canonical_unit_base",
+    "compact_v3_from_attached_v2",
+    "decide_reask",
     "deduplicate_composite_walls",
     "default_ocr_policy",
     "detect_ifc_engine",
+    "evaluate_quantity_formula",
     "export_training_dataset",
+    "hydrate_compact_v3",
     "load_classifier_weights",
+    "load_prompt_bundle",
     "lookup_xsd_profile",
+    "normalize_composite_index_values",
     "normalize_unit",
     "parse_arps_1_10",
     "parse_fns_xml",
@@ -47,7 +76,13 @@ __all__ = [
     "save_classifier_weights",
     "stitch_estimate",
     "tables_to_domain_document",
+    "train_and_evaluate",
     "train_estimate_classifiers",
+    "triage_discrepancies",
+    "unidock_to_attached_v2",
     "verify_estimate",
+    "verify_ks2_against_lsr",
+    "verify_ks3",
+    "verify_vor",
     "verify_xsd_registry",
 ]

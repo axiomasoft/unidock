@@ -11,6 +11,7 @@ from adapters.ocr.verifier import verify_math_graph
 
 from extensions.estimates.verification.arithmetic import check_dual_rounding_equation
 from extensions.estimates.verification.graph_compiler import compile_estimate_to_math_graph
+from extensions.estimates.verification.ks_acts import verify_ks2_against_lsr, verify_ks3
 from extensions.estimates.verification.models import (
     ZERO,
     VerificationDiagnostic,
@@ -18,6 +19,8 @@ from extensions.estimates.verification.models import (
     round_money,
 )
 from extensions.estimates.verification.taxes import verify_tax_totals
+from extensions.estimates.verification.triage import build_repair_targets, triage_discrepancies
+from extensions.estimates.verification.vor import verify_vor
 
 
 def _collect_item_factors(item: Mapping[str, Any]) -> list[Decimal]:
@@ -292,6 +295,12 @@ def verify_estimate(
     extra_diagnostics: Sequence[VerificationDiagnostic] = (),
     has_usn_marker: bool = False,
     has_vat_exempt_marker: bool = False,
+    paired_lsr: Mapping[str, Any] | None = None,
+    previous_ks3: Mapping[str, Any] | None = None,
+    paired_ks2_acts: Sequence[Mapping[str, Any]] = (),
+    direct_costs_without_ks2: Decimal | str | None = None,
+    analysis_track: str | None = None,
+    ocr_page_ratio: float | None = None,
 ) -> dict[str, Any]:
     """Runs all 4 deterministic exact verification levels plus `math-graph/1` global audit."""
     cfg = policy or {}
@@ -314,6 +323,29 @@ def verify_estimate(
     sections: Sequence[Mapping[str, Any]] = estimate.get("sections", ())
     totals: Sequence[Mapping[str, Any]] = estimate.get("totals", ())
     passport: Mapping[str, Any] = estimate.get("passport") or {}
+    est_type = str(passport.get("type") or passport.get("estimate_type") or "")
+    if est_type == "vor":
+        vor_diags = list(extra_diagnostics) + verify_vor(
+            estimate,
+            paired_lsr=paired_lsr,
+            canonical_unit_aliases=canonical_unit_aliases,
+        )
+        v_status = "suspicious" if any(d.severity == "warning" for d in vor_diags) else "valid"
+        out = {
+            "validation_status": v_status,
+            "validation_notes": [d.to_dict() for d in vor_diags],
+            "conflicts": [],
+            "section_computed": {},
+            "total_amount": None,
+            "total_amount_kind": None,
+            "tax_regime": None,
+            "tax_rate": None,
+            "scale_thousand_detected": False,
+            "whole_ruble_mode": False,
+            "repair_targets": [],
+        }
+        out["triage_class"] = triage_discrepancies(out, analysis_track=analysis_track, ocr_page_ratio=ocr_page_ratio)
+        return out
     unit_scale_rub = int(passport.get("unit_scale_rub") or estimate.get("unit_scale_rub") or 1)
     est_id = str(estimate.get("estimate_id", "est_1"))
 
@@ -371,6 +403,21 @@ def verify_estimate(
         sp_max=sp_max,
         diagnostics=diagnostics,
     )
+    if est_type == "act" and paired_lsr is not None:
+        diagnostics.extend(
+            verify_ks2_against_lsr(
+                estimate, paired_lsr, prior_ks2_acts=paired_ks2_acts, canonical_unit_aliases=canonical_unit_aliases
+            )
+        )
+    if est_type == "ks3":
+        diagnostics.extend(
+            verify_ks3(
+                estimate,
+                previous_ks3=previous_ks3,
+                paired_ks2_acts=paired_ks2_acts,
+                direct_costs_without_ks2=direct_costs_without_ks2,
+            )
+        )
 
     graph = compile_estimate_to_math_graph(
         estimate,
@@ -415,7 +462,8 @@ def verify_estimate(
     else:
         validation_status = "valid"
 
-    return {
+    repair_targets = build_repair_targets(estimate, diagnostics, section_computed=section_computed)
+    result: dict[str, Any] = {
         "validation_status": validation_status,
         "validation_notes": [d.to_dict() for d in diagnostics],
         "conflicts": conflicts,
@@ -428,4 +476,9 @@ def verify_estimate(
         "whole_ruble_mode": whole_ruble,
         "math_graph": graph.to_dict(),
         "math_audit": audit.to_dict(),
+        "repair_targets": repair_targets,
     }
+    result["triage_class"] = triage_discrepancies(
+        result, analysis_track=analysis_track, ocr_page_ratio=ocr_page_ratio
+    )
+    return result

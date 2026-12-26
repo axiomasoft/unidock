@@ -16,18 +16,20 @@
 
 ## Как подключить контейнер
 
-1. Запустите отдельный проект Docker Compose с собственными томами (`deploy/compose.yaml`, привязка хост-клиента — `deploy/host.yaml`, шаблон переменных — [deploy/host.env.example](../../deploy/host.env.example)).
+1. Запустите отдельный проект Docker Compose с собственными томами (`deploy/compose.yaml`, привязка хост-клиента — `deploy/host.yaml`, шаблон переменных — [deploy/host.env.example](../../deploy/host.env.example)). Для встраивания внутрь родительского Compose-проекта хоста используйте overlay [deploy/embed.yaml](../../deploy/embed.yaml) (`FS_POLICY_MODE`, `FS_ALLOWED_ACLS`, read-only монтирование `tools.json` и sidecar `sender` под `profiles: [sender]`).
 2. Выберите готовый профиль каскада в `deploy/profiles/`:
    - `cpu-only.{env,yaml}` — полностью локальный разбор без внешних агентов и GPU (`block_codec: zstd1`);
    - `cpu-hybrid-agent.{env,yaml}` — CPU-контур + точечная эскалация спорного хвоста в AGY/Codex (по умолчанию `FS_AGENT_GRANT=false`);
    - `gpu-hybrid.{env,yaml}` — опциональный офлайн vLLM-стек **`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`** (`FS_GPU_ENGINE=vlm_gpu`, `unidock/vlm-gpu:current`) с безопасным откатом при `gpu_unavailable` (устаревший `DeepSeek-OCR-2` выключен).
 3. Настройте поведение пакета переменными конфигурации без пересборки образов:
-   - `FS_RUNTIME` — квоты пулов, `block_codec` (`json1` по умолчанию или `zstd1`), число попыток читателя, интервалы опроса и таймауты PostgreSQL (подробно в [installation.md](../getting-started/installation.md)).
-   - `FS_LOCAL` / `FS_HOST` — раздельные UID/GID и имена источников для проверки peer-учётных данных Unix-сокета.
-   - `FS_ALLOWED_PATHS` — разрешённые пути вхождений для демонстрационной политики.
+   - `FS_RUNTIME` — квоты пулов, `block_codec` (`zstd1` или `json1`), число попыток читателя, интервалы опроса, таймауты PostgreSQL и вложенная секция `synthesis` (`cascade_scheme`, `pdf_ocr_enabled`, `deepseek_ocr_enabled: false`, `disabled_engines: ["deepseek_ocr_2"]`, `ocr_dpi`, `ocr_max_pages`, `max_input_bytes`) — подробно в [installation.md](../getting-started/installation.md).
+   - `FS_TOOLS_CONFIG` и `FS_DISABLED_TOOLS` — единый JSON-файл включения/выключения каждого инструмента и параметров синтеза (`deploy/tools.example.json`); попытка включить инструмент из `disabled_tools` завершается отказом fail-closed (`tool_hard_disabled`).
+   - `FS_LOCAL` / `FS_HOST` — раздельные UID/GID и имена источников для проверки peer-учётных данных Unix-сокета (оба UID обязаны быть `>= 1000` и различаться; `www-data` `33:33` не допускается).
+   - `FS_POLICY_MODE` (`strict_allowlist` | `host_direct_and_allowlist` | `host_validated_origins`), `FS_ALLOWED_ACLS` (по умолчанию `["acl"]`; поддерживаются точные строки и префиксы `prefix:*`, голый `*` запрещён) и `FS_ALLOWED_PATHS` (допустимые пути вхождений).
+   - `FS_IMAGE_PREFIX`, `FS_APP_MEM_LIMIT`, `FS_APP_CPUS`, `FS_APP_PIDS_LIMIT`, `FS_DB_MEM_LIMIT`, `FS_SCRATCH_SIZE`, `FS_RESTART_POLICY` — настройка образов и лимитов контейнеров при встраивании.
 4. Подключайте хост-клиент **только к тому IPC** (Unix-сокет `/ipc/library.sock`). Не давайте хост-приложению доступ к Docker-сокету, SQL PostgreSQL 19, томам оригиналов или ключам политики.
 
-## Переопределяемый клиентский SDK (`adapters/host/sdk.py`)
+## Переопределяемый клиентский SDK (`adapters/host/sdk/`)
 
 Для быстрого встраивания любого внешнего приложения или агента пакет поставляет базовые переопределяемые классы:
 
@@ -35,7 +37,11 @@
 - **`IngestManifestBuilder`** — сборка и строгая валидация манифестов D18 (`build_direct`, `build_archive_entry`) с переопределяемыми `make_delivery_key` и `make_acl`.
 - **`PolicyHook`** — сужающий fail-closed хук допуска (`before_ingest`, `before_read`, `before_consume`, `before_feedback`); готовые реализации `AllowlistPolicyHook` и opt-in `AllowAllPolicyHook`.
 - **`ResultConsumer`** — потоковая обработка страниц, явных пропусков и курсоров продолжения (`on_part`, `on_item`, `on_gap`, `on_complete`, `save_cursor`, `load_cursor`); эталонная реализация `CollectingResultConsumer` валидирует каждый `address/1` по `schemas/v1/address.json`.
-- **`DockerClientTransport`** — стандартный транспорт поверх изолированного клиентского контейнера (без SQL и Docker-томов).
+- **Транспорты D18 (без SQL и Docker-томов):**
+  - `DockerClientTransport` — запуск изолированного клиентского контейнера;
+  - `UnixSocketTransport` — прямой обмен Wire v1 по `/ipc/library.sock` на чистом Python (включая потоковые ответы `host.read` до 25 МиБ);
+  - `UnidockBinaryTransport` — вызов локального бинарника `/unidock` внутри sidecar с примонтированным `/ipc`.
+- **Мост в предметные модули (`adapters.extensions.snapshot_to_domain_document`)** — нейтральное преобразование `parts`/`items` из `host.read` в `DomainDocument` с сохранением `address/1`, метаданных листов (`sheet_name`, `visibility`) и явных `gap`-частей.
 
 ## Стабильная граница D18 v1
 

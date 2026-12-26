@@ -241,3 +241,37 @@ def update_passport_from_text(
     has_usn = any(norm_text(t) in low for t in ptok.get("usn_marker", ()))
     has_exempt = any(norm_text(t) in low for t in ptok.get("vat_exempt_marker", ()))
     return has_usn, has_exempt
+
+
+def is_service_sheet(
+    weights: Mapping[str, Any],
+    sheet_name: str | None,
+    visibility: str = "visible",
+) -> bool:
+    """Detect hidden/service spreadsheet tabs using model.json rules (zero regexes)."""
+    if not sheet_name:
+        return False
+    low = norm_text(sheet_name)
+    cfg = weights.get("service_sheets") or {}
+    exact = {norm_text(s) for s in cfg.get("exclude_exact", ())}
+    if low in exact:
+        return True
+    if visibility in ("hidden", "veryHidden", "very_hidden"):
+        prefixes = tuple(norm_text(p) for p in cfg.get("exclude_prefixes", ()))
+        suffixes = tuple(norm_text(s) for s in cfg.get("exclude_suffixes", ()))
+        if any(p and low.startswith(p) for p in prefixes):
+            return True
+        if any(s and low.endswith(s) for s in suffixes):
+            return True
+    return False
+
+
+def score_document_priority(weights: Mapping[str, Any], text: str) -> int:
+    """Score document text/filename priority (+1 estimate tokens, -1 non-estimate tokens)."""
+    low = norm_text(text)
+    if not low:
+        return 0
+    cfg = weights.get("document_priority_tokens") or {}
+    pos = sum(1 for tok in cfg.get("high_priority_estimate", ()) if norm_text(tok) in low)
+    neg = sum(1 for tok in cfg.get("low_priority_non_estimate", ()) if norm_text(tok) in low)
+    return pos - neg

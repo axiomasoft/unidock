@@ -161,6 +161,42 @@ class ToolsConfigTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_synthesis_config_and_hard_disabled_tools(self) -> None:
+        from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
+        from adapters.ocr.engines.synthesis_config import SynthesisConfig
+
+        syn = SynthesisConfig.from_env(
+            {
+                "FS_BLOCK_CODEC": "zstd1",
+                "FS_OCR_DPI": "400",
+                "FS_OCR_MAX_PAGES": "120",
+                "FS_DISABLED_TOOLS": "deepseek_ocr_2,codex",
+                "FS_SYNTHESIS_BUDGET_USD8": "50000",
+            }
+        )
+        self.assertEqual(syn.ocr_dpi, 400)
+        self.assertEqual(syn.ocr_max_pages, 120)
+        self.assertTrue(syn.is_disabled("deepseek_ocr_2"))
+        self.assertEqual(syn.budget_usd8, 50_000)
+
+        with self.assertRaisesRegex(ValueError, "tool_hard_disabled:deepseek_ocr_2"):
+            ToolsConfig.from_env(
+                {
+                    "FS_CASCADE_SCHEME": "gpu-hybrid",
+                    "FS_GPU_ENGINE": "deepseek_ocr_2",
+                    "FS_TOOL_DEEPSEEK_OCR_ENABLED": "true",
+                    "FS_DISABLED_TOOLS": "deepseek_ocr_2",
+                }
+            )
+
+        cfg = ToolsConfig.from_file(ROOT / "deploy/tools.example.json")
+        self.assertTrue(cfg.synthesis.is_disabled("deepseek_ocr_2"))
+        executor, registry, policy = HybridCascadeExecutor.from_tools_config(cfg, gpu_available=True)
+        self.assertFalse(policy.gpu_available)
+        self.assertFalse(policy.agent_grant)
+        self.assertEqual(executor.agents, {})
+        self.assertEqual(registry.require("deepseek_ocr_2").spec.enabled, False)
+
 
 if __name__ == "__main__":
     unittest.main()

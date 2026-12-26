@@ -298,6 +298,165 @@ class HostSdkTests(unittest.TestCase):
         with self.assertRaisesRegex(ReceiptConflictError, "address_mismatch"):
             client2.read_address(receipt, addr)
 
+    def test_embed_overlay_exists_with_safe_defaults(self):
+        embed_path = ROOT / "deploy/embed.yaml"
+        self.assertTrue(embed_path.is_file())
+        text = embed_path.read_text(encoding="utf-8")
+        self.assertIn("FS_POLICY_MODE", text)
+        self.assertIn("FS_ALLOWED_ACLS", text)
+        self.assertIn("FS_DISABLED_TOOLS", text)
+        self.assertIn("profiles: [sender]", text)
+        self.assertIn("network_mode: none", text)
+
+    def test_unix_socket_transport_and_streamed_read(self):
+        import socket
+        import struct
+        import threading
+        from adapters.host.sdk.unix_transport import (
+            UnixSocketTransport,
+            _recv_frame,
+            _request_sha,
+            _send_frame,
+        )
+        from adapters.wire import encode
+        from ops.scratch import Scratch
+
+        reader_sha = "a" * 64
+        addr = {
+            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
+            "part": "sheet1", "ref": "row1", "selector": {"kind": "record", "path": ["1"]},
+        }
+        streamed_data = {
+            "state": "page", "space": "sp1", "snap": "sn1", "rev": "rev-1",
+            "reader": reader_sha, "inventory": "complete", "reason": None, "expected": 1,
+            "part": {
+                "id": "sheet1", "ordinal": 0, "state": "stored", "blocks": 1,
+                "reason": None, "name": "Sheet1", "visibility": "visible",
+                "format": "xlsx", "date1904": False,
+            },
+            "items": [{"address": addr, "value": {"row": 1}}],
+            "next": None,
+        }
+        stream_bytes = encode(streamed_data)
+
+        with Scratch() as tmp:
+            sock_path = Path(tmp) / "library.sock"
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(sock_path))
+            srv.listen(4)
+
+            def serve_once() -> None:
+                for _ in range(2):
+                    conn, _ = srv.accept()
+                    with conn:
+                        _, hello_raw = _recv_frame(conn)
+                        hello = json.loads(hello_raw.decode("utf-8"))
+                        proto = hello["payload"]["protocol"]
+                        _send_frame(
+                            conn,
+                            4,
+                            encode(
+                                {
+                                    "v": 1, "id": "hello", "epoch": 1, "status": "ok",
+                                    "retry": "none", "error": None, "data": hello["payload"],
+                                }
+                            ),
+                        )
+                        _, req_raw = _recv_frame(conn)
+                        req = json.loads(req_raw.decode("utf-8"))
+                        if proto == "host-ingest/1":
+                            # Drain chunk(s) and end frame
+                            while True:
+                                k, _ = _recv_frame(conn)
+                                if k == 3:
+                                    break
+                            _send_frame(
+                                conn,
+                                4,
+                                encode(
+                                    {
+                                        "v": 1, "id": req["id"], "epoch": 1, "status": "ok",
+                                        "retry": "none", "error": None,
+                                        "data": {
+                                            "state": "accepted", "doc": "doc-1", "rev": "rev-1",
+                                            "request_sha": _request_sha("host", req["payload"]),
+                                            "replica_alive": True,
+                                        },
+                                    }
+                                ),
+                            )
+                        else:
+                            _send_frame(conn, 2, stream_bytes)
+                            _send_frame(
+                                conn,
+                                3,
+                                struct.pack(">Q", len(stream_bytes)) + hashlib.sha256(stream_bytes).digest(),
+                            )
+                            _send_frame(
+                                conn,
+                                4,
+                                encode(
+                                    {
+                                        "v": 1, "id": req["id"], "epoch": 1, "status": "ok",
+                                        "retry": "none", "error": None,
+                                        "data": {
+                                            "state": "stream",
+                                            "bytes": len(stream_bytes),
+                                            "sha": hashlib.sha256(stream_bytes).hexdigest(),
+                                        },
+                                    }
+                                ),
+                            )
+
+            th = threading.Thread(target=serve_once, daemon=True)
+            th.start()
+            try:
+                transport = UnixSocketTransport(sock_path, source="host", timeout_s=5.0)
+                client = HostClient(transport, policy=AllowAllPolicyHook())
+                manifest, data = client.builder.build_direct(b"hello unix", object_key="u1")
+                receipt = client.ingest(manifest, data)
+                self.assertEqual(receipt["state"], "accepted")
+                consumer = CollectingResultConsumer()
+                summary = client.read_all(receipt, consumer, poll_interval_s=0.0)
+                self.assertEqual(summary["items"], 1)
+                self.assertEqual(consumer.parts[0]["name"], "Sheet1")
+            finally:
+                th.join(timeout=5.0)
+                srv.close()
+
+    def test_snapshot_to_domain_document_bridge(self):
+        from adapters.extensions import snapshot_to_domain_document
+
+        addr = {
+            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
+            "part": "sheet1", "ref": "row1", "selector": {"kind": "record", "path": ["1"]},
+        }
+        parts = [
+            {"id": "sheet1", "ordinal": 0, "state": "stored", "name": "Sheet1", "visibility": "visible", "format": "xlsx"},
+            {"id": "p2", "ordinal": 1, "state": "gap", "reason": "ocr_unavailable", "name": "Scan", "visibility": "visible", "format": "pdf"},
+        ]
+        items = [
+            {
+                "address": addr,
+                "value": {
+                    "row": 1,
+                    "strings": {"A1": "Item"},
+                    "cells": {
+                        "A1": {"cell": "A1", "type": "s", "cache": {"state": "present"}, "visibility": {"row": False, "col": False}},
+                        "B1": {"cell": "B1", "type": "n", "cache": {"state": "present", "lexeme": "123.45"}, "visibility": {"row": False, "col": False}},
+                        "C1": {"cell": "C1", "type": "n", "cache": {"state": "present", "lexeme": "999"}, "visibility": {"row": True, "col": False}},
+                    },
+                },
+            }
+        ]
+        doc = snapshot_to_domain_document("d1", parts, items, family_id="f1", cohort="validation")
+        self.assertEqual(len(doc.blocks), 2)
+        self.assertEqual(doc.blocks[0].role, "table")
+        self.assertEqual(doc.blocks[0].metadata["sheet_name"], "Sheet1")
+        self.assertEqual(len(doc.blocks[0].table["cells"]), 2)
+        self.assertEqual(doc.blocks[1].role, "unreadable")
+        self.assertEqual(doc.blocks[1].text, "ocr_unavailable")
+
 
 if __name__ == "__main__":
     unittest.main()

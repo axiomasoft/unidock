@@ -19,6 +19,7 @@ from adapters.ocr.engines.registry import (
     VlmGpuEngine,
     is_forbidden_thinking_model,
 )
+from adapters.ocr.engines.synthesis_config import SynthesisConfig
 from adapters.providers.transports.cli_live import AgyDirectAdapter, CodexDirectAdapter, DirectCliConfig
 from adapters.providers.transports.transport import TransportPolicy
 
@@ -42,7 +43,16 @@ _SWITCH_FIELDS = frozenset(
     {"enabled", "model", "endpoint", "allowed_hosts", "timeout_s", "max_calls_per_run", "auth_home"}
 )
 _TOP_FIELDS = frozenset(
-    {"schema", "cascade_scheme", "agent_grant", "preferred_agent", "preferred_gpu_engine", "tools", "gates"}
+    {
+        "schema",
+        "cascade_scheme",
+        "agent_grant",
+        "preferred_agent",
+        "preferred_gpu_engine",
+        "tools",
+        "gates",
+        "synthesis",
+    }
 )
 
 
@@ -145,12 +155,16 @@ class ToolsConfig:
     agent_grant: bool = False
     preferred_agent: str = "agy"
     preferred_gpu_engine: str = "vlm_gpu"
+    synthesis: SynthesisConfig = SynthesisConfig()
 
     def __post_init__(self) -> None:
         for sw_name in ("vlm_gpu", "paddleocr_vl"):
             model = getattr(self, sw_name).model
             if model and is_forbidden_thinking_model(model):
                 raise ValueError(f"thinking_model_forbidden:{sw_name}:{model}")
+        for blocked in self.synthesis.disabled_tools:
+            if blocked in _TOOL_NAMES and getattr(self, blocked).enabled:
+                raise ValueError(f"tool_hard_disabled:{blocked}")
 
     def get(self, name: str) -> ToolSwitch:
         if name not in _TOOL_NAMES:
@@ -170,6 +184,7 @@ class ToolsConfig:
             "agent_grant": self.agent_grant,
             "preferred_agent": self.preferred_agent,
             "preferred_gpu_engine": self.preferred_gpu_engine,
+            "synthesis": self.synthesis.to_dict(),
             "tools": {name: getattr(self, name).to_dict() for name in _TOOL_NAMES},
             "gates": {
                 "pdf_ocr_enabled": self.pdf_ocr_enabled,
@@ -210,6 +225,7 @@ class ToolsConfig:
             "physical_deletion_enabled": parse_bool(
                 gates_raw.get("physical_deletion_enabled", base.physical_deletion_enabled)
             ),
+            "synthesis": SynthesisConfig.from_dict(data["synthesis"]) if "synthesis" in data else base.synthesis,
         }
         for name in _TOOL_NAMES:
             if name in tools_raw:
@@ -266,9 +282,9 @@ class ToolsConfig:
         preferred_gpu = opt_str("FS_GPU_ENGINE", cfg.preferred_gpu_engine)
         agent_timeout = opt_float("FS_AGENT_TIMEOUT_S", cfg.agy.timeout_s)
         agent_calls = opt_int("FS_AGENT_MAX_CALLS_PER_RUN", cfg.agy.max_calls_per_run)
+        synthesis = SynthesisConfig.from_env(env, base=cfg.synthesis)
 
-        return replace(
-            cfg,
+        return cls(
             tesseract=replace(cfg.tesseract, enabled=opt_bool("FS_TOOL_TESSERACT_ENABLED", cfg.tesseract.enabled)),
             paddle=replace(cfg.paddle, enabled=opt_bool("FS_TOOL_PADDLE_ENABLED", cfg.paddle.enabled)),
             multitask_critic_v2=replace(
@@ -346,6 +362,7 @@ class ToolsConfig:
             agent_grant=opt_bool("FS_AGENT_GRANT", cfg.agent_grant),
             preferred_agent=preferred_agent,
             preferred_gpu_engine=preferred_gpu,
+            synthesis=synthesis,
         )
 
     def build_registry(
@@ -401,13 +418,15 @@ class ToolsConfig:
         *,
         gpu_available: bool = False,
         threshold: float = 0.85,
-        evidence_dpi: int = 300,
+        evidence_dpi: int | None = None,
     ) -> CascadePolicy:
         agent_enabled = False
-        if self.preferred_agent in ("agy", "codex"):
+        if self.preferred_agent in ("agy", "codex") and not self.synthesis.is_disabled(self.preferred_agent):
             agent_enabled = getattr(self, self.preferred_agent).enabled
         gpu_enabled = False
-        if self.preferred_gpu_engine in ("vlm_gpu", "paddleocr_vl", "deepseek_ocr_2"):
+        if self.preferred_gpu_engine in ("vlm_gpu", "paddleocr_vl", "deepseek_ocr_2") and not self.synthesis.is_disabled(
+            self.preferred_gpu_engine
+        ):
             gpu_enabled = getattr(self, self.preferred_gpu_engine).enabled
         return CascadePolicy(
             scheme=self.cascade_scheme,
@@ -416,7 +435,9 @@ class ToolsConfig:
             agent_grant=self.agent_grant and agent_enabled,
             preferred_gpu_engine=self.preferred_gpu_engine,
             preferred_agent=self.preferred_agent,
-            evidence_dpi=evidence_dpi,
+            evidence_dpi=self.synthesis.evidence_dpi if evidence_dpi is None else evidence_dpi,
+            max_escalations_per_page=self.synthesis.max_escalations_per_page,
+            budget_usd8=self.synthesis.budget_usd8,
         )
 
     def build_cli_adapters(self) -> dict[str, AgyDirectAdapter | CodexDirectAdapter]:

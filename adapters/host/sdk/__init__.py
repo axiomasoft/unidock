@@ -16,6 +16,7 @@ from .errors import (
 from .manifest import IngestManifestBuilder
 from .policy import AllowAllPolicyHook, AllowlistPolicyHook, PolicyHook
 from .schemas import validate_address, validate_feedback, validate_manifest
+from .unix_transport import UnidockBinaryTransport, UnixSocketTransport
 
 __all__ = [
     "AllowAllPolicyHook",
@@ -34,6 +35,8 @@ __all__ = [
     "SchemaError",
     "SourceDeniedError",
     "TransportLostError",
+    "UnidockBinaryTransport",
+    "UnixSocketTransport",
     "raise_for_wire_error",
     "validate_address",
     "validate_feedback",
