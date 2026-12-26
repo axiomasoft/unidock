@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from adapters.ocr.geometry.color import nick_binarize_lines_only, run_branch_a, run_branch_b
 
@@ -262,6 +262,25 @@ def _morph_close_1d_horizontal(binary: bytes, w: int, h: int, k: int = 15) -> by
     return out
 
 
+def _morph_open_1d_horizontal(binary: bytes | bytearray, w: int, h: int, k_open: int) -> bytearray:
+    """Keep only horizontal ink runs (0 = ink) of length >= k_open; erases text glyphs."""
+    out = bytearray([255] * (w * h))
+    k = max(2, int(k_open))
+    for y in range(h):
+        row = y * w
+        x = 0
+        while x < w:
+            if binary[row + x] == 0:
+                start = x
+                while x < w and binary[row + x] == 0:
+                    x += 1
+                if x - start >= k:
+                    out[row + start : row + x] = b"\x00" * (x - start)
+            else:
+                x += 1
+    return out
+
+
 def _transpose_bytes(data: bytes | bytearray, w: int, h: int) -> bytes:
     out = bytearray(w * h)
     for y in range(h):
@@ -313,15 +332,26 @@ def _extract_runs(mask: bytes | bytearray, w: int, h: int, orient: str, *, min_l
 
 
 def _detect_axis_candidates(raw_ink: bytes, closed_ink: bytes | bytearray, w: int, h: int, orient: str, *, min_coverage: float, tol: float, max_axes: int) -> list[float]:
-    raw_hits: list[float] = []
+    del orient
+    raw_counts = [raw_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
     min_px = max(12, int(w * min_coverage))
+    raw_hits: list[float] = []
+    # A true ruled line (solid or dashed) is sharp relative to BOTH sides; text bands fail at edges & core.
     for y in range(h):
-        row = y * w
-        dark_closed = closed_ink[row:row + w].count(0)
-        if dark_closed >= min_px:
-            dark_raw = raw_ink[row:row + w].count(0)
-            if dark_raw >= max(6, int(min_px * 0.25)):
-                raw_hits.append(float(y))
+        c_cnt = closed_ink[y * w : (y + 1) * w].count(0)
+        if c_cnt < min_px:
+            continue
+        r_cnt = raw_counts[y]
+        if r_cnt < max(6, int(min_px * 0.25)):
+            continue
+        above = [raw_counts[ny] for ny in (y - 6, y - 5, y - 4) if 0 <= ny < h]
+        below = [raw_counts[ny] for ny in (y + 4, y + 5, y + 6) if 0 <= ny < h]
+        a_avg = (sum(above) / len(above)) if above else 0.0
+        b_avg = (sum(below) / len(below)) if below else 0.0
+        is_sharp_rule = r_cnt >= max(6.0, 2.0 * max(a_avg, b_avg))
+        is_strong_solid = r_cnt >= 0.65 * w and max(a_avg, b_avg) < 0.70 * r_cnt
+        if is_strong_solid or is_sharp_rule:
+            raw_hits.append(float(y))
     return _cluster_coords(raw_hits, tol, max_count=max_axes)
 
 
@@ -384,63 +414,54 @@ def extract_cv_lines(
     max_rows: int = CV_MAX_ROWS,
     cluster_tol_px: float = CV_CLUSTER_TOL_PX,
 ) -> CvGridEvidence:
-    """Extract stamp-suppressed CV/LSD horizontal and vertical axes with continuous probabilities."""
+    """Extract stamp-suppressed CV/LSD table rules via 1D morphological opening."""
     del dpi
+    orig_w, orig_h = image.size
     if image.mode != "L":
         ba = run_branch_a(image)
         bb = run_branch_b(image, ba)
-        lines_bin = nick_binarize_lines_only(bb.ocr_gray, window=15, k=-0.15)
-        ba_summary = ba.to_summary_dict()
-        bb_summary = bb.to_summary_dict()
+        gray = bb.ocr_gray
+        ba_summary, bb_summary = ba.to_summary_dict(), bb.to_summary_dict()
     else:
-        lines_bin = nick_binarize_lines_only(image, window=15, k=-0.15)
+        gray = image
         ba_summary = {"chromatic_mask_ratio": 0.0, "seal_detector_triggered": False, "seals_count": 0}
         bb_summary = {"stamp_suppressed": False, "nmf_applied": False, "bg_normalized": False, "nick_lines_only": True}
-
+    max_work_dim = 1800
+    if max(orig_w, orig_h) > max_work_dim:
+        sc = max_work_dim / float(max(orig_w, orig_h))
+        work_size = (max(16, int(round(orig_w * sc))), max(16, int(round(orig_h * sc))))
+        work_gray = gray.filter(ImageFilter.MinFilter(3)).resize(work_size, Image.Resampling.BOX)
+    else:
+        work_gray = gray
+    lines_bin = nick_binarize_lines_only(work_gray, window=15, k=-0.15)
     w, h = lines_bin.size
+    sx, sy = orig_w / float(max(1, w)), orig_h / float(max(1, h))
+    scaled_tokens = [
+        (t[0] if not hasattr(t, "box") else t.token_id, ((t.box if hasattr(t, "box") else t[1])[0] / sx, (t.box if hasattr(t, "box") else t[1])[1] / sy, (t.box if hasattr(t, "box") else t[1])[2] / sx, (t.box if hasattr(t, "box") else t[1])[3] / sy), t.text if hasattr(t, "text") else t[2])
+        for t in tokens
+    ]
     h_raw = lines_bin.tobytes()
     v_raw = _transpose_bytes(h_raw, w, h)
-    # 1x15 horizontal and 15x1 vertical closing bridge dashed/dotted rules.
-    h_closed = _morph_close_1d_horizontal(h_raw, w, h, k=15)
-    v_closed = _morph_close_1d_horizontal(v_raw, h, w, k=15)
-
-    y_axes = _detect_axis_candidates(h_raw, h_closed, w, h, "H", min_coverage=0.22, tol=cluster_tol_px, max_axes=max_rows)
-    x_axes = _detect_axis_candidates(v_raw, v_closed, h, w, "V", min_coverage=0.18, tol=cluster_tol_px, max_axes=max_cols)
-    if len(y_axes) >= 2:
-        diffs_y = sorted(b - a for a, b in zip(y_axes, y_axes[1:]) if b > a)
-        h_row = diffs_y[len(diffs_y) // 2] if diffs_y else 20.0
-    else:
-        h_row = 20.0
-
-    h_probs: list[tuple[float, ...]] = []
-    v_probs: list[tuple[float, ...]] = []
-    if len(x_axes) >= 2 and len(y_axes) >= 2:
-        for y in y_axes:
-            iy = round(y)
-            row_p = [
-                _segment_prob_along_axis(h_raw, h_closed, w, h, iy, round(a), round(b), orient="H", tokens=tokens, h_row=h_row)
-                for a, b in zip(x_axes, x_axes[1:])
-            ]
-            h_probs.append(tuple(round(p, 4) for p in row_p))
-        for a, b in zip(y_axes, y_axes[1:]):
-            ia, ib = round(a), round(b)
-            row_p = [
-                _segment_prob_along_axis(v_raw, v_closed, h, w, round(x), ia, ib, orient="V", tokens=tokens, h_row=h_row)
-                for x in x_axes
-            ]
-            v_probs.append(tuple(round(p, 4) for p in row_p))
-
-    h_segs = _snap_and_join_segments(_extract_runs(h_closed, w, h, "H", min_len=max(16, int(w * 0.08))), snap_tol=cluster_tol_px, join_tol=18.0, prob=0.85, source="cv")
-    v_segs = _snap_and_join_segments(_extract_runs(v_closed, h, w, "V", min_len=max(16, int(h * 0.06))), snap_tol=cluster_tol_px, join_tol=18.0, prob=0.85, source="cv")
+    # Bridge dashed/dotted strokes (k=11), open to keep line-like runs, then filter sharp peaks.
+    k_open_h = max(24, int(w * 0.04)) if min(w, h) >= 300 else max(12, int(w * 0.12))
+    k_open_v = max(24, int(h * 0.04)) if min(w, h) >= 300 else max(12, int(h * 0.12))
+    h_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(h_raw, w, h, k=11), w, h, k_open_h)
+    v_closed = _morph_open_1d_horizontal(_morph_close_1d_horizontal(v_raw, h, w, k=11), h, w, k_open_v)
+    eff_tol = max(cluster_tol_px, max(w, h) * 0.003)
+    y_work = _detect_axis_candidates(h_raw, h_closed, w, h, "H", min_coverage=0.14, tol=eff_tol, max_axes=max_rows)
+    x_work = _detect_axis_candidates(v_raw, v_closed, h, w, "V", min_coverage=0.10, tol=eff_tol, max_axes=max_cols)
+    diffs_y = sorted(b - a for a, b in zip(y_work, y_work[1:]) if b > a)
+    h_row = diffs_y[len(diffs_y) // 2] if diffs_y else 20.0
+    h_probs = tuple(tuple(round(_segment_prob_along_axis(h_raw, h_closed, w, h, round(y), round(a), round(b), orient="H", tokens=scaled_tokens, h_row=h_row), 4) for a, b in zip(x_work, x_work[1:])) for y in y_work) if len(x_work) >= 2 and len(y_work) >= 2 else ()
+    v_probs = tuple(tuple(round(_segment_prob_along_axis(v_raw, v_closed, h, w, round(x), round(a), round(b), orient="V", tokens=scaled_tokens, h_row=h_row), 4) for x in x_work) for a, b in zip(y_work, y_work[1:])) if len(x_work) >= 2 and len(y_work) >= 2 else ()
+    h_segs = _snap_and_join_segments(_extract_runs(h_closed, w, h, "H", min_len=max(16, int(w * 0.04))), snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
+    v_segs = _snap_and_join_segments(_extract_runs(v_closed, h, w, "V", min_len=max(16, int(h * 0.03))), snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
+    out_segs = tuple(Segment(s.orientation, s.x0 * sx, s.y0 * sy, s.x1 * sx, s.y1 * sy, s.thickness, s.kind, s.dashed, s.prob, s.source) for s in (h_segs + v_segs))
+    full_bin = lines_bin.resize((orig_w, orig_h), Image.Resampling.NEAREST) if (w, h) != (orig_w, orig_h) else lines_bin
     return CvGridEvidence(
-        x_axes=tuple(x_axes),
-        y_axes=tuple(y_axes),
-        h_probs=tuple(h_probs),
-        v_probs=tuple(v_probs),
-        segments=tuple(h_segs + v_segs),
-        branch_a_summary=ba_summary,
-        branch_b_summary=bb_summary,
-        lines_bin=lines_bin,
+        x_axes=tuple(x * sx for x in x_work), y_axes=tuple(y * sy for y in y_work),
+        h_probs=h_probs, v_probs=v_probs, segments=out_segs,
+        branch_a_summary=ba_summary, branch_b_summary=bb_summary, lines_bin=full_bin,
     )
 
 

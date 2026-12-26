@@ -172,11 +172,18 @@ def _assign_block_role(bbox: Sequence[float], text: str, *, w_mpt: float, h_mpt:
     bh = max(0.0, bbox[3] - bbox[1])
     center_x = 0.5 * (bbox[0] + bbox[2])
     centered = abs(center_x - 0.5 * w_mpt) <= 0.18 * w_mpt
+    alpha_count = sum(1 for ch in text if ch.isalpha())
     if bbox[3] <= h_mpt * 0.12 and len(text) <= 160:
         return "header"
     if bbox[0] >= w_mpt * 0.50 and bbox[3] <= h_mpt * 0.22 and len(text) <= 220:
         return "header"
-    if bbox[1] < h_mpt * 0.25 and (centered or bh >= 1.25 * h_med) and len(text) <= 180 and "\n" not in text:
+    if (
+        bbox[1] < h_mpt * 0.25
+        and (centered or bh >= 1.25 * h_med)
+        and len(text) <= 180
+        and "\n" not in text
+        and (not _has_numeric_value(text) or alpha_count >= 4)
+    ):
         return "title"
     if bbox[1] >= h_mpt * 0.92:
         return "footnote"
@@ -310,10 +317,23 @@ def assemble_pdf_page_blocks(
             )
             tables_emitted += 1
 
-    # 2. Deduplicate OCR lines already consumed by tables and group geometrically.
-    ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "ocr"]
+    # 2. Prefer high-DPI prepared OCR over 72-DPI preview pass; skip lines inside emitted tables.
+    ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "prepared"]
     if not ocr_lines:
-        ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "prepared"]
+        ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "ocr"]
+
+    table_boxes = [b["bbox"] for b in blocks if b.get("role") == "table"]
+
+    def _inside_table(bb: Sequence[float]) -> bool:
+        area = max(0.0, bb[2] - bb[0]) * max(0.0, bb[3] - bb[1])
+        if area <= 0.0:
+            return False
+        for tb in table_boxes:
+            ix = max(0.0, min(bb[2], tb[2]) - max(bb[0], tb[0]))
+            iy = max(0.0, min(bb[3], tb[3]) - max(bb[1], tb[1]))
+            if (ix * iy) / area >= 0.60:
+                return True
+        return False
 
     raw_line_items: list[tuple[str, list[float]]] = []
     for ln in ocr_lines:
@@ -329,6 +349,13 @@ def assemble_pdf_page_blocks(
             continue
         pts = [pt_xy for wid in w_ids for pt_xy in (words_by_row[wid].get("pdf_mpt") or ())]
         bb = _proj(pts)
+        # Drop graphic/solid-fill OCR hallucinations (absurd height or isolated punctuation dust).
+        if (bb[3] - bb[1]) > 0.20 * h_mpt:
+            continue
+        if len(txt) <= 3 and not any(ch.isalnum() for ch in txt):
+            continue
+        if table_boxes and _inside_table(bb):
+            continue
         raw_line_items.append((txt, bb))
 
     line_heights = sorted(max(1.0, bb[3] - bb[1]) for _, bb in raw_line_items)
@@ -411,16 +438,18 @@ def assemble_pdf_page_blocks(
             }
         )
     has_ocr_output = ocr_blocks_emitted > 0 or tables_emitted > 0
+    table_union = union_bbox(table_boxes, [0.0, 0.0, min(w_mpt, 100000.0), min(h_mpt, 20000.0)]) if table_boxes else [0.0, 0.0, min(w_mpt, 100000.0), min(h_mpt, 20000.0)]
     g_idx = 0
     for gap in gaps:
         if gap == "suspicious_text_layer" and has_ocr_output:
             continue
         g_idx += 1
+        g_bbox = list(table_union) if gap == "degraded_grid" else [0.0, 0.0, min(w_mpt, 100000.0), min(h_mpt, 20000.0)]
         blocks.append(
             {
                 "block_id": f"p{page_no}:gap{g_idx}",
                 "role": "unreadable",
-                "bbox": [0.0, 0.0, min(w_mpt, 100000.0), min(h_mpt, 20000.0)],
+                "bbox": g_bbox,
                 "text": f"gap:{gap}",
                 "visibility": "visible",
                 "criticality": "normal",

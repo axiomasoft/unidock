@@ -217,6 +217,9 @@ def _orient_rgb_two_branch(
     elif allow_orientation_probe and aniso[1] > aniso[0] * 1.15:
         probed = _probe_vertical_orientation(deskewed)
         model_probs = probed if probed is not None else (0.12, 0.38, 0.12, 0.38)
+    elif pdf_rotate_hint_cw == 0 and aniso == (0.25, 0.25, 0.25, 0.25):
+        # Sparse-text upright page with no vertical anisotropy signal.
+        model_probs = (0.72, 0.09, 0.10, 0.09)
     else:
         model_probs = (0.62, 0.12, 0.14, 0.12)
     quad = arbitrate_quadrant(
@@ -374,6 +377,7 @@ def read(path, page, mode, preview=None):
         words = worker.tesseract(rectified, dpi, psm=3 if prepared else 6, paragraphs=preview is not None)
 
     _, matrix = device(g, dpi)
+    page_inv = inverse(matrix)
     back = inverse(chain(matrix, fused_m))
     for word in words:
         word["pdf_pt"] = [pt(back, p) for p in word["quad"]]
@@ -446,6 +450,8 @@ def read(path, page, mode, preview=None):
         transform_dag=dag_doc,
         dpi=dpi,
         inverse=back,
+        page_inverse=page_inv,
+        _rectified_img=rectified,
         words=words,
         trust=trust.to_dict(),
         suspicious_text_layer=trust.suspicious_text_layer,

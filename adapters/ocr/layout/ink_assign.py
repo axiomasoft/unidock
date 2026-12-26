@@ -78,21 +78,21 @@ def glue_unary_signs(
 ) -> list[Token]:
     """Glue standalone unary sign `{"-", "−", "+"}` with right-hand number when no strong wall separates them."""
     ordered = sorted(tokens, key=lambda t: (0.5 * (t.box[1] + t.box[3]), t.box[0]))
-    used: set[int] = set()
-    out: list[Token] = []
+    paired_sign: dict[int, int] = {}
+    consumed_nums: set[int] = set()
+    # Pass 1: match signs to right-hand numbers before emitting so j < i never duplicates.
     for i, tok in enumerate(ordered):
-        if i in used:
+        if i in consumed_nums:
             continue
         stripped = tok.text.strip()
         if stripped not in UNARY_SIGNS:
-            out.append(tok)
             continue
         sx0, sy0, sx1, sy1 = tok.box
         sh = max(1.0, sy1 - sy0)
         best_j = None
         best_dx = 1e18
         for j, cand in enumerate(ordered):
-            if j == i or j in used:
+            if j == i or j in consumed_nums or j in paired_sign:
                 continue
             ctext = cand.text.strip()
             if not _NUMERIC_BODY_RE.fullmatch(ctext.replace("\u00a0", " ").replace("\u202f", " ")):
@@ -109,11 +109,18 @@ def glue_unary_signs(
                     best_dx = dx
                     best_j = j
         if best_j is not None:
-            cand = ordered[best_j]
-            used.add(i)
-            used.add(best_j)
+            paired_sign[i] = best_j
+            consumed_nums.add(best_j)
+    # Pass 2: emit glued signs and unconsumed tokens exactly once.
+    out: list[Token] = []
+    for i, tok in enumerate(ordered):
+        if i in consumed_nums:
+            continue
+        if i in paired_sign:
+            cand = ordered[paired_sign[i]]
+            sx0, sy0, sx1, sy1 = tok.box
             cx0, cy0, cx1, cy1 = cand.box
-            combined_ids = tok.all_ids() + cand.all_ids()
+            stripped = tok.text.strip()
             sign_char = "−" if stripped == "−" else stripped
             out.append(
                 Token(
@@ -121,7 +128,7 @@ def glue_unary_signs(
                     box=(min(sx0, cx0), min(sy0, cy0), max(sx1, cx1), max(sy1, cy1)),
                     text=f"{sign_char}{cand.text.strip()}",
                     confidence=min(tok.confidence, cand.confidence),
-                    source_ids=combined_ids,
+                    source_ids=tok.all_ids() + cand.all_ids(),
                 )
             )
         else:

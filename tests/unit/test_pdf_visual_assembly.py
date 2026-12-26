@@ -10,9 +10,13 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 from adapters.ocr.geometry.color import _extract_seal_boxes
+from adapters.ocr.layout import cv_lsd
 from adapters.ocr.layout import page as ocr_page
 from adapters.ocr.layout import ruled
+from adapters.ocr.layout.ink_assign import Token, glue_unary_signs
 from adapters.ocr.layout.milp_tiling import solve_rectangular_tiling
+from adapters.ocr.layout.tiling import deduplicate_tile_words
+from benchmarks.corpus.snapshot_visual import _is_non_document_photo
 from benchmarks.corpus.snapshot_visual_blocks import (
     assemble_pdf_page_blocks,
     pdf_mpt_poly_to_visual_bbox,
@@ -151,6 +155,67 @@ class PdfVisualAssemblyTests(unittest.TestCase):
             data = json.loads(out_json.read_text(encoding="utf-8"))
             self.assertEqual(data["schema"], "ocr-matrix/1")
             self.assertTrue(data["local_engines"]["tesseract"]["fallback_fixed"])
+
+    def test_glue_unary_signs_no_duplicate_when_number_precedes_sign(self) -> None:
+        # Number slightly higher (cy=19.5) than minus sign (cy=20.0) so j < i in sort order.
+        num_tok = Token(token_id=1, box=(30.0, 14.0, 70.0, 25.0), text="1000")
+        sign_tok = Token(token_id=2, box=(20.0, 15.0, 28.0, 25.0), text="-")
+        out = glue_unary_signs([num_tok, sign_tok])
+        self.assertEqual([t.text for t in out], ["-1000"])
+
+    def test_deduplicate_tile_words_drops_truncated_seam_fragments(self) -> None:
+        words = [
+            {"text": "ABCDEFGHIJ", "confidence": 90.0, "quad": [[100, 10], [220, 10], [220, 28], [100, 28]]},
+            {"text": "HIJ", "confidence": 92.0, "quad": [[185, 11], [220, 11], [220, 27], [185, 27]]},
+        ]
+        kept = deduplicate_tile_words(words)
+        self.assertEqual([w["text"] for w in kept], ["ABCDEFGHIJ"])
+
+    def test_cv_lsd_rejects_flat_text_bands_and_keeps_crisp_grid(self) -> None:
+        im = Image.new("L", (600, 400), 255)
+        draw = ImageDraw.Draw(im)
+        # Crisp 3x3 ruled grid in upper half.
+        for x in (40, 200, 380, 540):
+            draw.line((x, 40, x, 190), fill=0, width=2)
+        for y in (40, 90, 140, 190):
+            draw.line((40, y, 540, y), fill=0, width=2)
+        # Simulated dense horizontal text bands below (tall strokes with narrow gaps).
+        for base_y in (240, 280, 320):
+            for x in range(60, 500, 12):
+                draw.rectangle((x, base_y, x + 7, base_y + 14), fill=0)
+        ev = cv_lsd.extract_cv_lines(im, dpi=150)
+        self.assertEqual(len(ev.y_axes), 4)
+        self.assertEqual(len(ev.x_axes), 4)
+
+    def test_prepared_preferred_over_ocr_excludes_tables_and_uses_real_gap_bbox(self) -> None:
+        rows = [
+            {"kind": "region", "crop": ["0", "0", "600", "800"], "unit": "1", "rotate": 0, "gaps": ["degraded_grid"]},
+            {"kind": "table", "x": [50, 300], "y": [100, 200]},
+            {"kind": "cell", "rows": [0, 1], "columns": [0, 1], "pdf_mpt": [[50_000, 600_000], [300_000, 600_000], [300_000, 700_000], [50_000, 700_000]], "readings": {"prepared": {"text": "123", "words": []}}},
+            {"kind": "word", "profile": "ocr", "text": "GARBAGE", "pdf_mpt": [[60_000, 300_000], [200_000, 300_000], [200_000, 315_000], [60_000, 315_000]]},
+            {"kind": "word", "profile": "prepared", "text": "CleanLine", "pdf_mpt": [[60_000, 300_000], [200_000, 300_000], [200_000, 315_000], [60_000, 315_000]]},
+            {"kind": "word", "profile": "prepared", "text": "InsideTbl", "pdf_mpt": [[80_000, 640_000], [180_000, 640_000], [180_000, 655_000], [80_000, 655_000]]},
+            {"kind": "word", "profile": "prepared", "text": '"', "pdf_mpt": [[20_000, 100_000], [580_000, 100_000], [580_000, 700_000], [20_000, 700_000]]},
+            {"kind": "line", "profile": "ocr", "block": 1, "paragraph": 1, "words": [4]},
+            {"kind": "line", "profile": "prepared", "block": 1, "paragraph": 1, "words": [5]},
+            {"kind": "line", "profile": "prepared", "block": 2, "paragraph": 1, "words": [6]},
+            {"kind": "line", "profile": "prepared", "block": 3, "paragraph": 1, "words": [7]},
+        ]
+        blocks = assemble_pdf_page_blocks(rows, page_no=1, w_mpt=600_000, h_mpt=800_000)
+        texts = [b["text"] for b in blocks]
+        self.assertIn("CleanLine", texts)
+        self.assertNotIn("GARBAGE", texts)
+        self.assertNotIn("InsideTbl", texts)
+        self.assertNotIn('"', texts)
+        gap_b = next(b for b in blocks if b["text"] == "gap:degraded_grid")
+        self.assertEqual(gap_b["bbox"], [50_000.0, 100_000.0, 300_000.0, 200_000.0])
+
+    def test_non_document_photo_detector_rejects_noisy_dark_photo(self) -> None:
+        photo = Image.new("RGB", (200, 200), (80, 90, 70))
+        noisy_words = [{"text": "24", "confidence": 32.0}, {"text": "abc", "confidence": 28.0}]
+        self.assertTrue(_is_non_document_photo(photo, noisy_words))
+        paper = Image.new("RGB", (200, 200), (250, 250, 248))
+        self.assertFalse(_is_non_document_photo(paper, noisy_words))
 
 
 if __name__ == "__main__":

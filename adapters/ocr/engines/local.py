@@ -77,29 +77,34 @@ def points(poly):
     return [[to_pdf_mpt(x) for x in p] for p in poly]
 
 
-def table(path, n, primary, readings, rows):
+def table(path, n, primary, readings, rows, *, rectified_img=None):
     dpi = primary["dpi"]
-    raw_rgb = worker.rasterize(path, n, dpi)
-    branch_a = run_branch_a(raw_rgb)
-    branch_b = run_branch_b(raw_rgb, branch_a)
     q_cw = primary["correction_cw"] or 0
-    # Match page.py SO(2) order exactly: deskew -> quadrant, single-pass fused remap.
-    angle = grid.skew(branch_b.ocr_gray)
-    deskew_m = turn(-angle, raw_rgb.size, raw_rgb.size) if angle else (1, 0, 0, 1, 0, 0)
-    quad_m = clockwise(raw_rgb.size, q_cw)
-    w, h = raw_rgb.size
-    out_size = (h, w) if q_cw in (90, 270) else (w, h)
-    fused_m = chain(deskew_m, quad_m)
-    fixed = (
-        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
-        if (q_cw or angle)
-        else branch_b.ocr_gray
-    )
-    if primary.get("geometry") is not None:
-        _, matrix = device(primary["geometry"], dpi)
-        back = inverse(chain(matrix, fused_m))
-    else:
+    if rectified_img is not None:
+        fixed = rectified_img
+        angle = float(primary.get("skew_deg") or 0.0)
         back = primary["inverse"]
+    else:
+        raw_rgb = worker.rasterize(path, n, dpi)
+        branch_a = run_branch_a(raw_rgb)
+        branch_b = run_branch_b(raw_rgb, branch_a)
+        # Match page.py SO(2) order exactly: deskew -> quadrant, single-pass fused remap.
+        angle = grid.skew(branch_b.ocr_gray)
+        deskew_m = turn(-angle, raw_rgb.size, raw_rgb.size) if angle else (1, 0, 0, 1, 0, 0)
+        quad_m = clockwise(raw_rgb.size, q_cw)
+        w, h = raw_rgb.size
+        out_size = (h, w) if q_cw in (90, 270) else (w, h)
+        fused_m = chain(deskew_m, quad_m)
+        fixed = (
+            fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
+            if (q_cw or angle)
+            else branch_b.ocr_gray
+        )
+        if primary.get("geometry") is not None:
+            _, matrix = device(primary["geometry"], dpi)
+            back = inverse(chain(matrix, fused_m))
+        else:
+            back = primary["inverse"]
     forward = inverse(back)
     raw_hits = [
         (row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
@@ -203,6 +208,7 @@ def observe(path, request):
     if "volume_consensus_cw" in request and isinstance(preview[0], dict):
         preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
     primary = None
+    primary_rectified = None
     saw_render_failed = False
     for mode in ("prepared", "ocr"):
         try:
@@ -226,6 +232,7 @@ def observe(path, request):
         worker.require(g["object"] == request["object"] and g["rotate"] == request["rotate"], "identity")
         native = page["native"]
         if primary is None:
+            primary_rectified = page.pop("_rectified_img", None)
             primary = page
             region.update(object=g["object"], rotate=g["rotate"], crop=[str(x) for x in g["crop"]],
                           unit=str(g["unit"]), glyphs=len(native["glyphs"]))
@@ -260,18 +267,22 @@ def observe(path, request):
             rt = page["transform_dag"].get("roundtrip") or {}
             if rt.get("valid") is False and GAP_TRANSFORM_INVALID not in gaps:
                 gaps.append(GAP_TRANSFORM_INVALID)
-        for seal in page.get("seal_candidates") or ():
-            sx0, sy0, sx1, sy1 = seal.bbox
-            if page.get("inverse") is not None:
-                seal_pts = [pt(page["inverse"], p) for p in corners((sx0, sy0, sx1, sy1))]
-                rows.append(
-                    dict(
-                        kind="seal",
-                        pdf_mpt=points(seal_pts),
-                        chromatic_ratio=round(float(seal.chromatic_ratio), 6),
-                        confidence=round(float(seal.confidence), 4),
+        else:
+            page.pop("_rectified_img", None)
+        if mode == "prepared":
+            seal_inv = page.get("page_inverse") or page.get("inverse")
+            for seal in page.get("seal_candidates") or ():
+                sx0, sy0, sx1, sy1 = seal.bbox
+                if seal_inv is not None:
+                    seal_pts = [pt(seal_inv, p) for p in corners((sx0, sy0, sx1, sy1))]
+                    rows.append(
+                        dict(
+                            kind="seal",
+                            pdf_mpt=points(seal_pts),
+                            chromatic_ratio=round(float(seal.chromatic_ratio), 6),
+                            confidence=round(float(seal.confidence), 4),
+                        )
                     )
-                )
         region["profiles"][mode] = dict(dpi=page["dpi"], correction=page["correction_cw"],
                                          inverse=decimals(page["inverse"]), psm=3 if mode=="prepared" else 6)
         first = len(rows)
@@ -314,7 +325,7 @@ def observe(path, request):
     # Keep both originals even if table processing fails or is too large.
     if "prepared" in readings and primary["correction_cw"] is not None:
         try:
-            extra = table(path, n, primary, readings, rows)
+            extra = table(path, n, primary, readings, rows, rectified_img=primary_rectified)
             if fits(rows+extra):
                 for mode in {w["profile"] for w in extra if w["kind"] == "word"}:
                     region["profiles"][mode] = dict(correction=primary["correction_cw"], basis="cell_attempt")

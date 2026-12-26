@@ -130,13 +130,39 @@ def bbox_iou(a: tuple[float, float, float, float], b: tuple[float, float, float,
     return inter / union if union > 0.0 else 0.0
 
 
-def deduplicate_tile_words(words: list[dict[str, Any]], *, iou_threshold: float = 0.45) -> list[dict[str, Any]]:
-    """Deduplicate words across overlapping tile borders using IoU >= iou_threshold."""
-    ordered = sorted(
-        words,
-        key=lambda w: float(w.get("confidence", 0.0)),
-        reverse=True,
-    )
+def _bbox_containment(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+    if inter <= 0.0:
+        return 0.0
+    v_ov = max(0.0, iy1 - iy0)
+    min_h = max(1e-6, min(a[3] - a[1], b[3] - b[1]))
+    if (v_ov / min_h) < 0.5:
+        return 0.0
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    min_area = min(area_a, area_b)
+    return inter / min_area if min_area > 0.0 else 0.0
+
+
+def deduplicate_tile_words(
+    words: list[dict[str, Any]],
+    *,
+    iou_threshold: float = 0.45,
+    containment_threshold: float = 0.65,
+) -> list[dict[str, Any]]:
+    """Deduplicate words and truncated seam fragments across overlapping tile borders."""
+    def _sort_key(w: dict[str, Any]) -> tuple[int, float, float]:
+        txt = str(w.get("text") or "").strip()
+        quad = w.get("quad")
+        area = 0.0
+        if quad and len(quad) == 4:
+            bx0, by0, bx1, by1 = _quad_bbox(quad)
+            area = max(0.0, bx1 - bx0) * max(0.0, by1 - by0)
+        return (len(txt), area, float(w.get("confidence", 0.0)))
+
+    ordered = sorted(words, key=_sort_key, reverse=True)
     kept: list[dict[str, Any]] = []
     kept_boxes: list[tuple[float, float, float, float]] = []
     for word in ordered:
@@ -145,7 +171,11 @@ def deduplicate_tile_words(words: list[dict[str, Any]], *, iou_threshold: float 
             kept.append(word)
             continue
         box = _quad_bbox(quad)
-        if any(bbox_iou(box, prev) >= iou_threshold for prev in kept_boxes):
+        if any(
+            bbox_iou(box, prev) >= iou_threshold
+            or _bbox_containment(box, prev) >= containment_threshold
+            for prev in kept_boxes
+        ):
             continue
         kept.append(word)
         kept_boxes.append(box)

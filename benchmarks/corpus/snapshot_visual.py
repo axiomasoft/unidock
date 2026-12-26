@@ -10,7 +10,11 @@ from typing import Any
 from PIL import Image
 
 from adapters.ocr.engines import local, worker
-from benchmarks.corpus.snapshot_visual_blocks import assemble_pdf_page_blocks, poly_bbox_mpt
+from benchmarks.corpus.snapshot_visual_blocks import (
+    assemble_pdf_page_blocks,
+    classify_cell_decimal,
+    poly_bbox_mpt,
+)
 from benchmarks.corpus.snapshot_visual_provider import (
     VISUAL_CACHE_DIR,
     _crop_dims_mpt,
@@ -77,6 +81,31 @@ def _build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
     return reqs
 
 
+def _is_non_document_photo(rgb: Image.Image, words: list[dict[str, Any]]) -> bool:
+    """Reject natural photographs without paper background or reliable document text."""
+    thumb = rgb.resize((128, 128), Image.Resampling.BILINEAR)
+    raw = thumb.tobytes()
+    n = 128 * 128
+    paper_px = 0
+    for i in range(0, len(raw), 3):
+        r, g, b = raw[i], raw[i + 1], raw[i + 2]
+        if min(r, g, b) > 190 and (max(r, g, b) - min(r, g, b)) < 30:
+            paper_px += 1
+    paper_ratio = paper_px / n
+    if paper_ratio >= 0.20:
+        return False
+    confs = sorted(float(w.get("confidence", 0.0)) for w in words if str(w.get("text") or "").strip())
+    if not confs:
+        return True
+    med_conf = confs[len(confs) // 2]
+    strong_alpha = sum(
+        1
+        for w in words
+        if float(w.get("confidence", 0.0)) >= 70.0 and sum(c.isalpha() for c in str(w.get("text") or "")) >= 3
+    )
+    return med_conf < 55.0 or strong_alpha < 3
+
+
 def synthesize_visual_local(
     doc_meta: Mapping[str, Any],
     source_path: Path,
@@ -100,28 +129,31 @@ def synthesize_visual_local(
             w_mpt, h_mpt = round(w_px * 1000.0, 2), round(h_px * 1000.0, 2)
             words = worker.tesseract(rgb, 150, lang="rus", paragraphs=True)
         blocks: list[dict[str, Any]] = []
-        lines: dict[tuple[int, int, int], list[dict[str, Any]]] = {}
-        for wd in words:
-            if not str(wd.get("text") or "").strip():
-                continue
-            key = (int(wd.get("block", 0)), int(wd.get("paragraph", 0)), int(wd.get("line", 0)))
-            lines.setdefault(key, []).append(wd)
-        for idx, (_key, wds) in enumerate(sorted(lines.items()), 1):
-            txt = " ".join(str(w["text"]) for w in wds).strip()
-            pts = [[p[0] * 1000.0, p[1] * 1000.0] for w in wds for p in w["quad"]]
-            bb = poly_bbox_mpt(pts)
-            blocks.append(
-                {
-                    "block_id": f"p1:ocr{idx}",
-                    "role": "paragraph",
-                    "bbox": bb,
-                    "pdf_mpt": bb,
-                    "text": txt,
-                    "visibility": "visible",
-                    "criticality": "normal",
-                    "address_ref": f"page:1:ocr:{idx}",
-                }
-            )
+        if not _is_non_document_photo(rgb, words):
+            lines: dict[tuple[int, int, int], list[dict[str, Any]]] = {}
+            for wd in words:
+                if not str(wd.get("text") or "").strip():
+                    continue
+                key = (int(wd.get("block", 0)), int(wd.get("paragraph", 0)), int(wd.get("line", 0)))
+                lines.setdefault(key, []).append(wd)
+            for idx, (_key, wds) in enumerate(sorted(lines.items()), 1):
+                txt = " ".join(str(w["text"]) for w in wds).strip()
+                pts = [[p[0] * 1000.0, p[1] * 1000.0] for w in wds for p in w["quad"]]
+                bb = poly_bbox_mpt(pts)
+                vstate, _ = classify_cell_decimal(txt)
+                blocks.append(
+                    {
+                        "block_id": f"p1:ocr{idx}",
+                        "role": "paragraph",
+                        "bbox": bb,
+                        "pdf_mpt": bb,
+                        "text": txt,
+                        "visibility": "visible",
+                        "criticality": "normal",
+                        "value_state": vstate,
+                        "address_ref": f"page:1:ocr:{idx}",
+                    }
+                )
         pages.append({"page": 1, "width_mpt": w_mpt, "height_mpt": h_mpt, "rotation": 0, "blocks": blocks})
     else:
         votes: list[int] = []

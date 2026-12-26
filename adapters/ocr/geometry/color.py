@@ -167,6 +167,20 @@ def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...
                 conf = min(0.99, 0.55 + 0.45 * min(cr, 0.6) / 0.6)
                 out.append(SealCandidate(bbox=(x0, y0, x1, y1), chromatic_ratio=cr, confidence=conf))
     merged = _merge_nearby_seals(out, pad=max(4, step * 2), w=w, h=h)
+    if min(w, h) >= 400:
+        filtered: list[SealCandidate] = []
+        for s in merged:
+            bx0, by0, bx1, by1 = s.bbox
+            bw, bh = max(1, bx1 - bx0), max(1, by1 - by0)
+            aspect = max(bw / bh, bh / bw)
+            if aspect > 2.6:
+                continue
+            if bw > 0.42 * w or bh > 0.42 * h:
+                continue
+            if s.chromatic_ratio < 0.035:
+                continue
+            filtered.append(s)
+        merged = filtered
     return tuple(merged)
 
 

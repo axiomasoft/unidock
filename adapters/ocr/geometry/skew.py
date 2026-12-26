@@ -94,22 +94,28 @@ def _gradient_ortho_skew(small: Image.Image) -> tuple[float, int, float]:
     return best_i * 0.1, inliers, best_v / med
 
 
+def _dual_projection_energy(gray: Image.Image, angle_deg: float) -> float:
+    rot = gray.rotate(angle_deg, resample=Image.Resampling.BILINEAR, fillcolor=255)
+    proj_h = rot.resize((1, rot.height), Image.Resampling.BOX).tobytes()
+    proj_v = rot.resize((rot.width, 1), Image.Resampling.BOX).tobytes()
+    return sum((255 - x) * (255 - x) for x in proj_h) + sum((255 - x) * (255 - x) for x in proj_v)
+
+
 def estimate_skew(image: Image.Image) -> SkewEstimate:
     """Estimate full-range deskew angle in `(-45°, +45°]` without the legacy `±2.5°` ceiling."""
     gray = image.convert("L")
     small = box_area_downscale(gray, max_dim=640)
     ang_g, n_inliers, ratio_g = _gradient_ortho_skew(small)
     if n_inliers >= SKEW_MIN_INLIERS and ratio_g >= SKEW_PEAK_RATIO_MIN:
-        # Coarse-to-fine projection verification around the gradient angle (also catches -45..45 cleanly).
+        # Dual-axis projection refinement around gradient angle locks subtle 0.5-1.5° skew tightly.
         coarse = fold_to_pm45(ang_g)
-        thumb = box_area_downscale(gray, max_dim=280)
         cand = max(
-            ((_projection_energy(thumb, coarse + d * 0.1), coarse + d * 0.1) for d in range(-15, 16)),
+            ((_dual_projection_energy(small, coarse + d * 0.1), coarse + d * 0.1) for d in range(-20, 21)),
             key=lambda item: item[0],
         )
-        base_e = _projection_energy(thumb, 0.0)
+        base_e = _dual_projection_energy(small, 0.0)
         if cand[0] > base_e * 1.02 or abs(coarse) >= SKEW_DEAD_ZONE_DEG:
-            chosen = fold_to_pm45(cand[1] if cand[0] >= _projection_energy(thumb, coarse) else coarse)
+            chosen = fold_to_pm45(cand[1] if cand[0] >= _dual_projection_energy(small, coarse) else coarse)
             final = 0.0 if abs(chosen) < SKEW_DEAD_ZONE_DEG else chosen
             return SkewEstimate(
                 angle_deg=round(final, 3),
