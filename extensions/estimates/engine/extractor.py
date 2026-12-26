@@ -47,6 +47,7 @@ from extensions.estimates.engine.classify import (
     update_passport_from_text,
 )
 from extensions.estimates.engine.columns import resolve_table
+from extensions.estimates.engine.finalize import finalize_estimates
 from extensions.estimates.engine.records import (
     new_estimate,
     record_item_row,
@@ -56,18 +57,16 @@ from extensions.estimates.engine.records import (
     record_subtotal,
     record_summary_row,
 )
-from extensions.estimates.engine.stitcher import stitch_estimate
+from extensions.estimates.engine.smeta_ru import extract_smeta_ru_structured
 from extensions.estimates.engine.v2_envelope import build_estimate_v2_envelope
+from extensions.estimates.parsers.dispatcher import default_raw_dispatcher
 from extensions.estimates.training.classifiers import LinearMultiClassHead, train_estimate_classifiers
 from extensions.estimates.training.weights import (
     MANIFEST_FILE,
     load_classifier_weights,
     save_classifier_weights,
 )
-from extensions.estimates.verification import (
-    VerificationDiagnostic,
-    verify_estimate,
-)
+from extensions.estimates.verification import VerificationDiagnostic
 
 _DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "model.json"
 
@@ -125,14 +124,60 @@ class EstimateExtension(DomainModule):
         accepted_block_ids: set[str] = set()
         gap_block_ids: set[str] = set()
         ignored_reasons: dict[str, str] = {}
+        raw_indices: set[int] = set()
+        raw_dispatched = 0
+
+        smeta_res = extract_smeta_ru_structured(document.blocks, weights, unit_aliases, start_ordinal=1)
+        for s_est in smeta_res.estimates:
+            estimates.append(s_est)
+            est_extra_diags.append([])
+            est_flags.append([False, False])
+            est_section_stacks.append([])
+            est_seen_cols.append(set())
+            est_last_root_total.append(None)
+            raw_indices.add(len(estimates) - 1)
+        accepted_block_ids.update(smeta_res.consumed_block_ids)
+        gaps.extend(smeta_res.gaps)
+
+        dispatcher = default_raw_dispatcher()
+        raw_consumed: set[str] = set()
+        for b in document.blocks:
+            if b.block_id in smeta_res.consumed_block_ids:
+                continue
+            dispatched = dispatcher.dispatch(b, weights, unit_aliases, start_ordinal=len(estimates) + 1)
+            if dispatched is None:
+                continue
+            raw_consumed.add(b.block_id)
+            raw_dispatched += 1
+            if dispatched.estimates:
+                accepted_block_ids.add(b.block_id)
+                for r_est in dispatched.estimates:
+                    estimates.append(r_est)
+                    est_extra_diags.append([])
+                    est_flags.append([False, False])
+                    est_section_stacks.append([])
+                    est_seen_cols.append(set())
+                    est_last_root_total.append(None)
+                    raw_indices.add(len(estimates) - 1)
+            else:
+                gap_block_ids.add(b.block_id)
+            gaps.extend(dispatched.gaps)
 
         current: dict[str, Any] | None = None
         current_idx = -1
         active_header: tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None = None
 
-        def open_estimate(title: str, page: int, address: dict[str, Any] | None, conf: float) -> dict[str, Any]:
+        def open_estimate(
+            title: str,
+            page: int,
+            address: dict[str, Any] | None,
+            conf: float,
+            sheet_name: str | None = None,
+        ) -> dict[str, Any]:
             nonlocal current, current_idx, active_header
-            est = new_estimate(weights, len(estimates) + 1, title, page, address, conf)
+            est = new_estimate(
+                weights, len(estimates) + 1, title, page, address, conf, source_sheet_name=sheet_name
+            )
             estimates.append(est)
             est_extra_diags.append([])
             est_flags.append([False, False])
@@ -155,15 +200,18 @@ class EstimateExtension(DomainModule):
                 current["source_page_end"] = max(current["source_page_end"], logical_page)
 
             for b in page_blocks:
-                sheet_name = b.metadata.get("sheet_name") if isinstance(b.metadata, Mapping) else None
-                if sheet_name and is_service_sheet(weights, str(sheet_name), b.visibility):
+                if b.block_id in smeta_res.consumed_block_ids or b.block_id in raw_consumed:
+                    continue
+                raw_sheet = b.metadata.get("sheet_name") if isinstance(b.metadata, Mapping) else None
+                sheet_name = str(raw_sheet) if raw_sheet else None
+                if sheet_name and is_service_sheet(weights, sheet_name, b.visibility):
                     ignored_reasons[b.block_id] = "service_sheet_excluded"
                     continue
                 if b.role in ("title", "header") and is_title(weights, b.text):
                     accepted_block_ids.add(b.block_id)
                     if b.address is None:
-                        gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id})
-                    open_estimate(" ".join(b.text.split()), logical_page, b.address, 1.0)
+                        gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id, "source_sheet_name": sheet_name})
+                    open_estimate(" ".join(b.text.split()), logical_page, b.address, 1.0, sheet_name=sheet_name)
                     continue
                 if b.role == "unreadable":
                     gap_block_ids.add(b.block_id)
@@ -171,6 +219,7 @@ class EstimateExtension(DomainModule):
                         "reason": "unreadable_block",
                         "page": logical_page,
                         "block_id": b.block_id,
+                        "source_sheet_name": sheet_name,
                         "address": b.address,
                     }
                     gaps.append(gap_rec)
@@ -179,6 +228,8 @@ class EstimateExtension(DomainModule):
                     continue
                 if not b.table:
                     if current is not None:
+                        if current.get("source_sheet_name") is None and sheet_name is not None:
+                            current["source_sheet_name"] = sheet_name
                         usn, exempt = update_passport_from_text(weights, current, b.text)
                         est_flags[current_idx][0] |= usn
                         est_flags[current_idx][1] |= exempt
@@ -194,7 +245,7 @@ class EstimateExtension(DomainModule):
                     continue
 
                 if b.address is None:
-                    gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id})
+                    gaps.append({"reason": "missing_address", "page": logical_page, "block_id": b.block_id, "source_sheet_name": sheet_name})
                 rows = table_rows(b.table)
                 prev_gap_len = len(gaps)
                 resolved = resolve_table(
@@ -219,8 +270,11 @@ class EstimateExtension(DomainModule):
                 ) = resolved
 
                 if current is None:
-                    open_estimate("", logical_page, b.address, conf)
+                    open_estimate("", logical_page, b.address, conf, sheet_name=sheet_name)
                 assert current is not None
+                if current.get("source_sheet_name") is None and sheet_name is not None:
+                    current["source_sheet_name"] = sheet_name
+                effective_sheet = sheet_name or current.get("source_sheet_name")
                 if swap_diags:
                     est_extra_diags[current_idx].extend(swap_diags)
                 if detected_mode is not None and current["calc_method"] is None:
@@ -247,18 +301,20 @@ class EstimateExtension(DomainModule):
 
                     src_loc = f"page:{logical_page}:block:{b.block_id}:row:{r}"
                     if label and is_returnable_label(weights, label):
-                        record_returnable_row(current, label, total_dec, logical_page, src_loc, b.address)
+                        record_returnable_row(current, label, total_dec, logical_page, src_loc, b.address, source_sheet_name=effective_sheet)
                         continue
 
                     row_type = classify_row_type(weights, label, mapped_vals, row_head)
                     if row_type in ("section_header", "subsection_header"):
                         record_section_header(
-                            weights, current, sec_stack, label, row_type, logical_page, r, src_loc, b.address
+                            weights, current, sec_stack, label, row_type, logical_page, r, src_loc, b.address,
+                            source_sheet_name=effective_sheet,
                         )
                         continue
                     if row_type == "subtotal" and total_dec is not None:
                         record_subtotal(
-                            weights, current, sec_stack, label, total_raw, total_dec, logical_page, r, src_loc, b.address
+                            weights, current, sec_stack, label, total_raw, total_dec, logical_page, r, src_loc, b.address,
+                            source_sheet_name=effective_sheet,
                         )
                         continue
 
@@ -276,72 +332,38 @@ class EstimateExtension(DomainModule):
                     ):
                         record_summary_row(
                             weights, current, est_last_root_total, current_idx, label, total_raw, total_dec, t_kind,
-                            logical_page, r, src_loc, b.address,
+                            logical_page, r, src_loc, b.address, source_sheet_name=effective_sheet,
                         )
                         continue
 
                     if is_resource_row(weights, label, mapped_vals, has_parent_item=bool(current["items"])):
                         record_resource_row(
                             weights, current, sec_stack, label, mapped_vals, total_dec, unit_aliases,
-                            logical_page, r, src_loc, b.address,
+                            logical_page, r, src_loc, b.address, source_sheet_name=effective_sheet,
                         )
                         continue
 
                     record_item_row(
                         weights, current, sec_stack, label, mapped_vals, extra_cols, total_dec, unit_aliases,
                         logical_page, r, src_loc, b.address,
-                        row_cells=row, header_map=header_map,
+                        row_cells=row, header_map=header_map, source_sheet_name=effective_sheet,
                     )
 
-        conflicts: list[dict[str, Any]] = []
-        for idx, est in enumerate(estimates):
-            stitch_estimate(est, weights=weights)
-            for g in est["gaps"]:
-                if g.get("reason") == "orphan_numbers_unmatched":
-                    gaps.append(g)
-            v_res = verify_estimate(
-                est,
-                policy=verif_policy,
-                canonical_unit_aliases=unit_aliases,
-                extra_diagnostics=est_extra_diags[idx],
-                has_usn_marker=est_flags[idx][0],
-                has_vat_exempt_marker=est_flags[idx][1],
-            )
-            est["validation_status"] = v_res["validation_status"]
-            est["validation_notes"] = v_res["validation_notes"]
-            row_diags: dict[int, list[dict[str, Any]]] = {}
-            for note in v_res["validation_notes"]:
-                ridx = note.get("row_index")
-                if isinstance(ridx, int):
-                    row_diags.setdefault(ridx, []).append(note)
-            for it in est["items"]:
-                notes_for_row = row_diags.get(it["row_index"])
-                if notes_for_row:
-                    it["quality"] = {
-                        "validator": {
-                            "reasons": [n["code"] for n in notes_for_row],
-                            "notes": [n["message"] for n in notes_for_row],
-                        }
-                    }
-                else:
-                    it["quality"] = None
-            has_unresolved_loss = any(g.get("reason") == "unresolved_table_header" for g in est["gaps"])
-            if est["rows_extracted"] == 0 and (
-                has_unresolved_loss or (est["rows_expected"] is not None and est["rows_expected"] > 0)
-            ):
-                est["validation_status"] = "invalid"
-            if v_res["total_amount"] is not None:
-                est["total_amount"] = v_res["total_amount"]
-            if v_res["tax_regime"] is not None:
-                est["tax_regime"] = v_res["tax_regime"]
-            if v_res["tax_rate"] is not None:
-                est["tax_rate"] = v_res["tax_rate"]
-                est["passport"]["vat_rate"] = v_res["tax_rate"]
-            for sec in est["sections"]:
-                sec_id = sec["section_id"]
-                if sec_id in v_res["section_computed"]:
-                    sec["computed_subtotal"] = v_res["section_computed"][sec_id]
-            conflicts.extend(v_res["conflicts"])
+        if smeta_res.orphan_resources and estimates:
+            for res in smeta_res.orphan_resources:
+                if estimates[0]["items"]:
+                    estimates[0]["items"][0].setdefault("resources", []).append(res)
+
+        conflicts = finalize_estimates(
+            estimates,
+            est_extra_diags,
+            est_flags,
+            weights=weights,
+            verif_policy=verif_policy,
+            unit_aliases=unit_aliases,
+            gaps=gaps,
+            raw_indices=raw_indices,
+        )
 
         prov_dag, cov_acc, discrepancies = build_estimate_v2_envelope(
             document.blocks,
@@ -372,6 +394,8 @@ class EstimateExtension(DomainModule):
                 "sections_found": sum(len(e["sections"]) for e in estimates),
                 "totals_found": sum(len(e["totals"]) for e in estimates),
                 "discrepancies_v2": len(discrepancies),
+                "raw_dispatched": raw_dispatched,
+                "smeta_ru_sheets": len(smeta_res.consumed_block_ids),
             },
         )
 

@@ -437,13 +437,6 @@
     "service_sheets": {
       "exclude_exact": [
         "rv_data",
-        "source",
-        "sourse",
-        "sourceobsm",
-        "sourseobsm",
-        "smtres",
-        "etalonres",
-        "clcres",
         "переменные",
         "параметры",
         "настройки",
@@ -456,7 +449,46 @@
       ],
       "exclude_prefixes": ["rv_", "source", "sourse", "переменн", "служебн", "справочн"],
       "exclude_suffixes": ["res"],
-      "smeta_ru_structured_sheets": ["source", "sourceobsm", "smtres", "etalonres", "clcres"]
+      "smeta_ru_structured_sheets": [
+        "source",
+        "sourse",
+        "sourceobsm",
+        "sourseobsm",
+        "smtres",
+        "etalonres",
+        "clcres"
+      ],
+      "smeta_ru_primary_sheets": [
+        "source",
+        "sourse",
+        "sourceobsm",
+        "sourseobsm"
+      ],
+      "smeta_ru_resource_sheets": [
+        "smtres",
+        "etalonres",
+        "clcres"
+      ]
+    },
+    "smeta_ru_column_tokens": {
+      "pos": ["numpos", "posnum", "pos", "№ п/п", "номер позиции", "позиция", "№"],
+      "parent_pos": ["parentpos", "parent_pos", "itempos", "поз. расценки", "номер расценки"],
+      "code": ["cipher", "code", "justify", "обоснование", "шифр", "код"],
+      "name": ["caption", "name", "title", "наименование", "описание"],
+      "unit": ["measure", "unit", "измеритель", "ед. изм", "ед.изм"],
+      "qty": ["quantity", "volume", "qty", "kolvo", "количество", "кол-во", "объем"],
+      "price_base": ["pricebase", "baseprice", "цена баз", "цена в баз"],
+      "price": ["pricecurr", "price", "цена тек", "цена"],
+      "total_base": ["totalbase", "basetotal", "сумма баз", "всего баз"],
+      "total": ["totalcurr", "total", "cost", "сумма тек", "стоимость", "сумма", "всего"],
+      "resource_type": ["restype", "reskind", "тип ресурса", "вид ресурса"],
+      "row_kind": ["rowtype", "rowkind", "type", "тип строки", "вид строки"],
+      "section": ["section", "chapter", "razdel", "раздел", "глава"],
+      "index_code": ["indexcode", "код индекса"],
+      "index_value": ["indexvalue", "index", "индекс"],
+      "fot_curr": ["fot", "фот"],
+      "nr_amount": ["nr", "нр", "накладные расходы"],
+      "sp_amount": ["sp", "сп", "сметная прибыль"]
     },
     "document_priority_tokens": {
       "high_priority_estimate": [

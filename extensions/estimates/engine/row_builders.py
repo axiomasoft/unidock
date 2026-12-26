@@ -51,9 +51,12 @@ def record_resource_row(
     r: int,
     src_loc: str,
     address: dict[str, Any] | None,
+    *,
+    source_sheet_name: str | None = None,
 ) -> None:
     raw_unit = mapped_vals.get("unit")
     u_base, u_mult, _ = normalize_unit(raw_unit, unit_aliases)
+    sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
     res_rec: dict[str, Any] = {
         "resource_type": classify_resource_type(weights, f"{mapped_vals.get('code', '')} {label}"),
         "is_deductible": is_deductible_label(weights, label, total_dec),
@@ -72,6 +75,8 @@ def record_resource_row(
         "transport_cost": None,
         "zsr_cost": None,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
+        "address": address,
     }
     est["items"][-1].setdefault("resources", []).append(res_rec)
     est["rows"].append({
@@ -89,6 +94,7 @@ def record_resource_row(
         "page": logical_page,
         "row": r,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     })
 
@@ -109,6 +115,7 @@ def record_item_row(
     *,
     row_cells: Mapping[int, str] | None = None,
     header_map: Mapping[int, str] | None = None,
+    source_sheet_name: str | None = None,
 ) -> None:
     cell_states: dict[str, str] = {}
     if row_cells is not None and header_map is not None:
@@ -156,6 +163,7 @@ def record_item_row(
         if mapped_vals.get(src_key):
             item_attrs[dst_key] = mapped_vals[src_key]
 
+    sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
     item_record: dict[str, Any] = {
         "row_index": len(est["rows"]),
         "row_type": "item",
@@ -182,6 +190,7 @@ def record_item_row(
         "page": logical_page,
         "row": r,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     }
     if item_attrs:

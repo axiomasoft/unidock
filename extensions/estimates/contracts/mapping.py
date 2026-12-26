@@ -7,6 +7,17 @@ from decimal import Decimal
 import math
 from typing import Any
 
+from extensions.estimates.contracts.mapping_provenance import (
+    ESTIMATE_PROVENANCE_KEYS,
+    RESOURCE_PROVENANCE_KEYS,
+    ROW_PROVENANCE_KEYS,
+    TOTAL_PROVENANCE_KEYS,
+    attach_provenance,
+    merge_extra_attrs,
+    restore_estimate_provenance,
+    restore_row_provenance,
+)
+
 ROW_TYPE_MAP: Mapping[str, str] = {
     "S": "section_header",
     "SH": "section_header",
@@ -151,8 +162,9 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
         nr_sp = {k: row[k] for k in ("fot_curr", "nr_rate_base", "nr_coeff", "nr_rate_applied", "nr_amount", "nr_table_item", "sp_rate_base", "sp_coeff", "sp_rate_applied", "sp_amount") if row.get(k) is not None}
         if nr_sp:
             attrs["nr_sp"] = nr_sp
-        resources = [
-            {
+        resources = []
+        for r in row.get("resources") or ():
+            res_rec: dict[str, Any] = {
                 "resource_type": str(r.get("resource_type") or "other"),
                 "is_deductible": bool(r.get("is_deductible", False)),
                 "code": r.get("code"),
@@ -166,8 +178,8 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
                 "transport_cost": r.get("transport_cost"),
                 "zsr_cost": r.get("zsr_cost"),
             }
-            for r in row.get("resources") or ()
-        ]
+            attach_provenance(r, res_rec, RESOURCE_PROVENANCE_KEYS)
+            resources.append(res_rec)
         rec: dict[str, Any] = {
             "row_index": int(row["row_index"]),
             "row_type": row.get("row_type") or "item",
@@ -191,11 +203,13 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
         }
         if attrs:
             rec["attributes"] = attrs
+        restore_row_provenance(row, rec, fallback_address=source_address)
         rows_out.append(rec)
         if rec["row_type"] == "item":
             items_out.append(rec)
-    totals_out = [
-        {
+    totals_out = []
+    for idx, t in enumerate(est.get("totals") or (), 1):
+        tot_rec: dict[str, Any] = {
             "node_id": str(t["node_id"]),
             "parent_id": t.get("parent_id"),
             "position": idx,
@@ -206,9 +220,9 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
             "chapter_number": t.get("chapter_number"),
             "source_location": t.get("source_location"),
         }
-        for idx, t in enumerate(est.get("totals") or (), 1)
-    ]
-    return {
+        attach_provenance(t, tot_rec, TOTAL_PROVENANCE_KEYS)
+        totals_out.append(tot_rec)
+    result: dict[str, Any] = {
         "estimate_id": f"est_{est.get('ordinal', 1)}",
         "ordinal": int(est.get("ordinal", 1)),
         "estimate_number": est.get("estimate_number"),
@@ -239,10 +253,21 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
         "items": items_out,
         "totals": totals_out,
     }
+    restore_estimate_provenance(est, result, fallback_address=source_address)
+    return result
 
 
-def unidock_to_attached_v2(est: Mapping[str, Any]) -> dict[str, Any]:
-    """Convert one unidock EstimateExtension entity into Canonical Attached Estimate v2 shape."""
+def unidock_to_attached_v2(
+    est: Mapping[str, Any],
+    *,
+    include_provenance: bool = False,
+) -> dict[str, Any]:
+    """Convert one unidock EstimateExtension entity into Canonical Attached Estimate v2 shape.
+
+    When `include_provenance=True`, performs a lossless export preserving `address/1`,
+    `sections[]`, `columns[]`, `work_types[]`, `gaps[]`, `validation_status`, `validation_notes`,
+    `stitch_report`, `unit_base`, `unit_multiplier`, `extra_columns`, `cell_states`, and metadata.
+    """
     pp_in = dict(est.get("passport") or {})
     passport: dict[str, Any] = {full: pp_in.get(full) for _, full in PASSPORT_PAIRS}
     passport["estimate_type"] = pp_in.get("estimate_type") or pp_in.get("type")
@@ -285,24 +310,30 @@ def unidock_to_attached_v2(est: Mapping[str, Any]) -> dict[str, Any]:
             "ks3_amounts": attrs.get("ks3_amounts"),
             "quality": row.get("quality"),
             "source_location": str(row.get("source_location") or f"page:{row.get('page', 1)}:line:{idx}"),
-            "resources": [
-                {
-                    "resource_type": str(r.get("resource_type") or "other"),
-                    "code": r.get("code"),
-                    "name": str(r.get("name") or ""),
-                    "unit": r.get("unit"),
-                    "quantity": r.get("quantity"),
-                    "is_deductible": bool(r.get("is_deductible", False)),
-                    "price_base": r.get("price_base"),
-                    "price_curr": r.get("price_curr"),
-                    "index_code": r.get("index_code"),
-                    "index_value": r.get("index_value"),
-                    "transport_cost": r.get("transport_cost"),
-                    "zsr_cost": r.get("zsr_cost"),
-                }
-                for r in row.get("resources") or ()
-            ],
         }
+        res_out: list[dict[str, Any]] = []
+        for r in row.get("resources") or ():
+            r_rec: dict[str, Any] = {
+                "resource_type": str(r.get("resource_type") or "other"),
+                "code": r.get("code"),
+                "name": str(r.get("name") or ""),
+                "unit": r.get("unit"),
+                "quantity": r.get("quantity"),
+                "is_deductible": bool(r.get("is_deductible", False)),
+                "price_base": r.get("price_base"),
+                "price_curr": r.get("price_curr"),
+                "index_code": r.get("index_code"),
+                "index_value": r.get("index_value"),
+                "transport_cost": r.get("transport_cost"),
+                "zsr_cost": r.get("zsr_cost"),
+            }
+            if include_provenance:
+                attach_provenance(r, r_rec, RESOURCE_PROVENANCE_KEYS)
+            res_out.append(r_rec)
+        out_row["resources"] = res_out
+        if include_provenance:
+            attach_provenance(row, out_row, ROW_PROVENANCE_KEYS)
+            merge_extra_attrs(attrs, out_row)
         nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else {}
         for _, full in EXT_ROW_FIELDS:
             if nr_sp.get(full) is not None:
@@ -311,8 +342,9 @@ def unidock_to_attached_v2(est: Mapping[str, Any]) -> dict[str, Any]:
             out_row["nr_table_item"] = nr_sp["nr_table_item"]
         rows_out.append(out_row)
 
-    totals_out = [
-        {
+    totals_out: list[dict[str, Any]] = []
+    for idx, t in enumerate(est.get("totals") or (), 1):
+        t_rec: dict[str, Any] = {
             "node_id": str(t["node_id"]),
             "parent_id": t.get("parent_id"),
             "label": str(t.get("label") or ""),
@@ -322,9 +354,10 @@ def unidock_to_attached_v2(est: Mapping[str, Any]) -> dict[str, Any]:
             "chapter_number": t.get("chapter_number"),
             "source_location": str(t.get("source_location") or f"total:{idx}"),
         }
-        for idx, t in enumerate(est.get("totals") or (), 1)
-    ]
-    return {
+        if include_provenance:
+            attach_provenance(t, t_rec, TOTAL_PROVENANCE_KEYS)
+        totals_out.append(t_rec)
+    out: dict[str, Any] = {
         "ordinal": int(est.get("ordinal", 1)),
         "estimate_number": est.get("estimate_number"),
         "currency": str(est.get("currency") or "RUB"),
@@ -338,3 +371,6 @@ def unidock_to_attached_v2(est: Mapping[str, Any]) -> dict[str, Any]:
         "rows": rows_out,
         "totals": totals_out,
     }
+    if include_provenance:
+        attach_provenance(est, out, ESTIMATE_PROVENANCE_KEYS)
+    return out

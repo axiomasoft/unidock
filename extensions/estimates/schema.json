@@ -100,7 +100,8 @@
         "block_id": {"type": ["string", "null"]},
         "row_index": {"type": ["integer", "null"], "minimum": 0},
         "message": {"type": ["string", "null"]},
-        "address": {"type": ["object", "null"]}
+        "address": {"type": ["object", "null"]},
+        "source_sheet_name": {"type": ["string", "null"]}
       }
     },
     "validation_note": {
@@ -152,6 +153,7 @@
         "declared_subtotal": {"type": ["string", "null"]},
         "computed_subtotal": {"type": ["string", "null"]},
         "address": {"type": ["object", "null"]},
+        "source_sheet_name": {"type": ["string", "null"]},
         "attributes": {"type": ["object", "null"], "additionalProperties": true}
       }
     },
@@ -177,6 +179,8 @@
         "transport_cost": {"type": ["string", "null"]},
         "zsr_cost": {"type": ["string", "null"]},
         "source_location": {"type": ["string", "null"]},
+        "source_sheet_name": {"type": ["string", "null"]},
+        "address": {"type": ["object", "null"]},
         "attributes": {"type": ["object", "null"], "additionalProperties": true}
       }
     },
@@ -231,6 +235,7 @@
         "page": {"type": "integer", "minimum": 1},
         "row": {"type": "integer", "minimum": 0},
         "source_location": {"type": ["string", "null"]},
+        "source_sheet_name": {"type": ["string", "null"]},
         "address": {"type": ["object", "null"]},
         "source_addresses": {
           "type": "array",
@@ -256,6 +261,7 @@
         "chapter_number": {"type": ["integer", "null"]},
         "page": {"type": ["integer", "null"]},
         "source_location": {"type": ["string", "null"]},
+        "source_sheet_name": {"type": ["string", "null"]},
         "address": {"type": ["object", "null"]},
         "attributes": {"type": ["object", "null"], "additionalProperties": true}
       }

@@ -36,6 +36,8 @@ def new_estimate(
     page: int,
     address: dict[str, Any] | None,
     conf: float,
+    *,
+    source_sheet_name: str | None = None,
 ) -> dict[str, Any]:
     est_type = detect_estimate_type(weights, title) if title else None
     est_num = extract_after_symbol(title, "№") if title else None
@@ -63,7 +65,7 @@ def new_estimate(
         "document_date": None,
         "period_start": None,
         "period_end": None,
-        "source_sheet_name": None,
+        "source_sheet_name": source_sheet_name,
         "source_row_start": None,
         "source_row_end": None,
         "source_page_start": page,
@@ -97,8 +99,11 @@ def record_returnable_row(
     logical_page: int,
     src_loc: str,
     address: dict[str, Any] | None,
+    *,
+    source_sheet_name: str | None = None,
 ) -> None:
     node_id = f"tot_{len(est['totals']) + 1}"
+    sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
     est["totals"].append({
         "node_id": node_id,
         "parent_id": None,
@@ -113,6 +118,7 @@ def record_returnable_row(
         "chapter_number": None,
         "page": logical_page,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     })
 
@@ -127,6 +133,8 @@ def record_section_header(
     r: int,
     src_loc: str,
     address: dict[str, Any] | None,
+    *,
+    source_sheet_name: str | None = None,
 ) -> None:
     sec_level = detect_section_level(weights, label) or (
         "subsection" if row_type == "subsection_header" else "section"
@@ -146,6 +154,7 @@ def record_section_header(
     sec_pos = len(est["sections"]) + 1
     sec_id = f"sec_{sec_pos}"
     heading_path = [entry[3] for entry in sec_stack] + [label]
+    sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
     est["sections"].append({
         "section_id": sec_id,
         "parent_id": parent_sec_id,
@@ -158,6 +167,7 @@ def record_section_header(
         "end_row": None,
         "declared_subtotal": None,
         "computed_subtotal": None,
+        "source_sheet_name": sheet,
         "address": address,
     })
     sec_stack.append((sec_id, sec_level, depth, label))
@@ -171,6 +181,7 @@ def record_section_header(
         "page": logical_page,
         "row": r,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     })
 
@@ -186,6 +197,8 @@ def record_subtotal(
     r: int,
     src_loc: str,
     address: dict[str, Any] | None,
+    *,
+    source_sheet_name: str | None = None,
 ) -> None:
     active_sec_id = sec_stack[-1][0] if sec_stack else None
     active_sec_title = sec_stack[-1][3] if sec_stack else None
@@ -217,6 +230,7 @@ def record_subtotal(
                 sec["declared_subtotal"] = str(total_dec)
                 sec["end_row"] = len(est["rows"])
                 break
+    sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
     est["rows"].append({
         "row_index": len(est["rows"]),
         "row_type": "subtotal",
@@ -228,6 +242,7 @@ def record_subtotal(
         "page": logical_page,
         "row": r,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     })
 
@@ -245,6 +260,8 @@ def record_summary_row(
     r: int,
     src_loc: str,
     address: dict[str, Any] | None,
+    *,
+    source_sheet_name: str | None = None,
 ) -> None:
     resolved_kind = t_kind or "grand_total"
     node_id = f"tot_{len(est['totals']) + 1}"
@@ -256,6 +273,7 @@ def record_summary_row(
     parent_total_id = last_root_total[est_idx] if is_child else None
     if not is_child:
         last_root_total[est_idx] = node_id
+    sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
     est["totals"].append({
         "node_id": node_id,
         "parent_id": parent_total_id,
@@ -270,6 +288,7 @@ def record_summary_row(
         "chapter_number": None,
         "page": logical_page,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     })
     if resolved_kind == "grand_total" and total_dec is not None:
@@ -285,5 +304,6 @@ def record_summary_row(
         "page": logical_page,
         "row": r,
         "source_location": src_loc,
+        "source_sheet_name": sheet,
         "address": address,
     })

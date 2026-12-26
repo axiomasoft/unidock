@@ -18,7 +18,9 @@ from extensions.estimates.engine import (
 )
 from extensions.estimates.normalization import canonical_unit_base, normalize_unit
 from extensions.estimates.parsers import (
+    RawEstimateDispatcher,
     deduplicate_composite_walls,
+    default_raw_dispatcher,
     detect_ifc_engine,
     lookup_xsd_profile,
     parse_arps_1_10,
@@ -52,6 +54,7 @@ __all__ = [
     "EstimateOcrPolicy",
     "LinearMultiClassHead",
     "PROMPT_STEPS",
+    "RawEstimateDispatcher",
     "VerificationDiagnostic",
     "attached_v2_to_training_example",
     "attached_v2_to_unidock",
@@ -60,6 +63,7 @@ __all__ = [
     "decide_reask",
     "deduplicate_composite_walls",
     "default_ocr_policy",
+    "default_raw_dispatcher",
     "detect_ifc_engine",
     "evaluate_quantity_formula",
     "export_training_dataset",

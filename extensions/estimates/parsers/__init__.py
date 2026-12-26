@@ -1,6 +1,12 @@
 """Versioned industry estimate parsers strictly inside `extensions/estimates/`."""
 
 from extensions.estimates.parsers.arps import ARPS_SIGNATURE, ParsedArps, parse_arps_1_10
+from extensions.estimates.parsers.dispatcher import (
+    RawDispatchResult,
+    RawEstimateDispatcher,
+    RawParserEntry,
+    default_raw_dispatcher,
+)
 from extensions.estimates.parsers.fns import ParsedFnsDocument, parse_fns_xml
 from extensions.estimates.parsers.gge import ParsedGgeDocument, parse_gge_xml
 from extensions.estimates.parsers.gsfx import GSFX_DOC_TYPE_GUID, ParsedGsfx, parse_gsfx_bytes
@@ -21,7 +27,11 @@ __all__ = [
     "ParsedFnsDocument",
     "ParsedGgeDocument",
     "ParsedGsfx",
+    "RawDispatchResult",
+    "RawEstimateDispatcher",
+    "RawParserEntry",
     "deduplicate_composite_walls",
+    "default_raw_dispatcher",
     "detect_ifc_engine",
     "lookup_xsd_profile",
     "parse_arps_1_10",

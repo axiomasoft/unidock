@@ -27,7 +27,11 @@ from extensions.estimates import (
     verify_ks3,
     verify_vor,
 )
-from extensions.estimates.engine.classify import is_service_sheet, score_document_priority
+from extensions.estimates.engine.classify import (
+    is_service_sheet,
+    is_smeta_ru_structured_sheet,
+    score_document_priority,
+)
 from ops.scratch import Scratch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -219,7 +223,8 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
 
         w = _model_weights()
         self.assertTrue(is_service_sheet(w, "RV_DATA", "hidden"))
-        self.assertTrue(is_service_sheet(w, "SmtRes", "veryHidden"))
+        self.assertFalse(is_service_sheet(w, "SmtRes", "veryHidden"))
+        self.assertTrue(is_smeta_ru_structured_sheet(w, "SmtRes"))
         self.assertFalse(is_service_sheet(w, "ЛСР № 1", "visible"))
         self.assertGreater(score_document_priority(w, "Локальный сметный расчет БИМ"), 0)
         self.assertLess(score_document_priority(w, "Проект контракта извещение протокол"), 0)

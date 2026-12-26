@@ -243,6 +243,32 @@ def update_passport_from_text(
     return has_usn, has_exempt
 
 
+def is_smeta_ru_structured_sheet(
+    weights: Mapping[str, Any],
+    sheet_name: str | None,
+) -> bool:
+    """Detect hidden Smeta.ru structured source/resource sheets (zero regexes)."""
+    if not sheet_name:
+        return False
+    low = norm_text(sheet_name)
+    cfg = weights.get("service_sheets") or {}
+    structured = {norm_text(s) for s in cfg.get("smeta_ru_structured_sheets", ())}
+    return low in structured
+
+
+def classify_sheet_role(
+    weights: Mapping[str, Any],
+    sheet_name: str | None,
+    visibility: str = "visible",
+) -> str:
+    """Classify spreadsheet tab into smeta_ru_structured, service_excluded, or content."""
+    if is_smeta_ru_structured_sheet(weights, sheet_name):
+        return "smeta_ru_structured"
+    if is_service_sheet(weights, sheet_name, visibility):
+        return "service_excluded"
+    return "content"
+
+
 def is_service_sheet(
     weights: Mapping[str, Any],
     sheet_name: str | None,
@@ -250,6 +276,8 @@ def is_service_sheet(
 ) -> bool:
     """Detect hidden/service spreadsheet tabs using model.json rules (zero regexes)."""
     if not sheet_name:
+        return False
+    if is_smeta_ru_structured_sheet(weights, sheet_name):
         return False
     low = norm_text(sheet_name)
     cfg = weights.get("service_sheets") or {}
