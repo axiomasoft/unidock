@@ -1,5 +1,5 @@
 fd3e2c82605925cfbb16caeebb483623b75aaf790cf1f3ad37ed5a6f91c523f9  adapters/ocr/engines/local.py
-1ad3679b2eff7a5ca0ad603a44eade5eaeb81fe061dc4a53ff83bbe1a7dc7147  adapters/ocr/layout/page.py
+3403bc2e13fc2a7673f8a6c68b6eaabe162628efe918b2411749b0addf8498b1  adapters/ocr/layout/page.py
 6debe36dde8e2eaba58c27fdc87d9f3130bded88dd0a507b5f0054c0afc949b6  adapters/ocr/cascade/confidence.py
 62956391554675d9ed7c347cf147a0a94c529be2d8ae4874208e6d3a81f02376  adapters/ocr/layout/grid.py
 72194264d76e471a9833830fb3285c9e643cf7cfe7f34d0548ea045b00b3a1fc  adapters/ocr/layout/ruled.py

@@ -20,6 +20,11 @@ from .amendments import (
     versions_to_catalog,
 )
 from .evaluate import cmd_evaluate, evaluate_predictions
+from .gold_dataset import (
+    evaluate_gold_training_readiness,
+    load_approved_gold_for_eval,
+    load_approved_gold_for_training,
+)
 from .registry import Registry, Version
 from .unlearning import ExactUnlearningExecutor
 
@@ -29,7 +34,10 @@ __all__ = [
     "cmd_export",
     "cmd_revoke_and_rollback",
     "cmd_train",
+    "evaluate_gold_training_readiness",
     "evaluate_predictions",
+    "load_approved_gold_for_eval",
+    "load_approved_gold_for_training",
 ]
 
 

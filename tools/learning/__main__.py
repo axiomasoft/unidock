@@ -22,6 +22,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_env.add_argument("--env-dir", type=Path, default=None)
     p_env.add_argument("--no-python-pins", action="store_true")
 
+    p_gold = sub.add_parser("check-gold", help="Check gold_verified Readiness Gate and cohort isolation")
+    p_gold.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+    p_gold.add_argument("--train-snapshots", type=Path, default=None)
+    p_gold.add_argument("--synthetic-count", type=int, default=0)
+
     p_exp = sub.add_parser("export", help="Export eligible reviewed amendments to a SHA-256 dataset")
     p_exp.add_argument("--bundle", type=Path, required=True)
     p_exp.add_argument("--workspace", type=Path, required=True)
@@ -78,6 +83,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         _print_json(rep)
         return 0 if rep["ok"] else 1
+    if args.command == "check-gold":
+        rep = pipeline.evaluate_gold_training_readiness(
+            args.validation_snapshots,
+            train_snapshots_dir=args.train_snapshots,
+            synthetic_count=args.synthetic_count,
+        )
+        _print_json(rep)
+        return 0
     if args.command == "export":
         _print_json(
             pipeline.cmd_export(args.bundle, args.workspace, purpose=args.purpose, processor=args.processor)

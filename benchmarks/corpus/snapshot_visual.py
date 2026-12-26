@@ -10,6 +10,7 @@ from typing import Any
 from PIL import Image
 
 from adapters.ocr.engines import local, worker
+from benchmarks.corpus.snapshot_visual_blocks import assemble_pdf_page_blocks, poly_bbox_mpt
 from benchmarks.corpus.snapshot_visual_provider import (
     VISUAL_CACHE_DIR,
     _crop_dims_mpt,
@@ -24,14 +25,6 @@ __all__ = [
 ]
 
 
-def _poly_bbox_mpt(poly: list[list[float]] | None) -> list[float]:
-    if not poly:
-        return [0.0, 0.0, 100000.0, 20000.0]
-    xs = [float(p[0]) for p in poly]
-    ys = [float(p[1]) for p in poly]
-    return [min(xs), min(ys), max(xs), max(ys)]
-
-
 def _local_pdf_page(source_path: Path, page_req: Mapping[str, Any]) -> dict[str, Any]:
     page_no = int(page_req["page"])
     rows = local.observe(source_path, dict(page_req))
@@ -40,111 +33,7 @@ def _local_pdf_page(source_path: Path, page_req: Mapping[str, Any]) -> dict[str,
     rot = int(region.get("rotate") or 0) % 360
     if rot not in (0, 90, 180, 270):
         rot = 0
-
-    blocks: list[dict[str, Any]] = []
-    cells_by_table: dict[int, list[dict[str, Any]]] = {}
-    current_table_idx = -1
-    for r in rows[1:]:
-        kind = r.get("kind")
-        if kind == "native":
-            layer = str(r.get("layer") or "visible")
-            blocks.append(
-                {
-                    "block_id": f"p{page_no}:native{r.get('number', len(blocks) + 1)}",
-                    "role": "paragraph",
-                    "bbox": [0.0, 0.0, w_mpt, h_mpt],
-                    "text": str(r.get("text") or ""),
-                    "visibility": "hidden" if layer == "hidden" else "visible",
-                    "criticality": "normal",
-                    "address_ref": f"page:{page_no}:native:{r.get('number', 0)}",
-                }
-            )
-        elif kind == "table":
-            current_table_idx += 1
-            cells_by_table[current_table_idx] = []
-        elif kind == "cell" and current_table_idx >= 0:
-            cells_by_table[current_table_idx].append(r)
-        elif kind == "seal":
-            bb = _poly_bbox_mpt(r.get("pdf_mpt"))
-            blocks.append(
-                {
-                    "block_id": f"p{page_no}:seal{len(blocks) + 1}",
-                    "role": "stamp",
-                    "bbox": bb,
-                    "pdf_mpt": bb,
-                    "text": f"seal:{r.get('chromatic_ratio', 0)}",
-                    "visibility": "visible",
-                    "criticality": "context",
-                    "address_ref": f"page:{page_no}:seal:{len(blocks) + 1}",
-                }
-            )
-
-    words_by_row: dict[int, dict[str, Any]] = {}
-    for idx, r in enumerate(rows, 1):
-        if r.get("kind") == "word":
-            words_by_row[idx] = r
-
-    for t_idx, t_cells in cells_by_table.items():
-        tbl_cells: list[dict[str, Any]] = []
-        max_r, max_c = 0, 0
-        for c_item in t_cells:
-            rr = int(c_item.get("row", 0))
-            cc = int(c_item.get("col", 0))
-            text = str(c_item.get("text") or c_item.get("combined") or "").strip()
-            bb = _poly_bbox_mpt(c_item.get("pdf_mpt"))
-            max_r = max(max_r, rr)
-            max_c = max(max_c, cc)
-            tbl_cells.append({"row": rr, "col": cc, "text": text, "bbox": bb})
-        if tbl_cells:
-            blocks.append(
-                {
-                    "block_id": f"p{page_no}:tbl{t_idx + 1}",
-                    "role": "table",
-                    "bbox": [0.0, 0.0, w_mpt, h_mpt],
-                    "text": f"table {max_r + 1}x{max_c + 1}",
-                    "visibility": "visible",
-                    "criticality": "critical",
-                    "address_ref": f"page:{page_no}:table:{t_idx + 1}",
-                    "table": {"rows": max_r + 1, "cols": max_c + 1, "cells": tbl_cells},
-                }
-            )
-
-    ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "ocr"]
-    for l_idx, ln in enumerate(ocr_lines, 1):
-        w_ids = ln.get("words") or []
-        parts = [str(words_by_row[wid]["text"]) for wid in w_ids if wid in words_by_row]
-        txt = " ".join(parts).strip()
-        if not txt:
-            continue
-        pts = [pt for wid in w_ids if wid in words_by_row for pt in (words_by_row[wid].get("pdf_mpt") or [])]
-        bb = _poly_bbox_mpt(pts)
-        blocks.append(
-            {
-                "block_id": f"p{page_no}:ocr{l_idx}",
-                "role": "paragraph",
-                "bbox": bb,
-                "pdf_mpt": bb,
-                "text": txt,
-                "visibility": "visible",
-                "criticality": "normal",
-                "address_ref": f"page:{page_no}:ocr:{l_idx}",
-            }
-        )
-
-    for g_idx, gap in enumerate(region.get("gaps") or [], 1):
-        blocks.append(
-            {
-                "block_id": f"p{page_no}:gap{g_idx}",
-                "role": "unreadable",
-                "bbox": [0.0, 0.0, 100000.0, 20000.0],
-                "text": f"gap:{gap}",
-                "visibility": "visible",
-                "criticality": "normal",
-                "value_state": "gap",
-                "address_ref": f"page:{page_no}:gap:{g_idx}",
-            }
-        )
-
+    blocks = assemble_pdf_page_blocks(rows, page_no=page_no, w_mpt=w_mpt, h_mpt=h_mpt)
     return {
         "page": page_no,
         "width_mpt": w_mpt,
@@ -204,7 +93,7 @@ def synthesize_visual_local(
         for idx, (_key, wds) in enumerate(sorted(lines.items()), 1):
             txt = " ".join(str(w["text"]) for w in wds).strip()
             pts = [[p[0] * 1000.0, p[1] * 1000.0] for w in wds for p in w["quad"]]
-            bb = _poly_bbox_mpt(pts)
+            bb = poly_bbox_mpt(pts)
             blocks.append(
                 {
                     "block_id": f"p1:ocr{idx}",

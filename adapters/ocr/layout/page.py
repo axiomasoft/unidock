@@ -9,7 +9,11 @@ from adapters.ocr.geometry.dag import Affine2D, TransformDag, TransformNode
 from adapters.ocr.geometry.remap import fused_remap_single_pass
 from adapters.ocr.geometry.skew import arbitrate_quadrant, estimate_skew, glyph_nn_anisotropy_probs
 from adapters.ocr.layout.geometry import chain, device, inverse, pt, turn
-from adapters.ocr.layout.tiling import deduplicate_tile_words, plan_smart_dpi_and_tiling
+from adapters.ocr.layout.tiling import (
+    SINGLE_PASS_MAX_PIXELS,
+    deduplicate_tile_words,
+    plan_smart_dpi_and_tiling,
+)
 from adapters.ocr.layout.trust import text_layer_trustworthy
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -73,6 +77,23 @@ def _render_page(path, page, dpi, *, tile=None, strip_annotations=False):
         raise RenderFailedError(str(exc)) from exc
 
 
+def _render_memory_safe_fallback(path, page, width_pt, height_pt, user_unit, plan_dpi):
+    """Fallback to a memory-safe capped single-pass DPI when large-page render OOMs."""
+    area_pt2 = max(1.0, abs(width_pt) * abs(height_pt) * user_unit * user_unit)
+    cap_dpi = max(120, min(plan_dpi, math.floor(72.0 * math.sqrt(SINGLE_PASS_MAX_PIXELS / area_pt2))))
+    candidates = []
+    for cand in (cap_dpi, 150, 120):
+        if cand <= plan_dpi and cand not in candidates:
+            candidates.append(cand)
+    last_exc = None
+    for eff_dpi in candidates:
+        try:
+            return _render_page(path, page, eff_dpi), eff_dpi
+        except RenderFailedError as exc:
+            last_exc = exc
+    raise last_exc if last_exc is not None else RenderFailedError("memory_safe_render_failed")
+
+
 def clockwise(size, angle):
     w, h = size
     return {0: (1, 0, 0, 1, 0, 0), 90: (0, 1, -1, 0, h, 0),
@@ -111,6 +132,32 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
     return deduplicate_tile_words(collected, iou_threshold=0.45)
 
 
+def _probe_vertical_orientation(deskewed):
+    """Lightweight preview probe across (0, 90, 270) when vertical glyph anisotropy dominates."""
+    from PIL import Image
+
+    scale = min(1.0, 1200.0 / max(1, max(deskewed.size)))
+    if scale < 1.0:
+        preview = deskewed.resize(
+            (max(1, int(deskewed.width * scale)), max(1, int(deskewed.height * scale))),
+            Image.Resampling.BILINEAR,
+        )
+    else:
+        preview = deskewed
+    raw_scores = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
+    for angle in (0, 90, 270):
+        cand = preview if angle == 0 else preview.rotate(-angle, expand=True, fillcolor=255)
+        try:
+            words = worker.tesseract(cand, 150, psm=6)
+        except Exception:
+            return None
+        raw_scores[angle] = float(score(words, horizontal=True))
+    total = sum(raw_scores.values())
+    if total <= 0.0:
+        return None
+    return tuple(raw_scores[a] / total for a in ANGLES)
+
+
 def _orient_rgb_two_branch(rgb_image, *, pdf_rotate_hint_cw=0, four_view_probs=None, volume_consensus_cw=None):
     """Preserve RGB color for Branch A seal detection, deskew first, then arbitrate quadrant."""
     branch_a = run_branch_a(rgb_image)
@@ -123,7 +170,14 @@ def _orient_rgb_two_branch(rgb_image, *, pdf_rotate_hint_cw=0, four_view_probs=N
         else branch_b.ocr_gray
     )
     aniso = glyph_nn_anisotropy_probs(deskewed)
-    model_probs = four_view_probs if four_view_probs is not None else (0.85, 0.05, 0.05, 0.05)
+    if four_view_probs is not None:
+        model_probs = four_view_probs
+    elif aniso[1] > aniso[0] * 1.25:
+        probed = _probe_vertical_orientation(deskewed)
+        # Keep margin below volume lock (0.60) so anisotropy & PDF rotate hint stay active.
+        model_probs = probed if probed is not None else (0.12, 0.38, 0.12, 0.38)
+    else:
+        model_probs = (0.62, 0.12, 0.14, 0.12)
     quad = arbitrate_quadrant(
         model_probs,
         aniso,
@@ -148,8 +202,10 @@ def read(path, page, mode, preview=None):
     crop = g["crop"]
     width_pt = max(1.0, abs(crop[2] - crop[0]))
     height_pt = max(1.0, abs(crop[3] - crop[1]))
-    plan = plan_smart_dpi_and_tiling(width_pt, height_pt, user_unit=float(g.get("unit", 1.0)))
+    user_unit = float(g.get("unit", 1.0))
+    plan = plan_smart_dpi_and_tiling(width_pt, height_pt, user_unit=user_unit)
     dpi = plan.dpi if prepared else preview_dpi
+    memory_capped_dpi = None
 
     vec = is_vector_drawing(meta, thumb)
     trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=vec)
@@ -186,31 +242,49 @@ def read(path, page, mode, preview=None):
             tiling=plan.to_dict(),
         )
 
+    source_rgb = None
     if prepared and plan.mode == "tiled":
-        words = _ocr_tiled(path, page, plan, paragraphs=preview is not None)
-        _, matrix = device(g, dpi)
-        back = inverse(matrix)
-        for word in words:
-            word["pdf_pt"] = [pt(back, p) for p in word["quad"]]
-            worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
-        status = STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY
-        return dict(
-            page=page,
-            status=status,
-            geometry=g,
-            images=meta["raster"],
-            native=meta["native"],
-            scores={},
-            correction_cw=0,
-            dpi=dpi,
-            inverse=back,
-            words=words,
-            trust=trust.to_dict(),
-            suspicious_text_layer=trust.suspicious_text_layer,
-            tiling=plan.to_dict(),
-        )
+        try:
+            words = _ocr_tiled(path, page, plan, paragraphs=preview is not None)
+            _, matrix = device(g, dpi)
+            back = inverse(matrix)
+            for word in words:
+                word["pdf_pt"] = [pt(back, p) for p in word["quad"]]
+                worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
+            status = STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY
+            return dict(
+                page=page,
+                status=status,
+                geometry=g,
+                images=meta["raster"],
+                native=meta["native"],
+                scores={},
+                correction_cw=0,
+                dpi=dpi,
+                inverse=back,
+                words=words,
+                trust=trust.to_dict(),
+                suspicious_text_layer=trust.suspicious_text_layer,
+                tiling=plan.to_dict(),
+            )
+        except RenderFailedError:
+            source_rgb, memory_capped_dpi = _render_memory_safe_fallback(
+                path, page, width_pt, height_pt, user_unit, plan.dpi
+            )
+            dpi = memory_capped_dpi
 
-    source_rgb = _render_page(path, page, dpi) if prepared else thumb
+    if source_rgb is None:
+        if prepared:
+            try:
+                source_rgb = _render_page(path, page, dpi)
+            except RenderFailedError:
+                source_rgb, memory_capped_dpi = _render_memory_safe_fallback(
+                    path, page, width_pt, height_pt, user_unit, dpi
+                )
+                dpi = memory_capped_dpi
+        else:
+            source_rgb = thumb
+
     branch_a, branch_b, skew_est, deskewed, deskew_m, quad = _orient_rgb_two_branch(
         source_rgb,
         pdf_rotate_hint_cw=int(g.get("rotate", 0)) % 360,
@@ -229,6 +303,10 @@ def read(path, page, mode, preview=None):
         if (skew_est.angle_deg or q_eff)
         else branch_b.ocr_gray
     )
+    tiling_info = plan.to_dict()
+    if memory_capped_dpi is not None:
+        tiling_info["memory_capped_dpi"] = memory_capped_dpi
+
     if is_blank_image(rectified):
         return dict(
             page=page,
@@ -243,7 +321,7 @@ def read(path, page, mode, preview=None):
             words=[],
             trust=trust.to_dict(),
             suspicious_text_layer=trust.suspicious_text_layer,
-            tiling=plan.to_dict(),
+            tiling=tiling_info,
         )
 
     # Single OCR pass (no 4-pass Tesseract OSD loop).
@@ -264,7 +342,7 @@ def read(path, page, mode, preview=None):
         renderer=worker.BINARY,
         raw_crop=[round(v * 1e6) for v in crop],
         crop=[round(v * 1e6) for v in crop],
-        user_unit=round(float(g.get("unit", 1.0)) * 1e6),
+        user_unit=round(user_unit * 1e6),
         rotate=int(g.get("rotate", 0)) % 360,
         dpi=dpi,
         buffer_px=list(out_size),
@@ -328,5 +406,5 @@ def read(path, page, mode, preview=None):
         words=words,
         trust=trust.to_dict(),
         suspicious_text_layer=trust.suspicious_text_layer,
-        tiling=plan.to_dict(),
+        tiling=tiling_info,
     )

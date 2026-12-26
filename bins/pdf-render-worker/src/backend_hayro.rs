@@ -17,6 +17,7 @@ use hayro::{
     vello_cpu::color::palette::css::WHITE,
 };
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 pub struct HayroBackend;
@@ -352,14 +353,18 @@ impl RenderBackend for HayroBackend {
             },
         );
         let raw_bytes = pixmap.data_as_u8_slice();
-        let (rgba, out_w, out_h) = if let Some([tx, ty, tw, th]) = opts.tile {
-            crop_rgba(raw_bytes, full_w, full_h, tx, ty, tw, th)
-        } else {
-            (raw_bytes.to_vec(), full_w, full_h)
-        };
+        let (rgba, out_w, out_h): (Cow<'_, [u8]>, u32, u32) =
+            if let Some([tx, ty, tw, th]) = opts.tile {
+                let (buf, cw, ch) = crop_rgba(raw_bytes, full_w, full_h, tx, ty, tw, th);
+                (Cow::Owned(buf), cw, ch)
+            } else {
+                (Cow::Borrowed(raw_bytes), full_w, full_h)
+            };
         let ink_check = if opts.ink_check {
             Some(serde_json::to_value(compute_ink_check(
-                &rgba, out_w, out_h,
+                rgba.as_ref(),
+                out_w,
+                out_h,
             ))?)
         } else {
             None
@@ -369,7 +374,7 @@ impl RenderBackend for HayroBackend {
         } else {
             None
         };
-        let png_bytes = encode_rgba_png(&rgba, out_w, out_h)?;
+        let png_bytes = encode_rgba_png(rgba.as_ref(), out_w, out_h)?;
         Ok(PageRenderResult {
             width: out_w,
             height: out_h,

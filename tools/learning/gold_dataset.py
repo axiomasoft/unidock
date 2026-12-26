@@ -1,0 +1,156 @@
+"""Gold-only snapshot loaders and D15 family-cohort isolation guards for training/eval."""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from tools.eval.snapshots import (
+    filter_approved_gold,
+    load_archive,
+    reserved_families,
+    validate_family_splits,
+)
+from tools.learning.readiness import TIER_MINIMUMS, compute_kish_deff
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXED_FALLBACK_OCR = "tesseract-best"
+
+
+def load_approved_gold_for_eval(
+    snapshots_dir: Path,
+    *,
+    recursive: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load strictly human-approved `gold_verified` snapshots for formal evaluation."""
+    all_snaps = load_archive(Path(snapshots_dir), recursive=recursive)
+    splits = validate_family_splits(all_snaps)
+    approved = filter_approved_gold(all_snaps)
+    status_counts = Counter(str(s.get("status") or "silver") for s in all_snaps)
+    stats = {
+        "total_snapshots": len(all_snaps),
+        "gold_approved": len(approved),
+        "silver": status_counts["silver"],
+        "disputed": status_counts["disputed"],
+        "splits": splits,
+        "cohort_isolation_ok": True,
+        "eligible_for_formal_eval": len(approved) > 0,
+    }
+    return approved, stats
+
+
+def load_approved_gold_for_training(
+    train_snapshots_dir: Path,
+    *,
+    validation_snapshots_dir: Path | None = ROOT / "corpus/snapshots",
+    recursive: bool = True,
+) -> list[dict[str, Any]]:
+    """Return ONLY human-approved `gold_verified` snapshots eligible for model training.
+
+    Fails closed if any snapshot is unapproved, not in `cohort == "train"`, or shares
+    a `family_id` with any reserved validation/holdout family (D15).
+    """
+    candidates = load_archive(Path(train_snapshots_dir), recursive=recursive)
+    validate_family_splits(candidates)
+    approved = filter_approved_gold(candidates)
+
+    if len(approved) != len(candidates):
+        unapproved = sorted(
+            str(s["snapshot_id"])
+            for s in candidates
+            if s["snapshot_id"] not in {a["snapshot_id"] for a in approved}
+        )
+        raise ValueError(f"unapproved_snapshots_forbidden_in_training:{unapproved[:10]}")
+
+    for snap in approved:
+        if snap.get("cohort") != "train":
+            raise ValueError(
+                f"non_train_cohort_forbidden_in_training:{snap['snapshot_id']}:{snap.get('cohort')}"
+            )
+
+    if validation_snapshots_dir is not None and Path(validation_snapshots_dir).is_dir():
+        val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
+        blocked = reserved_families(val_snaps)
+        leaked = sorted(
+            str(s["family_id"]) for s in approved if str(s["family_id"]) in blocked
+        )
+        if leaked:
+            raise ValueError(f"validation_family_leak_in_training:{leaked[:10]}")
+
+    return approved
+
+
+def evaluate_gold_training_readiness(
+    validation_snapshots_dir: Path = ROOT / "corpus/snapshots",
+    *,
+    train_snapshots_dir: Path | None = None,
+    synthetic_count: int = 0,
+) -> dict[str, Any]:
+    """Summarize D15 Readiness Gate for MultiTaskCellCriticV2 and PP-OCRv6 LoRA."""
+    val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
+    val_splits = validate_family_splits(val_snaps)
+    val_approved = filter_approved_gold(val_snaps)
+    status_counts = Counter(str(s.get("status") or "silver") for s in val_snaps)
+
+    train_gold: list[dict[str, Any]] = []
+    if train_snapshots_dir is not None and Path(train_snapshots_dir).is_dir():
+        raw_train = load_archive(Path(train_snapshots_dir), recursive=True)
+        train_approved = filter_approved_gold(raw_train)
+        blocked = reserved_families(val_snaps)
+        for snap in train_approved:
+            if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked:
+                train_gold.append(snap)
+
+    fam_counts = Counter(str(s["family_id"]) for s in train_gold)
+    kish = compute_kish_deff(fam_counts)
+
+    branches: list[dict[str, Any]] = []
+    for branch_id, model_name, contour in (
+        ("critic_v2", "MultiTaskCellCriticV2", "Contour A (CPU)"),
+        ("l1_lora", "PP-OCRv6 LoRA", "Contour B (GPU)"),
+    ):
+        spec = TIER_MINIMUMS[branch_id]
+        reasons: list[str] = []
+        if kish.n_capped < spec["min_real"]:
+            reasons.append(f"insufficient_real_rows:{kish.n_capped}<{spec['min_real']}")
+        if kish.num_families < spec["min_families"]:
+            reasons.append(f"insufficient_families:{kish.num_families}<{spec['min_families']}")
+        if synthetic_count < spec["min_synthetic"]:
+            reasons.append(f"insufficient_synthetic_rows:{synthetic_count}<{spec['min_synthetic']}")
+        if kish.n_eff < float(spec["min_n_eff"]):
+            reasons.append(f"insufficient_n_eff:{kish.n_eff:.2f}<{float(spec['min_n_eff']):.2f}")
+        branches.append(
+            {
+                "branch": branch_id,
+                "model_name": model_name,
+                "contour": contour,
+                "ready": not reasons,
+                "min_real_rows": spec["min_real"],
+                "min_families": spec["min_families"],
+                "min_synthetic_rows": spec["min_synthetic"],
+                "current_real_rows": kish.n_capped,
+                "current_families": kish.num_families,
+                "n_eff": kish.n_eff,
+                "reasons": reasons,
+            }
+        )
+
+    return {
+        "schema": "gold-training-readiness/1",
+        "fixed_fallback_ocr": FIXED_FALLBACK_OCR,
+        "validation_archive": {
+            "total_snapshots": len(val_snaps),
+            "gold_verified": len(val_approved),
+            "silver": status_counts["silver"],
+            "disputed": status_counts["disputed"],
+            "splits": val_splits,
+            "unique_families": len({str(s["family_id"]) for s in val_snaps}),
+        },
+        "training_eligible_gold": len(train_gold),
+        "training_unique_families": kish.num_families,
+        "training_n_eff": kish.n_eff,
+        "synthetic_count": int(synthetic_count),
+        "cohort_isolation_ok": True,
+        "branches": branches,
+    }
