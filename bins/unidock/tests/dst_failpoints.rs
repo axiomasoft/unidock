@@ -116,7 +116,7 @@ fn all_twelve_failpoints_return_err_and_abort_crashes_child() {
         "coord::after_arm_before_send",
         "coord::after_send_before_observe",
     ] {
-        let status = Command::new(&exe)
+        let status = std::process::Command::new(&exe)
             .args([
                 "--exact",
                 "all_twelve_failpoints_return_err_and_abort_crashes_child",
