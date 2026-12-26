@@ -47,7 +47,11 @@
 ### Фаза P1 — Реестры, перенос сборки из `benchmarks/` и единый `EngineRegistry`
 - Перенести сборку блоков, арбитраж чтений и Pass-2 консенсус ориентации из `benchmarks/corpus/` и `benchmarks/ocr/` в `adapters/ocr/{arbitration,assembly}/`; разбить `assemble_pdf_page_blocks` (275L) на связные этапы (`<= 60L`).
 - Внедрить единый `ReadingArbiter` → `ArbitratedReading` во всех 5 потребителях и починить `scoring.py:197` (`verified_repair` ≠ `conflict`).
-- Разложить `ruled_filters.py`, `retry.py`, `symbol_probe.py` и `seals/` на реестры (`GridFilterPipeline`, `RetryTriggerRegistry`, `SymbolProbeRegistry`, `SealPipeline`) + `@dataclass(frozen=True)` политики и кэш `CellCleanResult`.
+- Разложить `ruled_filters.py`, `retry.py`, `symbol_probe.py` и `seals/` на реестры (`GridFilterPipeline`, `RetryTriggerRegistry`, `SymbolProbeRegistry`, `SealPipeline`) + `@dataclass(frozen=True)` политики и кэш `CellCleanResult`. В рамках этих реестров (без новых костылей) закрыть 4 точечных дефекта из `iter7/summary.md`:
+  - `edge_trim`: не обрезать узкую крайнюю левую колонку `№` с вертикальной рамкой (`DRAWING-002 p1`, `SCAN-003 p5/p7/p9`);
+  - `RetryTriggerRegistry`: корректный приоритет неизвестного символа (`priority=-1`) выше `has_edge_ink_bleed` (`priority=0`) (`JOURNAL-001 p2 r33..r38`);
+  - `GridFilterPipeline` / `cv_lines`: защита внутренних вертикалей `c1|c2`/`c5|c6` (`SSR-002 p1`, `SSR-001 p1`, `SSR-003 p2`), отсечение подписей ниже 2-строчной таблицы (`SSR-001 p2`), недопущение схлопывания страницы в мега-таблицу (`AOSR-001`), разрыв `SCAN-003 p6` и ложного разрыва строки `r14` (`JOURNAL-001 p3`);
+  - `ReadingArbiter` + `scoring.py`: `verified_repair` ≠ `conflict` (снижение ложных эскалаций в `ocr-matrix.md` с `82.9%` до целевого `< 20%`).
 - Сохранять `PageGeometryContext` (`rectified_rgb` + `TransformDag`) в `page_pipeline.py` (починить перекошенные кропы в `matrix.py`), зарегистрировать `eslav` в `EngineRegistry`, перевести `ToolsConfig` на открытый словарь и перевести `HybridCascadeExecutor` полностью на `AgentFacade`.
 
 ### Фаза P2 — Единый TSR-путь, паритет Rust/Python и чистота `tools/learning/`
@@ -60,7 +64,8 @@
 
 - Раундтрип `local.observe()` (включая `seal`, мультитаблицы, `cell_symbol`/`eslav`) проходит `bins/unidock/src/ocr.rs::decode_with_outcome()`, `schemas/ocr/v2/observation.json` и `adapters/host/projections/tables.py` без ошибок.
 - `test_method_lock_covers_ocr_runtime_closure` и `test_ocr_subpackage_dag_is_acyclic` зелёные; `adapters/ocr/` ацикличен; в `benchmarks/` нет продуктовой логики сборки/арбитража.
-- Все 7 новых проверок границ и `./tests/verify.sh` проходят офлайн; 0 регрессий на 71-документном аудите корпуса (`passed`, `critical_mismatches`, `topology_diffs`, `teds_struct`).
+- Все 7 новых проверок границ и `./tests/verify.sh` проходят офлайн; 0 регрессий на 71-документном аудите корпуса (`passed`, `critical_mismatches`, `topology_diffs`, `teds_struct`) и подтверждённое падение ложных эскалаций в `ocr-matrix.md`.
+- По завершении и прохождении всех ворот каталог `backlog/core-architecture-and-extensibility-audit/` и временный отчёт `target/reports/architecture-audit-iter7.md` удаляются, а `backlog/README.md` пересортировывается под следующий приоритет (`T20`).
 
 ## Чеклист
 
@@ -75,4 +80,4 @@
 - [ ] P2.1: Единый `TableRecognitionPipeline` (Channel A + `GridFilterPipeline` + `verify_tsr_grid`)
 - [ ] P2.2: Паритет / консолидация `crates/doc-geom` и `crates/verifier-core` с Python-адаптерами
 - [ ] P2.3: Унификация `tools/learning/` (`isolate.py`, реальные кропы в `dev_cohort.py`, удаление `target/e05`)
-- [ ] P2.4: 7 новых AST/контрактных проверок в `test_package_boundary.py` / `test_ocr_wire_contract.py` + полный `./tests/verify.sh` без регрессий корпуса
+- [ ] P2.4: 7 новых AST/контрактных проверок в `test_package_boundary.py` / `test_ocr_wire_contract.py` + полный `./tests/verify.sh` + закрытие 4 регрессий `iter7/summary.md` + удаление `backlog/core-architecture-and-extensibility-audit/` и `target/reports/architecture-audit-iter7.md` с пересортировкой `backlog/README.md`
