@@ -135,8 +135,27 @@ def _should_prefer_retry(base_text: str, retry_text: str, ocr_text: str) -> bool
     return False
 
 
+def to_upright_bbox(
+    bbox: Sequence[float],
+    *,
+    w_mpt: float,
+    h_mpt: float,
+    corr_cw: int,
+) -> tuple[list[float], float, float]:
+    """Rotate a visual bbox into upright reading space for line grouping & role classification."""
+    x0, y0, x1, y1 = (float(v) for v in bbox)
+    rot = corr_cw % 360
+    if rot == 270:
+        return [y0, w_mpt - x1, y1, w_mpt - x0], h_mpt, w_mpt
+    if rot == 90:
+        return [h_mpt - y1, x0, h_mpt - y0, x1], h_mpt, w_mpt
+    if rot == 180:
+        return [w_mpt - x1, h_mpt - y1, w_mpt - x0, h_mpt - y0], w_mpt, h_mpt
+    return [x0, y0, x1, y1], w_mpt, h_mpt
+
+
 def extract_cell_reading(cell_row: Mapping[str, Any]) -> tuple[str, list[int]]:
-    """Read local.observe() cell `readings`, promoting clean border-stripped retries over noisy prepared."""
+    """Read local.observe() cell `readings`, promoting clean symbol/border-stripped retries."""
     readings = cell_row.get("readings")
     chosen: Mapping[str, Any] | None = None
     if isinstance(readings, Mapping) and readings:
@@ -148,7 +167,7 @@ def extract_cell_reading(cell_row: Mapping[str, Any]) -> tuple[str, list[int]]:
         ocr_text = str(ocr.get("text") or "").strip() if ocr is not None else ""
 
         chosen = base
-        for rkey in ("cell_line", "cell_block"):
+        for rkey in ("cell_symbol", "cell_line", "cell_block"):
             cand = readings.get(rkey)
             if not isinstance(cand, Mapping):
                 continue
@@ -156,6 +175,16 @@ def extract_cell_reading(cell_row: Mapping[str, Any]) -> tuple[str, list[int]]:
             if isinstance(att, Mapping) and att.get("status") not in (None, "read"):
                 continue
             cand_text = str(cand.get("text") or "").strip()
+            if rkey == "cell_symbol":
+                if (
+                    cand_text
+                    and isinstance(att, Mapping)
+                    and att.get("verified") is True
+                    and not (len(base_text) > 25 and len(cand_text) < 0.5 * len(base_text))
+                ):
+                    chosen = cand
+                    break
+                continue
             if _should_prefer_retry(base_text, cand_text, ocr_text):
                 chosen = cand
                 break

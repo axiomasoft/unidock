@@ -260,7 +260,29 @@ def extract_cv_lines(
     else:
         v_probs = ()
     h_segs = _snap_and_join_segments(_extract_runs(h_closed, w, h, "H", min_len=max(16, int(w * 0.04))), snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
-    v_segs = _snap_and_join_segments(_extract_runs(v_closed, h, w, "V", min_len=max(16, int(h * 0.03))), snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
+    raw_v_segs = _extract_runs(v_closed, h, w, "V", min_len=max(16, int(h * 0.03)))
+    if v_probs and len(x_work) >= 2 and len(y_work) >= 2:
+        # Synthesize only short vertical segments not already covered by extracted V runs.
+        cov_tol = max(eff_tol, 5.0)
+        max_synth_h = 0.14 * h
+        base_v = list(raw_v_segs)
+        for ci, x_pos in enumerate(x_work):
+            r0 = None
+            for ri in range(len(v_probs) + 1):
+                strong = ri < len(v_probs) and ci < len(v_probs[ri]) and v_probs[ri][ci] >= 0.65
+                if strong and r0 is None:
+                    r0 = ri
+                elif not strong and r0 is not None:
+                    ya, yb = y_work[r0], y_work[ri]
+                    if (ri - r0) <= 3 and 14.0 <= (yb - ya) <= max_synth_h:
+                        covered = any(
+                            abs(s.x0 - x_pos) <= cov_tol and s.y1 > ya + 2.0 and s.y0 < yb - 2.0
+                            for s in base_v
+                        )
+                        if not covered:
+                            raw_v_segs.append(Segment("V", x_pos, ya, x_pos, yb, 1.0, "stroke", False, 0.85, "cv_probe"))
+                    r0 = None
+    v_segs = _snap_and_join_segments(raw_v_segs, snap_tol=eff_tol, join_tol=14.0, prob=0.88, source="cv")
     out_segs = tuple(Segment(s.orientation, s.x0 * sx, s.y0 * sy, s.x1 * sx, s.y1 * sy, s.thickness, s.kind, s.dashed, s.prob, s.source) for s in (h_segs + v_segs))
     full_bin = lines_bin.resize((orig_w, orig_h), Image.Resampling.NEAREST) if (w, h) != (orig_w, orig_h) else lines_bin
     return CvGridEvidence(

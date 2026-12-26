@@ -9,9 +9,11 @@ from typing import Any
 from adapters.ocr.layout.cv_lsd import CV_MAX_COLS, CV_MAX_ROWS
 from adapters.ocr.layout.milp_tiling import score_grid_edges, solve_rectangular_tiling
 from adapters.ocr.layout.ruled_filters import (
+    collapse_double_rule_rows,
     is_cad_drawing_region,
     prune_phantom_axes,
     split_stacked_tables,
+    trim_table_edges,
 )
 
 
@@ -32,11 +34,18 @@ def passes_table_quality_gate(
     xs: Sequence[int],
     ys: Sequence[int],
     tokens: Sequence[Any],
+    *,
+    v_probs: Sequence[Sequence[float]] | None = None,
 ) -> bool:
-    """Reject degenerate 1-cell tables and empty/phantom grids (e.g. CAD plans or stamp strokes)."""
+    """Reject degenerate 1-cell tables, 1-row signature strips, and empty/phantom grids."""
     if len(rects) <= 1:
         return False
     if not tokens:
+        if len(ys) == 2 and v_probs:
+            row0 = v_probs[0]
+            strong_inner = sum(1 for c in range(1, max(1, len(row0) - 1)) if float(row0[c]) >= 0.65)
+            if strong_inner < 2:
+                return False
         return True
     centers = [_tok_center(t) for t in tokens]
     pop_cells = 0
@@ -44,6 +53,14 @@ def passes_table_quality_gate(
         x0, y0, x1, y1 = xs[c0], ys[r0], xs[c1], ys[r1]
         if any(x0 <= cx <= x1 and y0 <= cy <= y1 for cx, cy in centers):
             pop_cells += 1
+    if len(ys) == 2:
+        if pop_cells < 3:
+            return False
+        if v_probs and v_probs[0]:
+            row0 = v_probs[0]
+            strong_inner = sum(1 for c in range(1, max(1, len(row0) - 1)) if float(row0[c]) >= 0.65)
+            if strong_inner < 2:
+                return False
     if pop_cells < 2:
         return False
     if len(rects) >= 12 and (pop_cells / len(rects)) < 0.12:
@@ -177,15 +194,19 @@ def ruled_component_tables(ev: Any, width: int, height: int, tokens: Sequence[An
             continue
         h_probs = _slice_probs(ev.h_probs, y_idx, x_idx, is_h=True)
         v_probs = _slice_probs(ev.v_probs, y_idx, x_idx, is_h=False)
-        for s_xs, s_ys, s_hp, s_vp in split_stacked_tables(xs, ys, h_probs, v_probs, segs, tol):
-            p_xs, p_ys, p_hp, p_vp = prune_phantom_axes(s_xs, s_ys, s_hp, s_vp, tokens)
+        for s_xs, s_ys, s_hp, s_vp in split_stacked_tables(xs, ys, h_probs, v_probs, segs, tol, tokens=tokens):
+            t_xs, t_ys, t_hp, t_vp = trim_table_edges(s_xs, s_ys, s_hp, s_vp, tokens)
+            if len(t_xs) < 2 or len(t_ys) < 2:
+                continue
+            p_xs, p_ys, p_hp, p_vp = prune_phantom_axes(t_xs, t_ys, t_hp, t_vp, tokens)
+            p_xs, p_ys, p_hp, p_vp = collapse_double_rule_rows(p_xs, p_ys, p_hp, p_vp, tokens)
             if len(p_xs) < 2 or len(p_ys) < 2:
                 continue
             if is_outer_drawing_frame(p_xs, p_ys, width, height):
                 continue
             h_s, v_s = score_grid_edges([float(x) for x in p_xs], [float(y) for y in p_ys], cv_h_probs=p_hp, cv_v_probs=p_vp, tokens=tokens)
             tiling = solve_rectangular_tiling(h_s, v_s)
-            if not passes_table_quality_gate(tiling.rectangles, p_xs, p_ys, tokens):
+            if not passes_table_quality_gate(tiling.rectangles, p_xs, p_ys, tokens, v_probs=p_vp):
                 continue
             if is_cad_drawing_region(ev.lines_bin, p_xs, p_ys, tiling.rectangles, tokens):
                 continue

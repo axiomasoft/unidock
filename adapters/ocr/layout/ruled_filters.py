@@ -42,35 +42,50 @@ def is_cad_drawing_region(
 ) -> bool:
     """Reject CAD floor-plans/diagrams masquerading as multi-cell tables (purely geometric)."""
     n_cols = len(xs) - 1
-    if len(rects) < 12 or n_cols < 6:
+    if len(rects) < 8 or n_cols < 6:
         return False
     tx0, ty0, tx1, ty1 = int(xs[0]), int(ys[0]), int(xs[-1]), int(ys[-1])
     t_area = max(1.0, float((tx1 - tx0) * (ty1 - ty0)))
 
+    def _is_clean_word(t: Any) -> bool:
+        bx0, by0, bx1, by1 = _tok_box(t)
+        if max(0.0, bx1 - bx0) * max(0.0, by1 - by0) > 0.25 * t_area:
+            return False
+        txt = _tok_text(t).strip()
+        alnum = sum(1 for ch in txt if ch.isalnum())
+        return alnum >= 2 and (alnum / max(1, len(txt))) >= 0.65
+
     # Text-cell density and median cell text length.
     in_toks = [t for t in tokens if _tok_box(t)[2] > tx0 and _tok_box(t)[0] < tx1 and _tok_box(t)[3] > ty0 and _tok_box(t)[1] < ty1]
+    clean_toks = [t for t in in_toks if _is_clean_word(t)]
     tok_area = sum(
         max(0.0, min(_tok_box(t)[2], tx1) - max(_tok_box(t)[0], tx0))
         * max(0.0, min(_tok_box(t)[3], ty1) - max(_tok_box(t)[1], ty0))
-        for t in in_toks
+        for t in clean_toks
     )
     tok_density = tok_area / t_area
     cell_lens: list[int] = []
+    alnum_garbage = 0
     for r0, r1, c0, c1 in rects:
         cx0, cy0, cx1, cy1 = xs[c0], ys[r0], xs[c1], ys[r1]
-        tlen = sum(
-            len(_tok_text(t).strip())
+        joined = "".join(
+            _tok_text(t).strip()
             for t in in_toks
             if cx0 <= 0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) <= cx1
             and cy0 <= 0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) <= cy1
         )
-        if tlen > 0:
-            cell_lens.append(tlen)
+        if joined:
+            cell_lens.append(len(joined))
+            alnum_cnt = sum(1 for ch in joined if ch.isalnum())
+            if alnum_cnt <= 3 or (alnum_cnt / len(joined)) < 0.70:
+                alnum_garbage += 1
     pop_ratio = len(cell_lens) / max(1, len(rects))
-    cell_lens.sort()
-    med_len = cell_lens[len(cell_lens) // 2] if cell_lens else 0
-
-    low_text = (tok_density < 0.025) or (pop_ratio < 0.35 and med_len <= 3)
+    alnum_garbage_ratio = alnum_garbage / max(1, len(cell_lens))
+    low_text = (
+        (tok_density < 0.035)
+        or (pop_ratio < 0.35)
+        or (pop_ratio < 0.48 and alnum_garbage_ratio >= 0.50)
+    )
     if not low_text:
         return False
     if lines_bin is None:
@@ -93,7 +108,7 @@ def is_cad_drawing_region(
     near_y = {yy for gy in grid_y for yy in range(gy - 3, gy + 4)}
     tok_boxes = [
         (int(_tok_box(t)[0]) - x0 - 3, int(_tok_box(t)[1]) - y0 - 3, int(_tok_box(t)[2]) - x0 + 3, int(_tok_box(t)[3]) - y0 + 3)
-        for t in in_toks
+        for t in clean_toks
     ]
 
     non_grid_ink = 0
@@ -186,6 +201,112 @@ def prune_phantom_axes(
     return xs, ys, h_probs, v_probs
 
 
+def trim_table_edges(
+    xs: list[int],
+    ys: list[int],
+    h_probs: list[list[float]],
+    v_probs: list[list[float]],
+    tokens: Sequence[Any] = (),
+) -> tuple[list[int], list[int], list[list[float]], list[list[float]]]:
+    """Trim empty outer columns missing horizontal rules and outer rows missing vertical rules."""
+    def _col_has_tok(c_idx: int) -> bool:
+        if not tokens:
+            return False
+        x0, x1 = xs[c_idx], xs[c_idx + 1]
+        y0, y1 = ys[0], ys[-1]
+        for t in tokens:
+            bx0, by0, bx1, by1 = _tok_box(t)
+            if x0 <= 0.5 * (bx0 + bx1) <= x1 and y0 <= 0.5 * (by0 + by1) <= y1 and any(ch.isalnum() for ch in _tok_text(t)):
+                return True
+        return False
+
+    # Peel outer columns lacking horizontal rule coverage (or empty weak outer bands).
+    while len(xs) > 2 and h_probs:
+        c_last = len(xs) - 2
+        left_hp = [float(h_probs[r][0]) for r in range(len(h_probs)) if h_probs[r]]
+        l_avg = (sum(left_hp) / max(1, len(left_hp))) if left_hp else 0.0
+        l_max = max(left_hp, default=0.0)
+        if l_avg < 0.25 or (tokens and not _col_has_tok(0) and l_avg < 0.40 and l_max < 0.55):
+            xs = xs[1:]
+            h_probs = [list(row[1:]) for row in h_probs]
+            v_probs = [list(row[1:]) for row in v_probs]
+            continue
+        right_hp = [float(h_probs[r][c_last]) for r in range(len(h_probs)) if c_last < len(h_probs[r])]
+        r_avg = (sum(right_hp) / max(1, len(right_hp))) if right_hp else 0.0
+        r_max = max(right_hp, default=0.0)
+        if r_avg < 0.25 or (tokens and not _col_has_tok(c_last) and r_avg < 0.40 and r_max < 0.55):
+            xs = xs[:-1]
+            h_probs = [list(row[:-1]) for row in h_probs]
+            v_probs = [list(row[:-1]) for row in v_probs]
+            continue
+        break
+
+    # Peel outer rows where vertical rules have already terminated (scan folds / signature rules).
+    while len(ys) > 2 and v_probs:
+        top_strong = sum(1 for v in v_probs[0] if float(v) >= 0.60)
+        if top_strong < 2:
+            ys = ys[1:]
+            h_probs = h_probs[1:]
+            v_probs = v_probs[1:]
+            continue
+        bot_strong = sum(1 for v in v_probs[-1] if float(v) >= 0.60)
+        if bot_strong < 2:
+            ys = ys[:-1]
+            h_probs = h_probs[:-1]
+            v_probs = v_probs[:-1]
+            continue
+        break
+    return xs, ys, h_probs, v_probs
+
+
+def collapse_double_rule_rows(
+    xs: list[int],
+    ys: list[int],
+    h_probs: list[list[float]],
+    v_probs: list[list[float]],
+    tokens: Sequence[Any] = (),
+) -> tuple[list[int], list[int], list[list[float]], list[list[float]]]:
+    """Collapse thin empty separator strips between double horizontal rules."""
+    if len(ys) < 4 or not h_probs or not v_probs:
+        return xs, ys, h_probs, v_probs
+    row_hs = sorted(ys[r + 1] - ys[r] for r in range(len(ys) - 1) if ys[r + 1] > ys[r])
+    med_h = row_hs[len(row_hs) // 2] if row_hs else 20
+    if med_h < 24:
+        return xs, ys, h_probs, v_probs
+    max_strip_h = max(24, int(0.42 * med_h))
+    drop: set[int] = set()
+    for r in range(len(ys) - 1):
+        bh = ys[r + 1] - ys[r]
+        if bh > max_strip_h:
+            continue
+        top_h = max((float(v) for v in (h_probs[r] if r < len(h_probs) else ())), default=0.0)
+        bot_h = max((float(v) for v in (h_probs[r + 1] if (r + 1) < len(h_probs) else ())), default=0.0)
+        if top_h < 0.65 or bot_h < 0.65:
+            continue
+        has_tok = False
+        for t in tokens:
+            bx0, by0, bx1, by1 = _tok_box(t)
+            if xs[0] <= 0.5 * (bx0 + bx1) <= xs[-1] and ys[r] <= 0.5 * (by0 + by1) <= ys[r + 1]:
+                if any(ch.isalnum() for ch in _tok_text(t)):
+                    has_tok = True
+                    break
+        if has_tok:
+            continue
+        # Keep outer table bounds intact by dropping the inner redundant axis.
+        rem = r + 1 if r == 0 else r
+        if 0 < rem < len(ys) - 1:
+            drop.add(rem)
+    if not drop:
+        return xs, ys, h_probs, v_probs
+    keep_y = [i for i in range(len(ys)) if i not in drop]
+    if len(keep_y) < 2 or len(keep_y) == len(ys):
+        return xs, ys, h_probs, v_probs
+    new_ys = [ys[i] for i in keep_y]
+    new_hp = _merge_prob_rows(h_probs, keep_y, is_h=True)
+    new_vp = _merge_prob_rows(v_probs, keep_y, is_h=False)
+    return xs, new_ys, new_hp, new_vp
+
+
 def split_stacked_tables(
     xs: list[int],
     ys: list[int],
@@ -193,8 +314,9 @@ def split_stacked_tables(
     v_probs: list[list[float]],
     segments: Sequence[Any],
     tol: float,
+    tokens: Sequence[Any] = (),
 ) -> list[tuple[list[int], list[int], list[list[float]], list[list[float]]]]:
-    """Split stacked tables separated by horizontal white gaps with zero vertical walls."""
+    """Split stacked tables separated by horizontal white gaps or divider-free empty gutters."""
     if len(ys) < 5 or not v_probs:
         return [(xs, ys, h_probs, v_probs)]
     row_hs = sorted(ys[r + 1] - ys[r] for r in range(len(ys) - 1) if ys[r + 1] > ys[r])
@@ -203,12 +325,39 @@ def split_stacked_tables(
     split_rows: list[int] = []
     for r in range(1, len(ys) - 2):
         row_vp = v_probs[r] if r < len(v_probs) else ()
-        if not row_vp or max(float(v) for v in row_vp) >= 0.25:
+        if not row_vp:
             continue
         band_h = ys[r + 1] - ys[r]
-        has_v_seg = any(s.y0 < ys[r + 1] - 4 and s.y1 > ys[r] + 4 for s in v_segs)
-        if band_h >= 1.15 * med_h or not has_v_seg:
-            split_rows.append(r)
+        if max(float(v) for v in row_vp) < 0.25:
+            has_v_seg = any(s.y0 < ys[r + 1] - 4 and s.y1 > ys[r] + 4 for s in v_segs)
+            if band_h >= 1.15 * med_h or not has_v_seg:
+                split_rows.append(r)
+                continue
+        # Empty full-width gutter with zero interior vertical walls (stacked tables sharing outer frame).
+        if (
+            len(row_vp) >= 5
+            and r >= 3
+            and (len(ys) - 1 - (r + 1)) >= 3
+            and max(float(v) for v in row_vp[1:-1]) < 0.20
+            and band_h >= 0.75 * med_h
+        ):
+            n_v = len(row_vp)
+            above_ratio = sum(1 for v in v_probs[r - 1] if float(v) >= 0.45) / n_v
+            below_ratios = [
+                sum(1 for v in v_probs[k] if float(v) >= 0.45) / n_v
+                for k in (r + 1, r + 2)
+                if k < len(v_probs)
+            ]
+            below_ratio = max(below_ratios, default=0.0)
+            if above_ratio >= 0.70 and below_ratio >= 0.70:
+                has_tok = any(
+                    xs[0] <= 0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) <= xs[-1]
+                    and ys[r] < 0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) < ys[r + 1]
+                    and any(ch.isalnum() for ch in _tok_text(t))
+                    for t in tokens
+                )
+                if not has_tok:
+                    split_rows.append(r)
     if not split_rows:
         return [(xs, ys, h_probs, v_probs)]
     chunks: list[tuple[list[int], list[int], list[list[float]], list[list[float]]]] = []

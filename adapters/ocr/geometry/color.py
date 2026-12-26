@@ -111,6 +111,40 @@ def _merge_nearby_seals(boxes: list[SealCandidate], pad: int, w: int, h: int) ->
     return merged
 
 
+def _is_cursive_signature_candidate(mask: bytes, w: int, bbox: tuple[int, int, int, int]) -> bool:
+    """Reject sparse blue handwritten cursive signatures by CC fragmentation vs real stamps."""
+    x0, y0, x1, y1 = bbox
+    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    vis = bytearray(bw * bh)
+    comps: list[int] = []
+    for yy in range(bh):
+        src_row = (y0 + yy) * w + x0
+        vis_row = yy * bw
+        for xx in range(bw):
+            if vis[vis_row + xx] or not mask[src_row + xx]:
+                continue
+            vis[vis_row + xx] = 1
+            stack = [(xx, yy)]
+            cnt = 0
+            while stack:
+                cx, cy = stack.pop()
+                cnt += 1
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < bw and 0 <= ny < bh:
+                        ni = ny * bw + nx
+                        if not vis[ni] and mask[(y0 + ny) * w + x0 + nx]:
+                            vis[ni] = 1
+                            stack.append((nx, ny))
+            if cnt >= 3:
+                comps.append(cnt)
+    if not comps:
+        return True
+    total = sum(comps) or 1
+    small_glyphs = sum(1 for c in comps if 4 <= c <= 200)
+    max_cc_frac = max(comps) / total
+    return small_glyphs < 18 or max_cc_frac > 0.78
+
+
 def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...]:
     step = max(1, max(w, h) // 160)
     gw = (w + step - 1) // step
@@ -181,6 +215,8 @@ def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...
                 continue
             # Reject sparse elongated cursive signatures (low fill + stretched bbox).
             if s.chromatic_ratio < 0.055 and aspect > 1.8:
+                continue
+            if s.chromatic_ratio < 0.14 and _is_cursive_signature_candidate(mask, w, s.bbox):
                 continue
             filtered.append(s)
         merged = filtered
@@ -324,6 +360,8 @@ def nick_binarize_lines_only(gray: Image.Image, *, window: int = 15, k: float = 
             s = integ[y1 * stride + x1] - integ[y0 * stride + x1] - integ[y1 * stride + x0] + integ[y0 * stride + x0]
             sq = integ2[y1 * stride + x1] - integ2[y0 * stride + x1] - integ2[y1 * stride + x0] + integ2[y0 * stride + x0]
             mean = s / npix
-            std = math.sqrt(max(0.0, (sq - mean * mean * npix) / npix))
-            out[y * w + x] = 0 if data[y * w + x] < mean + k * std else 255
+            var = max(0.0, (sq - mean * mean * npix) / npix)
+            nick_term = math.sqrt(var + (mean * mean) / npix)
+            thresh = min(mean + k * nick_term, 238.0)
+            out[y * w + x] = 0 if data[y * w + x] < thresh else 255
     return Image.frombytes("L", (w, h), bytes(out))

@@ -18,6 +18,7 @@ from benchmarks.corpus.snapshot_visual_geom import (
     extract_cell_reading,
     pdf_mpt_poly_to_visual_bbox,
     poly_bbox_mpt,
+    to_upright_bbox,
     union_bbox,
 )
 
@@ -44,6 +45,11 @@ def assemble_pdf_page_blocks(
         rotate = int(region.get("rotate") or 0) % 360
     except (TypeError, ValueError):
         rotate = 0
+    profiles = region.get("profiles") if isinstance(region.get("profiles"), Mapping) else {}
+    prep_prof = profiles.get("prepared") if isinstance(profiles.get("prepared"), Mapping) else None
+    ocr_prof = profiles.get("ocr") if isinstance(profiles.get("ocr"), Mapping) else None
+    raw_corr = (prep_prof or ocr_prof or {}).get("correction")
+    corr_cw = int(raw_corr) % 360 if raw_corr in (0, 90, 180, 270) else 0
 
     def _proj(poly: Sequence[Sequence[float]] | None) -> list[float]:
         return pdf_mpt_poly_to_visual_bbox(poly, crop=crop, unit=unit, rotate=rotate, w_mpt=w_mpt, h_mpt=h_mpt)
@@ -168,6 +174,8 @@ def assemble_pdf_page_blocks(
         return (total_inter / area) >= 0.55
 
     raw_line_items: list[tuple[str, list[float]]] = []
+    upright_map: dict[tuple[float, float, float, float], list[float]] = {}
+    u_w_mpt, u_h_mpt = (h_mpt, w_mpt) if corr_cw in (90, 270) else (w_mpt, h_mpt)
     for ln in ocr_lines:
         w_ids = [int(wid) for wid in (ln.get("words") or ()) if int(wid) in words_by_row]
         if not w_ids:
@@ -181,23 +189,27 @@ def assemble_pdf_page_blocks(
             continue
         pts = [pt_xy for wid in w_ids for pt_xy in (words_by_row[wid].get("pdf_mpt") or ())]
         bb = _proj(pts)
-        if (bb[3] - bb[1]) > 0.20 * h_mpt:
+        u_bb, _, _ = to_upright_bbox(bb, w_mpt=w_mpt, h_mpt=h_mpt, corr_cw=corr_cw)
+        if (u_bb[3] - u_bb[1]) > 0.20 * u_h_mpt:
             continue
         if len(txt) <= 3 and not any(ch.isalnum() for ch in txt):
             continue
         if table_boxes and _inside_table(bb):
             continue
-        raw_line_items.append((txt, bb))
+        raw_line_items.append((txt, u_bb))
+        upright_map[tuple(u_bb)] = bb
 
-    line_heights = sorted(max(1.0, bb[3] - bb[1]) for _, bb in raw_line_items)
+    line_heights = sorted(max(1.0, u_bb[3] - u_bb[1]) for _, u_bb in raw_line_items)
     h_med = line_heights[len(line_heights) // 2] if line_heights else 10000.0
-    grouped_blocks = _group_ocr_lines(raw_line_items, w_mpt=w_mpt)
+    grouped_blocks = _group_ocr_lines(raw_line_items, w_mpt=u_w_mpt)
 
     ocr_blocks_emitted = 0
     for b_idx, line_items in enumerate(grouped_blocks, 1):
         merged_text = _join_block_lines(line_items)
-        merged_bbox = union_bbox([bb for _, bb in line_items], [0.0, 0.0, w_mpt, h_mpt])
-        role = _assign_block_role(merged_bbox, merged_text, w_mpt=w_mpt, h_mpt=h_mpt, h_med=h_med)
+        u_merged_bbox = union_bbox([u_bb for _, u_bb in line_items], [0.0, 0.0, u_w_mpt, u_h_mpt])
+        raw_bbs = [upright_map.get(tuple(u_bb), u_bb) for _, u_bb in line_items]
+        merged_bbox = union_bbox(raw_bbs, [0.0, 0.0, w_mpt, h_mpt])
+        role = _assign_block_role(u_merged_bbox, merged_text, w_mpt=u_w_mpt, h_mpt=u_h_mpt, h_med=h_med)
         vstate, _ = classify_cell_decimal(merged_text)
         crit = "context" if role == "footnote" else ("critical" if _has_numeric_value(merged_text) else "normal")
         blocks.append(

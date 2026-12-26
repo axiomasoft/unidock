@@ -166,36 +166,60 @@ def probe_band_vertical_axes(
         return list(existing_x)
     added: list[float] = []
     n_rows = len(y_axes) - 1
-    bands: list[tuple[int, int]] = []
+    bands: list[tuple[int, int, tuple[float, ...]]] = []
     if n_rows <= 4:
-        bands.append((max(0, int(round(y_axes[0]))), min(h, int(round(y_axes[-1])))))
-    for r in range(min(3, n_rows)):
-        ya, yb = int(round(y_axes[r])), int(round(y_axes[r + 1]))
-        if yb - ya >= 28:
-            bands.append((max(0, ya), min(h, yb)))
-    h_end = min(3, n_rows)
-    ya0, yb0 = int(round(y_axes[0])), int(round(y_axes[h_end]))
-    if yb0 - ya0 >= 32:
-        bands.append((max(0, ya0), min(h, yb0)))
+        bands.append((max(0, int(round(y_axes[0]))), min(h, int(round(y_axes[-1]))), (-0.010, 0.0, 0.010)))
+    # Only probe individual header rows when existing_x has a wide unsplit gap (> 38% of table width).
+    has_wide_gap = len(existing_x) < 3
+    if len(existing_x) >= 2:
+        t_span = max(1.0, existing_x[-1] - existing_x[0])
+        max_gap = max(b - a for a, b in zip(existing_x, existing_x[1:]))
+        has_wide_gap = (max_gap / t_span) > 0.38
+    if has_wide_gap:
+        for r in range(min(3, n_rows)):
+            ya, yb = int(round(y_axes[r])), int(round(y_axes[r + 1]))
+            if yb - ya >= 18:
+                bands.append((max(0, ya), min(h, yb), (0.0,)))
+        if n_rows >= 2:
+            ya0, yb2 = int(round(y_axes[0])), int(round(y_axes[2]))
+            if yb2 - ya0 >= 24:
+                bands.append((max(0, ya0), min(h, yb2), (-0.010, 0.0, 0.010)))
+        if n_rows >= 3:
+            ya0, yb3 = int(round(y_axes[0])), int(round(y_axes[3]))
+            if yb3 - ya0 >= 32:
+                bands.append((max(0, ya0), min(h, yb3), (0.0,)))
 
-    for ya, yb in bands:
+    for ya, yb, slopes in bands:
         span = yb - ya
-        if span < 28:
+        if span < 18:
             continue
-        min_run = max(22, int(span * 0.65))
-        cols, _peak_sum = _sharp_slanted_columns(
-            raw_ink, w, h, ya, yb, slope=0.0, min_ratio=0.80, tol=max(tol, 5.0),
-            require_continuous_run=min_run,
-        )
-        if not (3 <= len(cols) <= 12):
+        min_run = max(14, int(span * 0.68))
+        best_cols: list[float] = []
+        best_slope = 0.0
+        best_rank = (0, -1)
+        for sl in slopes:
+            c_try, psum = _sharp_slanted_columns(
+                raw_ink, w, h, ya, yb, slope=sl, min_ratio=0.78, tol=max(tol, 5.0),
+                require_continuous_run=min_run,
+            )
+            if 3 <= len(c_try) <= 24:
+                rk = (len(c_try), psum)
+                if rk > best_rank:
+                    best_rank = rk
+                    best_cols = c_try
+                    best_slope = sl
+        if not best_cols:
             continue
-        for cx in cols:
-            if tokens and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > 0.15:
-                continue
+        y_mid_band = 0.5 * (ya + yb)
+        for cx in best_cols:
+            if tokens:
+                vp_solid = sheared_v_prob(raw_ink, w, h, cx, float(ya), float(yb), slope=best_slope, y_mid=y_mid_band)
+                if vp_solid < 0.94 and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > 0.25:
+                    continue
             if not any(abs(cx - ex) <= max(tol, 6.0) for ex in existing_x) and not any(
                 abs(cx - ax) <= max(tol, 6.0) for ax in added
             ):
                 added.append(cx)
-    if not added or len(existing_x) + len(added) > max(16, len(existing_x) + 6):
+    if not added or len(existing_x) + len(added) > max(24, len(existing_x) + 12):
         return list(existing_x)
     return _cluster_coords([*existing_x, *added], max(tol, 4.0))

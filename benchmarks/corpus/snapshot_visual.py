@@ -177,7 +177,8 @@ def synthesize_visual_local(
                 if maj_cw in (90, 270) and maj_cnt >= 0.6 * len(votes):
                     for idx, (pg, cw) in enumerate(results):
                         has_gap = any(b.get("text") == "gap:orientation_ambiguous" for b in pg["blocks"])
-                        if cw != maj_cw and (cw is None or has_gap):
+                        has_tbl = any(b.get("role") == "table" for b in pg["blocks"])
+                        if cw != maj_cw and (cw is None or has_gap or not has_tbl):
                             results[idx] = _local_pdf_page(source_path, reqs[idx], volume_consensus_cw=maj_cw)
             results.sort(key=lambda pair: int(pair[0]["page"]))
             for pg, _ in results:

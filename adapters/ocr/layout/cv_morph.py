@@ -208,10 +208,11 @@ def _detect_axis_candidates(
     tokens: Sequence[Any] = (),
 ) -> list[float]:
     raw_counts = [raw_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
+    closed_counts = [closed_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
     min_px = max(12, int(w * min_coverage))
     raw_hits: list[float] = []
     for y in range(h):
-        c_cnt = closed_ink[y * w : (y + 1) * w].count(0)
+        c_cnt = closed_counts[y]
         if c_cnt < min_px:
             continue
         r_cnt = raw_counts[y]
@@ -223,7 +224,18 @@ def _detect_axis_candidates(
         b_avg = (sum(below) / len(below)) if below else 0.0
         is_sharp_rule = r_cnt >= max(6.0, 2.0 * max(a_avg, b_avg))
         is_strong_solid = r_cnt >= 0.65 * w and max(a_avg, b_avg) < 0.70 * r_cnt
-        if is_strong_solid or is_sharp_rule:
+        is_tilted_v = False
+        if orient == "V" and c_cnt >= max(min_px, int(0.25 * w)) and r_cnt >= 0.95 * c_cnt:
+            if r_cnt >= 1.50 * max(a_avg, b_avg):
+                c_abv = [closed_counts[ny] for ny in (y - 10, y - 9, y - 8) if 0 <= ny < h]
+                c_bel = [closed_counts[ny] for ny in (y + 8, y + 9, y + 10) if 0 <= ny < h]
+                c_wide = max(
+                    (sum(c_abv) / len(c_abv)) if c_abv else 0.0,
+                    (sum(c_bel) / len(c_bel)) if c_bel else 0.0,
+                )
+                if c_cnt >= 2.5 * c_wide:
+                    is_tilted_v = True
+        if is_strong_solid or is_sharp_rule or is_tilted_v:
             if orient == "H" and tokens and (r_cnt / max(1, w)) < 0.45:
                 if _token_cut_ratio("H", float(y), 0.0, float(w), tokens) > 0.30:
                     continue
