@@ -150,6 +150,36 @@ def _cell_records(records):
             idx += 1
 
 
+def _mixed_script(text: str) -> bool:
+    low = text.lower()
+    return any(("а" <= c <= "я") or c == "ё" for c in low) and any("a" <= c <= "z" for c in low)
+
+
+def _synthesize_ctc_stats(word_confs: list[float]) -> dict[str, float] | None:
+    if not word_confs:
+        return None
+    w_min, w_mean = min(word_confs), sum(word_confs) / len(word_confs)
+    p = max(1e-4, min(1.0 - 1e-4, w_mean))
+    ent = -(p * math.log(p) + (1.0 - p) * math.log(1.0 - p)) * 2.0
+    return {"min_margin": round(max(0.0, min(1.0, 2.0 * w_min - 1.0)), 4), "mean_margin": round(max(0.0, min(1.0, 2.0 * w_mean - 1.0)), 4), "mean_entropy": round(ent, 4), "mean_confidence": round(w_mean, 4)}
+
+
+def _cell_critic_metadata(cell: dict, word_confs: dict[int, float]) -> dict[str, Any]:
+    readings = cell.get("readings") or {}
+    confs: list[float] = []
+    explicit_ctc: dict[str, Any] | None = None
+    mixed = False
+    for rk in ([k for k in readings if k != "ocr"] or list(readings)):
+        rd = readings.get(rk)
+        if not isinstance(rd, dict):
+            continue
+        if explicit_ctc is None and isinstance(rd.get("ctc_stats"), dict):
+            explicit_ctc = dict(rd["ctc_stats"])
+        mixed = mixed or _mixed_script(str(rd.get("text") or ""))
+        confs.extend(max(0.0, min(1.0, word_confs[w] / 100.0 if word_confs[w] > 1.0 else word_confs[w])) for w in (rd.get("words") or ()) if w in word_confs)
+    return {"readings": readings, "word_confidences": confs, "ctc_stats": explicit_ctc if explicit_ctc is not None else _synthesize_ctc_stats(confs), "mixed_script": mixed}
+
+
 def _build_bundle(
     *, cell: dict, card: dict, page_image, policy: CascadePolicy,
     header: str, footnotes: tuple[str, ...], address_base: dict | None,
@@ -186,6 +216,13 @@ class CascadeRouter:
         critic = registry.get(critics[0].engine_id)
         if critic is None:
             return {}
+        word_confs: dict[int, float] = {}
+        for rno, rec in enumerate(records, 1):
+            if rec.get("kind") == "word":
+                try:
+                    word_confs[rno] = float(rec["confidence"])
+                except (KeyError, TypeError, ValueError):
+                    pass
         scores: dict[int, float] = {}
         w, h = page_image.size
         for idx, _, cell in _cell_records(records):
@@ -202,7 +239,7 @@ class CascadeRouter:
                 page=int((address_base or {}).get("page", 1)), crop_box=box, dpi=policy.evidence_dpi,
                 matrix=None, image=page_image.crop(box) if box else page_image,
                 address=dict(address_base or {}, rows=cell.get("rows"), columns=cell.get("columns")),
-                metadata={"readings": cell.get("readings") or {}},
+                metadata=_cell_critic_metadata(cell, word_confs),
             )
             res = critic.run(req)
             if res.status == "OK":

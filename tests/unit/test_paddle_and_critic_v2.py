@@ -237,6 +237,66 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
             self.assertNotIn("tempfile.", src, rel)
             self.assertIn("from ops.scratch import Scratch", src, rel)
 
+    def test_critic_metadata_propagates_word_conf_ctc_and_ignores_ocr_preview_noise(self) -> None:
+        from unittest.mock import patch
+        from adapters.ocr.cascade.cascade import _cell_critic_metadata
+        from benchmarks.ocr import matrix as ocr_matrix
+
+        cell = {
+            "readings": {
+                "prepared": {"text": "12,34", "words": [2]},
+                "ocr": {"text": "GARBAGE", "words": [3]},
+            }
+        }
+        meta = _cell_critic_metadata(cell, {2: 96.0, 3: 20.0})
+        self.assertEqual(meta["word_confidences"], [0.96])
+        self.assertGreater(meta["ctc_stats"]["min_margin"], 0.9)
+        self.assertFalse(meta["mixed_script"])
+
+        # Explicit CTC stats override synthesized proxy.
+        cell_ctc = {
+            "readings": {
+                "prepared": {"text": "12,34", "words": [2]},
+                "eslav": {"text": "12,34", "words": [], "ctc_stats": {"min_margin": 0.77, "mean_margin": 0.88, "mean_entropy": 0.12, "mean_confidence": 0.91}},
+            }
+        }
+        meta_ctc = _cell_critic_metadata(cell_ctc, {2: 50.0})
+        self.assertEqual(meta_ctc["ctc_stats"]["min_margin"], 0.77)
+
+        # MultiTaskCriticV2Engine skips low-DPI "ocr" preview noise when pairing (y1, y2).
+        captured: list[tuple[str, str, dict | None]] = []
+
+        class _SpyModel:
+            def predict(self, _im, y1, y2, *, ctc_stats=None, mixed_script=False):
+                del mixed_script
+                captured.append((y1, y2, ctc_stats))
+                return MultiTaskCellCriticV2Model().predict(_im, y1, y2, ctc_stats=ctc_stats)
+
+        eng = MultiTaskCriticV2Engine(model=_SpyModel())
+        res = eng.run(EngineRequest("s" * 64, 1, None, 300, None, _make_crop(), metadata={"readings": cell["readings"], "word_confidences": [96.0]}))
+        self.assertEqual(res.status, "OK")
+        self.assertEqual((captured[0][0], captured[0][1]), ("12,34", ""))
+        self.assertIsNotNone(captured[0][2])
+
+        # Matrix Pass 2 propagates majority 270° volume consensus to outlier page.
+        seen_consensus: list[tuple[int, int | None]] = []
+
+        def _fake_obs(args):
+            pno = args[1]["page"]
+            cons = args[6]
+            seen_consensus.append((pno, cons))
+            eff = 270 if (pno in (2, 3) or cons == 270) else 0
+            return pno, eff, {"page": pno, "width_mpt": 100.0, "height_mpt": 100.0, "rotation": 0, "blocks": []}, 1, 1, [], 0
+
+        fake_docs = [{"code": "SYN-DOC", "file": "syn.pdf"}]
+        fake_reqs = [{"page": p, "object": [p, 0], "rotate": 0, "images": []} for p in (1, 2, 3)]
+        with (
+            patch.object(ocr_matrix, "_build_pdf_requests", return_value=fake_reqs),
+            patch.object(ocr_matrix, "_observe_and_route_page", side_effect=_fake_obs),
+        ):
+            ocr_matrix._run_pdf_pages_flat(fake_docs, ROOT, tools_cfg_str="x", cw_str=None, threshold=0.8, workers=1)
+        self.assertIn((1, 270), seen_consensus)
+
 
 if __name__ == "__main__":
     unittest.main()

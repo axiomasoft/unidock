@@ -198,8 +198,33 @@ def _run_pdf_pages_flat(
         raw_results = [_observe_and_route_page(t) for t in p_tasks]
 
     grouped: dict[str, list[tuple[int, int | None, dict[str, Any], int, int, list[str], int]]] = {d["code"]: [] for d in pdf_docs}
+    task_by_key: dict[tuple[str, int], tuple[str, dict[str, Any], str, str, str | None, float, int | None]] = {}
     for task, res in zip(p_tasks, raw_results):
         grouped[task[2]].append(res)
+        task_by_key[(task[2], res[0])] = task
+
+    # Pass 2: propagate majority 90°/270° volume orientation consensus to outlier pages.
+    retry_keys: list[tuple[str, int]] = []
+    retry_tasks: list[tuple[str, dict[str, Any], str, str, str | None, float, int | None]] = []
+    for code, rows in grouped.items():
+        votes = [corr for _pno, corr, *_rest in rows if corr in (0, 90, 180, 270)]
+        if not votes:
+            continue
+        maj_cw, maj_cnt = Counter(votes).most_common(1)[0]
+        if maj_cw in (90, 270) and maj_cnt >= 0.6 * len(votes):
+            for pno, corr, *_rest in rows:
+                if corr != maj_cw:
+                    src_s, req, dc, tc, cw, thr, _old = task_by_key[(code, pno)]
+                    retry_keys.append((code, pno))
+                    retry_tasks.append((src_s, req, dc, tc, cw, thr, maj_cw))
+    if retry_tasks:
+        if workers > 1 and len(retry_tasks) > 1:
+            with ProcessPoolExecutor(max_workers=min(workers, len(retry_tasks))) as pool:
+                retry_res = list(pool.map(_observe_and_route_page, retry_tasks))
+        else:
+            retry_res = [_observe_and_route_page(t) for t in retry_tasks]
+        for (code, pno), new_row in zip(retry_keys, retry_res):
+            grouped[code] = [new_row if r[0] == pno else r for r in grouped[code]]
 
     out: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
     for code, rows in grouped.items():

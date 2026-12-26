@@ -238,14 +238,42 @@ class MultiTaskCriticV2Engine:
         try:
             if self._model is not None:
                 readings = request.metadata.get("readings") or {}
-                texts = [str(r.get("text") or "") for r in readings.values() if isinstance(r, dict)]
-                y1 = texts[0] if len(texts) >= 1 else ""
-                y2 = texts[1] if len(texts) >= 2 else ""
+                priority = ("cell_symbol", "cell_line", "cell_block", "eslav", "paddle", "prepared")
+                same_tier: list[str] = []
+                for pk in priority:
+                    rv = readings.get(pk)
+                    if isinstance(rv, dict) and str(rv.get("text") or "").strip():
+                        same_tier.append(str(rv["text"]).strip())
+                for rk, rv in readings.items():
+                    if rk in priority or rk == "ocr":
+                        continue
+                    if isinstance(rv, dict) and str(rv.get("text") or "").strip():
+                        same_tier.append(str(rv["text"]).strip())
+                if not same_tier and isinstance(readings.get("ocr"), dict):
+                    ot = str(readings["ocr"].get("text") or "").strip()
+                    if ot:
+                        same_tier.append(ot)
+                y1 = same_tier[0] if len(same_tier) >= 1 else ""
+                y2 = same_tier[1] if len(same_tier) >= 2 else ""
+                ctc_stats = request.metadata.get("ctc_stats")
+                if ctc_stats is None:
+                    w_raw = request.metadata.get("word_confidences") or ()
+                    w_norm = [max(0.0, min(1.0, float(c) / 100.0 if float(c) > 1.0 else float(c))) for c in w_raw]
+                    if w_norm:
+                        w_min, w_mean = min(w_norm), sum(w_norm) / len(w_norm)
+                        p = max(1e-4, min(1.0 - 1e-4, w_mean))
+                        ent = -(p * math.log(p) + (1.0 - p) * math.log(1.0 - p)) * 2.0
+                        ctc_stats = {
+                            "min_margin": round(max(0.0, min(1.0, 2.0 * w_min - 1.0)), 4),
+                            "mean_margin": round(max(0.0, min(1.0, 2.0 * w_mean - 1.0)), 4),
+                            "mean_entropy": round(ent, 4),
+                            "mean_confidence": round(w_mean, 4),
+                        }
                 pred = self._model.predict(
                     request.image,
                     y1,
                     y2,
-                    ctc_stats=request.metadata.get("ctc_stats"),
+                    ctc_stats=ctc_stats,
                     mixed_script=bool(request.metadata.get("mixed_script", False)),
                 )
                 raw = pred.to_observation_dict()
