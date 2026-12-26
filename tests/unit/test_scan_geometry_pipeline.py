@@ -317,12 +317,18 @@ class ScanGeometryPipelineTests(unittest.TestCase):
         self.assertEqual(up.getpixel((0, 0)), 255)
 
         # Ensure forbidden legacy operations are gone from refactored modules.
-        local_src = (ROOT / "adapters/ocr/engines/local.py").read_text(encoding="utf-8")
+        local_src = (
+            (ROOT / "adapters/ocr/service/local.py").read_text(encoding="utf-8")
+            + (ROOT / "adapters/ocr/service/page_pipeline.py").read_text(encoding="utf-8")
+        )
         self.assertNotIn("MedianFilter", local_src)
         self.assertNotIn("autocontrast", local_src)
         geom_src = (ROOT / "adapters/ocr/layout/geometry.py").read_text(encoding="utf-8")
         self.assertNotIn("LANCZOS", geom_src)
-        retry_src = (ROOT / "adapters/ocr/cascade/retry.py").read_text(encoding="utf-8")
+        retry_src = (
+            (ROOT / "adapters/ocr/cascade/retry.py").read_text(encoding="utf-8")
+            + (ROOT / "adapters/ocr/arbitration/cell_retry.py").read_text(encoding="utf-8")
+        )
         self.assertNotIn("LANCZOS", retry_src)
         self.assertNotIn("autocontrast", retry_src)
         grid_src = (ROOT / "adapters/ocr/layout/grid.py").read_text(encoding="utf-8")
