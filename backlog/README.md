@@ -4,7 +4,7 @@
 
 Каждая открытая задача ведётся в отдельном каталоге `backlog/{slug}/` (`kebab-case`) с обязательным файлом `README.md` (цель, контекст, архитектурные решения, объём работ, критерии приёмки и чеклист `- [ ]`). После завершения и проверки задача удаляется (история сохраняется в Git).
 
-> **Завершённые волны (1–5), `T19`, `T21` и `T17`:** все 13 инженерных задач (`core-concurrency-sandbox-verification`, `document-ir-pg19-evolution`, `pdf-internals-gatekeeper-render-sandbox`, `spreadsheets-formulas-core-neutrality`, `scan-geometry-reversible-pipeline`, `hybrid-table-structure-recognition`, `multipage-stitching-and-pss`, `local-ml-ocr-and-exact-unlearning`, `blind-first-vlm-cascade-and-routing`, `global-math-verification-solver`, `calibrated-uncertainty-clustered-ltt-drift`, `domain-modules-v2-isolation-extraction`, `synthetic-chaos-benchmark-and-eval-hardening`), а также `local-ocr-convergence-and-training` (`T19`), `core-architecture-and-extensibility-audit` (`T21`) и `host-integration-protocol-hardening` (`T17` — единый лимит `12 МиБ`/handshake, алфавит `acl`, prefixed Compose/read-only bridge, атомарный `revoke`+`reconcile`, `snapshot_bridge.py`, `UnidockBinaryTransport`, `pyproject.toml`, DR-скрипты и docs) выполнены, прошли аудит, границы пакетов и полный `./tests/verify.sh` (`P04` совпал) и удалены из рабочего дерева (полная история — в Git).
+> **Завершённые волны (1–5), `T19`, `T21`, `T17` и `T18`:** все 13 инженерных задач (`core-concurrency-sandbox-verification`, `document-ir-pg19-evolution`, `pdf-internals-gatekeeper-render-sandbox`, `spreadsheets-formulas-core-neutrality`, `scan-geometry-reversible-pipeline`, `hybrid-table-structure-recognition`, `multipage-stitching-and-pss`, `local-ml-ocr-and-exact-unlearning`, `blind-first-vlm-cascade-and-routing`, `global-math-verification-solver`, `calibrated-uncertainty-clustered-ltt-drift`, `domain-modules-v2-isolation-extraction`, `synthetic-chaos-benchmark-and-eval-hardening`), а также `local-ocr-convergence-and-training` (`T19`), `core-architecture-and-extensibility-audit` (`T21`), `host-integration-protocol-hardening` (`T17`) и `estimates-extension-parity` (`T18` — `source_sheet_name`, скрытые листы Smeta.ru, автодиспетчер `parsers/*`, lossless `unidock_to_attached_v2`, ГГЭ XML 8 семейств + омоглифы + `SummaryTree`, GSFX + рекурсивные вложения, 11-графка МДС 81-35, `PositionManifest`, полный 4-уровневый верификатор с УСН/НМЦК/аудитом 2026, `reorder_auto`/`reorder_by_page_order` и `UntrustedDocumentSanitizer`) выполнены, прошли аудит, границы пакетов и полный `./tests/verify.sh` (`P04` совпал) и удалены из рабочего дерева (полная история — в Git).
 
 ## Порядок выполнения по сессиям
 
@@ -12,8 +12,7 @@
 
 | Сессия | Задача | Трек | Цель сессии | Предусловие / вход |
 |---|---|---|---|---|
-| **Сессия 2** *(следующая, наивысший приоритет)* | [`estimates-extension-parity`](estimates-extension-parity/README.md) (`T18`) | Расширение `extensions/estimates/` | `source_sheet_name`, Smeta.ru, автодиспетчер `parsers/*`, lossless `unidock_to_attached_v2`, ГГЭ XML (8 семейств + омоглифы), GSFX, МДС 81-35, `PositionManifest`, полный 4-уровневый верификатор и перестановка сканов | Завершена `T17` |
-| **Сессия 3** | [`hard-case-mining-and-local-model-training`](hard-case-mining-and-local-model-training/README.md) (`T20`) | Данные + дообучение | Сбор ≥ 15 (рек. 30) новых сложных семейств в `target/learning/dev-cohort/` (изолированно от 66 семейств валидации), разметка + `gold_verified` до `check-gold` → `ready: true`, дообучение `MultiTaskCellCriticV2` / `tsr_edges` (Контур A CPU `bwrap`, `Gradual Offloading`, `wrong_address == 0`) | ≥ 15 новых семейств в `dev-cohort/` + ручное утверждение `gold_verified` |
+| **Сессия 3** *(следующая)* | [`hard-case-mining-and-local-model-training`](hard-case-mining-and-local-model-training/README.md) (`T20`) | Данные + дообучение | Сбор ≥ 15 (рек. 30) новых сложных семейств в `target/learning/dev-cohort/` (изолированно от 66 семейств валидации), разметка + `gold_verified` до `check-gold` → `ready: true`, дообучение `MultiTaskCellCriticV2` / `tsr_edges` (Контур A CPU `bwrap`, `Gradual Offloading`, `wrong_address == 0`) | ≥ 15 новых семейств в `dev-cohort/` + ручное утверждение `gold_verified` |
 | **Сессия 4** | [`gpu-hybrid-qualification`](gpu-hybrid-qualification/README.md) (`T14`) | Квалификация GPU / HTTPS | Натурная аттестация `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) на дискретном GPU-узле, живая приёмка `E08` (`USD-8`, `08006`), TCO-замер, кросс-семейность | Внешний GPU-узел и/или живой HTTPS-канал |
 | **Сессия 5** | [`d15-independent-acceptance`](d15-independent-acceptance/README.md) (`T15`) + [`e14-physical-deletion-signoff`](e14-physical-deletion-signoff/README.md) (`T16`) | Финальная приёмка | Закрытые 60+ семейств по Нейману, 4-канальный `α`, `CR-StratPPI++`/`E-Process`, `release-quality-passport/1`, допуск `E05`; операционное подписание `D13`/`E14` (`HoldAlwaysBlocksDelete`, PITR-якорь, DEK) | Завершены `T20` и `T14` (для `T15`); `T16` независима |
 
@@ -21,7 +20,6 @@
 
 ```mermaid
 flowchart TD
-    T18["T18: estimates-extension-parity (Сессия 2)"]
     T20["T20: hard-case-mining-and-local-model-training (Сессия 3)"]
     T14["T14: gpu-hybrid-qualification (Сессия 4)"]
     T15["T15: d15-independent-acceptance (Сессия 5)"]
@@ -30,12 +28,11 @@ flowchart TD
     T14 --> T15
 ```
 
-## Открытые задачи (5 задач)
+## Открытые задачи (4 задачи)
 
 | Задача | Сессия | Зависит от | Ключевой результат |
 |---|---|---|---|
-| [estimates-extension-parity](estimates-extension-parity/README.md) | 2 | — *(следующая; `T17` завершена)* | `source_sheet_name`, Smeta.ru, автодиспетчер `parsers/*`, lossless `unidock_to_attached_v2`, ГГЭ XML (8 семейств + омоглифы), GSFX, МДС 81-35, `PositionManifest`, полный 4-уровневый верификатор и перестановка сканов |
-| [hard-case-mining-and-local-model-training](hard-case-mining-and-local-model-training/README.md) | 3 | — *(нужны данные `dev-cohort/`)* | Сбор ≥ 15 (рек. 30) новых сложных семейств в `target/learning/dev-cohort/`, `check-gold` → `ready: true`, дообучение Контура A (`bwrap`) и `Gradual Offloading` при `wrong_address == 0` |
+| [hard-case-mining-and-local-model-training](hard-case-mining-and-local-model-training/README.md) | 3 | — *(следующая; нужны данные `dev-cohort/`)* | Сбор ≥ 15 (рек. 30) новых сложных семейств в `target/learning/dev-cohort/`, `check-gold` → `ready: true`, дообучение Контура A (`bwrap`) и `Gradual Offloading` при `wrong_address == 0` |
 | [gpu-hybrid-qualification](gpu-hybrid-qualification/README.md) | 4 | — | Натурная аттестация `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`), живая приёмка `E08` (`USD-8`, `08006`), TCO-замер, кросс-семейность |
 | [d15-independent-acceptance](d15-independent-acceptance/README.md) | 5 | `hard-case-mining-and-local-model-training`, `gpu-hybrid-qualification` | Закрытые 60+ семейств по Нейману (`25–30%` слепое ядро + кросс-семейный `silver` + приманки), 4-канальный `α`, `CR-StratPPI++`/`E-Process`, `release-quality-passport/1`, допуск `E05` |
 | [e14-physical-deletion-signoff](e14-physical-deletion-signoff/README.md) | 5 | — | Финальное операционное подписание `D13`/`E14` после проверки PITR-якоря, `LazyFS`/`dm-flakey`, DEK-согласованности `lib_ir_raster_ref` и `HoldAlwaysBlocksDelete` |
