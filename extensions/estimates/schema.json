@@ -84,12 +84,49 @@
         "section_title_mismatches": {"type": "array", "items": {"type": "integer", "minimum": 0}}
       }
     },
+    "position_manifest": {
+      "oneOf": [
+        {"$ref": "#/$defs/position_manifest"},
+        {"type": "null"}
+      ]
+    },
     "attributes": {
       "type": ["object", "null"],
       "additionalProperties": true
     }
   },
   "$defs": {
+    "manifest_window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["window_id", "start_row", "end_row", "pages", "expected_positions", "missing_positions", "required"],
+      "properties": {
+        "window_id": {"type": "string", "minLength": 1},
+        "start_row": {"type": "integer", "minimum": 0},
+        "end_row": {"type": "integer", "minimum": 0},
+        "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+        "expected_positions": {"type": "array", "items": {"type": "string"}},
+        "missing_positions": {"type": "array", "items": {"type": "string"}},
+        "required": {"type": "boolean"}
+      }
+    },
+    "position_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "expected_count", "extracted_count", "position_numbers", "missing_positions", "mandatory", "source_kind"],
+      "properties": {
+        "mode": {"type": "string", "enum": ["exact", "estimated", "unknown"]},
+        "expected_count": {"type": ["integer", "null"], "minimum": 0},
+        "extracted_count": {"type": "integer", "minimum": 0},
+        "position_numbers": {"type": "array", "items": {"type": "string"}},
+        "missing_positions": {"type": "array", "items": {"type": "string"}},
+        "mandatory": {"type": "boolean"},
+        "source_kind": {"type": "string"},
+        "windows": {"type": "array", "items": {"$ref": "#/$defs/manifest_window"}},
+        "gaps": {"type": "array", "items": {"type": "string"}},
+        "address": {"type": ["object", "null"]}
+      }
+    },
     "estimate_gap": {
       "type": "object",
       "additionalProperties": true,

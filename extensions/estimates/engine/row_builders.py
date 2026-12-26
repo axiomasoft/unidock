@@ -7,6 +7,11 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
+from extensions.estimates.engine.cell_parsers import (
+    parse_multiplier,
+    split_quantity_and_unit,
+    split_two_story_cell,
+)
 from extensions.estimates.engine.classify import (
     classify_resource_type,
     is_deductible_label,
@@ -138,10 +143,33 @@ def record_item_row(
                 cell_states[role] = "zero" if (parsed is not None and parsed == Decimal("0")) else "present"
 
     raw_unit = field_vals["unit"]
+    if raw_unit and (field_vals["qty"] is None or cell_states.get("qty") in ("absent", "empty")):
+        qu = split_quantity_and_unit(raw_unit, unit_aliases)
+        if qu.quantity is not None and qu.unit_raw:
+            field_vals["qty"] = qu.quantity_raw
+            cell_states["qty"] = qu.state
+            raw_unit = qu.unit_raw
     unit_base, unit_mult, _ = normalize_unit(raw_unit, unit_aliases)
     is_ded = is_deductible_label(weights, label, total_dec)
 
     item_attrs: dict[str, Any] = {}
+    two_story: dict[str, list[str]] = {}
+    for role in ("price", "price_base", "em_base", "em_curr"):
+        raw_cell = mapped_vals.get(role)
+        parts = split_two_story_cell(raw_cell) if raw_cell else None
+        if parts is not None:
+            two_story[role] = [parts[0], parts[1]]
+    if two_story:
+        item_attrs["two_story_cells"] = two_story
+    modifiers: list[dict[str, Any]] = []
+    for m_role in ("cost_coeff", "qty_coeff"):
+        m_raw = mapped_vals.get(m_role)
+        if m_raw:
+            pm = parse_multiplier(m_raw)
+            if pm.state == "present" and pm.product is not None and len(pm.factors) >= 1:
+                modifiers.append({"code": m_role, "value": format(pm.product, "f"), "factors": [format(f, "f") for f in pm.factors]})
+    if modifiers:
+        item_attrs["modifiers"] = modifiers
     cb_dict = {k: mapped_vals[k] for k in COST_BREAKDOWN_ROLES if k in mapped_vals}
     nr_sp_dict = {dst: mapped_vals[src] for src, dst in NR_SP_ROLE_MAP.items() if src in mapped_vals}
     ks3_dict = {dst: mapped_vals[src] for src, dst in KS3_ROLE_MAP.items() if src in mapped_vals}

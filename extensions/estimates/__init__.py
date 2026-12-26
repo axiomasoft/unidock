@@ -1,8 +1,12 @@
 """Standalone estimates D12 extension package (outside unidock core)."""
 
 from extensions.estimates.contracts import (
+    MANIFEST_MODES,
+    ManifestWindow,
     PROMPT_STEPS,
+    PositionManifest,
     attached_v2_to_unidock,
+    build_position_manifest,
     compact_v3_from_attached_v2,
     hydrate_compact_v3,
     load_prompt_bundle,
@@ -53,11 +57,15 @@ __all__ = [
     "EstimateExtension",
     "EstimateOcrPolicy",
     "LinearMultiClassHead",
+    "MANIFEST_MODES",
+    "ManifestWindow",
     "PROMPT_STEPS",
+    "PositionManifest",
     "RawEstimateDispatcher",
     "VerificationDiagnostic",
     "attached_v2_to_training_example",
     "attached_v2_to_unidock",
+    "build_position_manifest",
     "canonical_unit_base",
     "compact_v3_from_attached_v2",
     "decide_reask",

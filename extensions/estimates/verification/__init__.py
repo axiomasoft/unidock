@@ -3,6 +3,7 @@
 from extensions.estimates.verification.arithmetic import (
     check_dual_rounding_equation,
     inspect_bim_rim_column_swap,
+    inspect_mds_81_35_column_swap,
 )
 from extensions.estimates.verification.models import (
     VerificationDiagnostic,
@@ -53,6 +54,7 @@ __all__ = [
     "detect_whole_ruble_mode",
     "evaluate_quantity_formula",
     "inspect_bim_rim_column_swap",
+    "inspect_mds_81_35_column_swap",
     "is_inclusive_vat_label",
     "resolve_authoritative_grand_total",
     "triage_discrepancies",

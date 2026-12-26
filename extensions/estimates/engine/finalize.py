@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from extensions.estimates.contracts.manifest import build_position_manifest
 from extensions.estimates.engine.stitcher import stitch_estimate
 from extensions.estimates.verification import VerificationDiagnostic, verify_estimate
 
@@ -72,5 +73,6 @@ def finalize_estimates(
             sec_id = sec["section_id"]
             if sec_id in v_res["section_computed"]:
                 sec["computed_subtotal"] = v_res["section_computed"][sec_id]
+        est["position_manifest"] = build_position_manifest(est).to_dict()
         conflicts.extend(v_res["conflicts"])
     return conflicts

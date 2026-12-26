@@ -285,3 +285,91 @@ def inspect_bim_rim_column_swap(
         )
 
     return resolved, chosen_mode, diagnostics
+
+
+def _primary_numeric(text: str | None) -> Decimal | None:
+    if text is None:
+        return None
+    raw = str(text).strip()
+    if not raw:
+        return None
+    if "\n" in raw or "\r" in raw:
+        raw = raw.splitlines()[0].strip()
+    elif " / " in raw:
+        left, right = raw.split(" / ", 1)
+        if parse_decimal_exact(left.strip()) is not None and parse_decimal_exact(right.strip()) is not None:
+            raw = left.strip()
+    return parse_decimal_exact(raw)
+
+
+def inspect_mds_81_35_column_swap(
+    rows: Sequence[tuple[int, Mapping[int, str]]],
+    header_map: Mapping[int, str],
+    header_texts: Mapping[int, str],
+    disambig_cfg: Mapping[str, Sequence[str]] | None = None,
+    *,
+    skip_rows: Sequence[int] = (),
+    tolerance: Decimal = Decimal("0.02"),
+) -> tuple[dict[int, str], bool, list[VerificationDiagnostic]]:
+    """Detect and swap 11-column MDS 81-35 gr. 6 <-> gr. 7 (0-based cols 5 <-> 6) via exact Decimal."""
+    resolved = dict(header_map)
+    role_to_col = {role: col for col, role in resolved.items()}
+    diagnostics: list[VerificationDiagnostic] = []
+    if 5 not in resolved or 6 not in resolved:
+        return resolved, False, diagnostics
+    qty_col = role_to_col.get("qty")
+    tot_col = role_to_col.get("total_base") if "total_base" in role_to_col else role_to_col.get("total")
+    if qty_col is None or tot_col is None or qty_col in (5, 6) or tot_col in (5, 6):
+        return resolved, False, diagnostics
+    if max(resolved.keys(), default=0) > 12:
+        return resolved, False, diagnostics
+
+    skip = set(skip_rows)
+    fit_cur = 0
+    fit_swapped = 0
+    checked = 0
+    for r, row in rows:
+        if r in skip:
+            continue
+        q = _primary_numeric(row.get(qty_col))
+        c6 = _primary_numeric(row.get(5))
+        c7 = _primary_numeric(row.get(6))
+        tot = _primary_numeric(row.get(tot_col))
+        if q is None or c6 is None or c7 is None or tot is None:
+            continue
+        checked += 1
+        if abs(round_money(q * c6) - round_money(tot)) <= tolerance:
+            fit_cur += 1
+        if abs(round_money(q * c7) - round_money(tot)) <= tolerance:
+            fit_swapped += 1
+        if checked >= 15:
+            break
+
+    if checked == 0 or fit_swapped <= fit_cur:
+        return resolved, False, diagnostics
+
+    cfg = disambig_cfg or {}
+    col6_toks = tuple(norm_text(t) for t in cfg.get("col6_unit_tokens", ()))
+    h5 = norm_text(header_texts.get(5, ""))
+    h6 = norm_text(header_texts.get(6, ""))
+    if col6_toks and any(t in h5 for t in col6_toks) and not any(t in h6 for t in col6_toks):
+        diagnostics.append(
+            VerificationDiagnostic(
+                code="mds_column_6_7_header_arithmetic_conflict",
+                level=1,
+                severity="warning",
+                message="Подписи граф 6 и 7 (МДС 81-35) противоречат арифметике: gr.7 * qty == total.",
+                non_reaskable=False,
+            )
+        )
+    resolved[5], resolved[6] = resolved[6], resolved[5]
+    diagnostics.append(
+        VerificationDiagnostic(
+            code="mds_column_6_7_swap_corrected",
+            level=1,
+            severity="info",
+            message="Графы 6 и 7 формы МДС 81-35 переставлены по арифметической проверке.",
+            non_reaskable=True,
+        )
+    )
+    return resolved, True, diagnostics

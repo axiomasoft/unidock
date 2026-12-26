@@ -13,12 +13,21 @@ from adapters.extensions.structural import (
     signature_similarity,
 )
 
+from extensions.estimates.engine.cell_parsers import (
+    parseMultiplier,
+    parse_multiplier,
+    splitQuantityAndUnit,
+    splitTwoStoryCell,
+    split_quantity_and_unit,
+    split_two_story_cell,
+)
 from extensions.estimates.engine.classify import norm_text
 from extensions.estimates.engine.header_tree import build_header_tree
 from extensions.estimates.training.classifiers import LinearMultiClassHead
 from extensions.estimates.verification import (
     VerificationDiagnostic,
     inspect_bim_rim_column_swap,
+    inspect_mds_81_35_column_swap,
 )
 
 COST_BREAKDOWN_ROLES = (
@@ -250,6 +259,16 @@ def resolve_table(
             skip_rows=(header_row,) if header_row is not None else (),
             tolerance=Decimal(str((verif_policy or {}).get("line_rounding_tolerance_rub", "0.02"))),
         )
+        header_map, mds_swapped, mds_diags = inspect_mds_81_35_column_swap(
+            rows,
+            header_map,
+            header_texts,
+            weights.get("mds_81_35_disambiguation") or {},
+            skip_rows=(header_row,) if header_row is not None else (),
+            tolerance=Decimal(str((verif_policy or {}).get("line_rounding_tolerance_rub", "0.02"))),
+        )
+        if mds_swapped or mds_diags:
+            swap_diags.extend(mds_diags)
         col_defs, custom_keys = build_column_definitions(
             block.table, header_map, header_texts, f"p{logical_page}:{block.block_id}"
         )
