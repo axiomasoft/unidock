@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import jsonschema
@@ -295,7 +296,8 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         mw_order, removed = solve_mwfas_lr_reach_rank([1, 2, 3], cyc_edges)
         self.assertEqual(len(mw_order), 3)
         self.assertEqual(len(removed), 1)
-        dp_order, dp_backend = solve_open_path_milp([1, 2, 3], {(2, 1): 5.0, (1, 3): 5.0})
+        with patch.dict("sys.modules", {"highspy": None}):
+            dp_order, dp_backend = solve_open_path_milp([1, 2, 3], {(2, 1): 5.0, (1, 3): 5.0})
         self.assertEqual(dp_order, [2, 1, 3])
         self.assertEqual(dp_backend, "exact_dp_fallback")
 

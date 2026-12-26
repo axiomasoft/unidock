@@ -14,6 +14,7 @@
 | `python3 -Bu -m benchmarks.corpus batch` | Пакетное чтение встроенного корпуса (71 вход) |
 | `python3 -B -m ops.volumes save\|restore PROJECT BACKUP` | Холодное резервное копирование и восстановление четырёх томов |
 | `python3 -B -m ops.seed --socket /path/to/pg [--with-extension PATH]` | Идемпотентное применение базовых сидов (`migrations/seeds/`) и опциональных `extensions/*/seed.sql` |
+| `./engines/learning/setup_cpu_env.sh` | Идемпотентная установка изолированного CPU ML/TSR-окружения в `target/learning/env` (вне Git: `torch==2.6.0+cpu`, `openvino`, `onnxruntime`, `highspy`, `lightgbm`, `numpy`, `scipy`, `augraphy`, `albumentations`, `jsonschema`; затем `check-env`) |
 | `python3 -B ops/scratch.py run\|status\|clean` | Изолированные временные каталоги в локальном `tmp/` |
 
 ## Проверка и регрессия
@@ -21,6 +22,7 @@
 | Команда | Что проверяет |
 |---|---|
 | `./tests/verify.sh` | Полный офлайн-прогон ядра: структура, решения, схемы, Rust fmt/clippy/tests, БД и сценарии PostgreSQL 19 |
+| `python3 -B -m ops.doctor [--json] [--strict] [--env-dir PATH]` | Read-only диагностика хоста (`unidock-doctor/1`): тулчейн (`python3`, `rustc`, `cargo`, `bwrap`, `docker`, `uv`), бинарники воркеров/Tesseract/Studio, CPU ML/TSR-рантайм (`target/learning/env`: `numpy`, `scipy`, `onnxruntime`, `highspy` MILP, `lightgbm`, `openvino`, `torch`, `rapidocr_onnxruntime`, 47/47 пинов), 71 слепок, 5 000+ синтетики, fail-closed `tools.example.json` и чистота `tmp/` |
 | `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, изоляция `apps/client/`, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем (всего 44) и `SHA256SUMS` (вкл. `corpus/snapshots/` и `engines/*/`), ссылки |
 | `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
 | `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |

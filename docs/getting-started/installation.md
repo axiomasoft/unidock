@@ -94,3 +94,15 @@ docker compose -p unidock-check -f deploy/compose.yaml stop
 Репетируйте обновление на копии. С новой парой образов выполните порядок остановки и регистрации из раздела настроек, сверьте старые адреса, запреты и индекс. При откате восстановите отдельную копию до обновления на прежней паре образов. До выдачи сверяйте журналы, дельту операций и актуальные запреты. Обратных SQL-миграций нет. Локальная проверка требует доступного источника.
 
 `./tests/verify-database.sh` проверяет установку и очередь. `python3 -Bu -m tests.verify.verify_docker` использует одноразовые проекты. Для дополнительной проверки перехода задайте `FS_UPGRADE_FROM` с тегом заранее сохранённой пары образов. Старые образы для обычного прогона не требуются.
+
+## Локальная среда ML/TSR (CPU) и диагностика (`ops.doctor`)
+
+Для точного глобального решателя таблиц (`highspy` MILP), инференса ONNX/OpenVINO (`onnxruntime`, `openvino`, `rapidocr-onnxruntime`) и обучения Контура A CPU (`torch==2.6.0+cpu`, `lightgbm`, `augraphy`, `albumentations`, `numpy`, `scipy`, `jsonschema`) подготовьте изолированное окружение в `target/learning/env` (вне Git, без ~2.5 ГБ CUDA-колёс):
+
+```bash
+./engines/learning/setup_cpu_env.sh
+python3 -B -m ops.doctor
+python3 -B -m tools.learning check-env
+```
+
+Скрипт использует `uv` (при наличии) или `python3 -m venv`, временные файлы направляет строго в локальный `tmp/` через `ops/scratch.py`, и закрепляет 47 пакетов из `engines/learning/requirements-cpu.txt` (офлайн-режим работы ядра после установки сохраняется). `ops.doctor` выполняет read-only проверку тулчейна, воркеров, Tesseract, всех пинов и live-проб `highspy`/`onnxruntime`/`openvino`/`torch`, а также `deploy/tools.example.json` (fail-closed) и чистоты `tmp/` (для машинного формата добавьте `--json`, для строгих предупреждений — `--strict`).

@@ -155,6 +155,10 @@ class LearningPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unpinned"):
                 repro.parse_requirements(bad_req)
 
+        self.assertTrue(repro._version_matches("2.6.0+cpu", "2.6.0"))
+        self.assertFalse(repro._version_matches("2.6.1+cpu", "2.6.0"))
+        self.assertFalse(repro._version_matches(None, "2.6.0"))
+
     def test_evaluate_predictions_offloading_with_cascade_router(self) -> None:
         items = [
             {"id": "a", "family": "f1", "crop_sha": "s1", "label": "12,34", "is_error": True, "address": {"part": "p1", "ref": "r1"}},

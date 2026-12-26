@@ -75,6 +75,7 @@ cd apps/client && cargo run -- --api http://127.0.0.1:8765 --reviewer <name>
 ## Проверка и контрольный baseline
 
 ```bash
+python3 -B -m ops.doctor
 ./tests/verify.sh
 python3 -B -m tests.check_repo
 python3 -B -m unittest discover -s tests -p 'test_*.py'

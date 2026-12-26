@@ -49,7 +49,7 @@ flowchart LR
 
 ## 3. Изолированное обучение ядра OCR (`tools/learning/isolate.py`, `train.py`)
 
-Обучение запускается **только явно** в одном из двух изолированных контуров (зависимости закреплены в [engines/learning/requirements-cpu.txt](../../engines/learning/requirements-cpu.txt), манифесты — в [engines/learning/README.md](../../engines/learning/README.md)):
+Обучение запускается **только явно** в одном из двух изолированных контуров (зависимости закреплены в [engines/learning/requirements-cpu.txt](../../engines/learning/requirements-cpu.txt), однокомандная установка CPU-рантайма в `target/learning/env` выполняется через `./engines/learning/setup_cpu_env.sh` с проверкой `python3 -B -m ops.doctor`, манифесты — в [engines/learning/README.md](../../engines/learning/README.md)):
 
 - **Контур A (CPU `bwrap`, побитовый SHA-256):** `--unshare-all`, `--cap-drop ALL`, `--hostname sandbox`, `--die-with-parent`, `--new-session`, RO ФС, `OMP_NUM_THREADS=1`, `CUDA_VISIBLE_DEVICES=-1`. Обучает `MultiTaskCellCriticV2` (FP32) и `tsr_edges`; двойной прогон обязан дать идентичный SHA-256 артефакта (`verify_bit_exact_contour_a`).
 - **Контур B (GPU `--network=none`, CDI):** `engines/learning/Dockerfile.train-gpu`, `CUBLAS_WORKSPACE_CONFIG=:4096:8`, `CUDNN_DETERMINISTIC=1`, `CTC_BACKWARD_DEVICE=cpu`, свежая **LoRA/DoRA от замороженной базы `v0`** (`r ∈ {8, 16}`, `rsLoRA`; последовательная LoRA-on-LoRA запрещена). Приёмка — provenance + двойной прогон с `ΔCER_dev ≤ 0.001`.

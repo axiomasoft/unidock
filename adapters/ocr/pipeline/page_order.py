@@ -328,11 +328,18 @@ def solve_open_path_milp(
                 for v in ordered_nodes:
                     if u != v:
                         solver.addConstr(u_var[u] - u_var[v] + n * x_var[(u, v)] <= n - 1)
-            solver.maximize(sum(obj))
-            if "Optimal" in str(solver.getModelStatus()):
-                sol = solver.getSolution()
-                order = sorted(ordered_nodes, key=lambda node: (float(sol.get(u_var[node], 0.0)), node))
-                return order, "highs_open_path_milp"
+            if obj:
+                solver.maximize(sum(obj[1:], obj[0]))
+                if "Optimal" in str(solver.getModelStatus()):
+                    sol = solver.getSolution()
+                    order = sorted(
+                        ordered_nodes,
+                        key=lambda node: (
+                            float(solver.val(u_var[node])) if hasattr(solver, "val") else float(sol.get(u_var[node], 0.0)),
+                            node,
+                        ),
+                    )
+                    return order, "highs_open_path_milp"
         except Exception:
             pass
     if n <= 12:

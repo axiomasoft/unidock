@@ -34,6 +34,8 @@
     "opencv-python-headless": {"version": "4.11.0.86", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
     "pyyaml": {"version": "6.0.3", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
     "pyclipper": {"version": "1.3.0.post6", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
-    "shapely": {"version": "2.0.7", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}}
+    "shapely": {"version": "2.0.7", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "highspy": {"version": "1.16.1", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "jsonschema": {"version": "4.26.0", "license": "MIT", "in_git": false, "pth_allowed": false, "wheels": {}}
   }
 }

@@ -33,6 +33,15 @@ def normalize_pkg_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _version_matches(actual: str | None, expected: str) -> bool:
+    """Match strict pinned version, allowing `+cpu` local tag when pin has no local tag."""
+    if actual is None:
+        return False
+    if actual == expected:
+        return True
+    return "+" not in expected and actual == f"{expected}+cpu"
+
+
 def parse_requirements(path: Path = DEFAULT_REQUIREMENTS) -> dict[str, str]:
     """Parse strict `pkg==ver` pins, failing closed on any unpinned requirement."""
     pins: dict[str, str] = {}
@@ -161,7 +170,7 @@ def check_python_env(
     mismatches = {
         pkg: {"expected": ver, "actual": installed.get(pkg)}
         for pkg, ver in sorted(pins.items())
-        if installed.get(pkg) != ver
+        if not _version_matches(installed.get(pkg), ver)
     }
     extra = {pkg: ver for pkg, ver in sorted(installed.items()) if pkg not in pins}
     return {

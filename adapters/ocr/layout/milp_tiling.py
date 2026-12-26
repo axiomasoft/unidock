@@ -370,12 +370,21 @@ def _solve_highs_milp(highspy_mod: Any, h_scores, v_scores, *, gamma_cont: float
             obj_terms.append(gamma_cont * z)
             m_cons += 3
 
-    solver.maximize(sum(obj_terms))
+    if not obj_terms:
+        return [[] for _ in range(max(0, n_rows - 1))], [[] for _ in range(n_rows)], 0.0, v_cons, m_cons
+
+    solver.maximize(sum(obj_terms[1:], obj_terms[0]))
     if "Optimal" not in str(solver.getModelStatus()):
         return None
     sol = solver.getSolution()
-    h_int = [[1 if sol.get(h_var[(r, c)], 0.0) >= 0.5 else 0 for c in range(n_cols)] for r in range(1, n_rows)]
-    v_int = [[1 if sol.get(v_var[(r, c)], 0.0) >= 0.5 else 0 for c in range(1, n_cols)] for r in range(n_rows)]
+
+    def _val(var: Any) -> float:
+        if hasattr(solver, "val"):
+            return float(solver.val(var))
+        return float(sol.get(var, 0.0)) if isinstance(sol, dict) else 0.0
+
+    h_int = [[1 if _val(h_var[(r, c)]) >= 0.5 else 0 for c in range(n_cols)] for r in range(1, n_rows)]
+    v_int = [[1 if _val(v_var[(r, c)]) >= 0.5 else 0 for c in range(1, n_cols)] for r in range(n_rows)]
     return h_int, v_int, _tiling_objective(h_int, v_int, h_scores, v_scores, gamma_cont), v_cons, m_cons
 
 
