@@ -259,6 +259,49 @@ class HybridCascadeExecutor:
                 readings.append(strip_verbalized_confidence(res.observations[0]))
         return evaluate_grc_readings(readings, criticality=criticality)
 
+    def _resolve_agent_or_facade(
+        self,
+        dec: CascadeDecision,
+        route: str,
+        *,
+        policy: CascadePolicy,
+    ) -> tuple[str, int, dict[str, Any] | None, tuple[str, ...]]:
+        """Dispatch a single disputed bundle via legacy adapter or AgentFacade (max_retries=0)."""
+        adapter = self.agents.get(route)
+        if adapter is not None and dec.bundle is not None:
+            res: EngineResult = _invoke_bundle(adapter, dec.bundle)
+            meta = res.observations[0] if res.observations else {}
+            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
+                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
+            return res.status, res.elapsed_ms, meta, res.gaps
+        if self.facade is not None and policy.agent_grant and dec.bundle is not None:
+            from adapters.providers import MediaArtifact, SelectionPolicy
+
+            art = MediaArtifact(
+                artifact_id=str(dec.bundle.bundle_id),
+                address=dict(dec.bundle.address or {}),
+                png_bytes=dec.bundle.png_bytes,
+                packing_mode="cell",
+            )
+            f_resp = self.facade.execute(
+                "cell_transcribe",
+                art,
+                constraints=SelectionPolicy(preferred_profile=route),
+            )
+            prov = f_resp.provenance
+            meta = {
+                "reported_model": prov.reported_model if prov is not None else None,
+                "answer": f_resp.data if f_resp.ok else None,
+                "actual_usd8": self.default_call_cost_usd8 if f_resp.ok else 0,
+            }
+            if self.identity_monitor is not None and f_resp.ok and prov is not None:
+                self.identity_monitor.observe_reported_model(prov.reported_model)
+            status = "OK" if f_resp.ok else str(f_resp.status or "PROVIDER_ERROR").upper()
+            latency = int(prov.latency_ms) if prov is not None else 0
+            return status, latency, meta, tuple(f_resp.gaps)
+        gap = "agent_adapter_missing" if adapter is None else "missing_evidence_bundle"
+        return gap.upper(), 0, None, (gap,)
+
     def execute_page(
         self, records, *, page_image=None, policy: CascadePolicy,
         registry: EngineRegistry | None = None, document_footnotes: tuple[str, ...] = (),
@@ -292,12 +335,13 @@ class HybridCascadeExecutor:
                 continue
             route = dec.engine_used or policy.preferred_agent
             adapter = self.agents.get(route)
-            if adapter is None or dec.bundle is None:
+            use_facade = adapter is None and self.facade is not None and policy.agent_grant
+            if (adapter is None and not use_facade) or dec.bundle is None:
                 gap = "agent_adapter_missing" if adapter is None else "missing_evidence_bundle"
                 failed += 1
                 final_decisions.append(CascadeDecision(dec.target_id, "gap", gap, dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps + (gap,), stratum=dec.stratum, zone=dec.zone, grc_k=dec.grc_k))
                 continue
-            if dec.grc_k > 1:
+            if dec.grc_k > 1 and adapter is not None:
                 reserve_key = f"grc:{dec.target_id}:{dec.bundle.bundle_id}"
                 if self.wallet is not None and not self.wallet.reserve(reserve_key, dec.grc_k * self.default_call_cost_usd8, pool="primary"):
                     failed += 1
@@ -324,30 +368,28 @@ class HybridCascadeExecutor:
                 final_decisions.append(CascadeDecision(dec.target_id, "gap", "usd8_budget_exceeded", dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps + ("usd8_budget_exceeded",), stratum=dec.stratum, zone=dec.zone, grc_k=1))
                 continue
             sent += 1
-            res: EngineResult = _invoke_bundle(adapter, dec.bundle)
-            meta = res.observations[0] if res.observations else {}
-            answer = meta.get("answer") if res.status == "OK" else None
+            r_status, r_ms, meta, r_gaps = self._resolve_agent_or_facade(dec, route, policy=policy)
+            meta = meta or {}
+            answer = meta.get("answer") if r_status == "OK" else None
             if self.wallet is not None:
-                if res.status == "TIMEOUT":
+                if r_status == "TIMEOUT":
                     self.wallet.freeze(reserve_key, reason="unknown_outcome")
-                elif res.status == "OK":
+                elif r_status == "OK":
                     actual = meta.get("actual_usd8")
                     paid = actual if type(actual) is int and actual >= 0 else self.default_call_cost_usd8
                     self.wallet.settle(reserve_key, paid)
-            if self.identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
-                self.identity_monitor.observe_reported_model(meta.get("reported_model"))
             recon_dict = None
-            if res.status == "OK" and isinstance(answer, dict) and isinstance(answer.get("slots"), list) and answer["slots"]:
+            if r_status == "OK" and isinstance(answer, dict) and isinstance(answer.get("slots"), list) and answer["slots"]:
                 outcome = self._try_arbitrate(dec, answer["slots"][0], route, arithmetic_status=(arithmetic_by_target or {}).get(dec.target_id), equation_addresses=(equation_addresses_by_target or {}).get(dec.target_id, ()))
                 recon_dict = {"action": outcome.action, "reason": outcome.reason, "state_4": outcome.state_4, "raw_lexeme": outcome.raw_lexeme, "value_decimal": str(outcome.value_decimal) if outcome.value_decimal is not None else None, "source_arithmetic_mismatch": outcome.source_arithmetic_mismatch, "equation_addresses": list(outcome.equation_addresses)}
-            attempts.append(AgentAttemptRecord(dec.target_id, route, res.status, dec.bundle.bundle_id, res.elapsed_ms, answer, res.gaps, recon_dict))
-            if res.status == "OK" and (recon_dict is None or recon_dict["action"] != "gap"):
+            attempts.append(AgentAttemptRecord(dec.target_id, route, r_status, dec.bundle.bundle_id, r_ms, answer, r_gaps, recon_dict))
+            if r_status == "OK" and (recon_dict is None or recon_dict["action"] != "gap"):
                 resolved += 1
                 final_decisions.append(CascadeDecision(dec.target_id, "escalate_agent", recon_dict["reason"] if recon_dict else "agent_resolved", dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps, stratum=dec.stratum, zone=dec.zone, grc_k=1))
             else:
                 failed += 1
-                gap_reason = recon_dict["reason"] if (recon_dict is not None and recon_dict["action"] == "gap") else res.status.lower()
-                final_decisions.append(CascadeDecision(dec.target_id, "gap", gap_reason, dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps + res.gaps + ((gap_reason,) if gap_reason not in res.gaps else ()), stratum=dec.stratum, zone=dec.zone, grc_k=1))
+                gap_reason = recon_dict["reason"] if (recon_dict is not None and recon_dict["action"] == "gap") else r_status.lower()
+                final_decisions.append(CascadeDecision(dec.target_id, "gap", gap_reason, dec.confidence, engine_used=route, bundle=dec.bundle, gaps=dec.gaps + r_gaps + ((gap_reason,) if gap_reason not in r_gaps else ()), stratum=dec.stratum, zone=dec.zone, grc_k=1))
 
         return HybridExecutionReport(cascade, tuple(final_decisions), tuple(attempts), sent, resolved, failed, self.wallet.summary() if self.wallet is not None else None)
 

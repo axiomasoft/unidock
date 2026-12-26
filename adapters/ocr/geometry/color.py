@@ -74,6 +74,43 @@ def rgb_to_cielab(r: int, g: int, b: int) -> tuple[float, float, float]:
     return 116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)
 
 
+def _merge_nearby_seals(boxes: list[SealCandidate], pad: int, w: int, h: int) -> list[SealCandidate]:
+    """Merge overlapping or near-adjacent seal fragments into consolidated boxes."""
+    if len(boxes) <= 1:
+        return boxes
+    merged = list(boxes)
+    changed = True
+    while changed:
+        changed = False
+        out: list[SealCandidate] = []
+        used = [False] * len(merged)
+        for i, a in enumerate(merged):
+            if used[i]:
+                continue
+            x0, y0, x1, y1 = a.bbox
+            pixels = a.chromatic_ratio * max(1, (x1 - x0) * (y1 - y0))
+            conf = a.confidence
+            used[i] = True
+            for j in range(i + 1, len(merged)):
+                if used[j]:
+                    continue
+                bx0, by0, bx1, by1 = merged[j].bbox
+                if not (bx0 > x1 + pad or bx1 < x0 - pad or by0 > y1 + pad or by1 < y0 - pad):
+                    x0, y0 = min(x0, bx0), min(y0, by0)
+                    x1, y1 = max(x1, bx1), max(y1, by1)
+                    pixels += merged[j].chromatic_ratio * max(1, (bx1 - bx0) * (by1 - by0))
+                    conf = max(conf, merged[j].confidence)
+                    used[j] = True
+                    changed = True
+            x0, y0 = max(0, x0), max(0, y0)
+            x1, y1 = min(w, x1), min(h, y1)
+            area = max(1, (x1 - x0) * (y1 - y0))
+            cr = min(1.0, pixels / area)
+            out.append(SealCandidate(bbox=(x0, y0, x1, y1), chromatic_ratio=cr, confidence=min(0.99, conf)))
+        merged = out
+    return merged
+
+
 def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...]:
     step = max(1, max(w, h) // 160)
     gw = (w + step - 1) // step
@@ -85,12 +122,17 @@ def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...
         for x in range(w):
             if mask[row + x]:
                 grid[gy + x // step] += 1
+    # Suppress isolated chromatic speckles on full-resolution pages.
+    min_cell_hits = max(2, (step * step) // 16) if step >= 4 else 1
+    page_area = w * h
+    min_pixels = max(12, int(page_area * 0.0003))
+    min_side = max(8, int(min(w, h) * 0.025))
     visited = bytearray(gw * gh)
     out: list[SealCandidate] = []
     for sy in range(gh):
         for sx in range(gw):
             start = sy * gw + sx
-            if visited[start] or not grid[start]:
+            if visited[start] or grid[start] < min_cell_hits:
                 continue
             visited[start] = 1
             stack = [(sx, sy)]
@@ -113,17 +155,19 @@ def _extract_seal_boxes(mask: bytes, w: int, h: int) -> tuple[SealCandidate, ...
                         nx, ny = cx + dx, cy + dy
                         if 0 <= nx < gw and 0 <= ny < gh:
                             ni = ny * gw + nx
-                            if not visited[ni] and grid[ni]:
+                            if not visited[ni] and grid[ni] >= min_cell_hits:
                                 visited[ni] = 1
                                 stack.append((nx, ny))
             x0, y0 = min_x * step, min_y * step
             x1, y1 = min(w, (max_x + 1) * step), min(h, (max_y + 1) * step)
-            area = max(1, (x1 - x0) * (y1 - y0))
-            if total >= 12:
-                cr = min(1.0, total / area)
+            bw, bh = x1 - x0, y1 - y0
+            area = max(1, bw * bh)
+            cr = min(1.0, total / area)
+            if total >= min_pixels and bw >= min_side and bh >= min_side and cr >= 0.02:
                 conf = min(0.99, 0.55 + 0.45 * min(cr, 0.6) / 0.6)
                 out.append(SealCandidate(bbox=(x0, y0, x1, y1), chromatic_ratio=cr, confidence=conf))
-    return tuple(out)
+    merged = _merge_nearby_seals(out, pad=max(4, step * 2), w=w, h=h)
+    return tuple(merged)
 
 
 def run_branch_a(image: Image.Image, *, layout_has_seal: bool = False) -> BranchAResult:

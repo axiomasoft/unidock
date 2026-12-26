@@ -107,54 +107,57 @@ def table(path, n, primary, readings, rows):
         for row, w in words
         if w["text"].strip()
     ]
-    xs, ys, cells, diag = ruled.detect(
-        fixed,
-        tokens=raw_hits,
-        dpi=dpi,
-    )
-    if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
-        rows[0]["gaps"].append("degraded_grid")
-    worker.require(len(cells) <= MAX_TABLE_CELLS, "table limit")
-    if not cells:
+    tables = ruled.detect_multi(fixed, tokens=raw_hits, dpi=dpi)
+    if not tables:
         return []
-    for mode, words in readings.items():
-        hits = [(row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
-                for row, w in words if w["text"].strip()]
-        ruled.assign(cells, hits, mode)
-    for cell in cells:
-        cell["kind"] = "cell"
-        cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
-        ruled.compare(cell)
-
-    def layout(group):
-        return [dict(kind="table", x=xs, y=ys, inverse=decimals(back), deskew_ccw=str(angle),
-                     **ruled.structure(group, len(xs)-1), products=ruled.products(group)), *group]
-
-    # Retry only bounded, nonempty crops. Failure must not drop the initial layer.
-    initial = layout(cells)
-    try:
-        extra = []
-        revised = copy.deepcopy(cells)
-        for i in retry.disputed(fixed, revised, 8):
-            cell = revised[i]
-            cell["attempts"] = {}
-            for mode in ("cell_block", "cell_line"):
-                words = []
-                meta = retry.local(fixed, cell, back, None, mode, words, dpi=dpi,
-                                   offset=len(rows)+len(extra)+1)
-                meta["crop_to_deskew"] = decimals(meta["crop_to_deskew"])
-                cell["attempts"][mode] = meta
-                for word in words:
-                    extra.append(dict(kind="word", profile=mode, px=word["quad"], text=word["text"],
-                                      pdf_mpt=points(word["pdf_pt"]), confidence=str(word["confidence"])))
+    out_all = []
+    total_cells = 0
+    for xs, ys, cells, diag in tables:
+        if diag.get("degraded_grid") and "degraded_grid" not in rows[0]["gaps"]:
+            rows[0]["gaps"].append("degraded_grid")
+        total_cells += len(cells)
+        worker.require(total_cells <= MAX_TABLE_CELLS, "table limit")
+        for mode, words in readings.items():
+            hits = [(row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"])
+                    for row, w in words if w["text"].strip()]
+            ruled.assign(cells, hits, mode)
+        for cell in cells:
+            cell["kind"] = "cell"
+            cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
             ruled.compare(cell)
-        proposed = extra + layout(revised)
-        if fits(rows+proposed):
-            return proposed
-        rows[0]["gaps"].append("retry_limit")
-    except Exception:
-        rows[0]["gaps"].append("retry_unavailable")
-    return initial
+
+        def layout(group, _xs=xs, _ys=ys):
+            return [dict(kind="table", x=_xs, y=_ys, inverse=decimals(back), deskew_ccw=str(angle),
+                         **ruled.structure(group, len(_xs)-1), products=ruled.products(group)), *group]
+
+        # Retry only bounded, nonempty crops for single-table pages; keep initial layer on error.
+        initial = layout(cells)
+        if len(tables) == 1:
+            try:
+                extra = []
+                revised = copy.deepcopy(cells)
+                for i in retry.disputed(fixed, revised, 8):
+                    cell = revised[i]
+                    cell["attempts"] = {}
+                    for mode in ("cell_block", "cell_line"):
+                        words = []
+                        meta = retry.local(fixed, cell, back, None, mode, words, dpi=dpi,
+                                           offset=len(rows)+len(out_all)+len(extra)+1)
+                        meta["crop_to_deskew"] = decimals(meta["crop_to_deskew"])
+                        cell["attempts"][mode] = meta
+                        for word in words:
+                            extra.append(dict(kind="word", profile=mode, px=word["quad"], text=word["text"],
+                                              pdf_mpt=points(word["pdf_pt"]), confidence=str(word["confidence"])))
+                    ruled.compare(cell)
+                proposed = extra + layout(revised)
+                if fits(rows + out_all + proposed):
+                    out_all.extend(proposed)
+                    continue
+                rows[0]["gaps"].append("retry_limit")
+            except Exception:
+                rows[0]["gaps"].append("retry_unavailable")
+        out_all.extend(initial)
+    return out_all
 
 
 def fits(rows):
@@ -197,10 +200,20 @@ def observe(path, request):
         return [_minimal_region(request, gaps, STATUS_RENDER_FAILED)]
     if "operators" in request and isinstance(preview[0], dict):
         preview[0]["operators"] = request["operators"]
+    if "volume_consensus_cw" in request and isinstance(preview[0], dict):
+        preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
     primary = None
     saw_render_failed = False
     for mode in ("prepared", "ocr"):
         try:
+            if (
+                mode == "ocr"
+                and primary is not None
+                and primary.get("correction_cw") is not None
+                and isinstance(preview[0], dict)
+                and "volume_consensus_cw" not in preview[0]
+            ):
+                preview[0]["volume_consensus_cw"] = primary["correction_cw"]
             page = read(path, n, mode, preview)
         except RenderFailedError:
             saw_render_failed = True

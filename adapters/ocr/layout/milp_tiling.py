@@ -252,6 +252,7 @@ def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
     v_int = [[1 if v_scores[r][c] + gamma_cont * 0.5 >= 0.0 else 0 for c in range(max(0, n_cols - 1))] for r in range(n_rows)]
 
     changed = True
+    ambiguous_repairs = 0
     while changed:
         changed = False
         fh, fv = _full_edges(h_int, v_int, n_cols)
@@ -263,9 +264,15 @@ def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
                     continue
                 if deg == 1:
                     if n_e or s_e:
-                        v_int[r if n_e else r - 1][c - 1] = 1
+                        rr, cc = (r if n_e else r - 1), c - 1
+                        if v_scores[rr][cc] < -0.5:
+                            ambiguous_repairs += 1
+                        v_int[rr][cc] = 1
                     else:
-                        h_int[r - 1][c if w_e else c - 1] = 1
+                        rr, cc = r - 1, (c if w_e else c - 1)
+                        if h_scores[rr][cc] < -0.5:
+                            ambiguous_repairs += 1
+                        h_int[rr][cc] = 1
                     changed = True
                 elif deg == 2 and n_e != s_e and w_e != e_e:
                     cands = []
@@ -277,7 +284,10 @@ def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
                         cands.append(("h", r - 1, c - 1, h_scores[r - 1][c - 1]))
                     if not e_e:
                         cands.append(("h", r - 1, c, h_scores[r - 1][c]))
-                    kind, rr, cc, _ = max(cands, key=lambda t: t[3])
+                    cands.sort(key=lambda t: t[3], reverse=True)
+                    kind, rr, cc, best_s = cands[0]
+                    if best_s < -0.5 or (len(cands) > 1 and best_s - cands[1][3] < 0.15):
+                        ambiguous_repairs += 1
                     (v_int if kind == "v" else h_int)[rr][cc] = 1
                     changed = True
 
@@ -307,7 +317,7 @@ def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
                     merged_any = True
                     break
     h_int, v_int = _rect_to_edges(sorted(by_rc), n_rows, n_cols)
-    return h_int, v_int, _tiling_objective(h_int, v_int, h_scores, v_scores, gamma_cont)
+    return h_int, v_int, _tiling_objective(h_int, v_int, h_scores, v_scores, gamma_cont), ambiguous_repairs
 
 
 def _solve_highs_milp(highspy_mod: Any, h_scores, v_scores, *, gamma_cont: float, time_limit_s: float):
@@ -392,6 +402,7 @@ def solve_rectangular_tiling(
         except Exception:
             mod = None
 
+    highs_failed = False
     if mod is not None and not force_timeout:
         res = _solve_highs_milp(mod, h_scores, v_scores, gamma_cont=gamma, time_limit_s=time_limit_s)
         if res is not None:
@@ -402,12 +413,15 @@ def solve_rectangular_tiling(
                 tuple(extract_rectangles_from_edges(fh, fv)), "highs", False,
                 (time.perf_counter() - t0) * 1000.0, time_limit_s, 1, obj, vc, mc,
             )
+        highs_failed = True
 
-    h_int, v_int, obj = _solve_dcel_fallback(h_scores, v_scores, gamma_cont=gamma)
+    h_int, v_int, obj, amb_repairs = _solve_dcel_fallback(h_scores, v_scores, gamma_cont=gamma)
     fh, fv = _full_edges(h_int, v_int, n_cols)
+    rects = extract_rectangles_from_edges(fh, fv)
+    is_degraded = bool(force_timeout or highs_failed or amb_repairs > 0 or not rects)
     return TilingResult(
         tuple(tuple(r) for r in fh), tuple(tuple(r) for r in fv),
-        tuple(extract_rectangles_from_edges(fh, fv)), "dcel_fallback", True,
+        tuple(rects), "dcel_fallback", is_degraded,
         (time.perf_counter() - t0) * 1000.0, time_limit_s, 1, obj, vc_exp, mc_exp,
     )
 

@@ -98,17 +98,88 @@ def rectangles(vertical: Sequence[Sequence[bool | None]], horizontal: Sequence[S
     yield from solve_rectangular_tiling(h_s, v_s).rectangles
 
 
+def _is_outer_drawing_frame(xs: Sequence[int], ys: Sequence[int], width: int, height: int) -> bool:
+    """Reject a degenerate 1x1 border rectangle framing a drawing or full page."""
+    if len(xs) != 2 or len(ys) != 2:
+        return False
+    span_w = xs[1] - xs[0]
+    span_h = ys[1] - ys[0]
+    return span_w > width * 0.55 and span_h > height * 0.55
+
+
+def _borderless_fallback(tokens: Sequence[Any], region_box: tuple[float, float, float, float]):
+    if len(tokens) < 6:
+        return [], [], [], {}
+    bl = detect_borderless_grid(tokens, region_box)
+    if bl.status != "ok" or not bl.passed_alignment_test:
+        return [], [], [], {}
+    if len(bl.x_axes) < 3 or len(bl.y_axes) < 3:
+        return [], [], [], {}
+    xs = [round(x) for x in bl.x_axes]
+    ys = [round(y) for y in bl.y_axes]
+    h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], ws_h_probs=bl.h_probs, ws_v_probs=bl.v_probs, tokens=tokens)
+    tiling = solve_rectangular_tiling(h_s, v_s)
+    cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
+    return xs, ys, cells, dict(vertical=bl.v_probs, horizontal=bl.h_probs, recovered=[], solver=f"borderless_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b={})
+
+
 def detect(image: Image.Image, previous: Sequence[int] = (), *, tokens: Sequence[Any] = (), dpi: int = 300):
     """Detect ruled grid up to 128x512 via CV/LSD, stamp suppression, and rectangular tiling."""
     ev = extract_cv_lines(image, tokens=tokens, dpi=dpi, max_cols=CV_MAX_COLS, max_rows=CV_MAX_ROWS)
     xs, ys = [round(x) for x in ev.x_axes], [round(y) for y in ev.y_axes]
-    if not (2 <= len(xs) <= CV_MAX_COLS and 2 <= len(ys) <= CV_MAX_ROWS):
-        return [], [], [], {}
+    no_ruled = not (2 <= len(xs) <= CV_MAX_COLS and 2 <= len(ys) <= CV_MAX_ROWS)
+    is_frame = (not no_ruled) and _is_outer_drawing_frame(xs, ys, image.width, image.height)
+    if no_ruled or is_frame:
+        return _borderless_fallback(tokens, (0.0, 0.0, float(image.width), float(image.height)))
     restored = recover(previous, xs, ev.lines_bin, ys) if len(xs) >= 4 and len(ys) >= 4 else xs
     h_s, v_s = score_grid_edges([float(x) for x in restored], [float(y) for y in ys], cv_h_probs=ev.h_probs, cv_v_probs=ev.v_probs, tokens=tokens)
     tiling = solve_rectangular_tiling(h_s, v_s)
     cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[restored[c0], ys[r0], restored[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
     return restored, ys, cells, dict(vertical=ev.v_probs, horizontal=ev.h_probs, recovered=sorted(set(restored) - set(xs)), solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary)
+
+
+def detect_multi(image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 300):
+    """Detect one or more vertically disjoint tables on a page while preserving single-grid fallback."""
+    if len(tokens) >= 8:
+        tok_objs = [t if hasattr(t, "box") else Token(token_id=t[0], box=tuple(float(v) for v in t[1]), text=t[2]) for t in tokens]
+        regions = split_merged_tables((0.0, 0.0, float(image.width), float(image.height)), (), tok_objs, gap_factor=2.5)
+        if len(regions) >= 2:
+            ev_full = extract_cv_lines(image, tokens=tok_objs, dpi=dpi, max_cols=CV_MAX_COLS, max_rows=CV_MAX_ROWS)
+            # Only split when no ruled vertical line crosses between consecutive regions.
+            sorted_r = sorted(regions, key=lambda b: b[1])
+            has_cross = False
+            for a, b in zip(sorted_r, sorted_r[1:]):
+                gap_y0, gap_y1 = a[3], b[1]
+                if any(s.orientation == "V" and s.y0 < gap_y0 and s.y1 > gap_y1 for s in ev_full.segments):
+                    has_cross = True
+                    break
+            if not has_cross:
+                found = []
+                for rx0, ry0, rx1, ry1 in sorted_r:
+                    cx0, cy0 = max(0, int(rx0) - 8), max(0, int(ry0) - 8)
+                    cx1, cy1 = min(image.width, int(rx1) + 8), min(image.height, int(ry1) + 8)
+                    if cx1 - cx0 < 40 or cy1 - cy0 < 30:
+                        continue
+                    sub_toks = [
+                        (t.token_id, (t.box[0] - cx0, t.box[1] - cy0, t.box[2] - cx0, t.box[3] - cy0), t.text)
+                        for t in tok_objs
+                        if t.box[2] > cx0 and t.box[0] < cx1 and t.box[3] > cy0 and t.box[1] < cy1
+                    ]
+                    if len(sub_toks) < 4:
+                        continue
+                    xs, ys, cells, diag = detect(image.crop((cx0, cy0, cx1, cy1)), tokens=sub_toks, dpi=dpi)
+                    if not cells or len(xs) < 2 or len(ys) < 2:
+                        continue
+                    sxs = [x + cx0 for x in xs]
+                    sys_ = [y + cy0 for y in ys]
+                    for c in cells:
+                        bx0, by0, bx1, by1 = c["box"]
+                        c["box"] = [bx0 + cx0, by0 + cy0, bx1 + cx0, by1 + cy0]
+                    found.append((sxs, sys_, cells, diag))
+                if len(found) >= 2:
+                    return found
+    xs, ys, cells, diag = detect(image, tokens=tokens, dpi=dpi)
+    return [(xs, ys, cells, diag)] if cells else []
 
 
 def ordered(hits):

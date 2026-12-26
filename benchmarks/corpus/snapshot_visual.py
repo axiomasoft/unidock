@@ -25,22 +25,38 @@ __all__ = [
 ]
 
 
-def _local_pdf_page(source_path: Path, page_req: Mapping[str, Any]) -> dict[str, Any]:
+def _local_pdf_page(
+    source_path: Path,
+    page_req: Mapping[str, Any],
+    *,
+    volume_consensus_cw: int | None = None,
+) -> tuple[dict[str, Any], int | None]:
     page_no = int(page_req["page"])
-    rows = local.observe(source_path, dict(page_req))
+    req = dict(page_req)
+    if volume_consensus_cw is not None:
+        req["volume_consensus_cw"] = volume_consensus_cw
+    rows = local.observe(source_path, req)
     region = rows[0] if rows else {}
     w_mpt, h_mpt = _crop_dims_mpt(region.get("crop"), region.get("unit", "1"))
     rot = int(region.get("rotate") or 0) % 360
     if rot not in (0, 90, 180, 270):
         rot = 0
+    if rot in (90, 270):
+        w_mpt, h_mpt = h_mpt, w_mpt
     blocks = assemble_pdf_page_blocks(rows, page_no=page_no, w_mpt=w_mpt, h_mpt=h_mpt)
-    return {
-        "page": page_no,
-        "width_mpt": w_mpt,
-        "height_mpt": h_mpt,
-        "rotation": rot,
-        "blocks": blocks,
-    }
+    prep_prof = (region.get("profiles") or {}).get("prepared") or {}
+    corr = prep_prof.get("correction")
+    corr_cw = int(corr) % 360 if corr in (0, 90, 180, 270) else None
+    return (
+        {
+            "page": page_no,
+            "width_mpt": w_mpt,
+            "height_mpt": h_mpt,
+            "rotation": rot,
+            "blocks": blocks,
+        },
+        corr_cw,
+    )
 
 
 def _build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
@@ -108,8 +124,12 @@ def synthesize_visual_local(
             )
         pages.append({"page": 1, "width_mpt": w_mpt, "height_mpt": h_mpt, "rotation": 0, "blocks": blocks})
     else:
+        votes: list[int] = []
         for req in _build_pdf_requests(source_path):
-            pg = _local_pdf_page(source_path, req)
+            consensus = max(set(votes), key=votes.count) if votes else None
+            pg, corr_cw = _local_pdf_page(source_path, req, volume_consensus_cw=consensus)
+            if corr_cw is not None and corr_cw in (0, 90, 180, 270):
+                votes.append(corr_cw)
             for b in pg["blocks"]:
                 if b.get("value_state") == "gap":
                     discrepancies.append({"type": "ocr_gap", "page": pg["page"], "reason": b["text"]})

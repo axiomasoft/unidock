@@ -7,8 +7,11 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
+from adapters.ocr.layout.geometry import device, pt
+
 _NUM_RE = re.compile(r"^[+-]?(?:[0-9]+|[0-9]{1,3}(?:[\s\u00a0\u202f][0-9]{3})+)(?:[.,][0-9]+)?$")
 _DASH_TOKENS = frozenset({"-", "–", "—", "―", "−"})
+_MIN_SEAL_AREA_RATIO = 0.0005
 
 
 def poly_bbox_mpt(poly: Sequence[Sequence[float]] | None) -> list[float]:
@@ -17,6 +20,45 @@ def poly_bbox_mpt(poly: Sequence[Sequence[float]] | None) -> list[float]:
     xs = [float(p[0]) for p in poly]
     ys = [float(p[1]) for p in poly]
     return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _parse_crop(raw_crop: Any) -> list[float] | None:
+    if not isinstance(raw_crop, Sequence) or isinstance(raw_crop, (str, bytes)) or len(raw_crop) != 4:
+        return None
+    try:
+        vals = [float(v) for v in raw_crop]
+    except (TypeError, ValueError):
+        return None
+    if vals[0] == vals[2] or vals[1] == vals[3]:
+        return None
+    return vals
+
+
+def pdf_mpt_poly_to_visual_bbox(
+    poly: Sequence[Sequence[float]] | None,
+    *,
+    crop: list[float] | None,
+    unit: float,
+    rotate: int,
+    w_mpt: float,
+    h_mpt: float,
+) -> list[float]:
+    """Project PDF user-space polygon (mpt, Y-up) into visual top-down bbox (mpt, Y-down)."""
+    if not poly:
+        return [0.0, 0.0, min(w_mpt, 100000.0), min(h_mpt, 20000.0)]
+    if crop is None:
+        return poly_bbox_mpt(poly)
+    rot = rotate % 360
+    if rot not in (0, 90, 180, 270):
+        rot = 0
+    geo = {"media": crop, "crop": crop, "unit": unit if unit > 0 else 1.0, "rotate": rot}
+    _, mat = device(geo, 72)
+    vis_pts = [pt(mat, (float(p[0]) / 1000.0, float(p[1]) / 1000.0)) for p in poly]
+    xs = [max(0.0, min(w_mpt, vx * 1000.0)) for vx, _ in vis_pts]
+    ys = [max(0.0, min(h_mpt, vy * 1000.0)) for _, vy in vis_pts]
+    x0, x1 = min(xs), max(xs)
+    y0, y1 = min(ys), max(ys)
+    return [round(x0, 2), round(y0, 2), round(max(x0, x1), 2), round(max(y0, y1), 2)]
 
 
 def union_bbox(boxes: Sequence[Sequence[float]], fallback: list[float]) -> list[float]:
@@ -72,6 +114,85 @@ def extract_cell_reading(cell_row: Mapping[str, Any]) -> tuple[str, list[int]]:
     return fallback_text, []
 
 
+def _horiz_overlap_ratio(a: Sequence[float], b: Sequence[float]) -> float:
+    ov = min(a[2], b[2]) - max(a[0], b[0])
+    if ov <= 0:
+        return 0.0
+    denom = max(1.0, min(a[2] - a[0], b[2] - b[0]))
+    return ov / denom
+
+
+def _group_ocr_lines(
+    line_items: list[tuple[str, list[float]]],
+    *,
+    w_mpt: float,
+) -> list[list[tuple[str, list[float]]]]:
+    """Group OCR lines geometrically into cohesive blocks, splitting large gaps & disjoint columns."""
+    if not line_items:
+        return []
+    ordered = sorted(line_items, key=lambda it: (it[1][1], it[1][0]))
+    heights = sorted(max(1.0, bb[3] - bb[1]) for _, bb in ordered)
+    h_med = heights[len(heights) // 2]
+    max_split_gap = max(1.6 * h_med, 14000.0)
+    tight_merge_gap = 1.2 * h_med
+    col_gap_limit = 0.15 * max(1.0, w_mpt)
+
+    groups: list[list[tuple[str, list[float]]]] = [[ordered[0]]]
+    group_boxes: list[list[float]] = [list(ordered[0][1])]
+    for txt, bb in ordered[1:]:
+        best_idx = -1
+        best_dist = float("inf")
+        for gi in range(len(groups) - 1, -1, -1):
+            gb = group_boxes[gi]
+            dy = bb[1] - gb[3]
+            if dy > max_split_gap:
+                break
+            ov_ratio = _horiz_overlap_ratio(gb, bb)
+            h_gap = max(0.0, max(gb[0] - bb[2], bb[0] - gb[2]))
+            if ov_ratio == 0.0 and h_gap > col_gap_limit:
+                continue
+            if dy <= tight_merge_gap and (ov_ratio >= 0.35 or h_gap <= col_gap_limit):
+                if abs(dy) < best_dist:
+                    best_dist = abs(dy)
+                    best_idx = gi
+        if best_idx >= 0:
+            groups[best_idx].append((txt, bb))
+            group_boxes[best_idx] = union_bbox([group_boxes[best_idx], bb], group_boxes[best_idx])
+        else:
+            groups.append([(txt, bb)])
+            group_boxes.append(list(bb))
+    # Order lines inside each group top-to-bottom, left-to-right.
+    for grp in groups:
+        grp.sort(key=lambda it: (it[1][1], it[1][0]))
+    return groups
+
+
+def _assign_block_role(bbox: Sequence[float], text: str, *, w_mpt: float, h_mpt: float, h_med: float) -> str:
+    """Neutral geometric role classifier (zero domain lexemes)."""
+    bh = max(0.0, bbox[3] - bbox[1])
+    center_x = 0.5 * (bbox[0] + bbox[2])
+    centered = abs(center_x - 0.5 * w_mpt) <= 0.18 * w_mpt
+    if bbox[3] <= h_mpt * 0.12 and len(text) <= 160:
+        return "header"
+    if bbox[0] >= w_mpt * 0.50 and bbox[3] <= h_mpt * 0.22 and len(text) <= 220:
+        return "header"
+    if bbox[1] < h_mpt * 0.25 and (centered or bh >= 1.25 * h_med) and len(text) <= 180 and "\n" not in text:
+        return "title"
+    if bbox[1] >= h_mpt * 0.92:
+        return "footnote"
+    return "paragraph"
+
+
+def _has_numeric_value(text: str) -> bool:
+    for tok in re.split(r"[\s;:()\[\]]+", text or ""):
+        if not tok:
+            continue
+        _, is_num = classify_cell_decimal(tok)
+        if is_num:
+            return True
+    return False
+
+
 def assemble_pdf_page_blocks(
     rows: Sequence[Mapping[str, Any]],
     *,
@@ -79,10 +200,22 @@ def assemble_pdf_page_blocks(
     w_mpt: float,
     h_mpt: float,
 ) -> list[dict[str, Any]]:
-    """Assemble table cells, deduplicated OCR paragraphs, seals, native text, and gaps."""
+    """Assemble table cells, geometrically grouped OCR blocks, seals, native text, and gaps."""
     region = rows[0] if rows else {}
-    gaps = [str(g) for g in (region.get("gaps") or ())]
+    gaps = list(dict.fromkeys(str(g) for g in (region.get("gaps") or ())))
     suspicious_native = "suspicious_text_layer" in gaps
+    crop = _parse_crop(region.get("crop"))
+    try:
+        unit = float(region.get("unit") or 1.0)
+    except (TypeError, ValueError):
+        unit = 1.0
+    try:
+        rotate = int(region.get("rotate") or 0) % 360
+    except (TypeError, ValueError):
+        rotate = 0
+
+    def _proj(poly: Sequence[Sequence[float]] | None) -> list[float]:
+        return pdf_mpt_poly_to_visual_bbox(poly, crop=crop, unit=unit, rotate=rotate, w_mpt=w_mpt, h_mpt=h_mpt)
 
     words_by_row: dict[int, Mapping[str, Any]] = {}
     for idx, r in enumerate(rows, 1):
@@ -112,8 +245,9 @@ def assemble_pdf_page_blocks(
 
     blocks: list[dict[str, Any]] = []
     consumed_word_ids: set[int] = set()
+    tables_emitted = 0
 
-    # 1. Tables with real rows/columns/span/readings and tight union bbox.
+    # 1. Tables with real rows/columns/span/readings and tight visual union bbox.
     for t_idx, t_cells in cells_by_table.items():
         tbl_cells: list[dict[str, Any]] = []
         cell_boxes: list[list[float]] = []
@@ -137,7 +271,7 @@ def assemble_pdf_page_blocks(
 
             text, w_ids = extract_cell_reading(c_item)
             consumed_word_ids.update(w_ids)
-            bb = poly_bbox_mpt(c_item.get("pdf_mpt"))
+            bb = _proj(c_item.get("pdf_mpt"))
             cell_boxes.append(bb)
             vstate, is_num = classify_cell_decimal(text)
             max_r = max(max_r, rr + rowspan)
@@ -169,17 +303,19 @@ def assemble_pdf_page_blocks(
                     "text": f"table {max_r}x{max_c}",
                     "visibility": "visible",
                     "criticality": "critical",
+                    "value_state": "present",
                     "address_ref": f"page:{page_no}:table:{t_idx + 1}",
                     "table": {"rows": max_r, "cols": max_c, "cells": tbl_cells},
                 }
             )
+            tables_emitted += 1
 
-    # 2. Deduplicate OCR lines already consumed by tables and group by (block, paragraph).
+    # 2. Deduplicate OCR lines already consumed by tables and group geometrically.
     ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "ocr"]
     if not ocr_lines:
         ocr_lines = [r for r in rows if r.get("kind") == "line" and r.get("profile") == "prepared"]
 
-    grouped: dict[tuple[int, int], list[tuple[str, list[float]]]] = {}
+    raw_line_items: list[tuple[str, list[float]]] = []
     for ln in ocr_lines:
         w_ids = [int(wid) for wid in (ln.get("words") or ()) if int(wid) in words_by_row]
         if not w_ids:
@@ -191,16 +327,21 @@ def assemble_pdf_page_blocks(
         txt = " ".join(str(words_by_row[wid]["text"]) for wid in w_ids).strip()
         if not txt:
             continue
-        pts = [pt for wid in w_ids for pt in (words_by_row[wid].get("pdf_mpt") or ())]
-        bb = poly_bbox_mpt(pts)
-        key = (int(ln.get("block", 0)), int(ln.get("paragraph", 0)))
-        grouped.setdefault(key, []).append((txt, bb))
+        pts = [pt_xy for wid in w_ids for pt_xy in (words_by_row[wid].get("pdf_mpt") or ())]
+        bb = _proj(pts)
+        raw_line_items.append((txt, bb))
+
+    line_heights = sorted(max(1.0, bb[3] - bb[1]) for _, bb in raw_line_items)
+    h_med = line_heights[len(line_heights) // 2] if line_heights else 10000.0
+    grouped_blocks = _group_ocr_lines(raw_line_items, w_mpt=w_mpt)
 
     ocr_blocks_emitted = 0
-    for b_idx, (_key, line_items) in enumerate(sorted(grouped.items()), 1):
+    for b_idx, line_items in enumerate(grouped_blocks, 1):
         merged_text = "\n".join(txt for txt, _ in line_items).strip()
         merged_bbox = union_bbox([bb for _, bb in line_items], [0.0, 0.0, w_mpt, h_mpt])
-        role = "header" if (merged_bbox[3] <= h_mpt * 0.10 and len(merged_text) <= 120) else "paragraph"
+        role = _assign_block_role(merged_bbox, merged_text, w_mpt=w_mpt, h_mpt=h_mpt, h_med=h_med)
+        vstate, _ = classify_cell_decimal(merged_text)
+        crit = "critical" if _has_numeric_value(merged_text) else "normal"
         blocks.append(
             {
                 "block_id": f"p{page_no}:ocr{b_idx}",
@@ -209,42 +350,53 @@ def assemble_pdf_page_blocks(
                 "pdf_mpt": merged_bbox,
                 "text": merged_text,
                 "visibility": "visible",
-                "criticality": "normal",
+                "criticality": crit,
+                "value_state": vstate,
                 "address_ref": f"page:{page_no}:ocr:{b_idx}",
             }
         )
         ocr_blocks_emitted += 1
 
     # 3. Native text: skip duplicate full-page visible lines when text layer is suspicious & OCR succeeded.
-    if not (suspicious_native and ocr_blocks_emitted > 0):
+    if not (suspicious_native and (ocr_blocks_emitted > 0 or tables_emitted > 0)):
         for r in native_visible:
+            ntext = str(r.get("text") or "")
             blocks.append(
                 {
                     "block_id": f"p{page_no}:native{r.get('number', len(blocks) + 1)}",
                     "role": "paragraph",
                     "bbox": [0.0, 0.0, w_mpt, h_mpt],
-                    "text": str(r.get("text") or ""),
+                    "text": ntext,
                     "visibility": "visible",
                     "criticality": "normal",
+                    "value_state": "present" if ntext.strip() else "empty",
                     "address_ref": f"page:{page_no}:native:{r.get('number', 0)}",
                 }
             )
     for r in native_hidden:
+        htext = str(r.get("text") or "")
         blocks.append(
             {
                 "block_id": f"p{page_no}:hidden{r.get('number', len(blocks) + 1)}",
                 "role": "paragraph",
                 "bbox": [0.0, 0.0, w_mpt, h_mpt],
-                "text": str(r.get("text") or ""),
+                "text": htext,
                 "visibility": "hidden",
                 "criticality": "normal",
+                "value_state": "present" if htext.strip() else "empty",
                 "address_ref": f"page:{page_no}:hidden:{r.get('number', 0)}",
             }
         )
 
-    # 4. Seals and explicit gaps.
-    for s_idx, r in enumerate(seals, 1):
-        bb = poly_bbox_mpt(r.get("pdf_mpt"))
+    # 4. Seals (secondary area guard) and explicit unresolved gaps.
+    page_area = max(1.0, w_mpt * h_mpt)
+    s_idx = 0
+    for r in seals:
+        bb = _proj(r.get("pdf_mpt"))
+        s_area = max(0.0, (bb[2] - bb[0]) * (bb[3] - bb[1]))
+        if crop is not None and s_area < page_area * _MIN_SEAL_AREA_RATIO:
+            continue
+        s_idx += 1
         blocks.append(
             {
                 "block_id": f"p{page_no}:seal{s_idx}",
@@ -254,15 +406,21 @@ def assemble_pdf_page_blocks(
                 "text": f"seal:{r.get('chromatic_ratio', 0)}",
                 "visibility": "visible",
                 "criticality": "context",
+                "value_state": "present",
                 "address_ref": f"page:{page_no}:seal:{s_idx}",
             }
         )
-    for g_idx, gap in enumerate(gaps, 1):
+    has_ocr_output = ocr_blocks_emitted > 0 or tables_emitted > 0
+    g_idx = 0
+    for gap in gaps:
+        if gap == "suspicious_text_layer" and has_ocr_output:
+            continue
+        g_idx += 1
         blocks.append(
             {
                 "block_id": f"p{page_no}:gap{g_idx}",
                 "role": "unreadable",
-                "bbox": [0.0, 0.0, 100000.0, 20000.0],
+                "bbox": [0.0, 0.0, min(w_mpt, 100000.0), min(h_mpt, 20000.0)],
                 "text": f"gap:{gap}",
                 "visibility": "visible",
                 "criticality": "normal",

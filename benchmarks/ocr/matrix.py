@@ -11,12 +11,16 @@ from pathlib import Path
 import shutil
 from typing import Any
 
+from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter
+from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
 from adapters.ocr.engines import local, worker
 from adapters.ocr.engines.paddle_runner import PaddleOcrV6Runner
 from adapters.ocr.engines.tools_config import ToolsConfig
 from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
-from benchmarks.corpus.snapshot_visual import synthesize_visual_local
+from benchmarks.corpus.snapshot_visual import _build_pdf_requests, synthesize_visual_local
+from benchmarks.corpus.snapshot_visual_blocks import assemble_pdf_page_blocks
+from benchmarks.corpus.snapshot_visual_provider import _crop_dims_mpt
 from tools.eval.comparator import TwoLevelComparator
 from tools.eval.snapshots import filter_approved_gold, load_archive, validate_family_splits
 
@@ -117,6 +121,55 @@ def build_matrix_plan(
     return plan
 
 
+def _summarize_disputed_tail(
+    source_path: Path,
+    *,
+    router: CascadeRouter,
+    policy: CascadePolicy,
+    doc_code: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Run local.observe() + CascadeRouter to identify only disputed Blind-First targets."""
+    reqs = _build_pdf_requests(source_path)
+    total_targets = 0
+    local_resolved = 0
+    disputed_candidates: list[str] = []
+    pages_out: list[dict[str, Any]] = []
+    votes: list[int] = []
+    for req in reqs:
+        consensus = max(set(votes), key=votes.count) if votes else None
+        cur_req = dict(req)
+        if consensus is not None:
+            cur_req["volume_consensus_cw"] = consensus
+        rows = local.observe(source_path, cur_req)
+        region = rows[0] if rows else {}
+        prep_prof = (region.get("profiles") or {}).get("prepared") or {}
+        corr = prep_prof.get("correction")
+        if corr in (0, 90, 180, 270):
+            votes.append(int(corr) % 360)
+        w_mpt, h_mpt = _crop_dims_mpt(region.get("crop"), region.get("unit", "1"))
+        rot = int(region.get("rotate") or 0) % 360
+        if rot in (90, 270):
+            w_mpt, h_mpt = h_mpt, w_mpt
+        blocks = assemble_pdf_page_blocks(rows, page_no=int(req["page"]), w_mpt=w_mpt, h_mpt=h_mpt)
+        pages_out.append({"page": int(req["page"]), "width_mpt": w_mpt, "height_mpt": h_mpt, "rotation": rot, "blocks": blocks})
+        rep = router.route_page(rows, policy=policy, address_base={"code": doc_code, "page": int(req["page"])})
+        for dec in rep.decisions:
+            total_targets += 1
+            if dec.action in ("escalate_agent", "gap"):
+                disputed_candidates.append(f"p{req['page']}:{dec.target_id}")
+            else:
+                local_resolved += 1
+    return (
+        {
+            "total_targets": total_targets,
+            "local_resolved": local_resolved,
+            "disputed_tail_count": len(disputed_candidates),
+            "blind_first_candidates": disputed_candidates[:20],
+        },
+        pages_out,
+    )
+
+
 def run_comparative_eval(
     plan: list[dict[str, Any]],
     *,
@@ -146,23 +199,42 @@ def run_comparative_eval(
         and d["code"] in ref_by_id
         and (wanted is None or d["code"] in wanted)
     ]
+    cfg = ToolsConfig.from_file(tools_config_path)
+    assert cfg.agent_bundle is not None
+    _executor, _registry, base_policy = HybridCascadeExecutor.from_tools_config(cfg)
+    router = CascadeRouter()
     cmp = TwoLevelComparator()
     local_metrics: dict[str, dict[str, Any]] = {}
     for doc in pdf_docs:
         src = unpacked / doc["file"]
-        actual = synthesize_visual_local(doc, src)
-        rep = cmp.compare(ref_by_id[doc["code"]], actual)
+        ref = ref_by_id[doc["code"]]
+        tail, pages = _summarize_disputed_tail(src, router=router, policy=base_policy, doc_code=doc["code"])
+        actual = {
+            "schema": "reference-snapshot/1",
+            "snapshot_id": doc["code"],
+            "source_sha": doc["sha"],
+            "family_id": str(doc["family"]),
+            "cohort": "validation",
+            "status": "silver",
+            "provenance": {"generator": "local-ocr/1", "model": "tesseract-best", "reviewer": None, "discrepancies": []},
+            "pages": pages,
+        }
+        rep = cmp.compare(ref, actual)
+        gaps = sorted({b["text"] for pg in pages for b in pg["blocks"] if b.get("value_state") == "gap"})
         local_metrics[doc["code"]] = {
             "passed": rep.passed,
             "matched": rep.matched,
             "missing_blocks": len(rep.missing_blocks),
             "extra_blocks": len(rep.extra_blocks),
+            "critical_mismatches": len(rep.critical_mismatches),
+            "topology_diffs": len(rep.topology_diffs),
             "page_set_iou": rep.diagnostics.get("page_set_iou"),
+            "teds_struct": rep.diagnostics.get("teds_struct"),
             "cdm": rep.diagnostics.get("cdm"),
+            "native_gaps": gaps,
+            "disputed_tail": tail,
         }
 
-    cfg = ToolsConfig.from_file(tools_config_path)
-    assert cfg.agent_bundle is not None
     results: list[dict[str, Any]] = []
     for row in plan:
         entry = dict(row)
@@ -170,7 +242,12 @@ def run_comparative_eval(
         pid = str(row["agent_profile"])
         prof = cfg.agent_bundle.profiles.get(pid)
         if prof is None or not prof.enabled or not cfg.agent_grant:
-            entry["agent_probe"] = {"executed": False, "reason": "profile_or_grant_disabled"}
+            entry["agent_probe"] = {
+                "executed": False,
+                "reason": "profile_or_grant_disabled",
+                "blind_first_only": True,
+                "disputed_tail_total": sum(m["disputed_tail"]["disputed_tail_count"] for m in local_metrics.values()),
+            }
             results.append(entry)
             continue
         bundle = replace(cfg.agent_bundle, profiles={**cfg.agent_bundle.profiles, pid: replace(prof, max_calls_per_run=max(1, max_calls))})
@@ -178,11 +255,14 @@ def run_comparative_eval(
         calls_ok = 0
         calls_total = 0
         latencies_ms: list[int] = []
-        for doc in pdf_docs[: max(1, max_calls)]:
+        for doc in pdf_docs:
             if calls_total >= max_calls:
                 break
+            tail_info = local_metrics[doc["code"]]["disputed_tail"]
+            if tail_info["disputed_tail_count"] == 0:
+                continue
             src = unpacked / doc["file"]
-            art = MediaArtifact.from_pdf_page(src, page_no=1, address={"code": doc["code"], "page": 1})
+            art = MediaArtifact.from_pdf_page(src, page_no=1, address={"code": doc["code"], "page": 1, "tail": tail_info["blind_first_candidates"][:4]})
             resp = facade.execute(
                 "visual_page_extract",
                 art,
@@ -196,6 +276,7 @@ def run_comparative_eval(
                 latencies_ms.append(int(resp.provenance.latency_ms))
         entry["agent_probe"] = {
             "executed": True,
+            "blind_first_only": True,
             "calls_total": calls_total,
             "calls_ok": calls_ok,
             "latencies_ms": latencies_ms,
@@ -224,6 +305,25 @@ def render_matrix_markdown(payload: dict[str, Any]) -> str:
             f"`{row.get('driver', '-')}` | `{row.get('model', '-')}` | "
             f"`{row.get('model_family', '-')}` | `{row.get('effort') or '-'}` | `{status}` |"
         )
+    combos = payload.get("combinations") or ()
+    sample_local = next((c.get("local_baseline") for c in combos if c.get("local_baseline")), None)
+    if sample_local:
+        lines.extend([
+            "",
+            "## Локальная базовая линия и спорный хвост (`Blind-First`)",
+            "",
+            "| Документ | Итог | Matched | Miss | Extra | Crit | Topo | IoU | TEDS | CDM | Спорный хвост |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ])
+        for code, m in sorted(sample_local.items()):
+            tail = m.get("disputed_tail") or {}
+            lines.append(
+                f"| `{code}` | `{'PASS' if m.get('passed') else 'FAIL'}` | {m.get('matched', 0)} | "
+                f"{m.get('missing_blocks', 0)} | {m.get('extra_blocks', 0)} | "
+                f"{m.get('critical_mismatches', 0)} | {m.get('topology_diffs', 0)} | "
+                f"{float(m.get('page_set_iou') or 0.0):.3f} | {float(m.get('teds_struct') or 0.0):.2f} | "
+                f"{float(m.get('cdm') or 0.0):.3f} | {tail.get('disputed_tail_count', 0)}/{tail.get('total_targets', 0)} |"
+            )
     return "\n".join(lines) + "\n"
 
 

@@ -132,11 +132,21 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
     return deduplicate_tile_words(collected, iou_threshold=0.45)
 
 
+def _horizontal_mass(words):
+    mass = 0
+    for word in words:
+        (x, y), _, (r, b), _ = word["quad"]
+        n = sum(c.isalnum() for c in word["text"])
+        if n >= 2 and r - x > b - y:
+            mass += n
+    return mass
+
+
 def _probe_vertical_orientation(deskewed):
-    """Lightweight preview probe across (0, 90, 270) when vertical glyph anisotropy dominates."""
+    """Preview probe across (0, 90, 270) weighted by confidence and alphanumeric mass."""
     from PIL import Image
 
-    scale = min(1.0, 1200.0 / max(1, max(deskewed.size)))
+    scale = min(1.0, 1600.0 / max(1, max(deskewed.size)))
     if scale < 1.0:
         preview = deskewed.resize(
             (max(1, int(deskewed.width * scale)), max(1, int(deskewed.height * scale))),
@@ -144,21 +154,49 @@ def _probe_vertical_orientation(deskewed):
         )
     else:
         preview = deskewed
-    raw_scores = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
+    raw_conf = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
+    qualities = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
     for angle in (0, 90, 270):
         cand = preview if angle == 0 else preview.rotate(-angle, expand=True, fillcolor=255)
         try:
             words = worker.tesseract(cand, 150, psm=6)
         except Exception:
             return None
-        raw_scores[angle] = float(score(words, horizontal=True))
-    total = sum(raw_scores.values())
-    if total <= 0.0:
+        conf = float(score(words, horizontal=True))
+        mass = _horizontal_mass(words)
+        raw_conf[angle] = conf
+        qualities[angle] = conf * math.log1p(max(0, mass))
+    if max(raw_conf.values()) < 20.0:
+        cand180 = preview.rotate(-180, expand=True, fillcolor=255)
+        try:
+            words180 = worker.tesseract(cand180, 150, psm=6)
+            c180 = float(score(words180, horizontal=True))
+            raw_conf[180] = c180
+            qualities[180] = c180 * math.log1p(max(0, _horizontal_mass(words180)))
+        except Exception:
+            pass
+    ranked = sorted(ANGLES, key=lambda a: qualities[a], reverse=True)
+    best_a, second_a = ranked[0], ranked[1]
+    best_q, second_q = qualities[best_a], qualities[second_a]
+    if best_q <= 0.0:
         return None
-    return tuple(raw_scores[a] / total for a in ANGLES)
+    if raw_conf[best_a] >= 25.0 and best_q >= max(1e-6, 1.6 * second_q):
+        temp = max(18.0, 0.22 * best_q)
+        exps = [math.exp((qualities[a] - best_q) / temp) for a in ANGLES]
+        denom = sum(exps) or 1.0
+        return tuple(v / denom for v in exps)
+    total = sum(qualities.values()) or 1.0
+    return tuple(qualities[a] / total for a in ANGLES)
 
 
-def _orient_rgb_two_branch(rgb_image, *, pdf_rotate_hint_cw=0, four_view_probs=None, volume_consensus_cw=None):
+def _orient_rgb_two_branch(
+    rgb_image,
+    *,
+    pdf_rotate_hint_cw=0,
+    four_view_probs=None,
+    volume_consensus_cw=None,
+    allow_orientation_probe=True,
+):
     """Preserve RGB color for Branch A seal detection, deskew first, then arbitrate quadrant."""
     branch_a = run_branch_a(rgb_image)
     branch_b = run_branch_b(rgb_image, branch_a)
@@ -172,9 +210,12 @@ def _orient_rgb_two_branch(rgb_image, *, pdf_rotate_hint_cw=0, four_view_probs=N
     aniso = glyph_nn_anisotropy_probs(deskewed)
     if four_view_probs is not None:
         model_probs = four_view_probs
-    elif aniso[1] > aniso[0] * 1.25:
+    elif volume_consensus_cw in ANGLES and aniso[1] > aniso[0] * 1.15:
+        probs = [0.06, 0.06, 0.06, 0.06]
+        probs[ANGLES.index(volume_consensus_cw)] = 0.82
+        model_probs = tuple(probs)
+    elif allow_orientation_probe and aniso[1] > aniso[0] * 1.15:
         probed = _probe_vertical_orientation(deskewed)
-        # Keep margin below volume lock (0.60) so anisotropy & PDF rotate hint stay active.
         model_probs = probed if probed is not None else (0.12, 0.38, 0.12, 0.38)
     else:
         model_probs = (0.62, 0.12, 0.14, 0.12)
@@ -285,11 +326,13 @@ def read(path, page, mode, preview=None):
         else:
             source_rgb = thumb
 
+    # Renderer already applies PDF /Rotate; avoid double-counting it in arbitration.
     branch_a, branch_b, skew_est, deskewed, deskew_m, quad = _orient_rgb_two_branch(
         source_rgb,
-        pdf_rotate_hint_cw=int(g.get("rotate", 0)) % 360,
+        pdf_rotate_hint_cw=0,
         four_view_probs=meta.get("doc_ori_probs"),
         volume_consensus_cw=meta.get("volume_consensus_cw"),
+        allow_orientation_probe=prepared,
     )
     turn_cw = quad.quadrant_cw
     q_eff = turn_cw or 0

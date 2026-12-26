@@ -149,48 +149,63 @@ def _top_margin(probs: tuple[float, float, float, float]) -> tuple[int, float]:
 
 
 def glyph_nn_anisotropy_probs(gray: Image.Image) -> tuple[float, float, float, float]:
-    """Estimate horizontal vs vertical text-line anisotropy using 6..48 px connected components."""
+    """Estimate horizontal vs vertical text-line anisotropy using 2..48 px connected components."""
     small = box_area_downscale(gray.convert("L"), max_dim=480)
     w, h = small.size
     data = small.tobytes()
     visited = bytearray(w * h)
     centroids: list[tuple[float, float]] = []
-    for y in range(h):
-        row = y * w
-        for x in range(w):
-            i = row + x
-            if visited[i] or data[i] >= 180:
-                continue
-            visited[i] = 1
-            stack = [(x, y)]
-            min_x = max_x = x
-            min_y = max_y = y
-            cnt = 0
-            while stack:
-                cx, cy = stack.pop()
-                cnt += 1
-                if cx < min_x:
-                    min_x = cx
-                if cx > max_x:
-                    max_x = cx
-                if cy < min_y:
-                    min_y = cy
-                if cy > max_y:
-                    max_y = cy
-                if cnt > 2048:
+    # Sample evenly across horizontal bands so top margins do not saturate the cap.
+    y_start = int(h * 0.05)
+    y_end = max(y_start + 1, int(h * 0.95))
+    bands = 6
+    band_h = max(1, (y_end - y_start + bands - 1) // bands)
+    per_band_cap = 64
+    for b_idx in range(bands):
+        by0 = y_start + b_idx * band_h
+        by1 = min(y_end, by0 + band_h)
+        if by0 >= by1:
+            break
+        band_count = 0
+        for y in range(by0, by1):
+            row = y * w
+            for x in range(w):
+                i = row + x
+                if visited[i] or data[i] >= 180:
                     continue
-                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-                    if 0 <= nx < w and 0 <= ny < h:
-                        ni = ny * w + nx
-                        if not visited[ni] and data[ni] < 180:
-                            visited[ni] = 1
-                            stack.append((nx, ny))
-            bw, bh = max_x - min_x + 1, max_y - min_y + 1
-            if 6 <= bw <= 48 and 6 <= bh <= 48 and cnt >= 10:
-                centroids.append((0.5 * (min_x + max_x), 0.5 * (min_y + max_y)))
-                if len(centroids) >= 256:
-                    break
-        if len(centroids) >= 256:
+                visited[i] = 1
+                stack = [(x, y)]
+                min_x = max_x = x
+                min_y = max_y = y
+                cnt = 0
+                while stack:
+                    cx, cy = stack.pop()
+                    cnt += 1
+                    if cx < min_x:
+                        min_x = cx
+                    if cx > max_x:
+                        max_x = cx
+                    if cy < min_y:
+                        min_y = cy
+                    if cy > max_y:
+                        max_y = cy
+                    if cnt > 2048:
+                        continue
+                    for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                        if 0 <= nx < w and 0 <= ny < h:
+                            ni = ny * w + nx
+                            if not visited[ni] and data[ni] < 180:
+                                visited[ni] = 1
+                                stack.append((nx, ny))
+                bw, bh = max_x - min_x + 1, max_y - min_y + 1
+                if 2 <= bw <= 48 and 2 <= bh <= 48 and bw * bh <= 1600 and cnt >= 4:
+                    centroids.append((0.5 * (min_x + max_x), 0.5 * (min_y + max_y)))
+                    band_count += 1
+                    if band_count >= per_band_cap or len(centroids) >= 384:
+                        break
+            if band_count >= per_band_cap or len(centroids) >= 384:
+                break
+        if len(centroids) >= 384:
             break
     if len(centroids) < 4:
         return (0.25, 0.25, 0.25, 0.25)
