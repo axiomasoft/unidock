@@ -13,6 +13,24 @@ use persist::save;
 pub use pixels::PixelGrant;
 const SCHEMA: &str = include_str!("../../../../schemas/v1/local-answer.json");
 
+fn transform_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    VALIDATOR.get_or_init(|| {
+        let schema: Value =
+            serde_json::from_str(include_str!("../../../../schemas/v1/transform.json"))
+                .expect("transform schema json");
+        jsonschema::validator_for(&schema).expect("transform validator")
+    })
+}
+
+fn answer_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    VALIDATOR.get_or_init(|| {
+        let schema: Value = serde_json::from_str(SCHEMA).expect("local-answer schema json");
+        jsonschema::validator_for(&schema).expect("local-answer validator")
+    })
+}
+
 fn method(handler: &dyn LocalHandler) -> Value {
     let mut adapter_src =
         Vec::with_capacity(include_bytes!("mod.rs").len() + include_bytes!("persist.rs").len());
@@ -103,12 +121,8 @@ impl Library<'_> {
                     let raw: Value = serde_json::from_slice(&bytes)?;
                     let tr = &raw["records"][0];
                     ensure!(
-                        jsonschema::is_valid(
-                            &serde_json::from_str(include_str!(
-                                "../../../../schemas/v1/transform.json"
-                            ))?,
-                            tr
-                        ) && hash(tr.to_string()) == a.selector["transform"]
+                        transform_validator().is_valid(tr)
+                            && hash_json(tr)? == a.selector["transform"]
                             && tr["page"] == a.selector["page"],
                         "transform mismatch"
                     );
@@ -233,7 +247,7 @@ impl Library<'_> {
             return Ok(run);
         }
         initial.rollback().await?;
-        let schema = serde_json::from_str(SCHEMA)?;
+        let validator = answer_validator();
         let mut computed = Vec::new();
         let mut size = 0;
         for n in order {
@@ -249,16 +263,13 @@ impl Library<'_> {
                 .await?;
             let (packet, obs) = self.packet(&mut read, plan, w, &section, grants).await?;
             read.commit().await?;
-            size += obs.to_string().len();
+            size += json_encoded_len(&obs)?;
             ensure!(size <= 4 << 20, Error::Limit);
             p.check()?;
             section.check()?;
             let answers = handler.execute(&packet)?;
             p.check()?;
-            ensure!(
-                jsonschema::is_valid(&schema, &json!(answers)),
-                "answer schema"
-            );
+            ensure!(validator.is_valid(&json!(answers)), "answer schema");
             validate(&packet, &answers)?;
             computed.push((n, digest(&obs), answers));
         }

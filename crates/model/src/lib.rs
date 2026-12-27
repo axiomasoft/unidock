@@ -35,6 +35,30 @@ pub fn hash_reader(mut r: impl std::io::Read) -> std::io::Result<String> {
     }
     Ok(hex::encode(hasher.finalize()))
 }
+
+/// Incremental SHA-256 hasher for single-pass streaming I/O without buffering twice.
+pub struct StreamingSha256(Sha256);
+
+impl Default for StreamingSha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StreamingSha256 {
+    pub fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn finalize_hex(self) -> String {
+        hex::encode(self.0.finalize())
+    }
+}
+
 /// Streams `v` directly into a SHA-256 hasher without allocating an intermediate JSON buffer.
 pub fn hash_json(v: &Value) -> Result<String> {
     struct ShaWriter(Sha256);

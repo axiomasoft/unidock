@@ -264,6 +264,14 @@ impl Library<'_> {
             (rows, true)
         } else {
             let trgm_thr = q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0);
+            let trgm_guc = (trgm_thr - 1e-5).max(0.0);
+            let (_, trgm_q): (String, String) = sqlx::query_as(
+                "SELECT set_config('pg_trgm.word_similarity_threshold', $1::text, true), fs.trgm_key($2)",
+            )
+            .bind(format!("{trgm_guc:.6}"))
+            .bind(&q.term)
+            .fetch_one(&mut *tx)
+            .await?;
             let si_first = unidock_core::search_tech::extract_numbers_with_si(&q.term)
                 .into_iter()
                 .next();
@@ -296,23 +304,34 @@ impl Library<'_> {
                 Mode::Russian => {
                     "to_tsvector('fs.ru_unaccent'::regconfig, t.body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)"
                 }
-                Mode::Trigram => "fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)) >= $9",
+                Mode::Trigram => {
+                    "$16 OPERATOR(fs.<%) fs.trgm_key(t.body) AND fs.word_similarity($16, fs.trgm_key(t.body)) >= $9"
+                }
                 Mode::Numeric => {
                     "(EXISTS(SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND ($10::text IS NULL OR n.value >= $10::numeric) AND ($11::text IS NULL OR n.value <= $11::numeric)) OR ($13::text IS NOT NULL AND $14::text IS NOT NULL AND $15::text IS NOT NULL AND EXISTS(SELECT FROM fs.srch_number_si_ext s WHERE (s.gen,s.snap,s.ref,s.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND s.si_dimension=$13 AND s.si_range_low <= $15::numeric AND s.si_range_high >= $14::numeric)))"
                 }
                 Mode::Hybrid => unreachable!(),
             };
             let sql = format!(
-                "SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,
-                 (coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, t.body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8
-                  + coalesce(fs.word_similarity(fs.trgm_key($2), fs.trgm_key(t.body)),0)::float8 * 0.5
+                "WITH scope_snaps AS MATERIALIZED (
+                    SELECT m.entry_gen AS gen, m.snap
+                    FROM srch_index_member m
+                    WHERE m.gen = $1 AND m.snap = ANY($3::text[])
+                 ),
+                 qctx AS (
+                    SELECT websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) AS ru_q
+                 )
+                 SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,
+                 (coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, t.body), qctx.ru_q),0)::float8
+                  + coalesce(fs.word_similarity($16, fs.trgm_key(t.body)),0)::float8 * 0.5
                   + CASE WHEN $12::text IS NOT NULL AND EXISTS(
                         SELECT FROM srch_observation_number n WHERE (n.gen,n.snap,n.ref,n.fragment)=(t.gen,t.snap,t.ref,t.fragment) AND n.value=$12::numeric
                     ) THEN 1.0 ELSE 0.0 END) AS rank
-                 FROM srch_entry t JOIN lib_anchor a USING(snap,ref)
-                 JOIN srch_index_member m ON m.entry_gen=t.gen AND m.snap=t.snap
-                 WHERE m.gen=$1 AND t.snap=ANY($3::text[])
-                  AND (t.snap,t.ref,t.fragment)>($4::text COLLATE \"C\",$5::text COLLATE \"C\",$6)
+                 FROM srch_entry t
+                 JOIN scope_snaps ss ON ss.gen=t.gen AND ss.snap=t.snap
+                 JOIN lib_anchor a ON a.snap=t.snap AND a.ref=t.ref
+                 CROSS JOIN qctx
+                 WHERE (t.snap,t.ref,t.fragment)>($4::text COLLATE \"C\",$5::text COLLATE \"C\",$6)
                   AND ({match_sql})
                   AND readable(t.snap,t.ref)
                   AND (cardinality($8::text[])=0 OR NOT EXISTS(
@@ -337,6 +356,7 @@ impl Library<'_> {
                 .bind(si_dim)
                 .bind(si_low)
                 .bind(si_high)
+                .bind(&trgm_q)
                 .fetch_all(&mut *tx)
                 .await?;
             (rows, true)
@@ -355,20 +375,30 @@ impl Library<'_> {
             hits.push(item);
         }
         let chunk_hits = if q.include_chunks {
+            let chunk_thr = q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0);
+            let chunk_guc = (chunk_thr - 1e-5).max(0.0);
+            let (_, chunk_trgm_q): (String, String) = sqlx::query_as(
+                "SELECT set_config('pg_trgm.word_similarity_threshold', $1::text, true), fs.trgm_key($2)",
+            )
+            .bind(format!("{chunk_guc:.6}"))
+            .bind(&q.term)
+            .fetch_one(&mut *tx)
+            .await?;
             let crows = query(
                 "SELECT snap::text,part::text,chunk_no,anchor_from::text,anchor_to::text,body,source::text,
                  coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8 AS rank
                  FROM srch_part_chunk
                  WHERE gen=$1 AND snap=ANY($3::text[])
                    AND (to_tsvector('fs.ru_unaccent'::regconfig, body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)
-                        OR fs.word_similarity(fs.trgm_key($2), fs.trgm_key(body)) >= $4)
+                        OR ($6 OPERATOR(fs.<%) fs.trgm_key(body) AND fs.word_similarity($6, fs.trgm_key(body)) >= $4))
                  ORDER BY rank DESC, snap, part, chunk_no LIMIT $5",
             )
             .bind(scope.generation)
             .bind(&q.term)
             .bind(&snaps)
-            .bind(q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0))
+            .bind(chunk_thr)
             .bind(q.limit)
+            .bind(&chunk_trgm_q)
             .fetch_all(&mut *tx)
             .await?;
             crows

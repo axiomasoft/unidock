@@ -57,6 +57,8 @@ impl Timeouts {
                     "idle_in_transaction_session_timeout",
                     self.statement_ms.to_string(),
                 ),
+                ("default_transaction_isolation", "read committed".to_owned()),
+                ("search_path", "pg_catalog,fs,sink,pg_temp".to_owned()),
             ]);
         let mut db = PgConnection::connect_with(&opts).await?;
         let row = query(
@@ -67,12 +69,6 @@ impl Timeouts {
         .await?;
         version(row.get(0), row.get(1))?;
         ensure!(row.get::<bool, _>(2), "local primary required");
-        sqlx::raw_sql(
-            "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED;
-         SET search_path=pg_catalog,fs,sink,pg_temp",
-        )
-        .execute(&mut db)
-        .await?;
         Ok(db)
     }
 }

@@ -131,22 +131,39 @@ impl Runtime<'_> {
                 let span = bounds(row);
                 let addresses = refs(part, row, &span)?;
                 let raw = serde_json::to_vec(row)?;
-                let sha = hash(&raw);
+                let raw_sha_bytes = sha(&raw);
+                let raw_sha = hex::encode(&raw_sha_bytes);
                 let codec = BlockCodec::Json1.select_for_write(raw.len());
+                let packed = encode_block(codec, &raw)?;
+                let packed_sha_bytes = if codec == BlockCodec::Json1 {
+                    raw_sha_bytes.clone()
+                } else {
+                    sha(&packed)
+                };
+                let packed_sha = hex::encode(&packed_sha_bytes);
                 let permit = self.policy.require(c, "put")?;
                 ensure!(
                     permit.epoch == epoch && permit.denied_anchors.is_empty(),
                     Error::Denied
                 );
-                let packed_sha = if codec == BlockCodec::Json1 {
-                    sha.clone()
-                } else {
-                    hash(encode_block(codec, &raw)?)
-                };
                 if let Some((old, map)) = saved.get(n) {
-                    ensure!(*old == sha && *map == addresses, Error::CursorConflict);
+                    ensure!(*old == raw_sha && *map == addresses, Error::CursorConflict);
                 } else {
-                    put_with_codec(self.db, &lease, n as i32, row, &span, codec, Cut::None).await?;
+                    put_encoded_with_codec(
+                        self.db,
+                        &lease,
+                        n as i32,
+                        codec,
+                        raw.len(),
+                        &raw_sha_bytes,
+                        &packed,
+                        &packed_sha_bytes,
+                        &span,
+                        &span,
+                        &addresses,
+                        Cut::None,
+                    )
+                    .await?;
                 }
                 proofs.push(hash(
                     json!([
@@ -154,7 +171,7 @@ impl Runtime<'_> {
                         codec.as_str(),
                         &part_input_sha,
                         raw.len(),
-                        sha,
+                        raw_sha,
                         packed_sha,
                         span,
                         hash(addresses.to_string())

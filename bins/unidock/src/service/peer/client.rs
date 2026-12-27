@@ -9,7 +9,7 @@ use unidock_io::nonce;
 
 static HOST_RESPONSE_SCHEMA: OnceLock<jsonschema::Validator> = OnceLock::new();
 
-fn host_response_validator() -> &'static jsonschema::Validator {
+pub(in crate::service) fn host_response_validator() -> &'static jsonschema::Validator {
     HOST_RESPONSE_SCHEMA.get_or_init(|| {
         let schema: Value = serde_json::from_str(include_str!(
             "../../../../../schemas/host/v1/host-response.json"
