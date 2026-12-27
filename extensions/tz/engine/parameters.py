@@ -6,10 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.extensions.base import NumericObservation
-
-
-def norm_text(text: str) -> str:
-    return " ".join((text or "").split()).casefold().replace("ё", "е")
+from adapters.extensions.lexers import norm_text
 
 
 def norm_unit(unit: str | None) -> str:

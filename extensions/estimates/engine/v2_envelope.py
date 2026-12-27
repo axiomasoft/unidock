@@ -1,52 +1,98 @@
-"""Builds W3C PROV-DM DAG, exact Decimal(prec=256) discrepancies, and Coverage Accounting for estimates."""
+"""Builds W3C PROV-DM DAG, verified Decimal(prec=256) discrepancies, and Coverage Accounting."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from decimal import Decimal, localcontext
+from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.base import DomainBlock
 from adapters.extensions.coverage import CoverageAccountant
-from adapters.extensions.provenance import (
-    ProvDagBuilder,
-    classify_discrepancy,
-    decimal_context_256,
-)
+from adapters.extensions.provenance import ProvDagBuilder, classify_discrepancy
 from adapters.extensions.structural import parse_decimal_exact
 
+_ARITHMETIC_DISCREPANCY_CODES = frozenset({
+    "row_product_mismatch",
+    "section_subtotal_mismatch",
+    "grand_total_mismatch",
+    "vat_mismatch",
+    "grand_total_with_vat_mismatch",
+    "usn_grand_total_mismatch",
+    "usn_compensation_base_mismatch",
+    "returnable_subtracted_from_vat_base",
+})
 
-def _block_addr_key(block: DomainBlock) -> str:
+
+def block_addr_key(block: DomainBlock) -> str:
     if block.address and isinstance(block.address.get("ref"), str):
         part = str(block.address.get("part") or f"p{block.page}")
         return f"{part}:{block.address['ref']}"
     return f"p{block.page}:{block.block_id}"
 
 
-def build_estimate_v2_envelope(
+def _derive_verified_discrepancies(
+    est: Mapping[str, Any],
+    est_addr: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Derives v2 discrepancy records solely from `verification/verifier.py` diagnostics."""
+    item_addr_by_row: dict[int, Mapping[str, Any]] = {}
+    for item in est.get("items", ()):
+        ridx = item.get("row_index")
+        if isinstance(ridx, int):
+            item_addr_by_row[ridx] = item.get("address") or est_addr
+
+    confidence = Decimal(str(est.get("confidence", 1.0)))
+    discrepancies: list[dict[str, Any]] = []
+    for note in est.get("validation_notes", ()):
+        if not isinstance(note, Mapping) or note.get("severity") != "error":
+            continue
+        if note.get("code") not in _ARITHMETIC_DISCREPANCY_CODES:
+            continue
+        actual_raw = note.get("actual")
+        expected_raw = note.get("expected")
+        actual = parse_decimal_exact(str(actual_raw)) if actual_raw is not None else None
+        expected = parse_decimal_exact(str(expected_raw)) if expected_raw is not None else None
+        if actual is None and expected is None:
+            continue
+        ridx = note.get("row_index")
+        addr = item_addr_by_row.get(ridx, est_addr) if isinstance(ridx, int) else est_addr
+        disc = classify_discrepancy(
+            actual,
+            expected,
+            tolerance=Decimal("0.00"),
+            extraction_confidence=confidence,
+            cell_state="zero" if actual == 0 else ("present" if actual is not None else "absent"),
+            address=addr,
+        )
+        if disc["discrepancy_class"] != "none":
+            discrepancies.append(disc)
+    return discrepancies
+
+
+def populate_estimate_v2_envelope(
     blocks: Sequence[DomainBlock],
     estimates: Sequence[dict[str, Any]],
     *,
+    accountant: CoverageAccountant,
+    dag: ProvDagBuilder,
     accepted_block_ids: set[str],
     gap_block_ids: set[str],
     ignored_reasons: dict[str, str],
-    gate_epoch: int = 1,
     source_rev: str | None = None,
-) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    """Produces `(provenance_dag, coverage_accounting, discrepancies)` for DomainModule v2."""
-    source_keys = [_block_addr_key(b) for b in blocks]
-    accountant = CoverageAccountant(source_keys)
-    for b, key in zip(blocks, source_keys):
-        if b.block_id in accepted_block_ids:
+) -> list[dict[str, Any]]:
+    """Populates `accountant` and `dag` in place and returns verified v2 discrepancy records."""
+    for block in blocks:
+        key = block_addr_key(block)
+        if accountant.has_seen(key):
+            continue
+        if block.block_id in accepted_block_ids:
             accountant.accept(key)
-        elif b.block_id in gap_block_ids:
+        elif block.block_id in gap_block_ids:
             accountant.gap(key)
         else:
-            default_reason = "hidden_layer" if b.visibility in ("hidden", "ocg_off") else "non_content"
-            accountant.ignore(key, ignored_reasons.get(b.block_id, default_reason))
-    coverage = accountant.finalize(compress=True)
+            default_reason = "hidden_layer" if block.visibility in ("hidden", "ocg_off") else "non_content"
+            accountant.ignore(key, ignored_reasons.get(block.block_id, default_reason))
 
-    dag = ProvDagBuilder(gate_epoch=gate_epoch, agent="estimates_domain")
     discrepancies: list[dict[str, Any]] = []
     for est in estimates:
         est_id = str(est["estimate_id"])
@@ -66,21 +112,32 @@ def build_estimate_v2_envelope(
             if item.get("unit_multiplier") not in (None, "1"):
                 dag.add_derivation(f"unit:{row_id}", row_id, "unit_scale", item_addr, source_rev=source_rev)
 
-            qty = parse_decimal_exact(str(item.get("quantity") or ""))
-            price = parse_decimal_exact(str(item.get("unit_price_curr") or ""))
-            total = parse_decimal_exact(str(item.get("total_price_curr") or ""))
-            if qty is not None and price is not None and total is not None:
-                with localcontext(decimal_context_256()):
-                    recomp = qty * price
-                disc = classify_discrepancy(
-                    total,
-                    recomp,
-                    tolerance=Decimal("0.02"),
-                    extraction_confidence=Decimal(str(est.get("confidence", 1.0))),
-                    cell_state="zero" if total == 0 else "present",
-                    address=item_addr,
-                )
-                if disc["discrepancy_class"] != "none":
-                    discrepancies.append(disc)
+        discrepancies.extend(_derive_verified_discrepancies(est, est_addr))
+    return discrepancies
 
-    return dag.build(), coverage, discrepancies
+
+def build_estimate_v2_envelope(
+    blocks: Sequence[DomainBlock],
+    estimates: Sequence[dict[str, Any]],
+    *,
+    accepted_block_ids: set[str],
+    gap_block_ids: set[str],
+    ignored_reasons: dict[str, str],
+    gate_epoch: int = 1,
+    source_rev: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Produces `(provenance_dag, coverage_accounting, discrepancies)` for DomainModule v2."""
+    source_keys = [block_addr_key(b) for b in blocks]
+    accountant = CoverageAccountant(source_keys)
+    dag = ProvDagBuilder(gate_epoch=gate_epoch, agent="estimates_domain")
+    discrepancies = populate_estimate_v2_envelope(
+        blocks,
+        estimates,
+        accountant=accountant,
+        dag=dag,
+        accepted_block_ids=accepted_block_ids,
+        gap_block_ids=gap_block_ids,
+        ignored_reasons=ignored_reasons,
+        source_rev=source_rev,
+    )
+    return dag.build(), accountant.finalize(compress=True), discrepancies

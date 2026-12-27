@@ -141,7 +141,8 @@ def _build_spreadsheet_blocks(
         cells_map = val.get("cells")
         if not isinstance(cells_map, Mapping):
             continue
-        strings = val.get("strings") if isinstance(val.get("strings"), Mapping) else {}
+        raw_strings = val.get("strings")
+        strings: Mapping[str, Any] = raw_strings if isinstance(raw_strings, Mapping) else {}
         raw_row = val.get("row")
         phys_row = int(raw_row) if isinstance(raw_row, int) and not isinstance(raw_row, bool) else r_idx + 1
         row_addr = dict(item["address"]) if isinstance(item.get("address"), Mapping) else None

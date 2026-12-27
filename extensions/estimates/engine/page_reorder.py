@@ -51,6 +51,48 @@ def _collect_present_pages(est: Mapping[str, Any]) -> list[int]:
     return sorted(pages)
 
 
+def _stable_sort_records(
+    records: list[dict[str, Any]],
+    rank_by_phys: Mapping[int, int],
+    fallback_rank: int,
+    *,
+    update_page: bool = True,
+) -> list[dict[str, Any]]:
+    indexed = list(enumerate(records))
+    indexed.sort(
+        key=lambda pair: (
+            rank_by_phys.get(phys, fallback_rank) if (phys := _original_page(pair[1])) is not None else fallback_rank,
+            pair[0],
+        )
+    )
+    out: list[dict[str, Any]] = []
+    for _, rec in indexed:
+        phys = _original_page(rec)
+        if phys is not None:
+            attrs = dict(rec.get("attributes") or {})
+            attrs.setdefault("physical_page", phys)
+            rec["attributes"] = attrs
+            if update_page:
+                rec["page"] = rank_by_phys[phys]
+        out.append(rec)
+    return out
+
+
+def _recompute_section_bounds(sections: list[dict[str, Any]], rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    sec_rows: dict[str, list[int]] = {}
+    for row in rows:
+        sid = row.get("section_id")
+        if isinstance(sid, str) and sid:
+            sec_rows.setdefault(sid, []).append(int(row["row_index"]))
+    for sec in sections:
+        idxs = sec_rows.get(str(sec.get("section_id", "")))
+        if idxs:
+            sec["start_row"] = min(idxs)
+            sec["end_row"] = max(idxs)
+    sections.sort(key=lambda s: s["start_row"] if isinstance(s.get("start_row"), int) else 10**9)
+    return sections
+
+
 def reorder_by_page_order(
     est: dict[str, Any],
     page_order: Sequence[int],
@@ -72,60 +114,22 @@ def reorder_by_page_order(
         raise ValueError(f"page_order_missing_pages:{missing}")
 
     rank_by_phys = {phys: idx + 1 for idx, phys in enumerate(applied)}
-    logical_to_phys = {str(idx + 1): phys for idx, phys in enumerate(applied)}
-    phys_to_logical = {str(phys): idx + 1 for idx, phys in enumerate(applied)}
-
-    def _stable_sort(records: list[dict[str, Any]], *, update_page: bool) -> list[dict[str, Any]]:
-        indexed = list(enumerate(records))
-
-        def _key(pair: tuple[int, dict[str, Any]]) -> tuple[int, int]:
-            orig_idx, rec = pair
-            phys = _original_page(rec)
-            return (rank_by_phys.get(phys, len(applied) + 1) if phys is not None else len(applied) + 1, orig_idx)
-
-        indexed.sort(key=_key)
-        out: list[dict[str, Any]] = []
-        for _, rec in indexed:
-            phys = _original_page(rec)
-            if phys is not None:
-                attrs = dict(rec.get("attributes") or {})
-                attrs.setdefault("physical_page", phys)
-                rec["attributes"] = attrs
-                if update_page:
-                    rec["page"] = rank_by_phys[phys]
-            out.append(rec)
-        return out
-
-    rows = _stable_sort(list(est.get("rows") or ()), update_page=True)
+    fallback_rank = len(applied) + 1
+    rows = _stable_sort_records(list(est.get("rows") or ()), rank_by_phys, fallback_rank)
     for new_idx, row in enumerate(rows):
         row["row_index"] = new_idx
     items = [r for r in rows if r.get("row_type", "item") == "item"]
     if not rows and est.get("items"):
-        items = _stable_sort(list(est["items"]), update_page=True)
+        items = _stable_sort_records(list(est["items"]), rank_by_phys, fallback_rank)
         for new_idx, it in enumerate(items):
             it["row_index"] = new_idx
-    totals = _stable_sort(list(est.get("totals") or ()), update_page=True)
-    gaps = _stable_sort(list(est.get("gaps") or ()), update_page=True)
-
-    sec_rows: dict[str, list[int]] = {}
-    for row in rows:
-        sid = row.get("section_id")
-        if isinstance(sid, str) and sid:
-            sec_rows.setdefault(sid, []).append(row["row_index"])
-    sections = list(est.get("sections") or ())
-    for sec in sections:
-        idxs = sec_rows.get(str(sec.get("section_id", "")))
-        if idxs:
-            sec["start_row"] = min(idxs)
-            sec["end_row"] = max(idxs)
-    sections.sort(key=lambda s: s["start_row"] if isinstance(s.get("start_row"), int) else 10**9)
 
     est["rows"] = rows
     est["items"] = items
     est["rows_extracted"] = len(items)
-    est["totals"] = totals
-    est["gaps"] = gaps
-    est["sections"] = sections
+    est["totals"] = _stable_sort_records(list(est.get("totals") or ()), rank_by_phys, fallback_rank)
+    est["gaps"] = _stable_sort_records(list(est.get("gaps") or ()), rank_by_phys, fallback_rank)
+    est["sections"] = _recompute_section_bounds(list(est.get("sections") or ()), rows)
     est["pages"] = list(range(1, len(applied) + 1))
     est["start_page"] = 1 if applied else est.get("start_page", 1)
     est["source_page_start"] = min(applied) if applied else est.get("source_page_start")
@@ -135,15 +139,11 @@ def reorder_by_page_order(
         "reordered": applied != present,
         "original_order": present,
         "applied_order": applied,
-        "physical_to_logical": phys_to_logical,
-        "logical_to_physical": logical_to_phys,
+        "physical_to_logical": {str(phys): idx + 1 for idx, phys in enumerate(applied)},
+        "logical_to_physical": {str(idx + 1): phys for idx, phys in enumerate(applied)},
     }
-    attrs = dict(est.get("attributes") or {})
-    attrs["page_reorder_map"] = reorder_meta
-    est["attributes"] = attrs
-    report = dict(est.get("stitch_report") or {})
-    report["page_reorder"] = reorder_meta
-    est["stitch_report"] = report
+    est["attributes"] = {**dict(est.get("attributes") or {}), "page_reorder_map": reorder_meta}
+    est["stitch_report"] = {**dict(est.get("stitch_report") or {}), "page_reorder": reorder_meta}
 
     if restitch:
         from extensions.estimates.engine.stitcher import stitch_estimate

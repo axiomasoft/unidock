@@ -17,7 +17,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from adapters.extensions.structural import parse_decimal_exact
 from extensions.estimates.engine.page_reorder import reorder_auto, reorder_by_page_order
 from extensions.estimates.engine.stitch_crf import (
     RESOURCE_STATES,
@@ -27,6 +26,8 @@ from extensions.estimates.engine.stitch_crf import (
     has_value,
 )
 from extensions.estimates.engine.tablevision_gate import evaluate_tablevision_gate
+
+__all__ = ["reorder_auto", "reorder_by_page_order", "stitch_estimate"]
 
 _NUMERIC_ROLES = ("quantity", "unit_price_curr", "total_price_curr", "total_price_base", "unit_price_base")
 _ROLE_TO_STATE_KEY = {
@@ -174,20 +175,7 @@ def _check_section_title_mismatches(rows: list[dict[str, Any]]) -> list[int]:
     return mismatches
 
 
-def stitch_estimate(
-    est: dict[str, Any],
-    *,
-    weights: Mapping[str, Any] | None = None,
-    missing_page_gaps: Sequence[tuple[int, int]] = (),
-    crf_model_path: Path | str | None = None,
-    tolerance: Decimal = Decimal("0.02"),
-) -> dict[str, Any]:
-    """Run 18-state CRF+FSM row stitching, CF/BF checks, resource attachment, and TableVision Gate."""
-    raw_rows: list[dict[str, Any]] = list(est.get("rows") or [])
-    gaps: list[dict[str, Any]] = list(est.setdefault("gaps", []))
-    gap_pairs = frozenset((int(a), int(b)) for a, b in missing_page_gaps)
-
-    # Identify exact duplicate indices before CRF tagging so CRF sees DUP_CARRY_ROW evidence.
+def _find_duplicate_indices(raw_rows: Sequence[dict[str, Any]]) -> frozenset[int]:
     seen_sigs: set[tuple[Any, ...]] = set()
     dup_indices: set[int] = set()
     for idx, row in enumerate(raw_rows):
@@ -197,11 +185,14 @@ def stitch_estimate(
                 dup_indices.add(idx)
             else:
                 seen_sigs.add(sig)
+    return frozenset(dup_indices)
 
-    crf = RowSequenceCrf(weights=weights, model_path=crf_model_path)
-    states = crf.decode(raw_rows, dup_indices=frozenset(dup_indices), missing_gap_pairs=gap_pairs)
-    fsm_counts = dict(Counter(states))
 
+def _partition_cf_bf_and_kept(
+    raw_rows: Sequence[dict[str, Any]],
+    states: Sequence[str],
+    gap_pairs: frozenset[tuple[int, int]],
+) -> tuple[list[int], list[dict[str, Any]], list[dict[str, Any]], list[tuple[dict[str, Any], str]], list[dict[str, Any]]]:
     dropped_duplicates: list[int] = []
     cf_bf_rows: list[dict[str, Any]] = []
     cf_by_page: dict[int, str] = {}
@@ -215,30 +206,25 @@ def stitch_estimate(
             excluded_candidates.append({**row, "reason": "dup_carry_row"})
             continue
         if st in ("SUB_PAGE_CF", "SUB_PAGE_BF"):
-            amt = row.get("total_price_curr")
-            pg = row.get("page")
+            amt, pg = row.get("total_price_curr"), row.get("page")
             cf_bf_rows.append({"kind": st, "page": pg, "name": row.get("name"), "amount": amt})
             if isinstance(pg, int) and amt is not None:
-                if st == "SUB_PAGE_CF":
-                    cf_by_page[pg] = str(amt)
-                else:
-                    bf_by_page[pg] = str(amt)
+                (cf_by_page if st == "SUB_PAGE_CF" else bf_by_page)[pg] = str(amt)
             continue
         kept.append((row, st))
 
-    cf_bf_pairs: list[dict[str, Any]] = []
-    for p_l, cf_amt in sorted(cf_by_page.items()):
-        if (p_l + 1) in bf_by_page and (p_l, p_l + 1) not in gap_pairs:
-            cf_bf_pairs.append(
-                {
-                    "left_page": p_l,
-                    "right_page": p_l + 1,
-                    "carry_forward": cf_amt,
-                    "brought_forward": bf_by_page[p_l + 1],
-                }
-            )
+    cf_bf_pairs = [
+        {"left_page": p_l, "right_page": p_l + 1, "carry_forward": cf_amt, "brought_forward": bf_by_page[p_l + 1]}
+        for p_l, cf_amt in sorted(cf_by_page.items())
+        if (p_l + 1) in bf_by_page and (p_l, p_l + 1) not in gap_pairs
+    ]
+    return dropped_duplicates, cf_bf_rows, cf_bf_pairs, kept, excluded_candidates
 
-    # Stitch split items (B_ITEM -> I_ITEM_WRAP) and detached resources (B_ITEM -> I_RES_*).
+
+def _stitch_continuations_and_resources(
+    kept: Sequence[tuple[dict[str, Any], str]],
+    gap_pairs: frozenset[tuple[int, int]],
+) -> tuple[set[int], list[dict[str, Any]], list[dict[str, Any]]]:
     merged_indices: set[int] = set()
     merged_split_rows: list[dict[str, Any]] = []
     attached_resources: list[dict[str, Any]] = []
@@ -256,63 +242,89 @@ def stitch_estimate(
                 if not _crosses_gap(parent_row.get("page"), row.get("page"), gap_pairs):
                     _attach_resource_row(parent_row, row, st)
                     merged_indices.add(i)
-                    attached_resources.append(
-                        {"parent_page": parent_row.get("page"), "resource_page": row.get("page"), "fsm_state": st, "name": row.get("name")}
-                    )
-                    continue
+                    attached_resources.append({
+                        "parent_page": parent_row.get("page"),
+                        "resource_page": row.get("page"),
+                        "fsm_state": st,
+                        "name": row.get("name"),
+                    })
             continue
         if st == "I_ITEM_WRAP" and active_item_idx is not None:
             parent_row = kept[active_item_idx][0]
             if _is_split_precursor(parent_row) and _can_merge(parent_row, row, gap_pairs):
                 _merge_pair(parent_row, row)
                 merged_indices.add(i)
-                merged_split_rows.append(
-                    {
-                        "precursor_page": parent_row.get("page"),
-                        "continuation_page": row.get("page"),
-                        "code": parent_row.get("code"),
-                        "name": parent_row.get("name"),
-                        "reason": "merged_split_orphan",
-                    }
-                )
+                merged_split_rows.append({
+                    "precursor_page": parent_row.get("page"),
+                    "continuation_page": row.get("page"),
+                    "code": parent_row.get("code"),
+                    "name": parent_row.get("name"),
+                    "reason": "merged_split_orphan",
+                })
                 continue
         if st == "B_ITEM":
             active_item_idx = i
+    return merged_indices, merged_split_rows, attached_resources
 
-    final_rows = [row for idx, (row, _) in enumerate(kept) if idx not in merged_indices]
+
+def _collect_final_items_and_orphans(
+    final_rows: list[dict[str, Any]],
+    excluded_candidates: list[dict[str, Any]],
+    gaps: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     final_items: list[dict[str, Any]] = []
     unmatched_incomplete: list[dict[str, Any]] = []
-
     for new_idx, row in enumerate(final_rows):
         row["row_index"] = new_idx
-        if row.get("row_type", "item") == "item":
-            final_items.append(row)
-            if not has_value(row, "name") and not has_value(row, "code") and has_numeric_payload(row):
-                unmatched_incomplete.append(
-                    {
-                        "row_index": new_idx,
-                        "page": row.get("page"),
-                        "reason": "orphan_numbers_unmatched",
-                        "total_price_curr": row.get("total_price_curr"),
-                    }
-                )
-                excluded_candidates.append({**row, "row_index": new_idx, "reason": "orphan_numbers_unmatched"})
-                gaps.append(
-                    {
-                        "reason": "orphan_numbers_unmatched",
-                        "page": row.get("page"),
-                        "row_index": new_idx,
-                        "message": "Numeric row without name or code did not match a split precursor.",
-                        "address": row.get("address"),
-                    }
-                )
+        if row.get("row_type", "item") != "item":
+            continue
+        final_items.append(row)
+        if not has_value(row, "name") and not has_value(row, "code") and has_numeric_payload(row):
+            unmatched_incomplete.append({
+                "row_index": new_idx,
+                "page": row.get("page"),
+                "reason": "orphan_numbers_unmatched",
+                "total_price_curr": row.get("total_price_curr"),
+            })
+            excluded_candidates.append({**row, "row_index": new_idx, "reason": "orphan_numbers_unmatched"})
+            gaps.append({
+                "reason": "orphan_numbers_unmatched",
+                "page": row.get("page"),
+                "row_index": new_idx,
+                "message": "Numeric row without name or code did not match a split precursor.",
+                "address": row.get("address"),
+            })
+    return final_items, unmatched_incomplete
 
+
+def stitch_estimate(
+    est: dict[str, Any],
+    *,
+    weights: Mapping[str, Any] | None = None,
+    missing_page_gaps: Sequence[tuple[int, int]] = (),
+    crf_model_path: Path | str | None = None,
+    tolerance: Decimal = Decimal("0.02"),
+) -> dict[str, Any]:
+    """Run 18-state CRF+FSM row stitching, CF/BF checks, resource attachment, and TableVision Gate."""
+    raw_rows: list[dict[str, Any]] = list(est.get("rows") or [])
+    gaps: list[dict[str, Any]] = list(est.setdefault("gaps", []))
+    gap_pairs = frozenset((int(a), int(b)) for a, b in missing_page_gaps)
+    dup_indices = _find_duplicate_indices(raw_rows)
+
+    crf = RowSequenceCrf(weights=weights, model_path=crf_model_path)
+    states = crf.decode(raw_rows, dup_indices=dup_indices, missing_gap_pairs=gap_pairs)
+    dropped_duplicates, cf_bf_rows, cf_bf_pairs, kept, excluded_candidates = _partition_cf_bf_and_kept(
+        raw_rows, states, gap_pairs
+    )
+    merged_indices, merged_split_rows, attached_resources = _stitch_continuations_and_resources(kept, gap_pairs)
+
+    final_rows = [row for idx, (row, _) in enumerate(kept) if idx not in merged_indices]
+    final_items, unmatched_incomplete = _collect_final_items_and_orphans(final_rows, excluded_candidates, gaps)
     est["rows"] = final_rows
     est["items"] = final_items
     est["rows_extracted"] = len(final_items)
     est["gaps"] = gaps
 
-    # Run Decimal(prec=256, ROUND_HALF_UP) TableVision Gate with Omit1/Dup1 diagnostics.
     tv_gate = evaluate_tablevision_gate(
         est,
         cf_bf_pairs=cf_bf_pairs,
@@ -321,7 +333,6 @@ def stitch_estimate(
         excluded_candidates=excluded_candidates,
         tolerance=tolerance,
     )
-
     report = {
         "backend": crf.backend,
         "dropped_duplicates": dropped_duplicates,
@@ -330,7 +341,7 @@ def stitch_estimate(
         "cf_bf_rows": cf_bf_rows,
         "unmatched_incomplete": unmatched_incomplete,
         "section_title_mismatches": _check_section_title_mismatches(final_rows),
-        "fsm_state_counts": fsm_counts,
+        "fsm_state_counts": dict(Counter(states)),
         "tablevision_gate": tv_gate,
     }
     est["stitch_report"] = report

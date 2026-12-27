@@ -51,40 +51,19 @@ def _row_is_data_like(row_cells: Mapping[int, str], ncols: int) -> bool:
     return num_count >= max(1, (non_empty + 1) // 2) and num_count >= 2
 
 
-def build_header_tree(
-    table: Mapping[str, Any],
-    *,
-    max_header_rows: int = 4,
-    col_types: Sequence[str] = (),
-) -> HeaderTree:
-    """Expands colspan/rowspan cells into a multi-tier header tree with `K_schema`."""
-    raw_cells = table.get("cells") or ()
-    ncols = int(table.get("cols") or 0)
-    if ncols <= 0:
-        for cell in raw_cells:
-            c = int(cell.get("col", 0))
-            cs = max(1, int(cell.get("colspan", 1)))
-            ncols = max(ncols, c + cs)
-    if ncols <= 0 or not raw_cells:
-        return HeaderTree((), (), 0, compute_k_schema((), ()))
-
-    by_row: dict[int, list[Mapping[str, Any]]] = {}
-    for cell in raw_cells:
-        r = int(cell.get("row", 0))
-        by_row.setdefault(r, []).append(cell)
-    sorted_rows = sorted(by_row)
-
-    # Detect contiguous header rows from the top before numeric data rows start.
+def _fill_header_grid(
+    by_row: Mapping[int, Sequence[Mapping[str, Any]]],
+    sorted_rows: Sequence[int],
+    ncols: int,
+    max_header_rows: int,
+) -> tuple[list[int], dict[tuple[int, int], str]]:
     header_rows: list[int] = []
     grid_texts: dict[tuple[int, int], str] = {}
     occupied: set[tuple[int, int]] = set()
-
     for r in sorted_rows:
         if len(header_rows) >= max_header_rows:
             break
-        row_preview: dict[int, str] = {}
-        for cell in by_row[r]:
-            row_preview[int(cell.get("col", 0))] = str(cell.get("text", "")).strip()
+        row_preview = {int(cell.get("col", 0)): str(cell.get("text", "")).strip() for cell in by_row[r]}
         if header_rows and _row_is_data_like(row_preview, ncols):
             break
         if not header_rows and _row_is_data_like(row_preview, ncols) and len(sorted_rows) == 1:
@@ -101,10 +80,14 @@ def build_header_tree(
                     if pos not in occupied and (c + dc) < ncols:
                         occupied.add(pos)
                         grid_texts[pos] = txt
+    return header_rows, grid_texts
 
-    if not header_rows:
-        return HeaderTree((), (), ncols, compute_k_schema((), col_types))
 
+def _build_header_leaves(
+    header_rows: Sequence[int],
+    grid_texts: Mapping[tuple[int, int], str],
+    ncols: int,
+) -> tuple[list[HeaderLeaf], list[str]]:
     raw_paths: list[tuple[str, ...]] = []
     leaf_counts: dict[str, int] = {}
     for c in range(ncols):
@@ -121,28 +104,42 @@ def build_header_tree(
 
     leaves: list[HeaderLeaf] = []
     header_labels: list[str] = []
-    for c in range(ncols):
-        path = raw_paths[c]
+    for c, path in enumerate(raw_paths):
         leaf_txt = path[-1] if path else ""
         composite = " | ".join(path)
         dup = bool(leaf_txt and leaf_counts.get(leaf_txt.casefold(), 0) > 1)
-        leaves.append(
-            HeaderLeaf(
-                col_index=c,
-                leaf_text=leaf_txt,
-                path=path,
-                composite_label=composite,
-                depth=len(path),
-                is_duplicate_leaf=dup,
-            )
-        )
+        leaves.append(HeaderLeaf(c, leaf_txt, path, composite, len(path), dup))
         header_labels.append(composite)
+    return leaves, header_labels
 
+
+def build_header_tree(
+    table: Mapping[str, Any],
+    *,
+    max_header_rows: int = 4,
+    col_types: Sequence[str] = (),
+) -> HeaderTree:
+    """Expands colspan/rowspan cells into a multi-tier header tree with `K_schema`."""
+    raw_cells = table.get("cells") or ()
+    ncols = int(table.get("cols") or 0)
+    if ncols <= 0:
+        for cell in raw_cells:
+            ncols = max(ncols, int(cell.get("col", 0)) + max(1, int(cell.get("colspan", 1))))
+    if ncols <= 0 or not raw_cells:
+        return HeaderTree((), (), 0, compute_k_schema((), ()))
+
+    by_row: dict[int, list[Mapping[str, Any]]] = {}
+    for cell in raw_cells:
+        by_row.setdefault(int(cell.get("row", 0)), []).append(cell)
+    header_rows, grid_texts = _fill_header_grid(by_row, sorted(by_row), ncols, max_header_rows)
+    if not header_rows:
+        return HeaderTree((), (), ncols, compute_k_schema((), col_types))
+
+    leaves, header_labels = _build_header_leaves(header_rows, grid_texts, ncols)
     effective_types = tuple(col_types) if col_types else tuple("unknown" for _ in range(ncols))
-    k_schema = compute_k_schema(header_labels, effective_types)
     return HeaderTree(
         header_row_indices=tuple(header_rows),
         leaves=tuple(leaves),
         ncols=ncols,
-        k_schema=k_schema,
+        k_schema=compute_k_schema(header_labels, effective_types),
     )

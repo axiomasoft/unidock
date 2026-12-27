@@ -183,22 +183,10 @@ def _act_subtotal_no_vat(act: Mapping[str, Any]) -> Decimal | None:
     return round_money(val) if val is not None else None
 
 
-def verify_ks3(
-    ks3_estimate: Mapping[str, Any],
-    *,
-    previous_ks3: Mapping[str, Any] | None = None,
-    paired_ks2_acts: Sequence[Mapping[str, Any]] = (),
-    direct_costs_without_ks2: Decimal | str | None = None,
-) -> list[VerificationDiagnostic]:
-    """Run Level-4 KS-3 monotonicity, period balance, footer, and KS-2 reconciliation checks."""
-    all_rows: Sequence[Mapping[str, Any]] = ks3_estimate.get("rows") or ks3_estimate.get("items") or ()
-    ks3_rows: list[tuple[Mapping[str, Any], Decimal | None, Decimal | None, Decimal | None]] = []
-    for row in all_rows:
-        c4, c5, c6 = _extract_ks3_amounts(row)
-        if any(v is not None for v in (c4, c5, c6)):
-            ks3_rows.append((row, c4, c5, c6))
+_Ks3Row = tuple[Mapping[str, Any], Decimal | None, Decimal | None, Decimal | None]
 
-    diags: list[VerificationDiagnostic] = []
+
+def _check_ks3_monotonicity(ks3_rows: Sequence[_Ks3Row], diags: list[VerificationDiagnostic]) -> None:
     for row, c4, c5, c6 in ks3_rows:
         if row.get("is_deductible"):
             continue
@@ -221,54 +209,68 @@ def verify_ks3(
                 )
             )
 
-    if previous_ks3 is not None:
-        prev_map: dict[str, tuple[Decimal | None, Decimal | None]] = {}
-        for prow in previous_ks3.get("rows") or previous_ks3.get("items") or ():
-            p4, p5, _ = _extract_ks3_amounts(prow)
-            if p4 is not None or p5 is not None:
-                prev_map[_ks3_match_key(prow)] = (p4, p5)
-        same_year = _same_calendar_year(previous_ks3, ks3_estimate)
-        for row, c4, c5, c6 in ks3_rows:
-            prev_pair = prev_map.get(_ks3_match_key(row))
-            if prev_pair is None and len(ks3_rows) == 1 and len(prev_map) == 1:
-                prev_pair = next(iter(prev_map.values()))
-            if prev_pair is None:
-                continue
-            p4, p5 = prev_pair
-            ridx = row.get("row_index") if isinstance(row.get("row_index"), int) else None
-            if c4 is not None and p4 is not None and c6 is not None:
-                exp4 = round_money(p4 + c6)
-                if abs(c4 - exp4) > Decimal("0.02"):
-                    diags.append(
-                        VerificationDiagnostic(
-                            code="ks3_period_balance_violation",
-                            level=4,
-                            severity="error",
-                            message=f"КС-3 баланс с начала работ (row_index={ridx}): {c4} != {p4} + {c6} ({exp4}).",
-                            non_reaskable=False,
-                            row_index=ridx,
-                            expected=str(exp4),
-                            actual=str(c4),
-                            delta=str(c4 - exp4),
-                        )
-                    )
-            if same_year and c5 is not None and p5 is not None and c6 is not None:
-                exp5 = round_money(p5 + c6)
-                if abs(c5 - exp5) > Decimal("0.02"):
-                    diags.append(
-                        VerificationDiagnostic(
-                            code="ks3_period_balance_violation",
-                            level=4,
-                            severity="error",
-                            message=f"КС-3 баланс с начала года (row_index={ridx}): {c5} != {p5} + {c6} ({exp5}).",
-                            non_reaskable=False,
-                            row_index=ridx,
-                            expected=str(exp5),
-                            actual=str(c5),
-                            delta=str(c5 - exp5),
-                        )
-                    )
 
+def _check_ks3_previous_balance(
+    ks3_estimate: Mapping[str, Any],
+    ks3_rows: Sequence[_Ks3Row],
+    previous_ks3: Mapping[str, Any],
+    diags: list[VerificationDiagnostic],
+) -> None:
+    prev_map: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+    for prow in previous_ks3.get("rows") or previous_ks3.get("items") or ():
+        p4, p5, _ = _extract_ks3_amounts(prow)
+        if p4 is not None or p5 is not None:
+            prev_map[_ks3_match_key(prow)] = (p4, p5)
+    same_year = _same_calendar_year(previous_ks3, ks3_estimate)
+    for row, c4, c5, c6 in ks3_rows:
+        prev_pair = prev_map.get(_ks3_match_key(row))
+        if prev_pair is None and len(ks3_rows) == 1 and len(prev_map) == 1:
+            prev_pair = next(iter(prev_map.values()))
+        if prev_pair is None or c6 is None:
+            continue
+        p4, p5 = prev_pair
+        ridx = row.get("row_index") if isinstance(row.get("row_index"), int) else None
+        if c4 is not None and p4 is not None:
+            exp4 = round_money(p4 + c6)
+            if abs(c4 - exp4) > Decimal("0.02"):
+                diags.append(
+                    VerificationDiagnostic(
+                        code="ks3_period_balance_violation",
+                        level=4,
+                        severity="error",
+                        message=f"КС-3 баланс с начала работ (row_index={ridx}): {c4} != {p4} + {c6} ({exp4}).",
+                        non_reaskable=False,
+                        row_index=ridx,
+                        expected=str(exp4),
+                        actual=str(c4),
+                        delta=str(c4 - exp4),
+                    )
+                )
+        if same_year and c5 is not None and p5 is not None:
+            exp5 = round_money(p5 + c6)
+            if abs(c5 - exp5) > Decimal("0.02"):
+                diags.append(
+                    VerificationDiagnostic(
+                        code="ks3_period_balance_violation",
+                        level=4,
+                        severity="error",
+                        message=f"КС-3 баланс с начала года (row_index={ridx}): {c5} != {p5} + {c6} ({exp5}).",
+                        non_reaskable=False,
+                        row_index=ridx,
+                        expected=str(exp5),
+                        actual=str(c5),
+                        delta=str(c5 - exp5),
+                    )
+                )
+
+
+def _check_ks3_footer_and_ks2(
+    ks3_estimate: Mapping[str, Any],
+    ks3_rows: Sequence[_Ks3Row],
+    paired_ks2_acts: Sequence[Mapping[str, Any]],
+    direct_costs_without_ks2: Decimal | str | None,
+    diags: list[VerificationDiagnostic],
+) -> None:
     summary_c6 = [c6 for row, _, _, c6 in ks3_rows if row.get("row_type") == "summary_row" and c6 is not None]
     source_c6 = summary_c6 if summary_c6 else [c6 for _, _, _, c6 in ks3_rows if c6 is not None]
     col6_total = round_money(sum(source_c6, ZERO)) if source_c6 else None
@@ -286,29 +288,47 @@ def verify_ks3(
                 delta=str(footer_no_vat - col6_total),
             )
         )
+    if not paired_ks2_acts:
+        return
+    ks2_sum = sum((s for s in (_act_subtotal_no_vat(a) for a in paired_ks2_acts) if s is not None), ZERO)
+    direct_val = (
+        parse_decimal_exact(str(direct_costs_without_ks2)) if direct_costs_without_ks2 is not None else None
+    ) or ZERO
+    expected_c6 = round_money(ks2_sum + direct_val)
+    actual_c6 = col6_total if col6_total is not None else footer_no_vat
+    if actual_c6 is not None and abs(actual_c6 - expected_c6) > max(Decimal("0.05"), Decimal("0.01") * max(1, len(paired_ks2_acts))):
+        diags.append(
+            VerificationDiagnostic(
+                code="ks3_ks2_reconciliation_mismatch",
+                level=4,
+                severity="error",
+                message=f"Сверка КС-3↔КС-2: гр.6 ({actual_c6}) != ∑КС-2 ({ks2_sum}) + прямые ({direct_val}) = {expected_c6}.",
+                non_reaskable=False,
+                expected=str(expected_c6),
+                actual=str(actual_c6),
+                delta=str(actual_c6 - expected_c6),
+            )
+        )
 
-    if paired_ks2_acts:
-        ks2_sum = sum((s for s in (_act_subtotal_no_vat(a) for a in paired_ks2_acts) if s is not None), ZERO)
-        direct_val = (
-            parse_decimal_exact(str(direct_costs_without_ks2))
-            if direct_costs_without_ks2 is not None
-            else None
-        ) or ZERO
-        expected_c6 = round_money(ks2_sum + direct_val)
-        actual_c6 = col6_total if col6_total is not None else footer_no_vat
-        if actual_c6 is not None:
-            tol = max(Decimal("0.05"), Decimal("0.01") * max(1, len(paired_ks2_acts)))
-            if abs(actual_c6 - expected_c6) > tol:
-                diags.append(
-                    VerificationDiagnostic(
-                        code="ks3_ks2_reconciliation_mismatch",
-                        level=4,
-                        severity="error",
-                        message=f"Сверка КС-3↔КС-2: гр.6 ({actual_c6}) != ∑КС-2 ({ks2_sum}) + прямые ({direct_val}) = {expected_c6}.",
-                        non_reaskable=False,
-                        expected=str(expected_c6),
-                        actual=str(actual_c6),
-                        delta=str(actual_c6 - expected_c6),
-                    )
-                )
+
+def verify_ks3(
+    ks3_estimate: Mapping[str, Any],
+    *,
+    previous_ks3: Mapping[str, Any] | None = None,
+    paired_ks2_acts: Sequence[Mapping[str, Any]] = (),
+    direct_costs_without_ks2: Decimal | str | None = None,
+) -> list[VerificationDiagnostic]:
+    """Run Level-4 KS-3 monotonicity, period balance, footer, and KS-2 reconciliation checks."""
+    all_rows: Sequence[Mapping[str, Any]] = ks3_estimate.get("rows") or ks3_estimate.get("items") or ()
+    ks3_rows: list[_Ks3Row] = []
+    for row in all_rows:
+        c4, c5, c6 = _extract_ks3_amounts(row)
+        if any(v is not None for v in (c4, c5, c6)):
+            ks3_rows.append((row, c4, c5, c6))
+
+    diags: list[VerificationDiagnostic] = []
+    _check_ks3_monotonicity(ks3_rows, diags)
+    if previous_ks3 is not None:
+        _check_ks3_previous_balance(ks3_estimate, ks3_rows, previous_ks3, diags)
+    _check_ks3_footer_and_ks2(ks3_estimate, ks3_rows, paired_ks2_acts, direct_costs_without_ks2, diags)
     return diags

@@ -49,6 +49,44 @@ def _row_attr(row: Mapping[str, Any], key: str) -> Any:
     return None
 
 
+def _vor_price_diag(message: str, actual: Any, row_index: int | None = None) -> VerificationDiagnostic:
+    return VerificationDiagnostic(
+        code="vor_unexpected_price",
+        level=4,
+        severity="warning",
+        message=message,
+        non_reaskable=True,
+        row_index=row_index,
+        actual=str(actual),
+    )
+
+
+def _check_row_forbidden_prices(row: Mapping[str, Any], diags: list[VerificationDiagnostic]) -> None:
+    ridx = row.get("row_index") if isinstance(row.get("row_index"), int) else None
+    for field in _FORBIDDEN_PRICE_FIELDS:
+        val = row.get(field)
+        if val is not None and parse_decimal_exact(str(val)) is not None:
+            diags.append(_vor_price_diag(f"ВОР (row_index={ridx}) содержит ценовое поле {field}={val}.", val, ridx))
+    for field in _SURCHARGE_FIELDS:
+        nz = _has_nonzero_decimal(_row_attr(row, field))
+        if nz is not None:
+            diags.append(_vor_price_diag(f"ВОР (row_index={ridx}) содержит ненулевую доплату {field}={nz}.", nz, ridx))
+    attrs = row.get("attributes")
+    if isinstance(attrs, Mapping) and isinstance(attrs.get("ks3_amounts"), Mapping):
+        for k, v in attrs["ks3_amounts"].items():
+            if v is not None and parse_decimal_exact(str(v)) is not None:
+                diags.append(_vor_price_diag(f"ВОР (row_index={ridx}) содержит сумму КС-3 {k}={v}.", v, ridx))
+    for res in row.get("resources", ()):
+        for field in _RES_PRICE_FIELDS:
+            val = res.get(field)
+            if val is not None and parse_decimal_exact(str(val)) is not None:
+                diags.append(_vor_price_diag(f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит цену {field}={val}.", val, ridx))
+        for field in _RES_SURCHARGE_FIELDS:
+            nz = _has_nonzero_decimal(res.get(field))
+            if nz is not None:
+                diags.append(_vor_price_diag(f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит {field}={nz}.", nz, ridx))
+
+
 def _check_forbidden_prices(
     estimate: Mapping[str, Any],
     items: Sequence[Mapping[str, Any]],
@@ -56,104 +94,77 @@ def _check_forbidden_prices(
     diags: list[VerificationDiagnostic] = []
     tot_amt = estimate.get("total_amount")
     if tot_amt is not None and parse_decimal_exact(str(tot_amt)) is not None:
-        diags.append(
-            VerificationDiagnostic(
-                code="vor_unexpected_price",
-                level=4,
-                severity="warning",
-                message=f"ВОР не должен содержать итоговую стоимость (total_amount={tot_amt}).",
-                non_reaskable=True,
-                actual=str(tot_amt),
-            )
-        )
+        diags.append(_vor_price_diag(f"ВОР не должен содержать итоговую стоимость (total_amount={tot_amt}).", tot_amt))
     for node in estimate.get("totals", ()):
         raw_v = total_amount_raw(node)
         if raw_v is not None and parse_decimal_exact(str(raw_v)) is not None:
-            diags.append(
-                VerificationDiagnostic(
-                    code="vor_unexpected_price",
-                    level=4,
-                    severity="warning",
-                    message=f"ВОР (концевик «{node.get('label', '')}») не должен содержать сумму ({raw_v}).",
-                    non_reaskable=True,
-                    actual=str(raw_v),
-                )
-            )
+            diags.append(_vor_price_diag(f"ВОР (концевик «{node.get('label', '')}») не должен содержать сумму ({raw_v}).", raw_v))
     for row in items:
-        ridx = row.get("row_index") if isinstance(row.get("row_index"), int) else None
-        for field in _FORBIDDEN_PRICE_FIELDS:
-            val = row.get(field)
-            if val is not None and parse_decimal_exact(str(val)) is not None:
-                diags.append(
-                    VerificationDiagnostic(
-                        code="vor_unexpected_price",
-                        level=4,
-                        severity="warning",
-                        message=f"ВОР (row_index={ridx}) содержит ценовое поле {field}={val}.",
-                        non_reaskable=True,
-                        row_index=ridx,
-                        actual=str(val),
-                    )
-                )
-        for field in _SURCHARGE_FIELDS:
-            nz = _has_nonzero_decimal(_row_attr(row, field))
-            if nz is not None:
-                diags.append(
-                    VerificationDiagnostic(
-                        code="vor_unexpected_price",
-                        level=4,
-                        severity="warning",
-                        message=f"ВОР (row_index={ridx}) содержит ненулевую доплату {field}={nz}.",
-                        non_reaskable=True,
-                        row_index=ridx,
-                        actual=str(nz),
-                    )
-                )
-        attrs = row.get("attributes")
-        if isinstance(attrs, Mapping) and isinstance(attrs.get("ks3_amounts"), Mapping):
-            for k, v in attrs["ks3_amounts"].items():
-                if v is not None and parse_decimal_exact(str(v)) is not None:
-                    diags.append(
-                        VerificationDiagnostic(
-                            code="vor_unexpected_price",
-                            level=4,
-                            severity="warning",
-                            message=f"ВОР (row_index={ridx}) содержит сумму КС-3 {k}={v}.",
-                            non_reaskable=True,
-                            row_index=ridx,
-                            actual=str(v),
-                        )
-                    )
-        for res in row.get("resources", ()):
-            for field in _RES_PRICE_FIELDS:
-                val = res.get(field)
-                if val is not None and parse_decimal_exact(str(val)) is not None:
-                    diags.append(
-                        VerificationDiagnostic(
-                            code="vor_unexpected_price",
-                            level=4,
-                            severity="warning",
-                            message=f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит цену {field}={val}.",
-                            non_reaskable=True,
-                            row_index=ridx,
-                            actual=str(val),
-                        )
-                    )
-            for field in _RES_SURCHARGE_FIELDS:
-                nz = _has_nonzero_decimal(res.get(field))
-                if nz is not None:
-                    diags.append(
-                        VerificationDiagnostic(
-                            code="vor_unexpected_price",
-                            level=4,
-                            severity="warning",
-                            message=f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит {field}={nz}.",
-                            non_reaskable=True,
-                            row_index=ridx,
-                            actual=str(nz),
-                        )
-                    )
+        _check_row_forbidden_prices(row, diags)
     return diags
+
+
+def _index_lsr_by_prefix(
+    paired_lsr: Mapping[str, Any] | None,
+    canonical_unit_aliases: Mapping[str, Sequence[str]] | None,
+) -> dict[str, list[tuple[Decimal, str]]]:
+    lsr_by_prefix: dict[str, list[tuple[Decimal, str]]] = {}
+    if paired_lsr is None:
+        return lsr_by_prefix
+    for lrow in paired_lsr.get("items") or paired_lsr.get("rows") or ():
+        if lrow.get("row_type", "item") != "item":
+            continue
+        q_raw = lrow.get("quantity") if lrow.get("quantity") is not None else lrow.get("qty")
+        q_val = parse_decimal_exact(str(q_raw)) if q_raw is not None else None
+        prefix = _row_name_prefix(str(lrow.get("name", "")))
+        if q_val is None or not prefix:
+            continue
+        _, mult, base_u = normalize_unit(lrow.get("unit"), canonical_unit_aliases)
+        lsr_by_prefix.setdefault(prefix, []).append((q_val * mult, base_u))
+    return lsr_by_prefix
+
+
+def _check_vor_formula(
+    row: Mapping[str, Any],
+    ridx: int | None,
+    qty: Decimal | None,
+    quantity_tolerance: Decimal,
+    diags: list[VerificationDiagnostic],
+) -> None:
+    formula = _row_attr(row, "vor_formula") or _row_attr(row, "quantity_formula")
+    if not isinstance(formula, str) or not formula.strip():
+        return
+    ev = evaluate_quantity_formula(formula)
+    if not ev.valid or ev.value is None:
+        diags.append(VerificationDiagnostic("vor_formula_invalid", 4, "warning", f"Некорректная формула ВОР (row_index={ridx}): {ev.error_message}", non_reaskable=True, row_index=ridx))
+    elif qty is None:
+        diags.append(VerificationDiagnostic("vor_missing_quantity", 4, "warning", f"ВОР (row_index={ridx}): формула «{formula}» = {ev.value}, но количество отсутствует.", non_reaskable=True, row_index=ridx, expected=str(ev.value)))
+    elif abs(qty - ev.value) > quantity_tolerance:
+        diags.append(VerificationDiagnostic("vor_formula_mismatch", 4, "warning", f"Формула ВОР (row_index={ridx}): расчёт «{formula}» = {ev.value} != объёму {qty}.", non_reaskable=True, row_index=ridx, expected=str(ev.value), actual=str(qty), delta=str(qty - ev.value)))
+
+
+def _check_vor_vs_lsr(
+    row: Mapping[str, Any],
+    ridx: int | None,
+    qty: Decimal,
+    lsr_by_prefix: Mapping[str, list[tuple[Decimal, str]]],
+    canonical_unit_aliases: Mapping[str, Sequence[str]] | None,
+    quantity_tolerance: Decimal,
+    diags: list[VerificationDiagnostic],
+) -> None:
+    matches = lsr_by_prefix.get(_row_name_prefix(str(row.get("name", ""))))
+    if not matches:
+        return
+    _, v_mult, v_base = normalize_unit(row.get("unit"), canonical_unit_aliases)
+    lsr_units = {u for _, u in matches if u}
+    if v_base and lsr_units and v_base not in lsr_units:
+        lsr_u = sorted(lsr_units)[0]
+        diags.append(VerificationDiagnostic("vor_lsr_unit_mismatch", 4, "warning", f"ВОР↔ЛСР (row_index={ridx}): несовместимые ед. изм. «{v_base}» и «{lsr_u}».", non_reaskable=True, row_index=ridx, expected=lsr_u, actual=v_base))
+        return
+    lsr_total = sum((q for q, _ in matches), ZERO)
+    vor_scaled = qty * v_mult
+    if abs(vor_scaled - lsr_total) > quantity_tolerance:
+        diags.append(VerificationDiagnostic("vor_lsr_volume_mismatch", 4, "warning", f"ВОР↔ЛСР (row_index={ridx}): объём ВОР {vor_scaled} != ЛСР {lsr_total}.", non_reaskable=True, row_index=ridx, expected=str(lsr_total), actual=str(vor_scaled), delta=str(vor_scaled - lsr_total)))
 
 
 def verify_vor(
@@ -166,106 +177,14 @@ def verify_vor(
     """Run Level-4 VOR verification without producing monetary error false positives."""
     items: Sequence[Mapping[str, Any]] = estimate.get("items") or estimate.get("rows") or ()
     diags = _check_forbidden_prices(estimate, items)
-
-    lsr_by_prefix: dict[str, list[tuple[Decimal, str]]] = {}
-    if paired_lsr is not None:
-        for lrow in paired_lsr.get("items") or paired_lsr.get("rows") or ():
-            if lrow.get("row_type", "item") != "item":
-                continue
-            q_raw = lrow.get("quantity") if lrow.get("quantity") is not None else lrow.get("qty")
-            q_val = parse_decimal_exact(str(q_raw)) if q_raw is not None else None
-            if q_val is None:
-                continue
-            prefix = _row_name_prefix(str(lrow.get("name", "")))
-            if not prefix:
-                continue
-            _, mult, base_u = normalize_unit(lrow.get("unit"), canonical_unit_aliases)
-            lsr_by_prefix.setdefault(prefix, []).append((q_val * mult, base_u))
-
+    lsr_by_prefix = _index_lsr_by_prefix(paired_lsr, canonical_unit_aliases)
     for row in items:
         if row.get("row_type", "item") != "item":
             continue
         ridx = row.get("row_index") if isinstance(row.get("row_index"), int) else None
         q_raw = row.get("quantity") if row.get("quantity") is not None else row.get("qty")
         qty = parse_decimal_exact(str(q_raw)) if q_raw is not None else None
-        formula = _row_attr(row, "vor_formula") or _row_attr(row, "quantity_formula")
-        if isinstance(formula, str) and formula.strip():
-            ev = evaluate_quantity_formula(formula)
-            if not ev.valid or ev.value is None:
-                diags.append(
-                    VerificationDiagnostic(
-                        code="vor_formula_invalid",
-                        level=4,
-                        severity="warning",
-                        message=f"Некорректная формула ВОР (row_index={ridx}): {ev.error_message}",
-                        non_reaskable=True,
-                        row_index=ridx,
-                    )
-                )
-            elif qty is None:
-                diags.append(
-                    VerificationDiagnostic(
-                        code="vor_missing_quantity",
-                        level=4,
-                        severity="warning",
-                        message=f"ВОР (row_index={ridx}): формула «{formula}» = {ev.value}, но количество отсутствует.",
-                        non_reaskable=True,
-                        row_index=ridx,
-                        expected=str(ev.value),
-                    )
-                )
-            elif abs(qty - ev.value) > quantity_tolerance:
-                diags.append(
-                    VerificationDiagnostic(
-                        code="vor_formula_mismatch",
-                        level=4,
-                        severity="warning",
-                        message=f"Формула ВОР (row_index={ridx}): расчёт «{formula}» = {ev.value} != объёму {qty}.",
-                        non_reaskable=True,
-                        row_index=ridx,
-                        expected=str(ev.value),
-                        actual=str(qty),
-                        delta=str(qty - ev.value),
-                    )
-                )
-
-        if qty is None or not lsr_by_prefix:
-            continue
-        prefix = _row_name_prefix(str(row.get("name", "")))
-        matches = lsr_by_prefix.get(prefix)
-        if not matches:
-            continue
-        _, v_mult, v_base = normalize_unit(row.get("unit"), canonical_unit_aliases)
-        lsr_units = {u for _, u in matches if u}
-        if v_base and lsr_units and v_base not in lsr_units:
-            lsr_u = sorted(lsr_units)[0]
-            diags.append(
-                VerificationDiagnostic(
-                    code="vor_lsr_unit_mismatch",
-                    level=4,
-                    severity="warning",
-                    message=f"ВОР↔ЛСР (row_index={ridx}): несовместимые ед. изм. «{v_base}» и «{lsr_u}».",
-                    non_reaskable=True,
-                    row_index=ridx,
-                    expected=lsr_u,
-                    actual=v_base,
-                )
-            )
-            continue
-        lsr_total = sum((q for q, _ in matches), ZERO)
-        vor_scaled = qty * v_mult
-        if abs(vor_scaled - lsr_total) > quantity_tolerance:
-            diags.append(
-                VerificationDiagnostic(
-                    code="vor_lsr_volume_mismatch",
-                    level=4,
-                    severity="warning",
-                    message=f"ВОР↔ЛСР (row_index={ridx}): объём ВОР {vor_scaled} != ЛСР {lsr_total}.",
-                    non_reaskable=True,
-                    row_index=ridx,
-                    expected=str(lsr_total),
-                    actual=str(vor_scaled),
-                    delta=str(vor_scaled - lsr_total),
-                )
-            )
+        _check_vor_formula(row, ridx, qty, quantity_tolerance, diags)
+        if qty is not None and lsr_by_prefix:
+            _check_vor_vs_lsr(row, ridx, qty, lsr_by_prefix, canonical_unit_aliases, quantity_tolerance, diags)
     return diags

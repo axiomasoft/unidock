@@ -14,6 +14,15 @@ from adapters.extensions.sanitizer import (
     UntrustedDocumentSanitizer,
 )
 
+__all__ = [
+    "PROMPT_STEPS",
+    "SanitizationReceipt",
+    "SanitizerPolicy",
+    "UntrustedDocumentSanitizer",
+    "build_sanitized_escalation_prompt",
+    "load_prompt_bundle",
+]
+
 _EXT_ROOT = Path(__file__).resolve().parents[1]
 _PROMPTS_DIR = _EXT_ROOT / "prompts"
 _DEFAULT_MODEL_PATH = _EXT_ROOT / "model.json"

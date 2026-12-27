@@ -159,56 +159,50 @@ def extract_row_features(
     }
 
 
+_FLAG_PRIORITY_SCORES: tuple[tuple[str, str, float], ...] = (
+    ("is_dup", "DUP_CARRY_ROW", 10.0),
+    ("is_cf", "SUB_PAGE_CF", 9.0),
+    ("is_bf", "SUB_PAGE_BF", 9.0),
+)
+_ROW_TYPE_STATES: Mapping[str, str] = {
+    "section_header": "B_SECTION",
+    "subsection_header": "B_SUBSECTION",
+    "subtotal": "SUB_SECTION",
+    "summary_row": "GRAND_TOTAL",
+}
+_RESOURCE_FLAG_STATES: tuple[tuple[str, str], ...] = (
+    ("res_zpm", "I_RES_ZPM"),
+    ("res_ozp", "I_RES_OZP"),
+    ("res_em", "I_RES_EM"),
+    ("res_equip", "I_RES_EQUIP"),
+    ("res_deduct", "I_RES_DEDUCT"),
+    ("res_nr_sp", "I_RES_NR_SP"),
+    ("res_coef", "I_RES_COEF"),
+    ("res_mat", "I_RES_MAT"),
+)
+
+
 def _unary_scores(feat: Mapping[str, Any], *, has_active_item: bool) -> dict[str, float]:
     scores = {st: -2.0 for st in STITCH_STATES}
-    if feat["is_dup"]:
-        scores["DUP_CARRY_ROW"] = 10.0
-        return scores
-    if feat["is_cf"]:
-        scores["SUB_PAGE_CF"] = 9.0
-        return scores
-    if feat["is_bf"]:
-        scores["SUB_PAGE_BF"] = 9.0
-        return scores
+    for flag_key, state_name, weight in _FLAG_PRIORITY_SCORES:
+        if feat[flag_key]:
+            scores[state_name] = weight
+            return scores
 
     rtype = feat["row_type"]
-    if rtype == "section_header":
-        scores["B_SECTION"] = 8.0
-        return scores
-    if rtype == "subsection_header":
-        scores["B_SUBSECTION"] = 8.0
-        return scores
-    if rtype == "subtotal":
-        scores["SUB_SECTION"] = 8.0
-        return scores
-    if rtype == "summary_row":
-        scores["GRAND_TOTAL"] = 8.0
+    mapped_state = _ROW_TYPE_STATES.get(rtype)
+    if mapped_state is not None:
+        scores[mapped_state] = 8.0
         return scores
 
-    # Resource rows explicitly tagged or matching external stitcher_tokens.
-    res_map = (
-        ("res_zpm", "I_RES_ZPM"),
-        ("res_ozp", "I_RES_OZP"),
-        ("res_em", "I_RES_EM"),
-        ("res_equip", "I_RES_EQUIP"),
-        ("res_deduct", "I_RES_DEDUCT"),
-        ("res_nr_sp", "I_RES_NR_SP"),
-        ("res_coef", "I_RES_COEF"),
-        ("res_mat", "I_RES_MAT"),
-    )
-    if rtype == "resource" or (has_active_item and not feat["has_pos"] and any(feat[k] for k, _ in res_map)):
+    matched_res = next((st for fkey, st in _RESOURCE_FLAG_STATES if feat[fkey]), None)
+    if rtype == "resource" or (has_active_item and not feat["has_pos"] and matched_res is not None):
         if feat["crossed_gap"]:
             scores["ORPHAN_GAP"] = 8.5
             return scores
-        for fkey, state in res_map:
-            if feat[fkey]:
-                scores[state] = 7.5
-                return scores
-        if rtype == "resource":
-            scores["I_RES_MAT"] = 6.5
-            return scores
+        scores[matched_res or "I_RES_MAT"] = 7.5 if matched_res is not None else 6.5
+        return scores
 
-    # Orphan numeric row without identity (name/pos/code).
     no_id = not feat["has_pos"] and not feat["has_code"]
     if feat["has_num"] and (not feat["has_name"] or (no_id and not feat["has_unit"])):
         if feat["crossed_gap"] or not has_active_item:
