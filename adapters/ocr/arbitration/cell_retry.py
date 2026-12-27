@@ -18,6 +18,7 @@ from adapters.ocr.verification.symbol_probes import (
     default_symbol_probe_registry,
     find_raised_superscript_comps,
     recognize_eslav_lines,
+    recognize_numeric_voice,
 )
 from adapters.wire import sha
 
@@ -49,7 +50,16 @@ def _clamp_quad(quad, l, t, r, b):
     return [[max(l, min(r, p[0])), max(t, min(b, p[1]))] for p in quad]
 
 
+def _needs_numeric_voice(variants) -> bool:
+    for v in variants:
+        if any(ch.isascii() and ch.isdigit() for ch in v) and sum(1 for ch in v if ch in "+*/()^|[]") >= 2:
+            return True
+    return False
+
+
 def _needs_symbol_probe(variants, clean_crop) -> bool:
+    if _needs_numeric_voice(variants):
+        return True
     for v in variants:
         if _LETTER_QMARK_RE.search(v) or _SUPERSCRIPT_SPLIT_RE.fullmatch(v) or _DIAM_CAND_RE.search(v):
             return True
@@ -101,6 +111,12 @@ def _resolve_symbol_reading(
     eslav_text, ctc_stats = recognize_eslav_lines(clean_crop, eslav_engine=eslav_engine)
     if eslav_text and ctc_stats is not None:
         cell["readings"]["eslav"] = {"words": [], "text": eslav_text, "ctc_stats": ctc_stats}
+    v6_text: str | None = None
+    v6_stats: dict[str, Any] | None = None
+    if _needs_numeric_voice(variants):
+        v6_text, v6_stats = recognize_numeric_voice(clean_crop, eslav_engine=eslav_engine)
+        if v6_text and v6_stats is not None:
+            cell["readings"]["pp_ocrv6_num"] = {"words": [], "text": v6_text, "ctc_stats": v6_stats}
     prep_text = str(((cell.get("readings") or {}).get("prepared") or {}).get("text") or "").strip()
     reg = probe_registry or default_symbol_probe_registry()
     receipt = reg.run(
@@ -114,6 +130,8 @@ def _resolve_symbol_reading(
             eslav_engine=eslav_engine,
             tess_fn=worker.tesseract,
             upscale_fn=upscale_crop_if_small,
+            v6_text=v6_text,
+            v6_stats=v6_stats,
         )
     )
     if receipt is None:

@@ -128,6 +128,20 @@ class TrailingSeparatorTrigger:
 
 
 @dataclass(frozen=True)
+class FormulaCellTrigger:
+    """Trigger bounded cell retry + dual-ONNX numeric consensus for arithmetic formula cells."""
+
+    name: str = "formula_cell"
+
+    def evaluate(self, ctx: TriggerContext, policy: RetryPolicy) -> int | None:
+        del policy
+        for v in ctx.variants:
+            if any(ch.isascii() and ch.isdigit() for ch in v) and sum(1 for ch in v if ch in "+*/()") >= 2:
+                return 0
+        return None
+
+
+@dataclass(frozen=True)
 class NumericDisagreementTrigger:
     name: str = "numeric_disagreement"
 
@@ -151,6 +165,7 @@ class RetryTriggerRegistry:
             RaisedSuperscriptUnitTrigger(),
             NarrowNumericTrigger(),
             TrailingSeparatorTrigger(),
+            FormulaCellTrigger(),
             NumericDisagreementTrigger(),
         ]
 
@@ -172,6 +187,7 @@ __all__ = [
     "EdgeBleedNumericTrigger",
     "EdgeNoiseTrigger",
     "EmptyInkTrigger",
+    "FormulaCellTrigger",
     "NarrowNumericTrigger",
     "NumericDisagreementTrigger",
     "RaisedSuperscriptUnitTrigger",

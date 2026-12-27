@@ -13,7 +13,9 @@ from adapters.ocr.contracts.readings import VerificationReceipt
 from adapters.ocr.verification.symbol_probes.config import SymbolProbePolicy
 from adapters.ocr.verification.symbol_probes.second_voice import (
     prefer_eslav_second_voice,
+    prefer_numeric_consensus,
     recognize_eslav_lines,
+    recognize_numeric_voice,
     tight_ink_line_crops,
 )
 from adapters.ocr.verification.symbol_probes.slashed_ring import (
@@ -40,6 +42,8 @@ class ProbeContext:
     eslav_engine: Any = None
     tess_fn: Any = None
     upscale_fn: Any = None
+    v6_text: str | None = None
+    v6_stats: dict[str, Any] | None = None
 
 
 class SymbolProbe(Protocol):
@@ -100,6 +104,30 @@ class SlashedDiameterProbe:
 
 
 @dataclass(frozen=True)
+class NumericConsensusProbe:
+    """Dual-ONNX (eslav + pp_ocrv6) ASCII numeric/formula consensus with explicit receipt."""
+
+    name: str = "pp_ocrv6_num_consensus"
+    priority: int = 1
+
+    def probe(self, ctx: ProbeContext, policy: SymbolProbePolicy) -> VerificationReceipt | None:
+        cand, meta = prefer_numeric_consensus(
+            ctx.base_text, ctx.eslav_text, ctx.ctc_stats, ctx.v6_text, ctx.v6_stats, policy=policy
+        )
+        if cand is None or meta is None:
+            return None
+        return VerificationReceipt(
+            "pp_ocrv6_num_consensus",
+            True,
+            str((meta.get("receipt") or {}).get("reason") or "dual_onnx_consensus"),
+            ctx.base_text,
+            cand,
+            float(meta["conf"]),
+            dict((meta.get("receipt") or {}).get("evidence") or {}),
+        )
+
+
+@dataclass(frozen=True)
 class SecondVoiceProbe:
     name: str = "eslav_high_conf"
     priority: int = 2
@@ -116,7 +144,12 @@ class SymbolProbeRegistry:
 
     def __init__(self, probes: list[SymbolProbe] | None = None, *, policy: SymbolProbePolicy = SymbolProbePolicy()) -> None:
         self.policy = policy
-        items = list(probes) if probes is not None else [SuperscriptProbe(), SlashedDiameterProbe(), SecondVoiceProbe()]
+        items = list(probes) if probes is not None else [
+            SuperscriptProbe(),
+            SlashedDiameterProbe(),
+            NumericConsensusProbe(),
+            SecondVoiceProbe(),
+        ]
         self._probes = sorted(items, key=lambda p: (p.priority, p.name))
 
     def run(self, ctx: ProbeContext) -> VerificationReceipt | None:
@@ -132,6 +165,7 @@ def default_symbol_probe_registry(policy: SymbolProbePolicy = SymbolProbePolicy(
 
 
 __all__ = [
+    "NumericConsensusProbe",
     "ProbeContext",
     "SecondVoiceProbe",
     "SlashedDiameterProbe",
@@ -143,8 +177,10 @@ __all__ = [
     "find_raised_superscript_comps",
     "has_slashed_diameter_cc",
     "prefer_eslav_second_voice",
+    "prefer_numeric_consensus",
     "probe_superscript_cc",
     "recognize_eslav_lines",
+    "recognize_numeric_voice",
     "restore_slashed_diameter",
     "tight_ink_line_crops",
 ]

@@ -1,13 +1,126 @@
-"""Tight line cropping and EngineRegistry-backed eslav 2nd-voice helper (zero global caches)."""
+"""Tight line cropping and EngineRegistry-backed eslav / pp_ocrv6 multi-voice helpers."""
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 from typing import Any
 
 from PIL import Image, ImageOps
 
+from adapters.common.numeric import parse_decimal_strict
 from adapters.ocr.contracts.readings import VerificationReceipt
 from adapters.ocr.verification.symbol_probes.config import SymbolProbePolicy
+
+_MATH_ASCII_CHARS = frozenset("0123456789+-*/().,:%= \t\n")
+
+
+def _compact(text: str) -> str:
+    return "".join(ch for ch in (text or "") if not ch.isspace())
+
+
+def _is_ascii_numeric_expr(text: str) -> bool:
+    s = (text or "").strip()
+    if not s or not any(ch.isascii() and ch.isdigit() for ch in s):
+        return False
+    return all(ch in _MATH_ASCII_CHARS for ch in s)
+
+
+def _balanced_parens(text: str) -> bool:
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def recognize_numeric_voice(
+    clean_crop: Image.Image,
+    *,
+    eslav_engine: Any = None,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Run an injected EngineRegistry pp_ocrv6 numeric/ASCII 3rd voice (zero global caches)."""
+    if eslav_engine is None or not hasattr(eslav_engine, "recognize_numeric"):
+        return None, None
+    res = eslav_engine.recognize_numeric(clean_crop)
+    if not isinstance(res, dict):
+        return None, None
+    txt = str(res.get("text") or "").strip()
+    if not txt:
+        return None, None
+    stats = {
+        "min_margin": round(float(res.get("min_margin", 0.0)), 4),
+        "mean_margin": round(float(res.get("mean_margin", 0.0)), 4),
+        "mean_entropy": round(float(res.get("mean_entropy", 0.0)), 4),
+        "mean_confidence": round(float(res.get("confidence", 0.0)), 4),
+        "mixed_script": bool(res.get("mixed_script", False)),
+        "engine": str(res.get("model_id") or "pp_ocrv6_rec_cyrillic"),
+    }
+    return txt, stats
+
+
+def prefer_numeric_consensus(
+    base_text: str,
+    eslav_text: str | None,
+    eslav_stats: dict[str, Any] | None,
+    v6_text: str | None,
+    v6_stats: dict[str, Any] | None,
+    *,
+    policy: SymbolProbePolicy = SymbolProbePolicy(),
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Arbitrate ASCII numeric/formula cells via neutral eslav + pp_ocrv6 consensus."""
+    base = (base_text or "").strip()
+    v6 = " ".join((v6_text or "").split())
+    esl = " ".join((eslav_text or "").split())
+    if not v6 or not esl or not v6_stats or not eslav_stats:
+        return None, None
+    if not _is_ascii_numeric_expr(v6):
+        return None, None
+    v6_conf = float(v6_stats.get("mean_confidence", 0.0))
+    esl_conf = float(eslav_stats.get("mean_confidence", 0.0))
+    v6_margin = float(v6_stats.get("min_margin", 0.0))
+    esl_margin = float(eslav_stats.get("min_margin", 0.0))
+    if v6_conf < policy.v6_num_min_conf or esl_conf < policy.v6_num_confirm_eslav_min_conf:
+        return None, None
+
+    v6_c, esl_c = _compact(v6), _compact(esl)
+    base_norm = " ".join(base.split())
+    if v6 == base_norm:
+        return None, None
+
+    agreed_exact = (v6_c == esl_c)
+    d_v6 = parse_decimal_strict(v6_c, reject_ambiguous_three_digit=False)
+    d_esl = parse_decimal_strict(esl_c, reject_ambiguous_three_digit=False)
+    agreed_dec = d_v6 is not None and d_esl is not None and d_v6 == d_esl
+
+    reason = ""
+    if agreed_exact or agreed_dec:
+        if len(v6_c) <= 8 and (v6_conf < policy.dual_digit_min_conf or min(v6_margin, esl_margin) < policy.dual_digit_min_margin):
+            if not any(ch in "+-*/()" for ch in v6_c):
+                return None, None
+        reason = "dual_onnx_exact_consensus" if agreed_exact else "dual_onnx_decimal_consensus"
+    elif any(ch in "+-*/()" for ch in v6_c) and _balanced_parens(v6_c):
+        sim = SequenceMatcher(None, v6_c, esl_c).ratio()
+        if sim >= policy.v6_num_min_similarity and v6_conf >= policy.v6_num_override_min_conf and v6_conf > esl_conf:
+            reason = "formula_consensus_override"
+        else:
+            return None, None
+    else:
+        return None, None
+
+    receipt = VerificationReceipt(
+        verifier="pp_ocrv6_num_consensus",
+        verified=True,
+        reason=reason,
+        before_text=base,
+        after_text=v6,
+        confidence=min(v6_conf, esl_conf),
+        evidence={"v6_conf": round(v6_conf, 4), "eslav_conf": round(esl_conf, 4), "v6_margin": round(v6_margin, 4), "eslav_margin": round(esl_margin, 4)},
+    )
+    return v6, {"kind": "pp_ocrv6_num_consensus", "verified": True, "conf": round(min(v6_conf, esl_conf), 4), "receipt": receipt.to_dict()}
 
 
 def tight_ink_line_crops(clean_crop: Image.Image, *, dark_thr: int = 175) -> list[Image.Image]:
@@ -117,4 +230,10 @@ def prefer_eslav_second_voice(
     return cand, {"kind": "eslav_high_conf", "verified": True, "conf": round(mean_conf, 4), "receipt": receipt.to_dict()}
 
 
-__all__ = ["prefer_eslav_second_voice", "recognize_eslav_lines", "tight_ink_line_crops"]
+__all__ = [
+    "prefer_eslav_second_voice",
+    "prefer_numeric_consensus",
+    "recognize_eslav_lines",
+    "recognize_numeric_voice",
+    "tight_ink_line_crops",
+]

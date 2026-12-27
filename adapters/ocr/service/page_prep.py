@@ -72,6 +72,7 @@ class PreparedPage:
     retain_rgb: bool
     trust: Any
     tiling_info: dict[str, Any]
+    is_vector: bool = False
 
 
 def is_blank_image(image, *, threshold=245, min_dark_pixels=16) -> bool:
@@ -257,7 +258,8 @@ def prepare_page_raster(
     width_pt, height_pt = max(1.0, abs(crop[2] - crop[0])), max(1.0, abs(crop[3] - crop[1]))
     user_unit = float(g.get("unit", 1.0))
     plan = plan_smart_dpi_and_tiling(width_pt, height_pt, user_unit=user_unit)
-    trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=is_vector_drawing(meta, thumb))
+    vec_flag = is_vector_drawing(meta, thumb)
+    trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=vec_flag)
     if trust.trustworthy:
         return None, dict(
             page=page, status=STATUS_NATIVE_ONLY, geometry=g, images=[], native=meta["native"],
@@ -312,6 +314,7 @@ def prepare_page_raster(
         skew_est=skew_est, deskewed=deskewed, deskew_m=deskew_m, quad=quad, turn_cw=turn_cw,
         q_eff=q_eff, out_size=out_size, fused_m=fused_m, rectified=rectified,
         rectified_rgb=rectified_rgb, retain_rgb=retain_rgb, trust=trust, tiling_info=tiling_info,
+        is_vector=vec_flag,
     ), None
 
 
@@ -347,6 +350,11 @@ def ocr_prepared_page(prep: PreparedPage, mode: str, *, paragraphs: bool) -> dic
         inverse=back, page_inverse=page_inv, _rectified_img=prep.rectified, _rectified_rgb=prep.rectified_rgb,
         raw_size=prep.source_rgb.size, rectified_size=prep.out_size, fused_m=prep.fused_m, words=words,
         trust=prep.trust.to_dict(), suspicious_text_layer=prep.trust.suspicious_text_layer, tiling=prep.tiling_info,
+        pure_vector_no_text=bool(
+            prep.is_vector
+            and not prep.meta.get("raster")
+            and not (prep.meta.get("native", {}).get("visible") or "").strip()
+        ),
     )
 
 

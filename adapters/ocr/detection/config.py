@@ -34,7 +34,7 @@ class EdgeTrimPolicy:
     row_min_strong_v: int = 2
     sig_row_outer_v_max: float = 0.35
     sig_row_min_cols: int = 5
-    sig_row_strong_frac: float = 0.40
+    sig_row_strong_frac: float = 0.48
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,8 @@ class QualityGatePolicy:
     min_pop_cells: int = 2
     min_single_row_pop: int = 3
     min_large_pop_ratio: float = 0.12
+    borderless_min_multi_col_rows: int = 2
+    borderless_min_multi_col_row_ratio: float = 0.50
 
 
 @dataclass(frozen=True)

@@ -73,4 +73,23 @@ def passes_table_quality_gate(
     return not (len(rects) >= 12 and (pop_cells / len(rects)) < policy.min_large_pop_ratio)
 
 
-__all__ = ["passes_table_quality_gate"]
+def passes_borderless_row_density(
+    rects: Sequence[tuple[int, int, int, int]],
+    xs: Sequence[int],
+    ys: Sequence[int],
+    band: Sequence[Any],
+    policy: QualityGatePolicy = QualityGatePolicy(),
+) -> bool:
+    """Reject title-page bands where most rows populate only a single column."""
+    row_pop_cols: dict[int, set[int]] = {}
+    for r0, r1, c0, c1 in rects:
+        if any(xs[c0] <= 0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) <= xs[c1] and ys[r0] <= 0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) <= ys[r1] for t in band):
+            row_pop_cols.setdefault(r0, set()).add(c0)
+    if not row_pop_cols:
+        return False
+    multi_rows = sum(1 for cols_set in row_pop_cols.values() if len(cols_set) >= 2)
+    min_req = min(policy.borderless_min_multi_col_rows, len(row_pop_cols))
+    return multi_rows >= min_req and (multi_rows / len(row_pop_cols)) >= policy.borderless_min_multi_col_row_ratio
+
+
+__all__ = ["passes_borderless_row_density", "passes_table_quality_gate"]

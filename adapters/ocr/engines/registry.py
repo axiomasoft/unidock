@@ -232,14 +232,30 @@ class EslavLineRecognizer:
                     self._sessions = None
             return self._sessions
 
-    def recognize_line(self, image) -> dict | None:
+    def recognize_line(self, image, *, script_policy=None) -> dict | None:
         if not self.spec.enabled:
             return None
         sess = self._get_sessions()
         if sess is None:
             return None
         try:
-            return sess.recognize_crop_multiline(image, model_id="eslav_pp_ocrv5_mobile_rec")
+            return sess.recognize_crop_multiline(
+                image, model_id="eslav_pp_ocrv5_mobile_rec", script_policy=script_policy
+            )
+        except Exception:
+            return None
+
+    def recognize_numeric(self, image, *, script_policy=None) -> dict | None:
+        """Run the instance-owned pp_ocrv6 numeric/ASCII 3rd voice (zero global caches)."""
+        if not self.spec.enabled:
+            return None
+        sess = self._get_sessions()
+        if sess is None or "pp_ocrv6_rec_cyrillic" not in sess.layout.available_recognizers():
+            return None
+        try:
+            return sess.recognize_crop_multiline(
+                image, model_id="pp_ocrv6_rec_cyrillic", script_policy=script_policy
+            )
         except Exception:
             return None
 

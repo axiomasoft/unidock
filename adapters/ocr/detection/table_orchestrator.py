@@ -27,6 +27,7 @@ from adapters.ocr.detection.config import CvLinePolicy, QualityGatePolicy
 from adapters.ocr.detection.filters import (
     GridFilterPipeline,
     is_outer_drawing_frame,
+    passes_borderless_row_density,
     passes_table_quality_gate,
     ruled_component_tables,
 )
@@ -93,14 +94,17 @@ def detect_borderless_band(
         populated_cols = {c0 for _r0, _r1, c0, _c1 in tiling.rectangles if any(xs[c0] <= 0.5 * (t.box[0] + t.box[2]) < xs[c0 + 1] for t in band)}
         if len(populated_cols) < 2:
             continue
+        q_pol = quality_policy or QualityGatePolicy()
         if not passes_table_quality_gate(
             tiling.rectangles,
             xs,
             ys,
             band,
             v_probs=bl.v_probs,
-            policy=quality_policy or QualityGatePolicy(),
+            policy=q_pol,
         ):
+            continue
+        if not passes_borderless_row_density(tiling.rectangles, xs, ys, band, q_pol):
             continue
         cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
         cand = (xs, ys, cells, dict(vertical=bl.v_probs, horizontal=bl.h_probs, recovered=[], solver=f"borderless_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b={}))

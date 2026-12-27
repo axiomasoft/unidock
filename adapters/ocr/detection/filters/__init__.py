@@ -23,7 +23,10 @@ from adapters.ocr.detection.filters.phantom_axes import (
     merge_prob_rows,
     prune_phantom_axes,
 )
-from adapters.ocr.detection.filters.quality_gate import passes_table_quality_gate
+from adapters.ocr.detection.filters.quality_gate import (
+    passes_borderless_row_density,
+    passes_table_quality_gate,
+)
 from adapters.ocr.detection.filters.stacked_split import split_stacked_tables
 
 
@@ -147,6 +150,7 @@ __all__ = [
     "is_outer_drawing_frame",
     "merge_prob_cols",
     "merge_prob_rows",
+    "passes_borderless_row_density",
     "passes_table_quality_gate",
     "prune_phantom_axes",
     "ruled_component_tables",

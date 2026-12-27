@@ -140,6 +140,49 @@ class ReadingArbiter:
             alternatives=alts,
         )
 
+    def _try_verified_multi_voice(
+        self,
+        merged: Mapping[str, dict[str, Any]],
+        base_text: str,
+        raw_conflict: bool,
+        alts: tuple[str, ...],
+    ) -> ArbitratedReading | None:
+        v6 = merged.get("pp_ocrv6_num")
+        esl = merged.get("eslav")
+        if not (isinstance(v6, Mapping) and isinstance(esl, Mapping)):
+            return None
+        from adapters.ocr.verification.symbol_probes.second_voice import prefer_numeric_consensus
+
+        v6_txt = _reading_text(v6)
+        esl_txt = _reading_text(esl)
+        v6_ctc = v6.get("ctc_stats") if isinstance(v6.get("ctc_stats"), Mapping) else None
+        esl_ctc = esl.get("ctc_stats") if isinstance(esl.get("ctc_stats"), Mapping) else None
+        cand, meta = prefer_numeric_consensus(base_text, esl_txt, dict(esl_ctc or {}), v6_txt, dict(v6_ctc or {}))
+        if cand is None or meta is None:
+            return None
+        rc = meta.get("receipt") or {}
+        receipt = VerificationReceipt(
+            verifier="pp_ocrv6_num_consensus",
+            verified=True,
+            reason=str(rc.get("reason") or "dual_onnx_consensus"),
+            before_text=base_text,
+            after_text=cand,
+            confidence=float(meta["conf"]),
+            evidence=dict(rc.get("evidence") or {}),
+        )
+        vstate, _is_num, _val = classify_value_state(cand)
+        return ArbitratedReading(
+            winner="pp_ocrv6_num",
+            text=cand,
+            method="verified_repair",
+            resolved_conflict=True,
+            raw_conflict=raw_conflict,
+            value_state=vstate,
+            confidence=float(meta["conf"]),
+            receipt=receipt,
+            alternatives=alts,
+        )
+
     def _try_verified_eslav(
         self,
         merged: Mapping[str, dict[str, Any]],
@@ -267,6 +310,9 @@ class ReadingArbiter:
         sym = self._try_verified_symbol(merged, attempts, base_key, base_text, raw_conflict, distinct)
         if sym is not None:
             return sym
+        mv = self._try_verified_multi_voice(merged, base_text, raw_conflict, distinct)
+        if mv is not None:
+            return mv
         esl = self._try_verified_eslav(merged, base_text, raw_conflict, distinct)
         if esl is not None:
             return esl

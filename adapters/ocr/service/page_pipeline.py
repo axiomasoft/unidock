@@ -180,6 +180,8 @@ def _run_page_modes(
     rows: list[dict[str, Any]],
     readings: dict[str, list[Any]],
     gaps: list[str],
+    *,
+    eslav_engine: Any = None,
 ) -> tuple[dict[str, Any] | None, Any, Any, bool]:
     """Prepare the raster once and run `prepared` + `ocr` profiles without duplicating Branch A/B."""
     primary = primary_rectified = primary_rgb = shared_prep = None
@@ -226,6 +228,19 @@ def _run_page_modes(
             for seal in page.get("seal_candidates") or ():
                 if seal_inv is not None:
                     rows.append(dict(kind="seal", pdf_mpt=points([pt(seal_inv, p) for p in corners(seal.bbox)]), chromatic_ratio=round(float(seal.chromatic_ratio), 6), confidence=round(float(seal.confidence), 4)))
+        if mode == "prepared" and page.get("inverse") is not None and page.get("words") is not None:
+            from adapters.ocr.service.sparse_fallback import supplement_sparse_page_words
+
+            if primary_rectified is not None and len(page["words"]) < 12:
+                page["words"] = supplement_sparse_page_words(
+                    primary_rectified,
+                    page["words"],
+                    page["inverse"],
+                    eslav_engine=eslav_engine,
+                    pure_vector_no_text=bool(page.get("pure_vector_no_text")),
+                    native_visible=str((page.get("native") or {}).get("visible") or ""),
+                    suspicious_text_layer=bool(page.get("suspicious_text_layer")),
+                )
         _append_words_and_lines(page, mode, rows, readings, region, gaps)
     return primary, primary_rectified, primary_rgb, saw_render_failed
 
@@ -238,6 +253,8 @@ def _resolve_region_status(primary: dict[str, Any], readings: Mapping[str, list[
     if p_status == STATUS_NATIVE_ONLY:
         return STATUS_NATIVE_ONLY
     if not any(readings.values()):
+        if primary.get("pure_vector_no_text") is True:
+            return STATUS_NATIVE_ONLY
         gaps.append("ocr_empty")
         return STATUS_OCR_EMPTY
     return STATUS_OK
@@ -290,8 +307,9 @@ def observe_page(
         if retain_rectified_rgb:
             preview[0]["retain_rectified_rgb"] = True
 
+    eslav_eng = _resolve_eslav_engine(registry)
     primary, primary_rectified, primary_rgb, saw_render_failed = _run_page_modes(
-        path, n, preview, request, region, rows, readings, gaps
+        path, n, preview, request, region, rows, readings, gaps, eslav_engine=eslav_eng
     )
     if primary is None and saw_render_failed:
         gaps.append("render_failed")
@@ -302,7 +320,6 @@ def observe_page(
 
     if "prepared" in readings and primary["correction_cw"] is not None:
         try:
-            eslav_eng = _resolve_eslav_engine(registry)
             extra = table(path, n, primary, readings, rows, rectified_img=primary_rectified, eslav_engine=eslav_eng, operators=request.get("operators"))
             if fits(rows + extra):
                 for mode in {w["profile"] for w in extra if w["kind"] == "word"}:
