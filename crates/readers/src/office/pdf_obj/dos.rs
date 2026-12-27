@@ -19,6 +19,7 @@ pub(crate) const XOBJ_MAX_DEPTH: usize = 16;
 pub(crate) const XOBJ_MAX_TOTAL_INVOCATIONS: usize = 2_048;
 
 pub(crate) const GSTATE_MAX_DEPTH: usize = 64;
+pub(crate) const OC_MAX_DEPTH: usize = 64;
 pub(crate) const OPS_MAX_PAGE: usize = 250_000;
 #[allow(dead_code)]
 pub(crate) const OPS_MAX_CAD: usize = 1_000_000;
@@ -63,15 +64,85 @@ pub(crate) struct Jbig2Audit {
     pub l2_confidence_cap: Option<f64>,
 }
 
-/// Fast raw-byte check for an `/Encrypt` key inside a PDF trailer or xref stream dict.
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn is_pdf_name_terminator(b: u8) -> bool {
+    matches!(
+        b,
+        0x00 | b'\t'
+            | b'\n'
+            | 0x0C
+            | b'\r'
+            | b' '
+            | b'('
+            | b')'
+            | b'<'
+            | b'>'
+            | b'['
+            | b']'
+            | b'{'
+            | b'}'
+            | b'/'
+            | b'%'
+    )
+}
+
+/// Decodes PDF Name objects (`/#XX` hex escapes per ISO 32000-1 §7.3.5) and matches `target`.
+fn contains_pdf_name(haystack: &[u8], target: &[u8]) -> bool {
+    let mut i = 0usize;
+    while i < haystack.len() {
+        if haystack[i] != b'/' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let mut matched = 0usize;
+        let mut ok = true;
+        while i < haystack.len() && !is_pdf_name_terminator(haystack[i]) {
+            let decoded = if haystack[i] == b'#'
+                && i + 2 < haystack.len()
+                && let (Some(hi), Some(lo)) =
+                    (hex_nibble(haystack[i + 1]), hex_nibble(haystack[i + 2]))
+            {
+                i += 3;
+                (hi << 4) | lo
+            } else {
+                let b = haystack[i];
+                i += 1;
+                b
+            };
+            if ok {
+                if matched < target.len() && decoded == target[matched] {
+                    matched += 1;
+                } else {
+                    ok = false;
+                }
+            }
+        }
+        if ok && matched == target.len() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Fast raw-byte check for an `/Encrypt` key (including `#XX` hex-escaped names) inside a PDF
+/// trailer or xref stream dictionary.
 pub(crate) fn has_trailer_encrypt(raw: &[u8]) -> bool {
     if let Some(pos) = raw.windows(7).rposition(|w| w == b"trailer")
-        && raw[pos..].windows(8).any(|w| w == b"/Encrypt")
+        && contains_pdf_name(&raw[pos..], b"Encrypt")
     {
         return true;
     }
     let tail = &raw[raw.len().saturating_sub(65_536)..];
-    tail.windows(5).any(|w| w == b"/XRef") && tail.windows(8).any(|w| w == b"/Encrypt")
+    contains_pdf_name(tail, b"XRef") && contains_pdf_name(tail, b"Encrypt")
 }
 
 fn read_bounded(mut reader: impl Read, cap: usize) -> Result<Vec<u8>> {
@@ -99,6 +170,7 @@ fn filter_params<'a>(dict: &Dict<'a>) -> Vec<Dict<'a>> {
     {
         return arr
             .raw_iter()
+            .take(FLATE_MAX_CHAIN)
             .map(|item| match item {
                 MaybeRef::NotRef(Object::Dict(d)) => d,
                 _ => Dict::empty(),
@@ -122,7 +194,11 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
-fn apply_predictor(data: Vec<u8>, params: Option<&Dict<'_>>) -> Result<Vec<u8>> {
+fn apply_predictor(
+    data: Vec<u8>,
+    params: Option<&Dict<'_>>,
+    budget: &mut DocInflateBudget,
+) -> Result<Vec<u8>> {
     let Some(dp) = params else {
         return Ok(data);
     };
@@ -156,16 +232,20 @@ fn apply_predictor(data: Vec<u8>, params: Option<&Dict<'_>>) -> Result<Vec<u8>> 
         return Ok(out);
     }
     if predictor >= 10 {
+        // Charge row scratch allocation against DocInflateBudget BEFORE allocating.
+        budget.consume(row_bytes)?;
         let stride = row_bytes.saturating_add(1);
         let mut out = Vec::with_capacity(data.len());
         let mut prev = vec![0u8; row_bytes];
+        let mut cur = Vec::new();
         for chunk in data.chunks(stride) {
             if chunk.is_empty() {
                 continue;
             }
             let filter_type = chunk[0];
             let src = &chunk[1..];
-            let mut cur = vec![0u8; src.len()];
+            cur.clear();
+            cur.resize(src.len(), 0);
             for i in 0..src.len() {
                 let left = if i >= bpp { cur[i - bpp] } else { 0 };
                 let up = prev.get(i).copied().unwrap_or(0);
@@ -184,7 +264,7 @@ fn apply_predictor(data: Vec<u8>, params: Option<&Dict<'_>>) -> Result<Vec<u8>> 
                 };
             }
             out.extend_from_slice(&cur);
-            prev = cur;
+            std::mem::swap(&mut prev, &mut cur);
         }
         return Ok(out);
     }
@@ -392,7 +472,6 @@ pub(crate) fn decode_stream_bounded(
 ) -> Result<Vec<u8>> {
     let filters = stream.filters();
     ensure!(filters.len() <= FLATE_MAX_CHAIN, Error::Limit);
-    let cap = FLATE_MAX_STREAM_BYTES.min(budget.remaining());
     let max_ratio = if is_1bit {
         FLATE_MAX_RATIO_1BIT
     } else {
@@ -400,6 +479,7 @@ pub(crate) fn decode_stream_bounded(
     };
     let raw = stream.raw_data();
     if filters.is_empty() {
+        let cap = FLATE_MAX_STREAM_BYTES.min(budget.remaining());
         ensure!(raw.len() <= cap, Error::Limit);
         budget.consume(raw.len())?;
         return Ok(raw.into_owned());
@@ -407,10 +487,11 @@ pub(crate) fn decode_stream_bounded(
     let params = filter_params(stream.dict());
     let mut current = raw.into_owned();
     for (idx, filter) in filters.iter().enumerate() {
+        let cap = FLATE_MAX_STREAM_BYTES.min(budget.remaining());
         match filter {
             Filter::FlateDecode => {
                 let inflated = inflate_flate(&current, cap, max_ratio)?;
-                current = apply_predictor(inflated, params.get(idx))?;
+                current = apply_predictor(inflated, params.get(idx), budget)?;
             }
             Filter::AsciiHexDecode => {
                 current = decode_ascii_hex(&current, cap)?;
@@ -438,13 +519,13 @@ pub(crate) fn decode_stream_bounded(
                     inflated.len() <= baseline.saturating_mul(max_ratio),
                     Error::Limit
                 );
-                current = apply_predictor(inflated, params.get(idx))?;
+                current = apply_predictor(inflated, params.get(idx), budget)?;
             }
             _ => bail!(Error::Unsupported),
         }
         ensure!(current.len() <= cap, Error::Limit);
+        budget.consume(current.len())?;
     }
-    budget.consume(current.len())?;
     Ok(current)
 }
 
@@ -464,10 +545,11 @@ fn scan_jbig2_segments(data: &[u8], audit: &mut Jbig2Audit) -> Result<()> {
             break;
         }
         let first_rc = data[pos];
-        if (first_rc >> 5) <= 4 {
-            ref_count = usize::from(first_rc >> 5);
+        let rc_prefix = first_rc >> 5;
+        if rc_prefix <= 4 {
+            ref_count = usize::from(rc_prefix);
             pos += 1;
-        } else {
+        } else if rc_prefix == 7 {
             if pos + 4 > data.len() {
                 break;
             }
@@ -479,8 +561,11 @@ fn scan_jbig2_segments(data: &[u8], audit: &mut Jbig2Audit) -> Result<()> {
             ]);
             ref_count = usize::try_from(raw_rc).map_err(|_| anyhow::anyhow!(Error::Limit))?;
             ensure!(ref_count <= JBIG2_MAX_SEGMENTS, Error::Limit);
-            let retain_bytes = ref_count.div_ceil(8);
+            let retain_bytes = ref_count.saturating_add(1).div_ceil(8);
             pos = pos.saturating_add(4 + retain_bytes);
+        } else {
+            // ITU-T T.88 §7.2.4 reserves values 5 and 6 in the 3-bit referred-to count prefix.
+            bail!(Error::Ambiguous);
         }
         let ref_size = if seg_num <= 256 {
             1

@@ -591,3 +591,127 @@ fn parses_pdf_with_2048_pages_above_legacy_1024_ceiling() -> Result<()> {
     assert_eq!(t.parts.len(), 2048);
     Ok(())
 }
+
+#[test]
+fn pdf_hardening_hex_encrypt_jbig2_reserved_oc_depth_and_close_fill_stroke() -> Result<()> {
+    // Hex-escaped /Encrypt in trailer and xref stream must be detected.
+    assert!(objects::dos::has_trailer_encrypt(
+        b"trailer << /#45ncrypt 5 0 R >>"
+    ));
+    assert!(objects::dos::has_trailer_encrypt(
+        b"<< /Type /#58Ref /#45#6e#63rypt 5 0 R >>"
+    ));
+    assert!(!objects::dos::has_trailer_encrypt(
+        b"trailer << /Encrypted false >>"
+    ));
+
+    // JBIG2 reserved rc_prefix values 5 and 6 must fail closed.
+    let mut doc = Document::with_version("1.7");
+    let bad_jbig2 = doc.add_object(LStream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 8,
+            "Height" => 8,
+            "Filter" => "JBIG2Decode",
+        },
+        // seg_num=0, flags=0, first_rc = (5 << 5) = 0xA0 (reserved)
+        vec![0, 0, 0, 0, 0, 0xA0, 0, 0, 0, 0],
+    ));
+    add_single_page(
+        &mut doc,
+        dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            "Resources" => dictionary! { "XObject" => dictionary! { "Im0" => bad_jbig2 } },
+        },
+        None,
+    );
+    let (_, cos) = to_cos(&mut doc)?;
+    let stream: Stream<'_> = cos
+        .xref()
+        .get(objects::to_oid((bad_jbig2.0 as i32, bad_jbig2.1 as i32)))
+        .unwrap();
+    let err = objects::dos::prescan_jbig2(&stream, 8, 8, None).unwrap_err();
+    assert_eq!(Error::from_anyhow(&err), Some(Error::Ambiguous));
+
+    // PNG predictor row_bytes exceeding DocInflateBudget fails BEFORE allocation.
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(&[0u8, 1, 2, 3])?;
+    let small_flate = enc.finish()?;
+    let mut pred_doc = Document::with_version("1.7");
+    let pred_stream = pred_doc.add_object(LStream::new(
+        dictionary! {
+            "Filter" => "FlateDecode",
+            "DecodeParms" => dictionary! { "Predictor" => 12, "Columns" => 10_000 },
+        },
+        small_flate,
+    ));
+    add_single_page(
+        &mut pred_doc,
+        dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+            "Contents" => pred_stream,
+        },
+        None,
+    );
+    let (_, pred_cos) = to_cos(&mut pred_doc)?;
+    let ps: Stream<'_> = pred_cos
+        .xref()
+        .get(objects::to_oid((
+            pred_stream.0 as i32,
+            pred_stream.1 as i32,
+        )))
+        .unwrap();
+    let mut tight_budget = objects::dos::DocInflateBudget::new(1024);
+    let pred_err = objects::dos::decode_stream_bounded(&ps, &mut tight_budget, false).unwrap_err();
+    assert_eq!(Error::from_anyhow(&pred_err), Some(Error::Limit));
+
+    // Excessive BMC nesting hits OC_MAX_DEPTH limit; `b` operator closes subpath.
+    let mut g_doc = Document::with_version("1.7");
+    let deep_bmc = "/Tag BMC ".repeat(objects::dos::OC_MAX_DEPTH + 2);
+    let deep_content = g_doc.add_object(LStream::new(dictionary! {}, deep_bmc.into_bytes()));
+    let (deep_page, _) = add_single_page(
+        &mut g_doc,
+        dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => deep_content,
+        },
+        None,
+    );
+    let (_, g_cos) = to_cos(&mut g_doc)?;
+    let pd: Dict<'_> = g_cos
+        .xref()
+        .get(objects::to_oid((deep_page.0 as i32, deep_page.1 as i32)))
+        .unwrap();
+    let depth_err = objects::operator_summary(&g_cos, &pd).unwrap_err();
+    assert_eq!(Error::from_anyhow(&depth_err), Some(Error::Limit));
+
+    let mut b_doc = Document::with_version("1.7");
+    // Open 3-sided rectangle closed via `b` -> closing segment (10,50)->(10,10) must be emitted.
+    let b_content = b_doc.add_object(LStream::new(
+        dictionary! {},
+        b"0 0 0 RG 1 w 10 10 m 100 10 l 100 50 l 10 50 l b".to_vec(),
+    ));
+    let (b_page, _) = add_single_page(
+        &mut b_doc,
+        dictionary! {
+            "Type" => "Page",
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => b_content,
+        },
+        None,
+    );
+    let (_, b_cos) = to_cos(&mut b_doc)?;
+    let b_pd: Dict<'_> = b_cos
+        .xref()
+        .get(objects::to_oid((b_page.0 as i32, b_page.1 as i32)))
+        .unwrap();
+    let b_ops = objects::operator_summary(&b_cos, &b_pd)?.unwrap();
+    assert_eq!(b_ops["channel_a_segments"].as_array().unwrap().len(), 4);
+    Ok(())
+}

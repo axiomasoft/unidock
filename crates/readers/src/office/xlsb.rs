@@ -135,6 +135,60 @@ fn build_cell(
     })
 }
 
+struct MergeIndex {
+    merges: Vec<(u32, u32, u32, u32, String)>,
+    next_idx: usize,
+    active: Vec<usize>,
+    last_row: u32,
+}
+
+impl MergeIndex {
+    fn new(mut merges: Vec<(u32, u32, u32, u32, String)>) -> Self {
+        merges.sort_unstable_by_key(|m| (m.0, m.2, m.1, m.3));
+        Self {
+            merges,
+            next_idx: 0,
+            active: Vec::new(),
+            last_row: 0,
+        }
+    }
+
+    fn advance_row(&mut self, row: u32) -> Result<()> {
+        if row == self.last_row {
+            return Ok(());
+        }
+        ensure!(row > self.last_row, Error::Ambiguous);
+        self.last_row = row;
+        self.active.retain(|&idx| self.merges[idx].1 >= row);
+        let mut added = false;
+        while self.next_idx < self.merges.len() && self.merges[self.next_idx].0 <= row {
+            if self.merges[self.next_idx].1 >= row {
+                self.active.push(self.next_idx);
+                added = true;
+            }
+            self.next_idx += 1;
+        }
+        if added {
+            let merges = &self.merges;
+            self.active.sort_unstable_by_key(|&idx| merges[idx].2);
+            ensure!(
+                self.active
+                    .windows(2)
+                    .all(|p| merges[p[0]].3 < merges[p[1]].2),
+                Error::Ambiguous
+            );
+        }
+        Ok(())
+    }
+
+    fn origin_for(&self, row: u32, col: u32) -> Option<String> {
+        let pos = self.active.partition_point(|&idx| self.merges[idx].3 < col);
+        let &idx = self.active.get(pos)?;
+        let m = &self.merges[idx];
+        (row >= m.0 && row <= m.1 && col >= m.2 && col <= m.3).then(|| m.4.clone())
+    }
+}
+
 fn stream_sheet(
     bytes: &[u8],
     sheet: &SheetMeta,
@@ -150,8 +204,14 @@ fn stream_sheet(
         while let Some(rec) = r1.next_record()? {
             match rec.id {
                 BRT_COL_INFO if rec.body.len() >= 18 => {
-                    let c1 = read_u32(rec.body, 0)? as usize + 1;
-                    let c2 = read_u32(rec.body, 4)? as usize + 1;
+                    let c1 = read_u32(rec.body, 0)?
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Limit))?
+                        as usize;
+                    let c2 = read_u32(rec.body, 4)?
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Limit))?
+                        as usize;
                     let flags = u16::from_le_bytes([rec.body[16], rec.body[17]]);
                     let hidden = (flags & 1) != 0;
                     if c1 >= 1 && c1 <= c2 && c2 <= 16384 {
@@ -160,10 +220,25 @@ fn stream_sheet(
                 }
                 BRT_MERGE_CELL if rec.body.len() >= 16 => {
                     ensure!(merges.len() < MAX_MERGES, Error::Limit);
-                    let r1_idx = read_u32(rec.body, 0)? + 1;
-                    let r2_idx = read_u32(rec.body, 4)? + 1;
-                    let c1_idx = read_u32(rec.body, 8)? + 1;
-                    let c2_idx = read_u32(rec.body, 12)? + 1;
+                    let r1_idx = read_u32(rec.body, 0)?
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Limit))?;
+                    let r2_idx = read_u32(rec.body, 4)?
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Limit))?;
+                    let c1_idx = read_u32(rec.body, 8)?
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Limit))?;
+                    let c2_idx = read_u32(rec.body, 12)?
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Limit))?;
+                    ensure!(
+                        r1_idx <= r2_idx
+                            && r2_idx <= 1_048_576
+                            && c1_idx <= c2_idx
+                            && c2_idx <= 16_384,
+                        Error::Limit
+                    );
                     let origin = format!("{}{}", column(c1_idx)?, r1_idx);
                     merges.push((r1_idx, r2_idx, c1_idx, c2_idx, origin));
                 }
@@ -171,12 +246,7 @@ fn stream_sheet(
             }
         }
     }
-    let merge_origin_for = |r: u32, c: u32| -> Option<String> {
-        merges
-            .iter()
-            .find(|m| r >= m.0 && r <= m.1 && c >= m.2 && c <= m.3)
-            .map(|m| m.4.clone())
-    };
+    let mut merge_index = MergeIndex::new(merges);
 
     let mut r2 = Biff12Reader::new(bytes);
     let mut in_sheet_data = false;
@@ -244,7 +314,9 @@ fn stream_sheet(
                     ensure!(rec.body.len() >= 4, Error::Ambiguous);
                     let rw = read_u32(rec.body, 0)?;
                     ensure!(rw < 1_048_576, Error::Limit);
-                    cur_row = Some(rw + 1);
+                    let next_row = rw + 1;
+                    merge_index.advance_row(next_row)?;
+                    cur_row = Some(next_row);
                     // `[MS-XLSB] §2.4.749` BrtRowHdr: byte 11 bit 0x10 is fDyZero (hidden).
                     cur_row_hidden = rec.body.get(11).is_some_and(|b| (b & 0x10) != 0);
                 } else if let Some(row_no) = cur_row {
@@ -272,7 +344,7 @@ fn stream_sheet(
                     let xf = (read_u32(rec.body, 4)? & 0x00FF_FFFF) as usize;
                     let addr = format!("{}{}", column(col1)?, row_no);
                     let chidden = col_hidden[col1 as usize];
-                    let origin = merge_origin_for(row_no, col1);
+                    let origin = merge_index.origin_for(row_no, col1);
                     let mut sst_idx = None;
                     let mut formula = Value::Null;
                     let (kind, cache) = match norm {
@@ -501,4 +573,80 @@ pub(crate) fn read(pkg: &Package, mut sst: SstArena<'_>, emit: Option<&mut Emit>
         };
         stream_sheet(sheet_bytes, &sheets[i], &sst, &styles, blocks)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_rec(buf: &mut Vec<u8>, id: u16, body: &[u8]) {
+        if id < 0x80 {
+            buf.push(id as u8);
+        } else {
+            buf.push(((id & 0x7F) as u8) | 0x80);
+            buf.push((id >> 7) as u8);
+        }
+        let mut n = body.len() as u32;
+        loop {
+            let mut b = (n & 0x7F) as u8;
+            n >>= 7;
+            if n != 0 {
+                b |= 0x80;
+            }
+            buf.push(b);
+            if n == 0 {
+                break;
+            }
+        }
+        buf.extend_from_slice(body);
+    }
+
+    #[test]
+    fn merge_index_handles_lookup_and_rejects_u32_max_overflow() -> Result<()> {
+        let mut idx = MergeIndex::new(vec![(1, 3, 2, 4, "B1".into()), (2, 2, 5, 6, "E2".into())]);
+        idx.advance_row(1)?;
+        assert_eq!(idx.origin_for(1, 1), None);
+        assert_eq!(idx.origin_for(1, 3).as_deref(), Some("B1"));
+        idx.advance_row(2)?;
+        assert_eq!(idx.origin_for(2, 4).as_deref(), Some("B1"));
+        assert_eq!(idx.origin_for(2, 6).as_deref(), Some("E2"));
+        idx.advance_row(4)?;
+        assert_eq!(idx.origin_for(4, 3), None);
+
+        // BRT_MERGE_CELL with 0xFFFF_FFFF must fail cleanly instead of panicking on +1.
+        let mut wb = Vec::new();
+        let mut sh = Vec::new();
+        sh.extend_from_slice(&0u32.to_le_bytes()); // visible
+        sh.extend_from_slice(&1u32.to_le_bytes()); // sheet_id = 1
+        sh.extend_from_slice(&0u32.to_le_bytes()); // empty rel_id
+        let name_u16: Vec<u16> = "S1".encode_utf16().collect();
+        sh.extend_from_slice(&(name_u16.len() as u32).to_le_bytes());
+        for u in name_u16 {
+            sh.extend_from_slice(&u.to_le_bytes());
+        }
+        push_rec(&mut wb, BRT_BUNDLE_SH, &sh);
+
+        let mut sheet_bytes = Vec::new();
+        let mut bad_merge = Vec::new();
+        bad_merge.extend_from_slice(&u32::MAX.to_le_bytes());
+        bad_merge.extend_from_slice(&u32::MAX.to_le_bytes());
+        bad_merge.extend_from_slice(&0u32.to_le_bytes());
+        bad_merge.extend_from_slice(&0u32.to_le_bytes());
+        push_rec(&mut sheet_bytes, BRT_MERGE_CELL, &bad_merge);
+
+        let mut files = BTreeMap::new();
+        files.insert("xl/workbook.bin".to_owned(), wb.as_slice());
+        files.insert(
+            "xl/worksheets/sheet1.bin".to_owned(),
+            sheet_bytes.as_slice(),
+        );
+        let pkg = Package {
+            files,
+            inventory: vec![json!({"name": "xl/workbook.bin"})],
+        };
+        let mut sink = |_ev: Value| Ok(());
+        let err = read(&pkg, SstArena::in_memory(1024), Some(&mut sink)).unwrap_err();
+        assert_eq!(Error::from_anyhow(&err), Some(Error::Limit));
+        Ok(())
+    }
 }

@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+const MAX_NATIVE_TEXT_BYTES: usize = 512 * 1024;
+
 pub struct HayroBackend;
 
 impl Default for HayroBackend {
@@ -198,16 +200,28 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
                 bad_unicode_count += 1;
             }
         }
+        let append_bounded = |dst: &mut String, piece: &str| {
+            if dst.len() >= MAX_NATIVE_TEXT_BYTES || piece.is_empty() {
+                return;
+            }
+            if !dst.is_empty() && dst.len() < MAX_NATIVE_TEXT_BYTES {
+                dst.push(' ');
+            }
+            let avail = MAX_NATIVE_TEXT_BYTES.saturating_sub(dst.len());
+            if piece.len() <= avail {
+                dst.push_str(piece);
+            } else {
+                let mut end = avail;
+                while end > 0 && !piece.is_char_boundary(end) {
+                    end -= 1;
+                }
+                dst.push_str(&piece[..end]);
+            }
+        };
         if tr_val == 3 {
-            if !hidden.is_empty() {
-                hidden.push(' ');
-            }
-            hidden.push_str(&text);
+            append_bounded(&mut hidden, &text);
         } else {
-            if !visible.is_empty() {
-                visible.push(' ');
-            }
-            visible.push_str(&text);
+            append_bounded(&mut visible, &text);
         }
     };
 
@@ -317,6 +331,7 @@ impl RenderBackend for HayroBackend {
     }
 
     fn render(&self, pdf_bytes: &[u8], opts: &RenderOptions) -> Result<PageRenderResult> {
+        ensure!(opts.page >= 1, "page_out_of_range:{}", opts.page);
         let pdf = Pdf::new(pdf_bytes.to_vec()).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
         let page = pdf
             .pages()
@@ -384,5 +399,25 @@ impl RenderBackend for HayroBackend {
             native,
             stripped_sig_annots,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_rejects_page_zero_without_underflow_panic() {
+        let backend = HayroBackend::new();
+        let opts = RenderOptions {
+            page: 0,
+            dpi: 72,
+            tile: None,
+            ink_check: false,
+            extract_native: false,
+            strip_annotations: false,
+        };
+        let err = backend.render(b"%PDF-1.4\n", &opts).unwrap_err();
+        assert!(err.to_string().contains("page_out_of_range:0"));
     }
 }

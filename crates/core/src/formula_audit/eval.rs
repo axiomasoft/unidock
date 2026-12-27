@@ -1,7 +1,7 @@
 //! Level-1 `Decimal256` formula evaluator and cache discrepancy auditor.
 
 use super::ast::{BinOp, CellRef, Expr, UnOp, parse_formula};
-use super::decimal::Decimal256;
+use super::decimal::{Decimal256, DecimalError};
 use super::graph::{analyze_graph, collect_dependencies, contains_subtotal_call, has_external_ref};
 use super::oracle::{
     ExternalLinkPolicy, LEVEL2_FUNCTIONS, OracleConfig, OracleRequest, PRECISION_TAG_IEEE754,
@@ -9,6 +9,9 @@ use super::oracle::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAX_LOOKUP_ROWS: u32 = 10_000;
+pub const MAX_CONCAT_BYTES: usize = 64 * 1024;
 
 /// Strict 4-state cell value model (`0`, `""`, `absent`, `gap`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,6 +240,94 @@ impl EvalCtx<'_> {
     }
 }
 
+fn sum_decimals(nums: &[Decimal256]) -> Result<Decimal256, DecimalError> {
+    let mut acc = Decimal256::zero();
+    for n in nums {
+        acc = acc.add(n)?;
+    }
+    Ok(acc)
+}
+
+fn product_decimals(nums: &[Decimal256]) -> Result<Decimal256, DecimalError> {
+    if nums.is_empty() {
+        return Ok(Decimal256::zero());
+    }
+    let mut acc = Decimal256::from_i64(1);
+    for n in nums {
+        acc = acc.mul(n)?;
+    }
+    Ok(acc)
+}
+
+fn to_positive_u32_index(val: &CellVal) -> Result<u32, CellVal> {
+    match val {
+        CellVal::Number(d) => {
+            let n = d
+                .to_i64_trunc()
+                .ok_or_else(|| CellVal::Error("#VALUE!".into()))?;
+            if n <= 0 {
+                return Err(CellVal::Error("#VALUE!".into()));
+            }
+            u32::try_from(n).map_err(|_| CellVal::Error("#REF!".into()))
+        }
+        CellVal::Gap(g) => Err(CellVal::Gap(g.clone())),
+        CellVal::Error(e) => Err(CellVal::Error(e.clone())),
+        _ => Err(CellVal::Error("#VALUE!".into())),
+    }
+}
+
+fn eval_subtotal_counta(ctx: &EvalCtx<'_>, refs: &[Expr], ignore_hidden: bool) -> CellVal {
+    let mut cnt = 0i64;
+    for arg in refs {
+        match arg {
+            Expr::Range(a, b) => {
+                let Ok(keys) = expand_range(a, b) else {
+                    return CellVal::Error("#REF!".into());
+                };
+                for key in keys {
+                    if let Some(cell) = ctx.cells.get(&key)
+                        && ignore_hidden
+                        && cell.row_hidden
+                    {
+                        continue;
+                    }
+                    if ctx.parsed.get(&key).is_some_and(contains_subtotal_call) {
+                        continue;
+                    }
+                    match ctx.get_cell(&key) {
+                        CellVal::Gap(g) => return CellVal::Gap(g),
+                        CellVal::Absent | CellVal::EmptyString => {}
+                        _ => cnt += 1,
+                    }
+                }
+            }
+            Expr::Ref(r) => {
+                let key = r.a1();
+                if let Some(cell) = ctx.cells.get(&key)
+                    && ignore_hidden
+                    && cell.row_hidden
+                {
+                    continue;
+                }
+                if ctx.parsed.get(&key).is_some_and(contains_subtotal_call) {
+                    continue;
+                }
+                match ctx.get_cell(&key) {
+                    CellVal::Gap(g) => return CellVal::Gap(g),
+                    CellVal::Absent | CellVal::EmptyString => {}
+                    _ => cnt += 1,
+                }
+            }
+            other => match eval_expr(ctx, other) {
+                CellVal::Gap(g) => return CellVal::Gap(g),
+                CellVal::Absent | CellVal::EmptyString => {}
+                _ => cnt += 1,
+            },
+        }
+    }
+    CellVal::Number(Decimal256::from_i64(cnt))
+}
+
 fn eval_subtotal(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
     let Some(code_expr) = args.first() else {
         return CellVal::Error("#VALUE!".into());
@@ -251,6 +342,9 @@ fn eval_subtotal(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
         return CellVal::Error("#VALUE!".into());
     }
     let refs = &args[1..];
+    if func == 3 {
+        return eval_subtotal_counta(ctx, refs, ignore_hidden);
+    }
     let nums = match flatten_numbers(ctx, refs, ignore_hidden, true) {
         Ok(v) => v,
         Err(stop) => return stop,
@@ -261,71 +355,244 @@ fn eval_subtotal(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
             if nums.is_empty() {
                 return CellVal::Error("#DIV/0!".into());
             }
-            let sum = nums.iter().fold(Decimal256::zero(), |a, b| a.add(b));
-            sum.div(&Decimal256::from_i64(nums.len() as i64))
+            sum_decimals(&nums)
+                .and_then(|s| s.div(&Decimal256::from_i64(nums.len() as i64)))
                 .map(CellVal::Number)
                 .unwrap_or_else(|e| CellVal::Error(e.to_string()))
         }
         2 => CellVal::Number(Decimal256::from_i64(nums.len() as i64)),
-        3 => {
-            // COUNTA (non-empty, skipping hidden if 103 and nested SUBTOTAL)
-            let mut cnt = 0i64;
-            for arg in refs {
-                if let Expr::Range(a, b) = arg
-                    && let Ok(keys) = expand_range(a, b)
-                {
-                    for key in keys {
-                        if let Some(cell) = ctx.cells.get(&key)
-                            && ignore_hidden
-                            && cell.row_hidden
-                        {
-                            continue;
-                        }
-                        if ctx.parsed.get(&key).is_some_and(contains_subtotal_call) {
-                            continue;
-                        }
-                        if !matches!(ctx.get_cell(&key), CellVal::Absent | CellVal::EmptyString) {
-                            cnt += 1;
-                        }
-                    }
-                }
-            }
-            CellVal::Number(Decimal256::from_i64(cnt))
-        }
         4 => CellVal::Number(nums.into_iter().max().unwrap_or_else(Decimal256::zero)),
         5 => CellVal::Number(nums.into_iter().min().unwrap_or_else(Decimal256::zero)),
-        6 => {
-            let p = if nums.is_empty() {
-                Decimal256::zero()
-            } else {
-                nums.iter().fold(Decimal256::from_i64(1), |a, b| a.mul(b))
-            };
-            CellVal::Number(p)
-        }
-        9 => CellVal::Number(nums.iter().fold(Decimal256::zero(), |a, b| a.add(b))),
+        6 => product_decimals(&nums)
+            .map(CellVal::Number)
+            .unwrap_or_else(|e| CellVal::Error(e.to_string())),
+        9 => sum_decimals(&nums)
+            .map(CellVal::Number)
+            .unwrap_or_else(|e| CellVal::Error(e.to_string())),
         _ => CellVal::Error("#UNSUPPORTED_SUBTOTAL!".into()),
     }
+}
+
+fn eval_sumif(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
+    if args.len() < 2 {
+        return CellVal::Error("#VALUE!".into());
+    }
+    let Expr::Range(a1, b1) = &args[0] else {
+        return CellVal::Error("#VALUE!".into());
+    };
+    let crit = eval_expr(ctx, &args[1]);
+    if let CellVal::Gap(g) = crit {
+        return CellVal::Gap(g);
+    }
+    if let CellVal::Error(e) = crit {
+        return CellVal::Error(e);
+    }
+    let (sa, sb) = match args.get(2) {
+        Some(Expr::Range(x, y)) => (x, y),
+        _ => (a1, b1),
+    };
+    let (Ok(ckeys), Ok(skeys)) = (expand_range(a1, b1), expand_range(sa, sb)) else {
+        return CellVal::Error("#REF!".into());
+    };
+    let mut sum = Decimal256::zero();
+    for (ck, sk) in ckeys.iter().zip(skeys.iter()) {
+        let cval = ctx.get_cell(ck);
+        if let CellVal::Gap(g) = cval {
+            return CellVal::Gap(g);
+        }
+        if parse_criteria_match(&cval, &crit) {
+            match ctx.get_cell(sk) {
+                CellVal::Gap(g) => return CellVal::Gap(g),
+                CellVal::Error(e) => return CellVal::Error(e),
+                CellVal::Number(d) => match sum.add(&d) {
+                    Ok(next) => sum = next,
+                    Err(e) => return CellVal::Error(e.to_string()),
+                },
+                _ => {}
+            }
+        }
+    }
+    CellVal::Number(sum)
+}
+
+fn eval_sumifs(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
+    if args.len() < 3 || !(args.len() - 1).is_multiple_of(2) {
+        return CellVal::Error("#VALUE!".into());
+    }
+    let Expr::Range(sa, sb) = &args[0] else {
+        return CellVal::Error("#VALUE!".into());
+    };
+    let Ok(skeys) = expand_range(sa, sb) else {
+        return CellVal::Error("#REF!".into());
+    };
+    let mut pairs = Vec::new();
+    let mut i = 1;
+    while i + 1 < args.len() {
+        let Expr::Range(ca, cb) = &args[i] else {
+            return CellVal::Error("#VALUE!".into());
+        };
+        let Ok(ckeys) = expand_range(ca, cb) else {
+            return CellVal::Error("#REF!".into());
+        };
+        let crit = eval_expr(ctx, &args[i + 1]);
+        if let CellVal::Gap(g) = crit {
+            return CellVal::Gap(g);
+        }
+        if let CellVal::Error(e) = crit {
+            return CellVal::Error(e);
+        }
+        pairs.push((ckeys, crit));
+        i += 2;
+    }
+    let mut sum = Decimal256::zero();
+    for (idx, sk) in skeys.iter().enumerate() {
+        let mut matched = true;
+        for (ckeys, crit) in &pairs {
+            let Some(ck) = ckeys.get(idx) else {
+                matched = false;
+                break;
+            };
+            let cval = ctx.get_cell(ck);
+            if let CellVal::Gap(g) = cval {
+                return CellVal::Gap(g);
+            }
+            if !parse_criteria_match(&cval, crit) {
+                matched = false;
+            }
+        }
+        if matched {
+            match ctx.get_cell(sk) {
+                CellVal::Gap(g) => return CellVal::Gap(g),
+                CellVal::Error(e) => return CellVal::Error(e),
+                CellVal::Number(d) => match sum.add(&d) {
+                    Ok(next) => sum = next,
+                    Err(e) => return CellVal::Error(e.to_string()),
+                },
+                _ => {}
+            }
+        }
+    }
+    CellVal::Number(sum)
+}
+
+fn eval_vlookup(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
+    if args.len() < 3 {
+        return CellVal::Error("#VALUE!".into());
+    }
+    let needle = eval_expr(ctx, &args[0]);
+    if let CellVal::Gap(g) = needle {
+        return CellVal::Gap(g);
+    }
+    if let CellVal::Error(e) = needle {
+        return CellVal::Error(e);
+    }
+    let Expr::Range(a, b) = &args[1] else {
+        return CellVal::Error("#VALUE!".into());
+    };
+    let col_idx = match to_positive_u32_index(&eval_expr(ctx, &args[2])) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let exact = args
+        .get(3)
+        .map(|e| !eval_expr(ctx, e).is_truthy().unwrap_or(true))
+        .unwrap_or(false);
+    let (c1, c2) = (a.col.min(b.col), a.col.max(b.col));
+    let (r1, r2) = (a.row.min(b.row), a.row.max(b.row));
+    let row_span = u64::from(r2) - u64::from(r1) + 1;
+    if row_span > u64::from(MAX_LOOKUP_ROWS) {
+        return CellVal::Error("#LIMIT!".into());
+    }
+    let target_col_num = match col_idx.checked_sub(1).and_then(|off| c1.checked_add(off)) {
+        Some(c) if c <= c2 => c,
+        _ => return CellVal::Error("#REF!".into()),
+    };
+    let (Ok(target_col), Ok(key_col)) = (
+        unidock_model::column(target_col_num),
+        unidock_model::column(c1),
+    ) else {
+        return CellVal::Error("#REF!".into());
+    };
+    if exact {
+        for r in r1..=r2 {
+            let kv = ctx.get_cell(&format!("{key_col}{r}"));
+            if kv == needle {
+                return ctx.get_cell(&format!("{target_col}{r}"));
+            }
+        }
+        CellVal::Error("#N/A".into())
+    } else {
+        let mut best: Option<u32> = None;
+        for r in r1..=r2 {
+            let kv = ctx.get_cell(&format!("{key_col}{r}"));
+            if let (CellVal::Number(a), CellVal::Number(b)) = (&kv, &needle)
+                && a <= b
+            {
+                best = Some(r);
+            }
+        }
+        match best {
+            Some(r) => ctx.get_cell(&format!("{target_col}{r}")),
+            None => CellVal::Error("#N/A".into()),
+        }
+    }
+}
+
+fn eval_index(ctx: &EvalCtx<'_>, args: &[Expr]) -> CellVal {
+    if args.len() < 2 {
+        return CellVal::Error("#VALUE!".into());
+    }
+    let Expr::Range(a, b) = &args[0] else {
+        return CellVal::Error("#VALUE!".into());
+    };
+    let r_off = match to_positive_u32_index(&eval_expr(ctx, &args[1])) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let c_off = match args.get(2) {
+        Some(e) => match to_positive_u32_index(&eval_expr(ctx, e)) {
+            Ok(v) => v,
+            Err(err) => return err,
+        },
+        None => 1,
+    };
+    let (c1, c2) = (a.col.min(b.col), a.col.max(b.col));
+    let (r1, r2) = (a.row.min(b.row), a.row.max(b.row));
+    let (Some(target_row), Some(target_col)) = (
+        r_off.checked_sub(1).and_then(|off| r1.checked_add(off)),
+        c_off.checked_sub(1).and_then(|off| c1.checked_add(off)),
+    ) else {
+        return CellVal::Error("#REF!".into());
+    };
+    if target_row > r2 || target_col > c2 {
+        return CellVal::Error("#REF!".into());
+    }
+    let Ok(col) = unidock_model::column(target_col) else {
+        return CellVal::Error("#REF!".into());
+    };
+    ctx.get_cell(&format!("{col}{target_row}"))
 }
 
 fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
     match name {
         "SUM" => match flatten_numbers(ctx, args, false, false) {
-            Ok(nums) => CellVal::Number(nums.iter().fold(Decimal256::zero(), |a, b| a.add(b))),
+            Ok(nums) => sum_decimals(&nums)
+                .map(CellVal::Number)
+                .unwrap_or_else(|e| CellVal::Error(e.to_string())),
             Err(stop) => stop,
         },
         "PRODUCT" => match flatten_numbers(ctx, args, false, false) {
-            Ok(nums) if nums.is_empty() => CellVal::Number(Decimal256::zero()),
-            Ok(nums) => CellVal::Number(nums.iter().fold(Decimal256::from_i64(1), |a, b| a.mul(b))),
+            Ok(nums) => product_decimals(&nums)
+                .map(CellVal::Number)
+                .unwrap_or_else(|e| CellVal::Error(e.to_string())),
             Err(stop) => stop,
         },
         "AVERAGE" => match flatten_numbers(ctx, args, false, false) {
             Ok(nums) if nums.is_empty() => CellVal::Error("#DIV/0!".into()),
-            Ok(nums) => {
-                let sum = nums.iter().fold(Decimal256::zero(), |a, b| a.add(b));
-                sum.div(&Decimal256::from_i64(nums.len() as i64))
-                    .map(CellVal::Number)
-                    .unwrap_or_else(|e| CellVal::Error(e.to_string()))
-            }
+            Ok(nums) => sum_decimals(&nums)
+                .and_then(|s| s.div(&Decimal256::from_i64(nums.len() as i64)))
+                .map(CellVal::Number)
+                .unwrap_or_else(|e| CellVal::Error(e.to_string())),
             Err(stop) => stop,
         },
         "MIN" => match flatten_numbers(ctx, args, false, false) {
@@ -343,16 +610,24 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
         "COUNTA" => {
             let mut cnt = 0i64;
             for arg in args {
-                if let Expr::Range(a, b) = arg
-                    && let Ok(keys) = expand_range(a, b)
-                {
-                    for key in keys {
-                        if !matches!(ctx.get_cell(&key), CellVal::Absent | CellVal::EmptyString) {
-                            cnt += 1;
+                match arg {
+                    Expr::Range(a, b) => {
+                        let Ok(keys) = expand_range(a, b) else {
+                            return CellVal::Error("#REF!".into());
+                        };
+                        for key in keys {
+                            match ctx.get_cell(&key) {
+                                CellVal::Gap(g) => return CellVal::Gap(g),
+                                CellVal::Absent | CellVal::EmptyString => {}
+                                _ => cnt += 1,
+                            }
                         }
                     }
-                } else if !matches!(eval_expr(ctx, arg), CellVal::Absent | CellVal::EmptyString) {
-                    cnt += 1;
+                    other => match eval_expr(ctx, other) {
+                        CellVal::Gap(g) => return CellVal::Gap(g),
+                        CellVal::Absent | CellVal::EmptyString => {}
+                        _ => cnt += 1,
+                    },
                 }
             }
             CellVal::Number(Decimal256::from_i64(cnt))
@@ -364,7 +639,10 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
             _ => CellVal::Error("#VALUE!".into()),
         },
         "INT" => match args.first().map(|a| eval_expr(ctx, a)) {
-            Some(CellVal::Number(d)) => CellVal::Number(d.floor_int()),
+            Some(CellVal::Number(d)) => d
+                .floor_int()
+                .map(CellVal::Number)
+                .unwrap_or_else(|e| CellVal::Error(e.to_string())),
             Some(other) => other,
             None => CellVal::Error("#VALUE!".into()),
         },
@@ -378,7 +656,12 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
             };
             let places = match args.get(1) {
                 Some(p) => match eval_expr(ctx, p) {
-                    CellVal::Number(d) => d.to_i64_trunc().unwrap_or(0) as i32,
+                    CellVal::Number(d) => {
+                        match d.to_i64_trunc().and_then(|n| i32::try_from(n).ok()) {
+                            Some(pl) => pl,
+                            None => return CellVal::Error("#NUM!".into()),
+                        }
+                    }
                     other => return other,
                 },
                 None => 0,
@@ -388,7 +671,8 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
                 "ROUNDUP" => v.round_up_from_zero(places),
                 _ => v.round_down_to_zero(places),
             };
-            CellVal::Number(res)
+            res.map(CellVal::Number)
+                .unwrap_or_else(|e| CellVal::Error(e.to_string()))
         }
         "IF" => {
             let Some(cond) = args.first() else {
@@ -455,112 +739,9 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
             Some(Err(e)) => CellVal::Error(e),
             None => CellVal::Error("#VALUE!".into()),
         },
-        "SUMIF" => {
-            if args.len() < 2 {
-                return CellVal::Error("#VALUE!".into());
-            }
-            let (Expr::Range(a1, b1), crit) = (&args[0], eval_expr(ctx, &args[1])) else {
-                return CellVal::Error("#VALUE!".into());
-            };
-            let (sa, sb) = match args.get(2) {
-                Some(Expr::Range(x, y)) => (x, y),
-                _ => (a1, b1),
-            };
-            let (Ok(ckeys), Ok(skeys)) = (expand_range(a1, b1), expand_range(sa, sb)) else {
-                return CellVal::Error("#REF!".into());
-            };
-            let mut sum = Decimal256::zero();
-            for (ck, sk) in ckeys.iter().zip(skeys.iter()) {
-                if parse_criteria_match(&ctx.get_cell(ck), &crit)
-                    && let CellVal::Number(d) = ctx.get_cell(sk)
-                {
-                    sum = sum.add(&d);
-                }
-            }
-            CellVal::Number(sum)
-        }
-        "SUMIFS" => {
-            if args.len() < 3 || !(args.len() - 1).is_multiple_of(2) {
-                return CellVal::Error("#VALUE!".into());
-            }
-            let Expr::Range(sa, sb) = &args[0] else {
-                return CellVal::Error("#VALUE!".into());
-            };
-            let Ok(skeys) = expand_range(sa, sb) else {
-                return CellVal::Error("#REF!".into());
-            };
-            let mut pairs = Vec::new();
-            let mut i = 1;
-            while i + 1 < args.len() {
-                let Expr::Range(ca, cb) = &args[i] else {
-                    return CellVal::Error("#VALUE!".into());
-                };
-                let Ok(ckeys) = expand_range(ca, cb) else {
-                    return CellVal::Error("#REF!".into());
-                };
-                pairs.push((ckeys, eval_expr(ctx, &args[i + 1])));
-                i += 2;
-            }
-            let mut sum = Decimal256::zero();
-            for (idx, sk) in skeys.iter().enumerate() {
-                let matched = pairs.iter().all(|(ckeys, crit)| {
-                    ckeys
-                        .get(idx)
-                        .is_some_and(|ck| parse_criteria_match(&ctx.get_cell(ck), crit))
-                });
-                if matched && let CellVal::Number(d) = ctx.get_cell(sk) {
-                    sum = sum.add(&d);
-                }
-            }
-            CellVal::Number(sum)
-        }
-        "VLOOKUP" => {
-            if args.len() < 3 {
-                return CellVal::Error("#VALUE!".into());
-            }
-            let needle = eval_expr(ctx, &args[0]);
-            let Expr::Range(a, b) = &args[1] else {
-                return CellVal::Error("#VALUE!".into());
-            };
-            let col_idx = match eval_expr(ctx, &args[2]) {
-                CellVal::Number(d) => d.to_i64_trunc().unwrap_or(0) as u32,
-                _ => return CellVal::Error("#VALUE!".into()),
-            };
-            let exact = args
-                .get(3)
-                .map(|e| !eval_expr(ctx, e).is_truthy().unwrap_or(true))
-                .unwrap_or(false);
-            let (c1, c2) = (a.col.min(b.col), a.col.max(b.col));
-            let (r1, r2) = (a.row.min(b.row), a.row.max(b.row));
-            if col_idx == 0 || c1 + col_idx - 1 > c2 {
-                return CellVal::Error("#REF!".into());
-            }
-            let target_col = unidock_model::column(c1 + col_idx - 1).unwrap_or_default();
-            let key_col = unidock_model::column(c1).unwrap_or_default();
-            if exact {
-                for r in r1..=r2 {
-                    let kv = ctx.get_cell(&format!("{key_col}{r}"));
-                    if kv == needle {
-                        return ctx.get_cell(&format!("{target_col}{r}"));
-                    }
-                }
-                CellVal::Error("#N/A".into())
-            } else {
-                let mut best: Option<u32> = None;
-                for r in r1..=r2 {
-                    let kv = ctx.get_cell(&format!("{key_col}{r}"));
-                    if let (CellVal::Number(a), CellVal::Number(b)) = (&kv, &needle)
-                        && a <= b
-                    {
-                        best = Some(r);
-                    }
-                }
-                match best {
-                    Some(r) => ctx.get_cell(&format!("{target_col}{r}")),
-                    None => CellVal::Error("#N/A".into()),
-                }
-            }
-        }
+        "SUMIF" => eval_sumif(ctx, args),
+        "SUMIFS" => eval_sumifs(ctx, args),
+        "VLOOKUP" => eval_vlookup(ctx, args),
         "MATCH" => {
             if args.len() < 2 {
                 return CellVal::Error("#VALUE!".into());
@@ -579,32 +760,7 @@ fn eval_call(ctx: &EvalCtx<'_>, name: &str, args: &[Expr]) -> CellVal {
             }
             CellVal::Error("#N/A".into())
         }
-        "INDEX" => {
-            if args.len() < 2 {
-                return CellVal::Error("#VALUE!".into());
-            }
-            let Expr::Range(a, b) = &args[0] else {
-                return CellVal::Error("#VALUE!".into());
-            };
-            let r_off = match eval_expr(ctx, &args[1]) {
-                CellVal::Number(d) => d.to_i64_trunc().unwrap_or(0) as u32,
-                _ => return CellVal::Error("#VALUE!".into()),
-            };
-            let c_off = match args.get(2) {
-                Some(e) => match eval_expr(ctx, e) {
-                    CellVal::Number(d) => d.to_i64_trunc().unwrap_or(0) as u32,
-                    _ => return CellVal::Error("#VALUE!".into()),
-                },
-                None => 1,
-            };
-            let (c1, c2) = (a.col.min(b.col), a.col.max(b.col));
-            let (r1, r2) = (a.row.min(b.row), a.row.max(b.row));
-            if r_off == 0 || c_off == 0 || r1 + r_off - 1 > r2 || c1 + c_off - 1 > c2 {
-                return CellVal::Error("#REF!".into());
-            }
-            let col = unidock_model::column(c1 + c_off - 1).unwrap_or_default();
-            ctx.get_cell(&format!("{col}{}", r1 + r_off - 1))
-        }
+        "INDEX" => eval_index(ctx, args),
         "SUBTOTAL" => eval_subtotal(ctx, args),
         other => CellVal::Error(format!("#UNSUPPORTED:{other}")),
     }
@@ -652,7 +808,15 @@ fn eval_expr(ctx: &EvalCtx<'_>, expr: &Expr) -> CellVal {
             }
             match op {
                 BinOp::Concat => {
-                    return CellVal::Text(format!("{}{}", lv.to_lexeme(), rv.to_lexeme()));
+                    let ls = lv.to_lexeme();
+                    let rs = rv.to_lexeme();
+                    if ls.len().saturating_add(rs.len()) > MAX_CONCAT_BYTES {
+                        return CellVal::Error("#LIMIT!".into());
+                    }
+                    let mut out = String::with_capacity(ls.len() + rs.len());
+                    out.push_str(&ls);
+                    out.push_str(&rs);
+                    return CellVal::Text(out);
                 }
                 BinOp::Eq => return CellVal::Bool(lv == rv),
                 BinOp::Ne => return CellVal::Bool(lv != rv),
@@ -665,18 +829,30 @@ fn eval_expr(ctx: &EvalCtx<'_>, expr: &Expr) -> CellVal {
                 _ => return CellVal::Error("#VALUE!".into()),
             };
             match op {
-                BinOp::Add => CellVal::Number(ln.add(&rn)),
-                BinOp::Sub => CellVal::Number(ln.sub(&rn)),
-                BinOp::Mul => CellVal::Number(ln.mul(&rn)),
+                BinOp::Add => ln
+                    .add(&rn)
+                    .map(CellVal::Number)
+                    .unwrap_or_else(|e| CellVal::Error(e.to_string())),
+                BinOp::Sub => ln
+                    .sub(&rn)
+                    .map(CellVal::Number)
+                    .unwrap_or_else(|e| CellVal::Error(e.to_string())),
+                BinOp::Mul => ln
+                    .mul(&rn)
+                    .map(CellVal::Number)
+                    .unwrap_or_else(|e| CellVal::Error(e.to_string())),
                 BinOp::Div => ln
                     .div(&rn)
                     .map(CellVal::Number)
                     .unwrap_or_else(|e| CellVal::Error(e.to_string())),
                 BinOp::Pow => match rn.to_i64_trunc() {
-                    Some(exp) if Decimal256::from_i64(exp) == rn => ln
-                        .pow_int(exp as i32)
-                        .map(CellVal::Number)
-                        .unwrap_or_else(|e| CellVal::Error(e.to_string())),
+                    Some(exp) if Decimal256::from_i64(exp) == rn => match i32::try_from(exp) {
+                        Ok(e32) => ln
+                            .pow_int(e32)
+                            .map(CellVal::Number)
+                            .unwrap_or_else(|e| CellVal::Error(e.to_string())),
+                        Err(_) => CellVal::Error("#NUM!".into()),
+                    },
                     _ => CellVal::Error("#NUM!".into()),
                 },
                 BinOp::Lt => CellVal::Bool(ln < rn),

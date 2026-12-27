@@ -185,11 +185,13 @@ impl PendingCell {
         let col_span = attr_local(a, "number-columns-spanned")
             .map(str::parse::<u32>)
             .transpose()?
-            .unwrap_or(1);
+            .unwrap_or(1)
+            .max(1);
         let row_span = attr_local(a, "number-rows-spanned")
             .map(str::parse::<u32>)
             .transpose()?
-            .unwrap_or(1);
+            .unwrap_or(1)
+            .max(1);
         let value_type = attr_local(a, "value-type").map(str::to_owned);
         let raw_value = match value_type.as_deref() {
             Some("date") => attr_local(a, "date-value"),
@@ -476,10 +478,12 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                                 if pc.col_span > 1 || pc.row_span > 1 {
                                     total_merges += 1;
                                     ensure!(total_merges <= MAX_MERGES, Error::Limit);
-                                    let r_end =
-                                        cur_row_idx.saturating_add(pc.row_span - 1).min(MAX_ROWS);
-                                    let c_end =
-                                        col_idx.saturating_add(pc.col_span - 1).min(MAX_COLS);
+                                    let r_end = cur_row_idx
+                                        .saturating_add(pc.row_span.saturating_sub(1))
+                                        .min(MAX_ROWS);
+                                    let c_end = col_idx
+                                        .saturating_add(pc.col_span.saturating_sub(1))
+                                        .min(MAX_COLS);
                                     let end_addr = format!("{}{}", column(c_end)?, r_end);
                                     merges_started.push(format!("{addr}:{end_addr}"));
                                     active_merges.push((
@@ -611,4 +615,33 @@ pub(crate) fn ods(pkg: &Package, emit: Option<&mut Emit>) -> Result<Value> {
         }
         Ok(sheets[i].gap)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+
+    #[test]
+    fn zero_col_or_row_span_does_not_underflow_or_panic() -> Result<()> {
+        let content = br#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+            <office:body><office:spreadsheet><table:table table:name="S1">
+                <table:table-row>
+                    <table:table-cell table:number-columns-spanned="0" table:number-rows-spanned="2" office:value-type="string"><text:p>A</text:p></table:table-cell>
+                    <table:table-cell table:number-columns-spanned="2" table:number-rows-spanned="0" office:value-type="string"><text:p>B</text:p></table:table-cell>
+                </table:table-row>
+            </table:table></office:spreadsheet></office:body>
+        </office:document-content>"#;
+        let mut w = zip::ZipWriter::new(Cursor::new(vec![]));
+        w.start_file("mimetype", zip::write::SimpleFileOptions::default())?;
+        w.write_all(b"application/vnd.oasis.opendocument.spreadsheet")?;
+        w.start_file("content.xml", zip::write::SimpleFileOptions::default())?;
+        w.write_all(content)?;
+        let raw = w.finish()?.into_inner();
+        let mut scratch = vec![0u8; 65536];
+        let pkg = crate::archive::unpack(&raw, &mut scratch)?;
+        let out = ods(&pkg, None)?;
+        assert_eq!(out["format"], "ods");
+        Ok(())
+    }
 }

@@ -122,18 +122,16 @@ impl<'a> Tree<'a> {
                 let kids = d
                     .get::<Array<'a>>(b"Kids")
                     .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
-                let kid_refs: Vec<objects::ObjId> = kids
-                    .raw_iter()
-                    .map(|item| {
-                        item.as_obj_ref()
-                            .map(objects::obj_ref_id)
-                            .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))
-                    })
-                    .collect::<Result<_>>()?;
-                ensure!(
-                    !kid_refs.is_empty() && kid_refs.len() <= MAX_PDF_KIDS_PER_NODE,
-                    Error::Limit
-                );
+                let mut kid_refs = Vec::new();
+                for item in kids.raw_iter().take(MAX_PDF_KIDS_PER_NODE + 1) {
+                    ensure!(kid_refs.len() < MAX_PDF_KIDS_PER_NODE, Error::Limit);
+                    let obj_ref = item
+                        .as_obj_ref()
+                        .map(objects::obj_ref_id)
+                        .ok_or_else(|| anyhow::anyhow!(Error::Ambiguous))?;
+                    kid_refs.push(obj_ref);
+                }
+                ensure!(!kid_refs.is_empty(), Error::Limit);
                 for kid in kid_refs {
                     self.visit(kid, Some(id), depth + 1, rotate, res_dict.clone())?;
                 }
@@ -169,11 +167,15 @@ impl<'a> Tree<'a> {
                         vec![]
                     }
                 };
+                const MAX_CONTENTS_STREAMS: usize = 4_096;
                 let contents = match objects::resolve_entry(self.xref, &d, b"Contents") {
                     Some((Some(cid), Object::Stream(_))) => vec![cid],
                     Some((_, Object::Array(arr))) => {
                         let mut out = vec![];
-                        for item in arr.raw_iter() {
+                        for (seen, item) in
+                            arr.raw_iter().take(MAX_CONTENTS_STREAMS + 1).enumerate()
+                        {
+                            ensure!(seen < MAX_CONTENTS_STREAMS, Error::Limit);
                             if let Some(r) = item.as_obj_ref() {
                                 out.push(objects::obj_ref_id(r));
                             }
@@ -182,7 +184,6 @@ impl<'a> Tree<'a> {
                     }
                     _ => vec![],
                 };
-                ensure!(contents.len() <= 4_096, Error::Limit);
 
                 let (annots_val, annot_gap, shx_count) =
                     match objects::annotations_with_oc(self.xref, &d, &self.oc) {
