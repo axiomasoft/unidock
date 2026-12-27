@@ -51,18 +51,93 @@ def _load_manifest_rows(base_dir: Path, processor: str) -> tuple[dict[str, Any],
     return manifest, rows
 
 
+def _extract_label_text(raw: Any) -> str:
+    if isinstance(raw, dict):
+        return str(raw.get("text") or "")
+    return str(raw or "")
+
+
+def _load_base_critic_v2(base_model_dir: Path, model_cls: Any) -> tuple[Any, bool]:
+    weights_path = base_model_dir / "critic_v2.weights.bin"
+    if weights_path.is_file():
+        return model_cls.from_canonical_bytes(weights_path.read_bytes()), True
+    return model_cls(precision="fp32"), False
+
+
+def _prepare_critic_samples(
+    base_dir: Path,
+    train_rows: list[dict[str, Any]],
+    model: Any,
+    defect_names: tuple[str, ...],
+) -> tuple[list[tuple[list[float], int, dict[str, int], tuple[int, int, int]]], int, int]:
+    from PIL import Image
+
+    samples: list[tuple[list[float], int, dict[str, int], tuple[int, int, int]]] = []
+    n_pos = 0
+    for r in train_rows:
+        label_txt = _extract_label_text(r.get("label"))
+        y1 = str(r.get("y1") if r.get("y1") is not None else label_txt)
+        y2 = str(r.get("y2") or "")
+        with Image.open(base_dir / r["file"]) as im:
+            feat = model.fuse_features(
+                im.convert("RGB"),
+                y1,
+                y2,
+                ctc_stats=r.get("ctc_stats"),
+                mixed_script=bool(r.get("mixed_script", False)),
+            )
+        if "is_error" in r:
+            y_err = int(bool(r["is_error"]))
+        elif "y1" in r:
+            y_err = int(y1.strip().casefold() != label_txt.strip().casefold())
+        else:
+            y_err = 0
+        n_pos += y_err
+        defects_lbl = {name: int(bool((r.get("defects") or {}).get(name, 0))) for name in defect_names}
+        ver = r.get("verifier") or {}
+        ver_lbl = (int(bool(ver.get("ok_1", 1 - y_err))), int(bool(ver.get("ok_2", 1 - y_err))), int(bool(ver.get("y1_gt_y2", 1 - y_err))))
+        samples.append((feat, y_err, defects_lbl, ver_lbl))
+    return samples, n_pos, len(samples) - n_pos
+
+
+def _polish_head_a_calibration(
+    model: Any,
+    base_model: Any,
+    samples: list[tuple[list[float], int, dict[str, int], tuple[int, int, int]]],
+    *,
+    steps: int = 35,
+    lr: float = 0.15,
+    l2_sp_alpha: float = 1e-3,
+) -> None:
+    """Stage-2 unweighted BCE polish on head A to remove class-prior distortion before temperature scaling."""
+    d = len(samples[0][0])
+    n = float(len(samples))
+    for _ in range(max(0, steps)):
+        grad_wa = [0.0] * d
+        grad_ba = 0.0
+        for feat, y_err, _def_lbl, _ver_lbl in samples:
+            p_a = _sigmoid(model.b_a + sum(w * x for w, x in zip(model.w_a, feat)))
+            err_a = p_a - float(y_err)
+            for j in range(d):
+                grad_wa[j] += err_a * feat[j]
+            grad_ba += err_a
+        for j in range(d):
+            model.w_a[j] -= lr * ((grad_wa[j] / n) + l2_sp_alpha * (model.w_a[j] - base_model.w_a[j]))
+        model.b_a -= lr * (grad_ba / n)
+
+
 def train_critic_v2_contour_a(
     base_dir: Path = BASE,
     out_dir: Path = OUT,
     *,
-    epochs: int = 12,
-    lr: float = 0.05,
+    epochs: int = 100,
+    lr: float = 0.15,
     l2_sp_alpha: float = 1e-3,
     focal_gamma: float = 2.0,
     seed: int = SEED,
+    base_model_dir: Path = Path("/base"),
 ) -> dict[str, Any]:
     """Contour A (CPU-only, bit-exact): train FP32 MultiTaskCellCriticV2 from frozen `v0`."""
-    from PIL import Image
     from adapters.ocr.engines.critic_v2 import (
         DEFECT_HEAD_NAMES,
         MultiTaskCellCriticV2Model,
@@ -81,63 +156,35 @@ def train_critic_v2_contour_a(
     if not train_rows:
         raise ValueError("empty_train")
 
-    base_model = MultiTaskCellCriticV2Model(precision="fp32")
+    base_model, base_loaded = _load_base_critic_v2(base_model_dir, MultiTaskCellCriticV2Model)
     v0_weights = base_model.flat_weights()
     model = MultiTaskCellCriticV2Model.from_canonical_bytes(base_model.to_canonical_bytes())
     before_sha = model.sha256()
 
-    samples: list[tuple[list[float], int, dict[str, int], tuple[int, int, int]]] = []
-    for r in train_rows:
-        with Image.open(base_dir / r["file"]) as im:
-            feat = model.fuse_features(
-                im.convert("RGB"),
-                str(r.get("y1", r.get("label", ""))),
-                str(r.get("y2", "")),
-                ctc_stats=r.get("ctc_stats"),
-                mixed_script=bool(r.get("mixed_script", False)),
-            )
-        if "is_error" in r:
-            y_err = int(bool(r["is_error"]))
-        elif "y1" in r and "label" in r:
-            y_err = int(str(r["y1"]) != str(r["label"]))
-        else:
-            y_err = 0
-        defects_lbl = {name: int(bool((r.get("defects") or {}).get(name, 0))) for name in DEFECT_HEAD_NAMES}
-        verifier_raw = r.get("verifier") or {}
-        ver_lbl = (
-            int(bool(verifier_raw.get("ok_1", 1 - y_err))),
-            int(bool(verifier_raw.get("ok_2", 1 - y_err))),
-            int(bool(verifier_raw.get("y1_gt_y2", 1 - y_err))),
-        )
-        samples.append((feat, y_err, defects_lbl, ver_lbl))
-
+    samples, n_pos, n_neg = _prepare_critic_samples(base_dir, train_rows, model, DEFECT_HEAD_NAMES)
     d = len(samples[0][0])
     n = float(len(samples))
+    pos_w = (n / (2.0 * n_pos)) if (n_pos > 0 and n_neg > 0) else 1.0
+    neg_w = (n / (2.0 * n_neg)) if (n_pos > 0 and n_neg > 0) else 1.0
     last_loss = 0.0
     for _ in range(max(1, epochs)):
-        grad_wa = [0.0] * d
-        grad_ba = 0.0
-        grad_wb = [[0.0] * d for _ in DEFECT_HEAD_NAMES]
-        grad_bb = [0.0] * len(DEFECT_HEAD_NAMES)
-        grad_wc = [[0.0] * d for _ in range(3)]
-        grad_bc = [0.0] * 3
+        grad_wa, grad_ba = [0.0] * d, 0.0
+        grad_wb, grad_bb = [[0.0] * d for _ in DEFECT_HEAD_NAMES], [0.0] * len(DEFECT_HEAD_NAMES)
+        grad_wc, grad_bc = [[0.0] * d for _ in range(3)], [0.0] * 3
         loss_a = loss_b = loss_c = 0.0
 
         for feat, y_err, def_lbl, ver_lbl in samples:
-            z_a = model.b_a + sum(w * x for w, x in zip(model.w_a, feat))
-            p_a = _sigmoid(z_a)
-            loss_a += focal_bce_loss(p_a, float(y_err), gamma=focal_gamma)
-            # Focal-modulated gradient scaled deterministically.
+            p_a = _sigmoid(model.b_a + sum(w * x for w, x in zip(model.w_a, feat)))
+            cls_w = pos_w if y_err == 1 else neg_w
+            loss_a += cls_w * focal_bce_loss(p_a, float(y_err), gamma=focal_gamma)
             p_t = p_a if y_err == 1 else (1.0 - p_a)
-            mod = max(0.05, (1.0 - p_t) ** focal_gamma)
-            err_a = mod * (p_a - y_err)
+            err_a = cls_w * max(0.05, (1.0 - p_t) ** focal_gamma) * (p_a - y_err)
             for j in range(d):
                 grad_wa[j] += err_a * feat[j]
             grad_ba += err_a
 
             for h_idx, h_name in enumerate(DEFECT_HEAD_NAMES):
-                z_b = model.b_b[h_idx] + sum(w * x for w, x in zip(model.w_b[h_idx], feat))
-                p_b = _sigmoid(z_b)
+                p_b = _sigmoid(model.b_b[h_idx] + sum(w * x for w, x in zip(model.w_b[h_idx], feat)))
                 yt = float(def_lbl[h_name])
                 loss_b += focal_bce_loss(p_b, yt, gamma=focal_gamma) / len(DEFECT_HEAD_NAMES)
                 err_b = p_b - yt
@@ -146,8 +193,7 @@ def train_critic_v2_contour_a(
                 grad_bb[h_idx] += err_b
 
             for c_idx in range(3):
-                z_c = model.b_c[c_idx] + sum(w * x for w, x in zip(model.w_c[c_idx], feat))
-                p_c = _sigmoid(z_c)
+                p_c = _sigmoid(model.b_c[c_idx] + sum(w * x for w, x in zip(model.w_c[c_idx], feat)))
                 yt = float(ver_lbl[c_idx])
                 loss_c += focal_bce_loss(p_c, yt, gamma=0.0) / 3.0
                 err_c = p_c - yt
@@ -160,20 +206,17 @@ def train_critic_v2_contour_a(
         model.b_a -= lr * (grad_ba / n)
         for h_idx in range(len(DEFECT_HEAD_NAMES)):
             for j in range(d):
-                model.w_b[h_idx][j] -= lr * (
-                    (grad_wb[h_idx][j] / n) + l2_sp_alpha * (model.w_b[h_idx][j] - base_model.w_b[h_idx][j])
-                )
+                model.w_b[h_idx][j] -= lr * ((grad_wb[h_idx][j] / n) + l2_sp_alpha * (model.w_b[h_idx][j] - base_model.w_b[h_idx][j]))
             model.b_b[h_idx] -= lr * (grad_bb[h_idx] / n)
         for c_idx in range(3):
             for j in range(d):
-                model.w_c[c_idx][j] -= lr * (
-                    (grad_wc[c_idx][j] / n) + l2_sp_alpha * (model.w_c[c_idx][j] - base_model.w_c[c_idx][j])
-                )
+                model.w_c[c_idx][j] -= lr * ((grad_wc[c_idx][j] / n) + l2_sp_alpha * (model.w_c[c_idx][j] - base_model.w_c[c_idx][j]))
             model.b_c[c_idx] -= lr * (grad_bc[c_idx] / n)
 
         last_loss = kendall_gal_cipolla_loss(loss_a / n, loss_b / n, loss_c / n, model.log_vars)
         last_loss += l2_sp_penalty(model.flat_weights(), v0_weights, alpha=l2_sp_alpha)
 
+    _polish_head_a_calibration(model, base_model, samples, steps=35, lr=lr, l2_sp_alpha=l2_sp_alpha)
     logits_a = [model.b_a + sum(w * x for w, x in zip(model.w_a, f)) for f, _, _, _ in samples]
     labels_a = [y for _, y, _, _ in samples]
     model.temperature_a = fit_temperature_a(logits_a, labels_a)
@@ -186,11 +229,7 @@ def train_critic_v2_contour_a(
     canary = manifest.get("canary")
     canary_report: dict[str, Any] | None = None
     if isinstance(canary, dict):
-        cres = evaluate_canary_non_forgetting(
-            float(canary["baseline_cer"]),
-            float(canary["tuned_cer"]),
-            canary_lines=int(canary.get("lines", 200)),
-        )
+        cres = evaluate_canary_non_forgetting(float(canary["baseline_cer"]), float(canary["tuned_cer"]), canary_lines=int(canary.get("lines", 200)))
         canary_report = cres.__dict__
         if not cres.passed:
             raise ValueError(cres.reason or "canary_failed")
@@ -204,6 +243,9 @@ def train_critic_v2_contour_a(
         "contour": "A",
         "precision": "fp32",
         "sample_count": len(samples),
+        "positive_count": n_pos,
+        "negative_count": n_neg,
+        "base_loaded_from_disk": base_loaded,
         "epochs": epochs,
         "loss_final": round(last_loss, 6),
         "temperature_a": model.temperature_a,

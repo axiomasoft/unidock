@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import gzip
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import jsonschema
 
@@ -230,6 +232,102 @@ def load_archive(directory: Path, *, recursive: bool = False) -> list[dict[str, 
     return snapshots
 
 
+@dataclass(frozen=True)
+class ModelVisaPolicy:
+    """Typed policy controlling when a model-verified silver visa is accepted."""
+
+    min_confidence: Decimal = Decimal("1.0")
+    max_discrepancies: int = 0
+    allowed_models: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class VerificationVisa:
+    """Explicit verification stamp recording whether a human or model signed a document/part."""
+
+    verifier_kind: Literal["human", "model"]
+    verifier_id: str
+    confidence: Decimal
+    part_scope: str
+    discrepancy_count: int
+    verified_at: str
+    notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "verifier_kind": self.verifier_kind,
+            "verifier_id": self.verifier_id,
+            "confidence": f"{self.confidence.quantize(Decimal('0.0001'))}",
+            "part_scope": self.part_scope,
+            "discrepancy_count": self.discrepancy_count,
+            "verified_at": self.verified_at,
+            "notes": self.notes,
+        }
+
+
+def _parse_confidence(raw: Decimal | str | int) -> Decimal:
+    if isinstance(raw, bool) or isinstance(raw, float):
+        raise ValueError("confidence_must_be_exact_decimal")
+    try:
+        value = raw if isinstance(raw, Decimal) else Decimal(str(raw))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"invalid_confidence:{raw}") from exc
+    if value < Decimal("0") or value > Decimal("1"):
+        raise ValueError(f"confidence_out_of_range:{value}")
+    return value
+
+
+def _attach_visa(prov: dict[str, Any], visa: VerificationVisa) -> None:
+    entry = visa.to_dict()
+    prov["verification_visa"] = entry
+    part_visas = dict(prov.get("part_visas") or {}) if isinstance(prov.get("part_visas"), Mapping) else {}
+    part_visas[visa.part_scope] = entry
+    prov["part_visas"] = part_visas
+
+
+def stamp_model_visa(
+    snapshot: Mapping[str, Any],
+    *,
+    model_id: str,
+    confidence: Decimal | str = Decimal("1.0000"),
+    part_scope: str = "document",
+    notes: str = "",
+    policy: ModelVisaPolicy | None = None,
+) -> dict[str, Any]:
+    """Attach a model-verification visa while strictly keeping status='silver' and human_verified=False."""
+    eff_policy = policy or ModelVisaPolicy()
+    mid = (model_id or "").strip()
+    scope = (part_scope or "").strip()
+    if not mid:
+        raise ValueError("model_id_required")
+    if not scope:
+        raise ValueError("part_scope_required")
+    if eff_policy.allowed_models and mid not in eff_policy.allowed_models:
+        raise ValueError(f"model_not_allowed_for_visa:{mid}")
+    conf = _parse_confidence(confidence)
+    if conf < eff_policy.min_confidence:
+        raise ValueError(f"model_visa_confidence_too_low:{conf}<{eff_policy.min_confidence}")
+    obj = validate_snapshot(snapshot)
+    prov = dict(obj.get("provenance") or {})
+    discs = list(prov.get("discrepancies") or [])
+    if len(discs) > eff_policy.max_discrepancies:
+        raise ValueError(f"model_visa_discrepancies_exceeded:{len(discs)}>{eff_policy.max_discrepancies}")
+    visa = VerificationVisa(
+        verifier_kind="model",
+        verifier_id=mid,
+        confidence=conf,
+        part_scope=scope,
+        discrepancy_count=len(discs),
+        verified_at=datetime.now(timezone.utc).isoformat(),
+        notes=notes.strip(),
+    )
+    _attach_visa(prov, visa)
+    prov["human_verified"] = False
+    obj["status"] = "silver"
+    obj["provenance"] = prov
+    return validate_snapshot(obj)
+
+
 def approve_snapshot(
     snapshot: Mapping[str, Any],
     *,
@@ -246,11 +344,24 @@ def approve_snapshot(
     discs = list(prov.get("discrepancies") or [])
     if discs and not (allow_with_discrepancies and notes.strip()):
         raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
+    now_iso = datetime.now(timezone.utc).isoformat()
     prov["reviewer"] = rev
     prov["human_verified"] = True
-    prov["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+    prov["reviewed_at"] = now_iso
     if notes.strip():
         prov["review_notes"] = notes.strip()
+    _attach_visa(
+        prov,
+        VerificationVisa(
+            verifier_kind="human",
+            verifier_id=rev,
+            confidence=Decimal("1.0000"),
+            part_scope="document",
+            discrepancy_count=len(discs),
+            verified_at=now_iso,
+            notes=notes.strip(),
+        ),
+    )
     obj["status"] = "gold_verified"
     obj["provenance"] = prov
     return validate_snapshot(obj)
@@ -269,3 +380,33 @@ def filter_approved_gold(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[st
         ):
             approved.append(validate_snapshot(snap))
     return approved
+
+
+def _has_valid_model_visa(snap: Mapping[str, Any], policy: ModelVisaPolicy) -> bool:
+    if snap.get("status") != "silver":
+        return False
+    prov = snap.get("provenance") if isinstance(snap.get("provenance"), Mapping) else {}
+    visa = prov.get("verification_visa") if isinstance(prov.get("verification_visa"), Mapping) else {}
+    if visa.get("verifier_kind") != "model":
+        return False
+    model_id = str(visa.get("verifier_id") or "").strip()
+    if not model_id or (policy.allowed_models and model_id not in policy.allowed_models):
+        return False
+    discs = list(prov.get("discrepancies") or [])
+    if len(discs) > policy.max_discrepancies:
+        return False
+    try:
+        conf = _parse_confidence(str(visa.get("confidence")))
+    except ValueError:
+        return False
+    return conf >= policy.min_confidence
+
+
+def filter_model_verified_silver(
+    snapshots: Iterable[Mapping[str, Any]],
+    *,
+    policy: ModelVisaPolicy | None = None,
+) -> list[dict[str, Any]]:
+    """Return silver snapshots carrying a valid model verification visa matching policy."""
+    eff_policy = policy or ModelVisaPolicy()
+    return [validate_snapshot(snap) for snap in snapshots if _has_valid_model_visa(snap, eff_policy)]

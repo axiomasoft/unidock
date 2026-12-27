@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 import unittest
 
@@ -11,7 +12,12 @@ from benchmarks.corpus.snapshot_visual_blocks import (
 )
 from benchmarks.ocr.matrix import inspect_gold_gate
 from ops.scratch import Scratch
-from tools.eval.snapshots import approve_snapshot, save_snapshot
+from tools.eval.snapshots import (
+    ModelVisaPolicy,
+    approve_snapshot,
+    save_snapshot,
+    stamp_model_visa,
+)
 from tools.learning.gold_dataset import (
     evaluate_gold_training_readiness,
     load_approved_gold_for_eval,
@@ -133,6 +139,156 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
         self.assertIn("hidden layer", texts)
         self.assertEqual(sum(1 for t in texts if t == "100,00"), 0)
         self.assertTrue(any(b["role"] == "header" and b["text"] == "Heading" for b in blocks))
+
+    def test_verification_visa_human_vs_model_and_eval_barrier(self) -> None:
+        with Scratch() as tmp:
+            root = Path(tmp)
+            val_dir = root / "val"
+            train_dir = root / "train"
+            save_snapshot(val_dir, _snap("VAL-1", "fam_val"), compressed=True, subdir="common", update_manifest=True)
+
+            # Reject confidence < 1.0 or discrepancies under default strict ModelVisaPolicy.
+            with self.assertRaisesRegex(ValueError, "model_visa_confidence_too_low"):
+                stamp_model_visa(_snap("TR-LOW", "fam_tr", cohort="train"), model_id="gemini-neon-high", confidence=Decimal("0.95"))
+            with_disc = _snap("TR-DISC", "fam_tr", cohort="train")
+            with_disc["provenance"]["discrepancies"] = [{"kind": "ocr_mismatch"}]
+            with self.assertRaisesRegex(ValueError, "model_visa_discrepancies_exceeded"):
+                stamp_model_visa(with_disc, model_id="gemini-neon-high", confidence=Decimal("1.0"))
+
+            # Valid model visa MUST keep status='silver' and human_verified=False.
+            m_snap = stamp_model_visa(
+                _snap("TR-MODEL", "fam_m", cohort="train"),
+                model_id="gemini-neon-high",
+                confidence=Decimal("1.0000"),
+                part_scope="page:1",
+                notes="clean visual check",
+            )
+            self.assertEqual(m_snap["status"], "silver")
+            self.assertFalse(m_snap["provenance"]["human_verified"])
+            self.assertEqual(m_snap["provenance"]["verification_visa"]["verifier_kind"], "model")
+            self.assertEqual(m_snap["provenance"]["part_visas"]["page:1"]["verifier_id"], "gemini-neon-high")
+
+            # Formal eval ALWAYS rejects model-verified silver.
+            save_snapshot(val_dir, stamp_model_visa(_snap("VAL-M", "fam_val_m"), model_id="gemini-neon-high"), compressed=True, subdir="common", update_manifest=True)
+            eval_gold, eval_stats = load_approved_gold_for_eval(val_dir)
+            self.assertEqual(eval_gold, [])
+            self.assertFalse(eval_stats["eligible_for_formal_eval"])
+
+            # Training default (allow_model_verified_silver=False) rejects model-verified silver.
+            save_snapshot(train_dir, m_snap, compressed=True, subdir="common", update_manifest=True)
+            with self.assertRaisesRegex(ValueError, "unapproved_snapshots_forbidden_in_training"):
+                load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
+
+            # Opt-in T20 dev training accepts valid model visa + human visa together.
+            h_snap = approve_snapshot(_snap("TR-HUMAN", "fam_h", cohort="train"), reviewer="vostrikov")
+            self.assertEqual(h_snap["provenance"]["verification_visa"]["verifier_kind"], "human")
+            save_snapshot(train_dir, h_snap, compressed=True, subdir="common", update_manifest=True)
+
+            loaded = load_approved_gold_for_training(
+                train_dir,
+                validation_snapshots_dir=val_dir,
+                allow_model_verified_silver=True,
+                model_visa_policy=ModelVisaPolicy(allowed_models=frozenset({"gemini-neon-high"})),
+            )
+            self.assertEqual(sorted(s["snapshot_id"] for s in loaded), ["TR-HUMAN", "TR-MODEL"])
+
+            rep_default = evaluate_gold_training_readiness(val_dir, train_snapshots_dir=train_dir, synthetic_count=0)
+            self.assertEqual(rep_default["training_visa_breakdown"], {"human": 1, "model": 1})
+            self.assertEqual(rep_default["training_unique_families"], 1)
+            rep_opt = evaluate_gold_training_readiness(
+                val_dir,
+                train_snapshots_dir=train_dir,
+                synthetic_count=0,
+                allow_model_verified_silver=True,
+            )
+            self.assertEqual(rep_opt["training_unique_families"], 2)
+
+            # Un-visa'd raw silver still fails closed even with allow_model_verified_silver=True.
+            save_snapshot(train_dir, _snap("TR-RAW", "fam_r", cohort="train"), compressed=True, subdir="common", update_manifest=True)
+            with self.assertRaisesRegex(ValueError, "unapproved_snapshots_forbidden_in_training"):
+                load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir, allow_model_verified_silver=True)
+
+    def test_bundle_relative_path_and_processor_mapping(self) -> None:
+        from tools.learning.amendments import load_amendment_bundle
+        from tools.learning.dev_cohort import _build_bundle_entries
+        from tools.learning.isolate import PROCESSOR
+        import os
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            orig_dir, crop_dir = root / "originals", root / "crops"
+            orig_dir.mkdir()
+            crop_dir.mkdir()
+            s1 = approve_snapshot(_snap("S1", "fam1", cohort="train"), reviewer="alice")
+            s1["pages"][0]["blocks"] = [{"block_id": "b1", "role": "paragraph", "bbox": [0, 0, 10, 10], "text": "123", "visibility": "visible", "criticality": "normal"}]
+            s2 = approve_snapshot(_snap("S2", "fam2", cohort="train"), reviewer="alice")
+            s2["pages"][0]["blocks"] = [{"block_id": "b1", "role": "paragraph", "bbox": [0, 0, 10, 10], "text": "123", "visibility": "visible", "criticality": "normal"}]
+            origins, records, perms, _val_items, visa, skipped = _build_bundle_entries(
+                [s1, s2], originals_dir=orig_dir, crops_dir=crop_dir, unpacked_dir=None, purpose="general", eff_processor=PROCESSOR["critic_v2"], exp=9e12
+            )
+            self.assertEqual(skipped, 1)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(visa, {"human": 1, "model": 0})
+            only_perm = next(iter(perms.values()))
+            self.assertEqual(only_perm["scope"][2], "multitask-critic-v2")
+            (root / "bundle.json").write_text(
+                __import__("json").dumps({"v": 1, "origins": origins, "records": records, "permissions": perms, "originals_dir": "originals", "crops_dir": "crops"}),
+                encoding="utf-8",
+            )
+            rel = os.path.relpath(root, Path.cwd())
+            auth, _j, resolve_crop, _meta = load_amendment_bundle(rel)
+            auth.check("S1", "general", PROCESSOR["critic_v2"], set(), set())
+            self.assertTrue(resolve_crop(records["S1"]["target"]))
+
+    def test_critic_eval_fails_closed_without_error_label_and_train_unwraps_dict_label(self) -> None:
+        from PIL import Image
+        import json
+        import hashlib
+        from tools.learning.evaluate import evaluate_predictions
+        from tools.learning.train import _extract_label_text, train_critic_v2_contour_a
+
+        # evaluate_predictions MUST fail closed when both is_error and y1 are absent (no comma heuristic!).
+        with self.assertRaisesRegex(ValueError, "missing_critic_error_label"):
+            evaluate_predictions(
+                "critic_v2",
+                [{"crop_sha": "s1", "family": "f1", "label": "12,34", "address": {"part": "p1", "ref": "r1"}}],
+                {"s1": [{"p_err": 0.1, "score": 0.9}, 1.0, None]},
+            )
+        self.assertEqual(_extract_label_text({"text": "1 этап"}), "1 этап")
+        self.assertEqual(_extract_label_text("plain"), "plain")
+
+        # train_critic_v2_contour_a must unwrap dict labels and record balanced class counts.
+        with Scratch() as tmp:
+            ds = Path(tmp) / "ds"
+            out = Path(tmp) / "out"
+            ds.mkdir()
+            rows = []
+            for i in range(6):
+                color = (240, 240, 240) if i % 2 == 0 else (40, 40, 40)
+                fname = f"c{i}.png"
+                Image.new("RGB", (64, 24), color).save(ds / fname, format="PNG")
+                sha_hex = hashlib.sha256((ds / fname).read_bytes()).hexdigest()
+                is_err = bool(i % 2)
+                rows.append({
+                    "issue": f"i{i}",
+                    "family": f"f{i}",
+                    "cohort": "development",
+                    "split": "train",
+                    "file": fname,
+                    "target": {"original": sha_hex, "crop_sha": sha_hex},
+                    "label": {"text": "100,00"},
+                    "y1": "bad" if is_err else "100,00",
+                    "y2": "100,00",
+                    "is_error": is_err,
+                })
+            (ds / "manifest.json").write_text(
+                json.dumps({"v": 1, "purpose": "general", "processor": "multitask-critic-v2", "cohorts": ["development"], "rows": rows}),
+                encoding="utf-8",
+            )
+            metrics = train_critic_v2_contour_a(ds, out, epochs=8, lr=0.1, base_model_dir=Path(tmp) / "nobase")
+            self.assertEqual(metrics["positive_count"], 3)
+            self.assertEqual(metrics["negative_count"], 3)
+            self.assertFalse(metrics["base_loaded_from_disk"])
 
 
 if __name__ == "__main__":

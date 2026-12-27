@@ -234,7 +234,7 @@ class EslavLineRecognizer:
         if sess is None:
             return None
         try:
-            return sess.recognize_crop_fast(image, model_id="eslav_pp_ocrv5_mobile_rec")
+            return sess.recognize_crop_multiline(image, model_id="eslav_pp_ocrv5_mobile_rec")
         except Exception:
             return None
 

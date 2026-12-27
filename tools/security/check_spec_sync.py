@@ -42,7 +42,7 @@ def check_spec_sync(root: Path = ROOT) -> dict:
     migrations = [ln for ln in sums_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     migration_count = len(migrations)
 
-    match = re.search(r"const\s+SPEC_MIGRATION_VERSION\s*:\s*int\s*=\s*(\d+)", qnt)
+    match = re.search(r"(?:pure\s+val|val|const)\s+SPEC_MIGRATION_VERSION\s*:\s*int\s*=\s*(\d+)", qnt)
     spec_version = int(match.group(1)) if match else None
     if spec_version is None:
         errors.append("missing SPEC_MIGRATION_VERSION in specs/core_safety.qnt")

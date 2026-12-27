@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 from pathlib import Path
 import shutil
 from typing import Any
@@ -88,6 +89,8 @@ def cmd_export(
     clock: Any = None,
 ) -> dict[str, Any]:
     """Export eligible reviewed amendments into a SHA-256 dataset manifest."""
+    bundle_dir = Path(bundle_dir).resolve()
+    workspace = Path(workspace).resolve()
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
         kwargs["clock"] = clock
@@ -148,6 +151,8 @@ def cmd_train(
     clock: Any = None,
 ) -> dict[str, Any]:
     """Run isolated Contour A/B training on an admitted dataset and register tuned version."""
+    bundle_dir = Path(bundle_dir).resolve()
+    workspace = Path(workspace).resolve()
     require(branch in isolate.PROCESSOR, "branch")
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
@@ -174,10 +179,13 @@ def cmd_train(
             branch,
             ds_dir,
             out_dir,
+            base=base_ver.path(reg.root),
             authority=auth,
             env_dir=env_dir,
             tess_dir=tess_dir,
         )
+        metrics_file = out_dir / "train_metrics.json"
+        train_metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.is_file() else None
         if branch == "critic_v2":
             model_files = {
                 "critic_v2.weights.bin": (out_dir / "critic_v2.weights.bin").read_bytes(),
@@ -219,6 +227,7 @@ def cmd_train(
         "tuned_version": vars(tuned_ver),
         "admission": meta["admission"],
         "resources": resources,
+        "train_metrics": train_metrics,
     }
 
 
@@ -233,6 +242,8 @@ def cmd_revoke_and_rollback(
     clock: Any = None,
 ) -> dict[str, Any]:
     """Execute Exact Unlearning by `family_id`, increment `catalog_epoch`, and roll back to `v0`."""
+    bundle_dir = Path(bundle_dir).resolve()
+    workspace = Path(workspace).resolve()
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
         kwargs["clock"] = clock
@@ -290,6 +301,8 @@ def cmd_cycle(
     clock: Any = None,
 ) -> dict[str, Any]:
     """Run check-env -> export -> train -> evaluate -> optional Exact Unlearning rollback drill."""
+    bundle_dir = Path(bundle_dir).resolve()
+    workspace = Path(workspace).resolve()
     env_rep = repro.verify_reproducibility(env_dir=env_dir, require_python_pins=(env_dir is not None))
     require(env_rep["ok"], "environment reproducibility check failed")
 

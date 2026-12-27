@@ -102,7 +102,7 @@ def load_amendment_bundle(
     clock: Callable[[], float] = time.time,
 ) -> tuple[Authority, FileJournal, Callable[[Mapping[str, Any]], bytes], dict[str, Any]]:
     """Loads a reviewed-amendment bundle exported from PG19 `eligible_amendment` (fail-closed)."""
-    root = Path(bundle_dir)
+    root = Path(bundle_dir).resolve()
     manifest_path = root / "bundle.json"
     require(manifest_path.is_file() and not manifest_path.is_symlink(), "missing bundle.json")
     bundle = json.loads(manifest_path.read_text(encoding="utf-8"))

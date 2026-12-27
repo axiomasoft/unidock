@@ -3,11 +3,11 @@
 // Synchronized with migrations/pg19/001..014 via tools/security/check_spec_sync.py.
 
 module core_safety {
-  const SPEC_MIGRATION_VERSION: int = 14
+  pure val SPEC_MIGRATION_VERSION: int = 14
 
-  type JobState = "ready" | "leased" | "reconcile" | "done" | "cancelled" | "failed"
-  type AttemptState = "reserved" | "armed" | "accepted" | "unknown" | "received" | "terminal" | "not_sent"
-  type ReplicaState = "held" | "retiring" | "removed" | "lost"
+  type JobState = str
+  type AttemptState = str
+  type ReplicaState = str
 
   var epoch: int
   var ready: bool
@@ -342,15 +342,23 @@ module core_safety {
   }
 
   action step = any {
-    nondet j = Jobs.oneOf()
-    any { Claim(j), Reserve(j), Arm(j), Reap(j), Observe(j) },
-    nondet r = Revs.oneOf()
-    nondet ev = Events.oneOf()
-    any { Revoke(r, ev), Promote(r, "s_next", ev) },
-    nondet b = Blobs.oneOf()
-    any { Hold(b), ReleaseHold(b), ArmRetirement(b) },
-    nondet ev2 = Events.oneOf()
-    DeliverAndAck(ev2),
+    {
+      nondet j = Jobs.oneOf()
+      any { Claim(j), Reserve(j), Arm(j), Reap(j), Observe(j) }
+    },
+    {
+      nondet r = Revs.oneOf()
+      nondet ev = Events.oneOf()
+      any { Revoke(r, ev), Promote(r, "s_next", ev) }
+    },
+    {
+      nondet b = Blobs.oneOf()
+      any { Hold(b), ReleaseHold(b), ArmRetirement(b) }
+    },
+    {
+      nondet ev2 = Events.oneOf()
+      DeliverAndAck(ev2)
+    },
     ReportIssue("s1", "*"),
   }
 

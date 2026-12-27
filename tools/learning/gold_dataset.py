@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from tools.eval.snapshots import (
+    ModelVisaPolicy,
     filter_approved_gold,
+    filter_model_verified_silver,
     load_archive,
     reserved_families,
     validate_family_splits,
@@ -45,21 +47,29 @@ def load_approved_gold_for_training(
     *,
     validation_snapshots_dir: Path | None = ROOT / "corpus/snapshots",
     recursive: bool = True,
+    allow_model_verified_silver: bool = False,
+    model_visa_policy: ModelVisaPolicy | None = None,
 ) -> list[dict[str, Any]]:
-    """Return ONLY human-approved `gold_verified` snapshots eligible for model training.
+    """Return approved snapshots eligible for model training (strictly D15-isolated).
 
-    Fails closed if any snapshot is unapproved, not in `cohort == "train"`, or shares
-    a `family_id` with any reserved validation/holdout family (D15).
+    By default only human-approved `gold_verified` snapshots pass. When
+    `allow_model_verified_silver=True`, silver snapshots bearing a valid model
+    `verification_visa` matching `model_visa_policy` are also accepted for the
+    development `train` cohort only (never for validation/eval/holdout).
     """
     candidates = load_archive(Path(train_snapshots_dir), recursive=recursive)
     validate_family_splits(candidates)
-    approved = filter_approved_gold(candidates)
+    approved_by_id = {str(s["snapshot_id"]): s for s in filter_approved_gold(candidates)}
+    if allow_model_verified_silver:
+        for snap in filter_model_verified_silver(candidates, policy=model_visa_policy):
+            approved_by_id.setdefault(str(snap["snapshot_id"]), snap)
+    approved = list(approved_by_id.values())
 
     if len(approved) != len(candidates):
         unapproved = sorted(
             str(s["snapshot_id"])
             for s in candidates
-            if s["snapshot_id"] not in {a["snapshot_id"] for a in approved}
+            if str(s["snapshot_id"]) not in approved_by_id
         )
         raise ValueError(f"unapproved_snapshots_forbidden_in_training:{unapproved[:10]}")
 
@@ -81,12 +91,38 @@ def load_approved_gold_for_training(
     return approved
 
 
+def _collect_training_cohorts(
+    train_snapshots_dir: Path | None,
+    blocked: frozenset[str],
+    model_visa_policy: ModelVisaPolicy | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if train_snapshots_dir is None or not Path(train_snapshots_dir).is_dir():
+        return [], []
+    raw_train = load_archive(Path(train_snapshots_dir), recursive=True)
+    train_gold = [
+        snap
+        for snap in filter_approved_gold(raw_train)
+        if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
+    ]
+    gold_ids = {str(s["snapshot_id"]) for s in train_gold}
+    train_model_silver = [
+        snap
+        for snap in filter_model_verified_silver(raw_train, policy=model_visa_policy)
+        if str(snap["snapshot_id"]) not in gold_ids
+        and snap.get("cohort") == "train"
+        and str(snap["family_id"]) not in blocked
+    ]
+    return train_gold, train_model_silver
+
+
 def evaluate_gold_training_readiness(
     validation_snapshots_dir: Path = ROOT / "corpus/snapshots",
     *,
     train_snapshots_dir: Path | None = None,
     synthetic_count: int = 0,
     synthetic_dir: Path | None = None,
+    allow_model_verified_silver: bool = False,
+    model_visa_policy: ModelVisaPolicy | None = None,
 ) -> dict[str, Any]:
     """Summarize D15 Readiness Gate for MultiTaskCellCriticV2 and PP-OCRv6 LoRA."""
     val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
@@ -102,17 +138,13 @@ def evaluate_gold_training_readiness(
         dir_count, synthetic_info = verify_synthetic_dir(Path(synthetic_dir))
         eff_synthetic = max(eff_synthetic, dir_count)
 
-    train_gold: list[dict[str, Any]] = []
-    if train_snapshots_dir is not None and Path(train_snapshots_dir).is_dir():
-        raw_train = load_archive(Path(train_snapshots_dir), recursive=True)
-        train_approved = filter_approved_gold(raw_train)
-        blocked = reserved_families(val_snaps)
-        for snap in train_approved:
-            if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked:
-                train_gold.append(snap)
-
-    fam_counts = Counter(str(s["family_id"]) for s in train_gold)
-    kish = compute_kish_deff(fam_counts)
+    train_gold, train_model_silver = _collect_training_cohorts(
+        train_snapshots_dir,
+        reserved_families(val_snaps),
+        model_visa_policy,
+    )
+    eligible_for_gate = [*train_gold, *train_model_silver] if allow_model_verified_silver else train_gold
+    kish = compute_kish_deff(Counter(str(s["family_id"]) for s in eligible_for_gate))
 
     branches: list[dict[str, Any]] = []
     for branch_id, model_name, contour in (
@@ -148,6 +180,7 @@ def evaluate_gold_training_readiness(
     out: dict[str, Any] = {
         "schema": "gold-training-readiness/1",
         "fixed_fallback_ocr": FIXED_FALLBACK_OCR,
+        "allow_model_verified_silver": bool(allow_model_verified_silver),
         "validation_archive": {
             "total_snapshots": len(val_snaps),
             "gold_verified": len(val_approved),
@@ -157,6 +190,8 @@ def evaluate_gold_training_readiness(
             "unique_families": len({str(s["family_id"]) for s in val_snaps}),
         },
         "training_eligible_gold": len(train_gold),
+        "training_eligible_model_silver": len(train_model_silver),
+        "training_visa_breakdown": {"human": len(train_gold), "model": len(train_model_silver)},
         "training_unique_families": kish.num_families,
         "training_n_eff": kish.n_eff,
         "synthetic_count": eff_synthetic,

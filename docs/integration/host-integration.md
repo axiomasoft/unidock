@@ -96,7 +96,7 @@
 
 ## Регламент расследования несовпадений журнала и `checksum_failures` (D13 / E14)
 
-Дефолт **`keep` (`D13`) остаётся включённым** до явного операционного подписания владельца ([backlog/e14-physical-deletion-signoff](../../backlog/e14-physical-deletion-signoff/README.md)). Регламент применяется при любой репетиции или инциденте целостности.
+Дефолт **`keep` (`D13`) остаётся включённым** (`FS_TOOL_PHYSICAL_DELETION_ENABLED=false`). Операционное подписание `D13`/`E14` выполнено **2026-12-27 (`vostrikov`)** после прохождения Rust E14, Docker DR, `quint` 7/7 (`specs/core_safety.qnt`) и `sudo ./ops/verify_dm_flakey.sh` — opt-in включение физического удаления (`release_vote` / `crypto-shredding`) допускается по регламенту ниже.
 
 ### 1. Порядок взаимодействия с внешним хостом при `E14` и `crypto-shredding`
 

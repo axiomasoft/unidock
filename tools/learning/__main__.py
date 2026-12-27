@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gold.add_argument("--train-snapshots", type=Path, default=None)
     p_gold.add_argument("--synthetic-count", type=int, default=0)
     p_gold.add_argument("--synthetic-dir", type=Path, default=None)
+    p_gold.add_argument("--allow-model-verified-silver", action="store_true")
 
     p_syn = sub.add_parser("generate-synthetic", help="Generate deterministic 48x192 RGB synthetic crops outside Git")
     p_syn.add_argument("--out", type=Path, default=Path("target/learning/synthetic"))
@@ -50,11 +51,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_eb = sub.add_parser("export-dev-bundle", help="Export human-approved development cohort into a D15 bundle.json")
     p_eb.add_argument("--train-snapshots", type=Path, required=True)
+    p_eb.add_argument("--unpacked-dir", type=Path, default=None)
     p_eb.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
     p_eb.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
     p_eb.add_argument("--out", type=Path, default=Path("target/learning/dev-bundle"))
     p_eb.add_argument("--purpose", default="general")
     p_eb.add_argument("--processor", default="critic_v2")
+    p_eb.add_argument("--allow-model-verified-silver", action="store_true")
 
     p_ts = sub.add_parser("train-synthetic", help="Train tsr_edges and MultiTaskCellCriticV2 strictly on synthetic data in Contour A bwrap")
     p_ts.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
@@ -124,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             train_snapshots_dir=args.train_snapshots,
             synthetic_count=args.synthetic_count,
             synthetic_dir=args.synthetic_dir,
+            allow_model_verified_silver=args.allow_model_verified_silver,
         )
         _print_json(rep)
         return 0
@@ -170,8 +174,10 @@ def main(argv: list[str] | None = None) -> int:
                 args.synthetic_dir,
                 args.out,
                 validation_snapshots_dir=args.validation_snapshots,
+                unpacked_dir=args.unpacked_dir,
                 purpose=args.purpose,
                 processor=args.processor,
+                allow_model_verified_silver=args.allow_model_verified_silver,
             )
         )
         return 0

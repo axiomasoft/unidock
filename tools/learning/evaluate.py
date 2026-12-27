@@ -44,7 +44,12 @@ def evaluate_predictions(
             wrong_address += 1
 
         if branch == "critic_v2":
-            gold_err = bool(item.get("is_error", "," in gold_label))
+            if "is_error" in item:
+                gold_err = bool(item["is_error"])
+            elif "y1" in item:
+                gold_err = str(item["y1"]).strip().casefold() != gold_label.strip().casefold()
+            else:
+                raise ValueError(f"missing_critic_error_label:{stem}")
             if err is None and isinstance(raw_ans, dict):
                 p_err = float(raw_ans.get("p_err", 0.5))
                 conf = float(raw_ans.get("score", max(0.0, min(1.0, 1.0 - p_err))))
@@ -110,6 +115,49 @@ def evaluate_predictions(
     return reports, correct_count, wrong_address, details
 
 
+def _write_critic_metadata(inputs_dir: Path, validation_items: list[dict[str, Any]]) -> None:
+    meta_map = {
+        str(item["crop_sha"]): {
+            "y1": str(item.get("y1") or ""),
+            "y2": str(item.get("y2") or ""),
+            "ctc_stats": item.get("ctc_stats"),
+            "mixed_script": bool(item.get("mixed_script", False)),
+        }
+        for item in validation_items
+    }
+    (inputs_dir / "metadata.json").write_text(
+        json.dumps(meta_map, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _compute_critic_aurocs(
+    branch: str,
+    validation_items: list[dict[str, Any]],
+    base_preds: Mapping[str, list[Any]],
+    tuned_preds: Mapping[str, list[Any]],
+) -> dict[str, float]:
+    if branch != "critic_v2":
+        return {}
+    from adapters.ocr.engines.critic_v2_features import compute_auroc
+
+    def _score(preds_map: Mapping[str, list[Any]]) -> float:
+        probs, labels = [], []
+        for item in validation_items:
+            stem = str(item["crop_sha"])
+            raw_ans, _ms, err = preds_map.get(stem, [None, 0.0, "missing"])
+            gold_err = int(
+                bool(item["is_error"])
+                if "is_error" in item
+                else (str(item["y1"]).strip().casefold() != str(item["label"]).strip().casefold())
+            )
+            p_err = float(raw_ans.get("p_err", 0.5)) if (err is None and isinstance(raw_ans, dict)) else 0.5
+            probs.append(p_err)
+            labels.append(gold_err)
+        return round(compute_auroc(probs, labels), 4)
+
+    return {"baseline_auroc": _score(base_preds), "tuned_auroc": _score(tuned_preds)}
+
+
 def cmd_evaluate(
     bundle_dir: Path,
     workspace: Path,
@@ -136,15 +184,11 @@ def cmd_evaluate(
     datasets = {digest: Path(p) for digest, p in (state.get("datasets") or {}).items()}
     catalog = catalog_to_versions(state.get("catalog") or {})
     reg = Registry(workspace / "models", auth, datasets)
-    b_key = base_key or f"{branch}-base"
-    t_key = tuned_key or f"{branch}-tuned"
+    b_key, t_key = base_key or f"{branch}-base", tuned_key or f"{branch}-tuned"
     require(b_key in catalog and t_key in catalog, "missing model versions")
-
-    base_ver = catalog[b_key]
-    tuned_ver = catalog[t_key]
+    base_ver, tuned_ver = catalog[b_key], catalog[t_key]
     reg.resolve(base_ver)
     reg.resolve(tuned_ver)
-
     op = "critic_v2" if branch == "critic_v2" else "pp_ocrv6_rec"
 
     with Scratch() as tmp:
@@ -152,41 +196,19 @@ def cmd_evaluate(
         inputs_dir.mkdir(mode=0o700)
         for item in validation_items:
             (inputs_dir / f"{item['crop_sha']}.png").write_bytes(resolve_crop(item))
-
-        base_out = Path(tmp) / "base_infer"
-        tuned_out = Path(tmp) / "tuned_infer"
-        isolate.infer(
-            op,
-            base_ver.path(reg.root),
-            inputs_dir,
-            base_out,
-            env_dir=env_dir,
-            tess_dir=tess_dir,
-        )
-        isolate.infer(
-            op,
-            tuned_ver.path(reg.root),
-            inputs_dir,
-            tuned_out,
-            env_dir=env_dir,
-            tess_dir=tess_dir,
-        )
+        _write_critic_metadata(inputs_dir, validation_items)
+        base_out, tuned_out = Path(tmp) / "base_infer", Path(tmp) / "tuned_infer"
+        isolate.infer(op, base_ver.path(reg.root), inputs_dir, base_out, env_dir=env_dir, tess_dir=tess_dir)
+        isolate.infer(op, tuned_ver.path(reg.root), inputs_dir, tuned_out, env_dir=env_dir, tess_dir=tess_dir)
         base_preds = json.loads((base_out / "results.json").read_text(encoding="utf-8"))
         tuned_preds = json.loads((tuned_out / "results.json").read_text(encoding="utf-8"))
 
-    base_reps, base_ok, base_wa, base_det = evaluate_predictions(
-        branch, validation_items, base_preds, threshold=threshold
-    )
-    tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(
-        branch, validation_items, tuned_preds, threshold=threshold
-    )
+    base_reps, base_ok, base_wa, base_det = evaluate_predictions(branch, validation_items, base_preds, threshold=threshold)
+    tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(branch, validation_items, tuned_preds, threshold=threshold)
     offload = measure_cascade_offloading(
-        base_reps,
-        tuned_reps,
-        baseline_correct=base_ok,
-        tuned_correct=tuned_ok,
-        baseline_wrong_address=base_wa,
-        tuned_wrong_address=tuned_wa,
+        base_reps, tuned_reps,
+        baseline_correct=base_ok, tuned_correct=tuned_ok,
+        baseline_wrong_address=base_wa, tuned_wrong_address=tuned_wa,
     )
     return {
         "action": "evaluate",
@@ -194,6 +216,7 @@ def cmd_evaluate(
         "validation_count": len(validation_items),
         "threshold": threshold,
         "offloading": offload,
+        **_compute_critic_aurocs(branch, validation_items, base_preds, tuned_preds),
         "baseline_details": base_det,
         "tuned_details": tuned_det,
     }

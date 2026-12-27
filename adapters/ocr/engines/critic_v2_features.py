@@ -109,6 +109,8 @@ def extract_meta_features(
     ink_d, chroma_r, border_r, sharp = _compute_image_signals(resized)
     w, h = image.size
     t1, t2 = y1 or "", y2 or ""
+    n1 = " ".join(t1.strip().casefold().split())
+    n2 = " ".join(t2.strip().casefold().split())
     l1, l2 = len(t1), len(t2)
     feats = (
         _clamp01(float(stats.get("min_margin", 0.5))),
@@ -121,7 +123,7 @@ def extract_meta_features(
         float("-" in t1 or "−" in t1),
         _clamp01(sum(ch.isdigit() for ch in t1) / max(1, l1)),
         _clamp01(min(l1, l2) / max(1, max(l1, l2)) if (l1 or l2) else 1.0),
-        float(bool(t1 and t2 and t1 == t2)),
+        float(bool(n1 and n2 and n1 == n2)),
         _clamp01((w / max(1, h)) / 8.0),
         _clamp01(ink_d),
         _clamp01(chroma_r),

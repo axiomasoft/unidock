@@ -121,15 +121,16 @@ class DevCohortPipelineTests(unittest.TestCase):
             from PIL import Image
             unpacked = root / "unpacked"
             unpacked.mkdir(parents=True, exist_ok=True)
-            img_path = unpacked / "sample.jpg"
-            Image.new("RGB", (200, 120), (18, 90, 210)).save(img_path, format="JPEG")
             for fi in range(30):
+                img_path = unpacked / f"sample_{fi:02d}.jpg"
+                Image.new("RGB", (200, 120), (18, 80 + fi * 3, 250 - fi * 3)).save(img_path, format="JPEG")
                 for di in range(5):
                     s = approve_snapshot(
                         _snap(f"DEV-{fi:02d}-{di}", f"dev_fam_{fi:03d}", cohort="train", text=f"{fi},{di:02d}"),
                         reviewer="human_reviewer",
                     )
-                    s["provenance"]["source_file"] = "sample.jpg"
+                    s["provenance"]["source_file"] = img_path.name
+                    s["pages"][0]["blocks"][0]["bbox"] = [di * 10000, 0, di * 10000 + 300000, 420000]
                     save_snapshot(train_snaps, s, compressed=True, subdir="dev", update_manifest=False)
             write_sha256sums(train_snaps, recursive=True)
             bundle_real = root / "bundle_real"

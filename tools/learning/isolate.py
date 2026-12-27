@@ -122,13 +122,19 @@ def train(
     tess_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run Contour A CPU `bwrap` training after re-checking authority & cohort scope."""
-    del base, tess_dir
+    del tess_dir
     require(branch in PROCESSOR, "branch")
     manifest = authority.open(dataset)
     require(manifest["processor"] == PROCESSOR[branch], "scope")
     require(any(r["split"] == "train" for r in manifest["rows"]), "empty train")
+    mounts = [(dataset, "/data")]
+    if base is not None:
+        base_path = Path(base)
+        base_dir = base_path if base_path.is_dir() else base_path.parent
+        if base_dir.is_dir():
+            mounts.append((base_dir, "/base"))
     paths = resolve_runtime_paths(env_dir=env_dir, require_existing=False)
-    return isolated("train.py", branch, out, [(dataset, "/data")], timeout=360, env_dir=paths["env_dir"])
+    return isolated("train.py", branch, out, mounts, timeout=360, env_dir=paths["env_dir"])
 
 
 def verify_bit_exact_contour_a(

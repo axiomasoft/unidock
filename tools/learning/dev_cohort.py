@@ -20,6 +20,7 @@ from tools.learning.gold_dataset import (
     evaluate_gold_training_readiness,
     load_approved_gold_for_training,
 )
+from tools.learning.isolate import PROCESSOR
 from tools.learning.synthetic import SyntheticCellGenerator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -225,7 +226,7 @@ def _extract_real_crop_png(
                 elif src_path.suffix.lower() == ".pdf":
                     from adapters.ocr.engines import worker
 
-                    rgb = worker.rasterize(src_path, pno, dpi=150).convert("RGB")
+                    rgb = worker.rasterize(src_path, pno, dpi=200).convert("RGB")
                 else:
                     return None
                 rw, rh = rgb.size
@@ -233,13 +234,114 @@ def _extract_real_crop_png(
                 y0 = max(0, min(rh - 1, int(round(float(bbox[1]) / max(1.0, h_mpt) * rh))))
                 x1 = max(x0 + 1, min(rw, int(round(float(bbox[2]) / max(1.0, w_mpt) * rw))))
                 y1 = max(y0 + 1, min(rh, int(round(float(bbox[3]) / max(1.0, h_mpt) * rh))))
-                crop = rgb.crop((x0, y0, x1, y1)).resize((CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT), Image.Resampling.BILINEAR)
+                crop = rgb.crop((x0, y0, x1, y1))
+                cw, ch = crop.size
+                if max(cw, ch) > 640:
+                    scale = 640.0 / float(max(cw, ch))
+                    crop = crop.resize((max(1, int(round(cw * scale))), max(1, int(round(ch * scale)))), Image.Resampling.BILINEAR)
                 buf = io.BytesIO()
                 crop.save(buf, format="PNG")
                 return buf.getvalue()
             except Exception:
                 return None
     return None
+
+
+def _snapshot_first_text(snap: dict[str, Any]) -> str:
+    for pg in snap.get("pages") or ():
+        for blk in pg.get("blocks") or ():
+            cand = str(blk.get("text") or "").strip()
+            if cand:
+                return cand
+    return ""
+
+
+def _build_bundle_entries(
+    approved: Sequence[dict[str, Any]],
+    *,
+    originals_dir: Path,
+    crops_dir: Path,
+    unpacked_dir: Path | None,
+    purpose: str,
+    eff_processor: str,
+    exp: float,
+) -> tuple[
+    dict[str, dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, int],
+    int,
+]:
+    origins: dict[str, dict[str, Any]] = {}
+    records: dict[str, dict[str, Any]] = {}
+    permissions: dict[str, dict[str, Any]] = {}
+    validation_items: list[dict[str, Any]] = []
+    visa_breakdown = {"human": 0, "model": 0}
+    skipped_duplicates = 0
+    for snap in approved:
+        issue, fam = str(snap["snapshot_id"]), str(snap["family_id"])
+        first_text = _snapshot_first_text(snap)
+        crop_bytes = _extract_real_crop_png(snap, unpacked_dir) or _render_crop_png(first_text or issue)
+        orig_sha = sha(crop_bytes)
+        if orig_sha in origins and origins[orig_sha]["family"] != fam:
+            skipped_duplicates += 1
+            continue
+        split = _family_split(fam)
+        prov = snap.get("provenance") or {}
+        visa = prov.get("verification_visa") if isinstance(prov.get("verification_visa"), dict) else {}
+        verifier_kind = str(visa.get("verifier_kind") or ("human" if prov.get("human_verified") else "model"))
+        verifier_id = str(visa.get("verifier_id") or prov.get("reviewer") or "").strip()
+        visa_breakdown[verifier_kind] = visa_breakdown.get(verifier_kind, 0) + 1
+        orig_dir = originals_dir / orig_sha
+        orig_dir.mkdir(parents=True, exist_ok=True)
+        (orig_dir / "page.png").write_bytes(crop_bytes)
+        (crops_dir / f"{orig_sha}.png").write_bytes(crop_bytes)
+        basis_item = {"original": orig_sha, "crop_sha": orig_sha}
+        origins[orig_sha] = {"cohort": "development", "family": fam, "split": split, "address": sha(basis_item)}
+        label = {"text": first_text or issue}
+        y1 = str(prov.get("local_ocr_text") or "").strip()
+        y2 = str(prov.get("second_ocr_text") or "").strip()
+        ctc_stats = prov.get("second_ocr_ctc_stats") if isinstance(prov.get("second_ocr_ctc_stats"), dict) else None
+        is_err = (not bool(prov["local_ocr_agreed"])) if "local_ocr_agreed" in prov else False
+        rec = {
+            "purpose": purpose,
+            "state": "fixed",
+            "author": "local-ocr/1",
+            "reviewer": verifier_id,
+            "verifier_kind": verifier_kind,
+            "family": fam,
+            "split": split,
+            "basis": [basis_item],
+            "target": basis_item,
+            "label": label,
+            "y1": y1,
+            "y2": y2,
+            "ctc_stats": ctc_stats,
+            "is_error": is_err,
+            "proof": sha([verifier_id, basis_item, [basis_item], label]),
+        }
+        records[issue] = rec
+        permissions[sha([issue, purpose, eff_processor])] = {
+            "grant_id": f"dev-grant:{issue}",
+            "issuer": verifier_id,
+            "scope": [issue, purpose, eff_processor],
+            "record": sha(rec),
+            "expires": exp,
+        }
+        if split == "validation":
+            validation_items.append({
+                "cohort": "development",
+                "family": fam,
+                "crop_sha": orig_sha,
+                "address": {"space": "dev-cohort", "rev": issue, "snap": issue, "part": "page:1", "ref": issue},
+                "label": first_text or issue,
+                "y1": y1,
+                "y2": y2,
+                "ctc_stats": ctc_stats,
+                "is_error": is_err,
+            })
+    return origins, records, permissions, validation_items, visa_breakdown, skipped_duplicates
 
 
 def export_dev_bundle(
@@ -252,13 +354,16 @@ def export_dev_bundle(
     purpose: str = "general",
     processor: str = "critic_v2",
     expires_at: float | None = None,
+    allow_model_verified_silver: bool = False,
 ) -> dict[str, Any]:
-    """Export human-approved disjoint train snapshots into a D15-compliant bundle.json."""
+    """Export eligible disjoint train snapshots into a D15-compliant bundle.json."""
+    eff_processor = PROCESSOR.get(processor, processor)
     syn_count, syn_info = verify_synthetic_dir(synthetic_dir)
     readiness = evaluate_gold_training_readiness(
         validation_snapshots_dir,
         train_snapshots_dir=train_snapshots_dir,
         synthetic_count=syn_count,
+        allow_model_verified_silver=allow_model_verified_silver,
     )
     branch_rep = next(b for b in readiness["branches"] if b["branch"] == "critic_v2")
     if not branch_rep["ready"]:
@@ -267,6 +372,7 @@ def export_dev_bundle(
     approved = load_approved_gold_for_training(
         train_snapshots_dir,
         validation_snapshots_dir=validation_snapshots_dir,
+        allow_model_verified_silver=allow_model_verified_silver,
     )
     target = Path(out_dir)
     originals_dir = target / "originals"
@@ -275,77 +381,37 @@ def export_dev_bundle(
     crops_dir.mkdir(parents=True, exist_ok=True)
 
     exp = float(expires_at if expires_at is not None else time.time() + 365 * 86_400)
-    origins: dict[str, dict[str, Any]] = {}
-    records: dict[str, dict[str, Any]] = {}
-    permissions: dict[str, dict[str, Any]] = {}
-
-    for snap in approved:
-        issue = str(snap["snapshot_id"])
-        fam = str(snap["family_id"])
-        split = _family_split(fam)
-        reviewer = str((snap.get("provenance") or {}).get("reviewer") or "").strip()
-        first_text = ""
-        for pg in snap.get("pages") or ():
-            for blk in pg.get("blocks") or ():
-                cand = str(blk.get("text") or "").strip()
-                if cand:
-                    first_text = cand
-                    break
-            if first_text:
-                break
-        crop_bytes = _extract_real_crop_png(snap, unpacked_dir) or _render_crop_png(first_text or issue)
-        orig_sha = sha(crop_bytes)
-        crop_sha = orig_sha
-        orig_dir = originals_dir / orig_sha
-        orig_dir.mkdir(parents=True, exist_ok=True)
-        (orig_dir / "page.png").write_bytes(crop_bytes)
-        (crops_dir / f"{crop_sha}.png").write_bytes(crop_bytes)
-
-        basis_item = {"original": orig_sha, "crop_sha": crop_sha}
-        origins[orig_sha] = {
-            "cohort": "development",
-            "family": fam,
-            "split": split,
-            "address": sha(basis_item),
-        }
-        label = {"text": first_text or issue}
-        rec = {
-            "purpose": purpose,
-            "state": "fixed",
-            "author": "local-ocr/1",
-            "reviewer": reviewer,
-            "family": fam,
-            "split": split,
-            "basis": [basis_item],
-            "target": basis_item,
-            "label": label,
-            "proof": sha([reviewer, basis_item, [basis_item], label]),
-        }
-        records[issue] = rec
-        perm_key = sha([issue, purpose, processor])
-        permissions[perm_key] = {
-            "grant_id": f"dev-grant:{issue}",
-            "issuer": reviewer,
-            "scope": [issue, purpose, processor],
-            "record": sha(rec),
-            "expires": exp,
-        }
+    origins, records, permissions, validation_items, visa_breakdown, skipped_duplicates = _build_bundle_entries(
+        approved,
+        originals_dir=originals_dir,
+        crops_dir=crops_dir,
+        unpacked_dir=unpacked_dir,
+        purpose=purpose,
+        eff_processor=eff_processor,
+        exp=exp,
+    )
 
     bundle = {
         "v": 1,
         "origins": origins,
         "records": records,
         "permissions": permissions,
+        "validation": validation_items,
         "originals_dir": "originals",
         "crops_dir": "crops",
         "synthetic_manifest": str((Path(synthetic_dir) / SYNTHETIC_MANIFEST).resolve()),
         "synthetic_count": syn_count,
+        "visa_breakdown": visa_breakdown,
     }
     _atomic_write_json(target / "bundle.json", bundle)
     return {
         "schema": "dev-bundle/1",
         "bundle_dir": str(target),
+        "processor": eff_processor,
         "real_records": len(records),
+        "validation_records": len(validation_items),
+        "skipped_duplicate_origins": skipped_duplicates,
+        "visa_breakdown": visa_breakdown,
         "synthetic_count": syn_count,
         "synthetic_info": syn_info,
         "unique_families": len({r["family"] for r in records.values()}),

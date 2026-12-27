@@ -22,8 +22,15 @@ def _load_critic_v2():
         raise FileNotFoundError("missing critic_v2.weights.bin")
     model = MultiTaskCellCriticV2Model.from_canonical_bytes(weights_path.read_bytes())
 
-    def predict(im: Image.Image) -> dict[str, Any]:
-        return model.predict(im).to_observation_dict()
+    def predict(im: Image.Image, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+        m = meta or {}
+        return model.predict(
+            im,
+            y1=str(m.get("y1") or ""),
+            y2=str(m.get("y2") or ""),
+            ctc_stats=m.get("ctc_stats") if isinstance(m.get("ctc_stats"), dict) else None,
+            mixed_script=bool(m.get("mixed_script", False)),
+        ).to_observation_dict()
 
     return predict
 
@@ -93,14 +100,20 @@ def handler(op: str):
 
 
 if __name__ == "__main__":
-    predict = handler(sys.argv[1])
+    op = sys.argv[1]
+    predict = handler(op)
+    meta_path = Path("/inputs/metadata.json")
+    crop_meta: dict[str, dict[str, Any]] = (
+        json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    )
     answers: dict[str, list[Any]] = {}
     for path in sorted(Path("/inputs").glob("*.png")):
         start = time.perf_counter()
         with Image.open(path) as im:
             error = None
             try:
-                answer = predict(im.convert("RGB"))
+                rgb = im.convert("RGB")
+                answer = predict(rgb, crop_meta.get(path.stem)) if op == "critic_v2" else predict(rgb)
             except subprocess.CalledProcessError as exc:
                 answer, error = None, f"reader_exit_{exc.returncode}"
             except subprocess.TimeoutExpired:

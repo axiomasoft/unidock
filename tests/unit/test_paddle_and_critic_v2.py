@@ -158,6 +158,51 @@ class PaddleRunnerAndDictTests(unittest.TestCase):
             self.assertEqual(res.status, "WEIGHTS_UNAVAILABLE")
             self.assertIn("paddle_weights_unavailable", res.gaps)
 
+    def test_multiline_crop_splitter_and_aggregation(self) -> None:
+        from unittest.mock import patch
+        from adapters.ocr.engines.paddle_onnx import (
+            MultilineCropPolicy,
+            PaddleOnnxSessions,
+            PaddleWeightsLayout,
+            split_multiline_crop_strips,
+        )
+
+        # Synthetic 2-line cell with solid dark outer frame borders.
+        img = Image.new("RGB", (180, 72), "white")
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((0, 0, 179, 71), outline="black", width=2)
+        draw.rectangle((16, 12, 120, 26), fill="black")
+        draw.rectangle((16, 44, 140, 58), fill="black")
+
+        strips = split_multiline_crop_strips(img, MultilineCropPolicy())
+        self.assertEqual(len(strips), 2)
+        self.assertGreaterEqual(strips[0].size[1], 14)
+        self.assertGreaterEqual(strips[1].size[1], 14)
+
+        layout = PaddleWeightsLayout(Path("."), None, None, None, None, None, None)
+        sess = PaddleOnnxSessions(layout)
+        fake_outputs = [
+            {
+                "text": "12,34", "confidence": 0.90, "min_margin": 0.70, "mean_margin": 0.80,
+                "mean_entropy": 0.10, "mixed_script": False, "timesteps": 10, "vocab_size": 100,
+                "model_id": "eslav_pp_ocrv5_mobile_rec",
+            },
+            {
+                "text": "56,78", "confidence": 0.80, "min_margin": 0.50, "mean_margin": 0.60,
+                "mean_entropy": 0.30, "mixed_script": False, "timesteps": 12, "vocab_size": 100,
+                "model_id": "eslav_pp_ocrv5_mobile_rec",
+            },
+        ]
+        with patch.object(sess, "recognize_crop_fast", side_effect=fake_outputs):
+            agg = sess.recognize_crop_multiline(img)
+        self.assertEqual(agg["text"], "12,34 56,78")
+        self.assertEqual(agg["line_count"], 2)
+        self.assertAlmostEqual(agg["confidence"], 0.85, places=6)
+        self.assertAlmostEqual(agg["min_margin"], 0.50, places=6)
+        self.assertAlmostEqual(agg["mean_margin"], 0.70, places=6)
+        self.assertAlmostEqual(agg["mean_entropy"], 0.20, places=6)
+        self.assertEqual(agg["timesteps"], 22)
+
 
 class MultiTaskCriticV2Tests(unittest.TestCase):
     def test_shape_heads_int8_guard_and_latency_budget(self) -> None:
@@ -173,6 +218,10 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
         self.assertEqual(len(CRITIC_META_FEATURE_NAMES), 16)
         meta = extract_meta_features(crop, "12,34", "12.34", mixed_script=False)
         self.assertEqual(len(meta), 16)
+        agree_idx = CRITIC_META_FEATURE_NAMES.index("candidates_agree")
+        self.assertEqual(meta[agree_idx], 0.0)
+        meta_norm = extract_meta_features(crop, "АБ  12", "аб 12", mixed_script=False)
+        self.assertEqual(meta_norm[agree_idx], 1.0)
 
         pred = model.assert_latency_budget(crop, budget_ms=5.0)
         self.assertEqual(set(pred.defects.keys()), set(DEFECT_HEAD_NAMES))
