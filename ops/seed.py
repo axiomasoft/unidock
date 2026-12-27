@@ -18,6 +18,7 @@ def collect_seed_files(extension_paths: list[str]) -> list[Path]:
             if entry.is_symlink() or not entry.is_file():
                 raise ValueError(f"invalid seed file: {entry}")
             files.append(entry)
+    extensions_root = (ROOT / "extensions").resolve()
     for raw in extension_paths:
         target = Path(raw)
         if not target.is_absolute():
@@ -27,6 +28,8 @@ def collect_seed_files(extension_paths: list[str]) -> list[Path]:
         sql_path = target / "seed.sql" if target.is_dir() else target
         if sql_path.is_symlink() or not sql_path.is_file() or sql_path.suffix != ".sql":
             raise ValueError(f"invalid extension seed: {sql_path}")
+        if not sql_path.resolve().is_relative_to(extensions_root):
+            raise ValueError(f"extension seed outside extensions/: {raw}")
         files.append(sql_path)
     return files
 

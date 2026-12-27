@@ -1,5 +1,7 @@
 """Isolated pdf-render-worker and Tesseract runner for local OCR (zero GPL Poppler)."""
 
+from contextlib import contextmanager
+import contextvars
 import hashlib
 import io
 import json
@@ -20,11 +22,34 @@ BINARY = sha((ENGINE / "control.lock").read_bytes())
 PDF_INPUT_LIMIT = 512 << 20
 PIXEL_LIMIT = 64 << 20
 LIMIT = PDF_INPUT_LIMIT
-STATS = []
+STATS: list[dict] = []
+_MAX_GLOBAL_STATS = 1024
+_REQUEST_STATS: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar("unidock_worker_stats", default=None)
 
 
-def stream_pdf_to_path(stream, byte_count, dest_path, expected_sha, chunk_size=1 << 20):
-    """Stream an incoming PDF into dest_path in bounded chunks while checking SHA-256."""
+@contextmanager
+def capture_stats():
+    """Scope worker invocation metrics to a single request instead of leaking globally."""
+    bucket: list[dict] = []
+    token = _REQUEST_STATS.set(bucket)
+    try:
+        yield bucket
+    finally:
+        _REQUEST_STATS.reset(token)
+
+
+def _record_stat(entry: dict) -> None:
+    bucket = _REQUEST_STATS.get()
+    if bucket is not None:
+        bucket.append(entry)
+        return
+    if len(STATS) >= _MAX_GLOBAL_STATS:
+        del STATS[: _MAX_GLOBAL_STATS // 2]
+    STATS.append(entry)
+
+
+def stream_pdf_to_path(stream, byte_count, dest_path, expected_sha, chunk_size=1 << 20, *, deadline=None):
+    """Stream an incoming PDF into dest_path in bounded chunks while checking SHA-256 and deadline."""
     require(0 < byte_count <= PDF_INPUT_LIMIT, "input_limit")
     require(chunk_size > 0, "chunk_size")
     hasher = hashlib.sha256()
@@ -32,6 +57,8 @@ def stream_pdf_to_path(stream, byte_count, dest_path, expected_sha, chunk_size=1
     header_checked = False
     with Path(dest_path).open("wb") as out:
         while remaining > 0:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("stream_deadline_exceeded")
             chunk = stream.read(min(chunk_size, remaining))
             require(bool(chunk), "truncated_source")
             if not header_checked:
@@ -91,7 +118,7 @@ def call_render_worker(payload, pdf_path=None):
     cmd = ["prlimit", "--as=536870912", "--cpu=30", "--core=0", "--", str(binary)]
     start = time.monotonic_ns()
     proc = subprocess.run(cmd, input=frame, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35, check=False)
-    STATS.append({
+    _record_stat({
         "op": f"render_worker:{payload.get('op', 'unknown')}",
         "us": (time.monotonic_ns() - start) // 1000,
         "rss_kib": 0,
@@ -173,7 +200,7 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
             log.seek(max(0, log.tell() - 2048))
             err = log.read().decode(errors="replace")
             rss = int(err.split("rss=")[-1].strip()) if "rss=" in err else 0
-            STATS.append({"op": op, "us": (time.monotonic_ns() - start) // 1000, "rss_kib": rss, "exit": proc.returncode})
+            _record_stat({"op": op, "us": (time.monotonic_ns() - start) // 1000, "rss_kib": rss, "exit": proc.returncode})
             if proc.returncode:
                 raise RuntimeError(f"{op}: {err[-280:]}")
             dest.seek(0)
@@ -272,6 +299,6 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, par
 
 __all__ = [
     "ACTIVE", "BINARY", "ENGINE", "LIMIT", "PDF_INPUT_LIMIT", "PIXEL_LIMIT", "ROOT", "STATS", "TESS", "WORK",
-    "call_render_worker", "encode", "find_render_worker", "inventory", "mixed", "paddle", "rasterize",
+    "call_render_worker", "capture_stats", "encode", "find_render_worker", "inventory", "mixed", "paddle", "rasterize",
     "render", "render_page", "require", "run", "sha", "stream_pdf_to_path", "tesseract", "unique",
 ]
