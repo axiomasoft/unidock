@@ -73,6 +73,50 @@ def _cell_visibility(cell_obj: Mapping[str, Any], sheet_vis: str) -> tuple[str, 
     return vis_label, {"row": row_hidden, "col": col_hidden, "sheet": sheet_vis}
 
 
+def _collect_spreadsheet_row_cells(
+    cells_map: Mapping[str, Any],
+    strings: Mapping[str, Any],
+    *,
+    r_idx: int,
+    phys_row: int,
+    row_addr: dict[str, Any] | None,
+    sheet_vis: str,
+    include_hidden: bool,
+    grid_cells: list[dict[str, Any]],
+) -> tuple[bool, bool, int]:
+    row_has_kept = False
+    row_hidden_any = False
+    max_col = 0
+    for cell_key, cell_obj in cells_map.items():
+        if not isinstance(cell_obj, Mapping):
+            continue
+        cell_vis_str, vis_detail = _cell_visibility(cell_obj, sheet_vis)
+        row_hidden_any = row_hidden_any or bool(vis_detail["row"])
+        if not include_hidden and (vis_detail["row"] or vis_detail["col"]):
+            continue
+        col_idx = _col_letters_to_index(str(cell_key))
+        if col_idx is None:
+            continue
+        text = _cell_display_text(cell_obj, strings).strip()
+        if not text:
+            continue
+        cell_addr = {**row_addr, "selector": {"cell": str(cell_key)}} if row_addr is not None else None
+        grid_cells.append({
+            "row": r_idx,
+            "physical_row": phys_row,
+            "col": col_idx,
+            "cell": str(cell_key),
+            "text": text,
+            "address": cell_addr,
+            "row_address": row_addr,
+            "visibility": cell_vis_str,
+            "visibility_detail": vis_detail,
+        })
+        row_has_kept = True
+        max_col = max(max_col, col_idx + 1)
+    return row_has_kept, row_hidden_any, max_col
+
+
 def _build_spreadsheet_blocks(
     part: Mapping[str, Any],
     part_items: Sequence[Mapping[str, Any]],
@@ -98,54 +142,33 @@ def _build_spreadsheet_blocks(
         if not isinstance(cells_map, Mapping):
             continue
         strings = val.get("strings") if isinstance(val.get("strings"), Mapping) else {}
-        phys_row = int(val["row"]) if isinstance(val.get("row"), int) and not isinstance(val["row"], bool) else r_idx + 1
+        raw_row = val.get("row")
+        phys_row = int(raw_row) if isinstance(raw_row, int) and not isinstance(raw_row, bool) else r_idx + 1
         row_addr = dict(item["address"]) if isinstance(item.get("address"), Mapping) else None
         if first_addr is None and row_addr is not None:
             first_addr = row_addr
-        row_has_kept = False
-        row_hidden_any = False
-        for cell_key, cell_obj in cells_map.items():
-            if not isinstance(cell_obj, Mapping):
-                continue
-            cell_vis_str, vis_detail = _cell_visibility(cell_obj, vis)
-            row_hidden_any = row_hidden_any or bool(vis_detail["row"])
-            if not include_hidden and (vis_detail["row"] or vis_detail["col"]):
-                continue
-            col_idx = _col_letters_to_index(str(cell_key))
-            if col_idx is None:
-                continue
-            text = _cell_display_text(cell_obj, strings).strip()
-            if not text:
-                continue
-            cell_addr = {**row_addr, "selector": {"cell": str(cell_key)}} if row_addr is not None else None
-            grid_cells.append(
-                {
-                    "row": r_idx,
-                    "physical_row": phys_row,
-                    "col": col_idx,
-                    "cell": str(cell_key),
-                    "text": text,
-                    "address": cell_addr,
-                    "row_address": row_addr,
-                    "visibility": cell_vis_str,
-                    "visibility_detail": vis_detail,
-                }
-            )
-            row_has_kept = True
-            max_col = max(max_col, col_idx + 1)
-        if row_has_kept:
+        kept, row_hidden_any, row_max_col = _collect_spreadsheet_row_cells(
+            cells_map,
+            strings,
+            r_idx=r_idx,
+            phys_row=phys_row,
+            row_addr=row_addr,
+            sheet_vis=vis,
+            include_hidden=include_hidden,
+            grid_cells=grid_cells,
+        )
+        max_col = max(max_col, row_max_col)
+        if kept:
             max_row = max(max_row, r_idx + 1)
             row_addresses[r_idx] = row_addr
             row_numbers[r_idx] = phys_row
             phys_row_addresses[str(phys_row)] = row_addr
-            row_map.append(
-                {
-                    "row": r_idx,
-                    "physical_row": phys_row,
-                    "address": row_addr,
-                    "visibility": "hidden" if (row_hidden_any or vis in ("hidden", "veryHidden")) else "visible",
-                }
-            )
+            row_map.append({
+                "row": r_idx,
+                "physical_row": phys_row,
+                "address": row_addr,
+                "visibility": "hidden" if (row_hidden_any or vis in ("hidden", "veryHidden")) else "visible",
+            })
 
     if not grid_cells:
         return []
