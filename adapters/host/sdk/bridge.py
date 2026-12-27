@@ -7,17 +7,20 @@ from collections.abc import Mapping, Sequence
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 from typing import Any
 
 from adapters.wire import encode
 from .client import HostClient
 from .consumers import CollectingResultConsumer
-from .errors import HostClientError, PolicyDeniedError
+from .errors import HostClientError, PolicyDeniedError, SchemaError
 from .policy import AllowlistPolicyHook
-from .unix_transport import UnixSocketTransport
+from .unix_transport import MAX_INGEST_BYTES, UnixSocketTransport
 
 _VALID_MODES = frozenset({"strict_allowlist", "host_direct_and_allowlist", "host_validated_origins"})
+_MAX_STDIN_JSON_BYTES = 1 << 20
+_MAX_MANIFEST_BYTES = 1 << 20
 
 
 def _is_valid_id(value: str) -> bool:
@@ -106,19 +109,53 @@ def _load_policy_from_env() -> BridgePolicyHook:
     return BridgePolicyHook(mode=mode, allowed_acls=acls, allowed_paths=paths)
 
 
+def _read_regular_file(path: Path, *, max_bytes: int, label: str) -> bytes:
+    if path.is_symlink():
+        raise SchemaError(f"{label}_symlink_forbidden", code="BadSchema")
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise SchemaError(f"{label}_unreadable:{exc.strerror}", code="BadSchema") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise SchemaError(f"{label}_not_regular_file", code="BadSchema")
+        if st.st_size > max_bytes:
+            raise SchemaError(f"{label}_too_large", code="Limit")
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            data = fh.read(max_bytes + 1)
+    finally:
+        os.close(fd)
+    if len(data) > max_bytes:
+        raise SchemaError(f"{label}_too_large", code="Limit")
+    return data
+
+
 def _read_json_input(raw: str | None) -> dict[str, Any]:
     if raw is not None:
-        return json.loads(raw)
-    return json.loads(sys.stdin.read())
+        if len(raw.encode("utf-8")) > _MAX_STDIN_JSON_BYTES:
+            raise SchemaError("payload_too_large", code="Limit")
+        parsed = json.loads(raw)
+    else:
+        text = sys.stdin.read(_MAX_STDIN_JSON_BYTES + 1)
+        if len(text.encode("utf-8")) > _MAX_STDIN_JSON_BYTES:
+            raise SchemaError("stdin_payload_too_large", code="Limit")
+        parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise SchemaError("payload_must_be_object", code="BadSchema")
+    return parsed
 
 
 def _dispatch(client: HostClient, args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "ingest":
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
-        data = Path(args.file).read_bytes()
+        manifest = json.loads(_read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8"))
+        data = _read_regular_file(Path(args.file), max_bytes=MAX_INGEST_BYTES, label="ingest_file")
         return {"status": "ok", "data": client.ingest(manifest, data)}
     if args.command == "status":
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        manifest = json.loads(_read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8"))
         return {"status": "ok", "data": client.status(manifest)}
     req = _read_json_input(args.payload)
     if args.command == "read-page":

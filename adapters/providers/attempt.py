@@ -203,9 +203,7 @@ class Ledger:
         )
 
 
-def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uploads=()):
-    """No retry/fallback. Only a separate reconciliation can settle an unknown."""
-    adapter = profile.prepare(packet, uploads)
+def _build_attempt_bundle(profile, packet, uploads):
     public = dict(
         route=profile.route,
         account=profile.account,
@@ -221,52 +219,55 @@ def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uplo
             list(map(sha, uploads)),
         ]
     )
-    require(
-        authority.data and authority.spend and authority.scope["bundle"] == bundle,
-        "approval",
+    return public, bundle
+
+
+def _run_armed_step(key, public, ledger, journal, authority, pinned, op, slot, send):
+    request = dict(
+        authority.scope,
+        id=key,
+        action=op,
+        slot=slot,
+        route=public,
+        epoch=authority.epoch,
     )
-    require(
-        not journal.execute("SELECT 1 FROM effects WHERE id=?", (key,)).fetchone(),
-        "reconcile",
-    )
+    with authority.section(request) as (token, signature):
+        require(
+            hmac.compare_digest(signature, hmac.digest(pinned, encode(token), "sha256"))
+            and token["request"] == request
+            and token["nonce"],
+            "signature",
+        )
+        ledger.arm(key, op, slot, token)
+        # Autocommit on the independent journal before a possible physical effect.
+        journal.execute(
+            "INSERT INTO effects VALUES(?,?,?,?,?)",
+            (key, op, slot, sha(token), token["nonce"]),
+        )
+        require(
+            authority.live
+            and authority.data
+            and authority.spend
+            and authority.epoch == request["epoch"]
+            and 0 < token["expires"] - time.time() <= 5,
+            "grant",
+        )
+        return send()
+
+
+def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uploads=()):
+    """No retry/fallback. Only a separate reconciliation can settle an unknown."""
+    adapter = profile.prepare(packet, uploads)
+    public, bundle = _build_attempt_bundle(profile, packet, uploads)
+    require(authority.data and authority.spend and authority.scope["bundle"] == bundle, "approval")
+    require(not journal.execute("SELECT 1 FROM effects WHERE id=?", (key,)).fetchone(), "reconcile")
     cap = 1 if profile.unit == "launch" else profile.cap
     if isinstance(adapter, Hub):
         cap = cap // 100 * 100
     ledger.reserve(key, bundle, profile.unit, cap, authority.budget)
 
     def step(op, slot, send):
-        request = dict(
-            authority.scope,
-            id=key,
-            action=op,
-            slot=slot,
-            route=public,
-            epoch=authority.epoch,
-        )
-        with authority.section(request) as (token, signature):
-            require(
-                hmac.compare_digest(
-                    signature, hmac.digest(pinned, encode(token), "sha256")
-                )
-                and token["request"] == request
-                and token["nonce"],
-                "signature",
-            )
-            ledger.arm(key, op, slot, token)
-            # Autocommit on the independent journal before a possible physical effect.
-            journal.execute(
-                "INSERT INTO effects VALUES(?,?,?,?,?)",
-                (key, op, slot, sha(token), token["nonce"]),
-            )
-            require(
-                authority.live
-                and authority.data
-                and authority.spend
-                and authority.epoch == request["epoch"]
-                and 0 < token["expires"] - time.time() <= 5,
-                "grant",
-            )
-            return send()
+        return _run_armed_step(key, public, ledger, journal, authority, pinned, op, slot, send)
 
     files = []
     raw = None
@@ -276,10 +277,7 @@ def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uplo
             ack = step("upload.armed", i, lambda: peer.upload(sha([key, i]), data))
             require(ack["sha"] == sha(data), "upload")
             files.append(ack["id"])
-            ledger.db.execute(
-                "UPDATE cleanup SET file_id=? WHERE id=? AND slot=?",
-                (ack["id"], key, i),
-            )
+            ledger.db.execute("UPDATE cleanup SET file_id=? WHERE id=? AND slot=?", (ack["id"], key, i))
         request = adapter.prepare(profile.model, packet, files)
         raw = step("call.armed", 0, lambda: peer.call(key, request))
         receipt = strict(raw)
@@ -287,9 +285,7 @@ def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uplo
         answer = packet.validate(adapter.parse(receipt))
         require(authority.live and authority.data, "revoked")
     except (TimeoutError, ConnectionError, InterruptedError) as e:
-        state = {TimeoutError: "timeout", InterruptedError: "cancelled"}.get(
-            type(e), "unknown"
-        )
+        state = {TimeoutError: "timeout", InterruptedError: "cancelled"}.get(type(e), "unknown")
         ledger.close(key, state, "blocked")
         return state
     except (ValueError, TypeError, KeyError, IndexError) as e:
@@ -302,8 +298,6 @@ def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uplo
     finally:
         for i, f in enumerate(files):
             if peer.delete(f) == f:
-                ledger.db.execute(
-                    "UPDATE cleanup SET deleted=1 WHERE id=? AND slot=?", (key, i)
-                )
+                ledger.db.execute("UPDATE cleanup SET deleted=1 WHERE id=? AND slot=?", (key, i))
     ledger.close(key, "received", "candidate", raw)
     return answer

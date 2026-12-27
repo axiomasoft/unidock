@@ -1,4 +1,4 @@
-"""Pure wire codecs, Blind-First guards, and Observation-First validation. No I/O."""
+"""Pure wire packet, Blind-First guards, and Observation-First validation. No I/O."""
 
 from __future__ import annotations
 
@@ -9,6 +9,20 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
+from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, parse_decimal_strict
+from adapters.providers.codecs import (
+    CHANNELS,
+    Agy,
+    Anthropic,
+    CodecRegistry,
+    Codex,
+    Compatible,
+    Gemini,
+    Hub,
+    Responses,
+    WireCodec,
+    default_codec_registry,
+)
 from adapters.wire import encode, require, sha, strict
 
 SOM_ALPHABET = "ACDEFGHJKMNPQRTUVWXY"  # 20 chars: no 0-9, no B/I/L/O/S/Z homoglyphs
@@ -43,8 +57,6 @@ UNCERTAINTY_REASONS = (
     "ambiguous_sign",
     "conflicting_glyph",
 )
-from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, parse_decimal_strict
-
 VALID_MEDIA_RESOLUTIONS = frozenset({"low", "medium", "high", "ultra_high"})
 _DECIMAL_CHECK_RE = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 
@@ -75,7 +87,7 @@ def assert_no_forbidden_keys(obj: Any, *, context_keys: Sequence[str] = ()) -> N
             assert_no_forbidden_keys(item)
 
 
-def schema(targets):
+def schema(targets: Sequence[str]) -> dict[str, Any]:
     from adapters.providers.schemas import project_targets_schema
 
     return project_targets_schema(targets)
@@ -121,14 +133,36 @@ def _gap_slot(slot_id: str, vq: str, cs: str, raw: str | None, reason: str, gap_
     }
 
 
-def validate_observation_first_slot(slot: dict[str, Any], *, allowed_slot_ids: set[str] | None = None) -> dict[str, Any]:
+def _ok_slot(
+    slot_id: str,
+    state_4: str,
+    dec: Decimal | None,
+    raw: str | None,
+    vq: str,
+    cs: str,
+    reason: str,
+) -> dict[str, Any]:
+    return {
+        "slot_id": slot_id,
+        "status": "ok",
+        "state_4": state_4,
+        "decimal": dec,
+        "raw_lexeme": raw,
+        "visual_quality": vq,
+        "cell_state": cs,
+        "uncertainty_reason": reason,
+        "gap_reason": None,
+    }
+
+
+def validate_observation_first_slot(
+    slot: dict[str, Any],
+    *,
+    allowed_slot_ids: set[str] | None = None,
+) -> dict[str, Any]:
     require(type(slot) is dict and set(slot.keys()) == set(VLM_SLOT_FIELD_ORDER), "slot_fields_mismatch")
-    slot_id = slot["slot_id"]
-    vq = slot["visual_quality"]
-    cs = slot["cell_state"]
-    raw = slot["raw_lexeme"]
-    reason = slot["uncertainty_reason"]
-    chk = slot["decimal_check_str"]
+    slot_id, vq, cs = slot["slot_id"], slot["visual_quality"], slot["cell_state"]
+    raw, reason, chk = slot["raw_lexeme"], slot["uncertainty_reason"], slot["decimal_check_str"]
     require(type(slot_id) is str and bool(re.fullmatch(SOM_TAG_PATTERN, slot_id)), "invalid_slot_id")
     if allowed_slot_ids is not None:
         require(slot_id in allowed_slot_ids, "unexpected_slot_id")
@@ -137,33 +171,20 @@ def validate_observation_first_slot(slot: dict[str, Any], *, allowed_slot_ids: s
     require(chk is None or (type(chk) is str and bool(_DECIMAL_CHECK_RE.fullmatch(chk))), "invalid_decimal_check_str")
 
     if vq == "unreadable":
-        if raw is not None or chk is not None or cs != "unreadable_gap":
-            return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
-        return _gap_slot(slot_id, vq, cs, None, reason, "unreadable_gap")
+        gap = "self_inconsistent_vlm" if (raw is not None or chk is not None or cs != "unreadable_gap") else "unreadable_gap"
+        return _gap_slot(slot_id, vq, cs, raw if gap == "self_inconsistent_vlm" else None, reason, gap)
     if vq == "clipped_edge":
         return _gap_slot(slot_id, vq, cs, raw, reason, "clipped_edge")
     if cs == "unreadable_gap":
-        if chk is not None:
-            return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
-        return _gap_slot(slot_id, vq, cs, raw, reason, "unreadable_gap")
+        return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm" if chk is not None else "unreadable_gap")
     if cs == "empty_blank":
         if raw is not None or chk is not None:
             return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
-        return {
-            "slot_id": slot_id, "status": "ok", "state_4": "empty", "decimal": None,
-            "raw_lexeme": None, "visual_quality": vq, "cell_state": cs,
-            "uncertainty_reason": reason, "gap_reason": None,
-        }
+        return _ok_slot(slot_id, "empty", None, None, vq, cs, reason)
     if cs == "dash_or_absent":
-        if chk is not None:
+        if chk is not None or (raw is not None and raw.strip() and raw.strip() not in _DASH_TOKENS):
             return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
-        if raw is not None and raw.strip() and raw.strip() not in _DASH_TOKENS:
-            return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
-        return {
-            "slot_id": slot_id, "status": "ok", "state_4": "absent", "decimal": None,
-            "raw_lexeme": raw, "visual_quality": vq, "cell_state": cs,
-            "uncertainty_reason": reason, "gap_reason": None,
-        }
+        return _ok_slot(slot_id, "absent", None, raw, vq, cs, reason)
     if raw is None or chk is None:
         return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
     parsed = core_parse_decimal(raw)
@@ -176,16 +197,8 @@ def validate_observation_first_slot(slot: dict[str, Any], *, allowed_slot_ids: s
     if cs == "explicit_zero":
         if parsed != Decimal("0"):
             return _gap_slot(slot_id, vq, cs, raw, reason, "self_inconsistent_vlm")
-        return {
-            "slot_id": slot_id, "status": "ok", "state_4": "zero", "decimal": Decimal("0"),
-            "raw_lexeme": raw, "visual_quality": vq, "cell_state": cs,
-            "uncertainty_reason": reason, "gap_reason": None,
-        }
-    return {
-        "slot_id": slot_id, "status": "ok", "state_4": "present", "decimal": parsed,
-        "raw_lexeme": raw, "visual_quality": vq, "cell_state": cs,
-        "uncertainty_reason": reason, "gap_reason": None,
-    }
+        return _ok_slot(slot_id, "zero", Decimal("0"), raw, vq, cs, reason)
+    return _ok_slot(slot_id, "present", parsed, raw, vq, cs, reason)
 
 
 def validate_observation_first_response(answer: Any, expected_slot_ids: Sequence[str]) -> list[dict[str, Any]]:
@@ -215,6 +228,7 @@ class Packet:
     images: tuple[bytes, ...] = ()
     media_resolutions: tuple[str, ...] = ()
     response_mode: str = "targets"
+    schema_override: dict[str, Any] | None = None
 
     def all_images(self) -> tuple[bytes, ...]:
         return (self.png, *self.images) if self.png else self.images
@@ -225,6 +239,8 @@ class Packet:
         return "high"
 
     def active_schema(self) -> dict[str, Any]:
+        if self.schema_override is not None:
+            return self.schema_override
         if self.response_mode == "observation_first":
             return observation_first_batch_schema(self.targets)
         return schema(self.targets)
@@ -232,12 +248,11 @@ class Packet:
     def output_cap(self) -> int:
         return dynamic_output_cap(len(self.targets)) if self.response_mode == "observation_first" else 1200
 
-    def instruction(self):
+    def instruction(self) -> str:
         require(
             self.targets
             and len(self.targets) <= 32
-            and len(set(self.targets + self.context))
-            == len(self.targets + self.context),
+            and len(set(self.targets + self.context)) == len(self.targets + self.context),
             "targets",
         )
         assert_no_forbidden_keys(None, context_keys=self.context)
@@ -250,7 +265,7 @@ class Packet:
                 assert_no_forbidden_keys(parsed)
         return encode(dict(targets=self.targets, context=self.context, text=self.text)).decode()
 
-    def validate(self, answer):
+    def validate(self, answer: Any) -> Any:
         if self.response_mode == "observation_first":
             return validate_observation_first_response(answer, self.targets)
         require(type(answer) is dict and set(answer) == set(self.targets), "coverage")
@@ -261,187 +276,44 @@ class Packet:
         return answer
 
 
-def b64(body):
+def b64(body: bytes) -> str:
     return base64.b64encode(body).decode()
 
 
-class Responses:
-    path = "/v1/responses"
-
-    def prepare(self, model, packet, files=()):
-        content = [dict(type="input_text", text=packet.instruction())]
-        for idx, img in enumerate(packet.all_images()):
-            detail = "low" if packet.resolution_for(idx) == "low" else "high"
-            content.append(dict(type="input_image", detail=detail, image_url="data:image/png;base64," + b64(img)))
-        if packet.pdf and not files:
-            content.append(dict(type="input_file", filename="001.pdf", file_data="data:application/pdf;base64," + b64(packet.pdf)))
-        content.extend(dict(type="input_file", file_id=f) for f in files)
-        return dict(
-            model=model,
-            store=False,
-            max_output_tokens=packet.output_cap(),
-            input=[dict(role="user", content=content)],
-            text=dict(format=dict(type="json_schema", name="read_targets", strict=True, schema=packet.active_schema())),
-        )
-
-    def parse(self, body):
-        require(body["status"] == "completed", "incomplete")
-        (msg,) = body["output"]
-        (part,) = msg["content"]
-        require(msg["type"] == "message" and part["type"] == "output_text", "refusal")
-        return strict(part["text"])
-
-
-class Compatible:
-    path = "/v1/chat/completions"
-
-    def prepare(self, model, packet, files=()):
-        require(not packet.pdf and not files, "unsupported")
-        parts = [dict(type="text", text=packet.instruction())]
-        for idx, img in enumerate(packet.all_images()):
-            image_url: dict[str, Any] = {"url": "data:image/png;base64," + b64(img)}
-            if packet.images or packet.media_resolutions:
-                image_url["detail"] = packet.resolution_for(idx)
-            parts.append(dict(type="image_url", image_url=image_url))
-        body: dict[str, Any] = dict(model=model, messages=[dict(role="user", content=parts)], max_tokens=packet.output_cap())
-        if packet.response_mode == "observation_first":
-            body.update(temperature=0, seed=42, response_format=dict(type="json_schema", json_schema=dict(name="vlm_slots", strict=True, schema=packet.active_schema())))
-        return body
-
-    def parse(self, body):
-        (choice,) = body["choices"]
-        require(choice["finish_reason"] == "stop", "incomplete")
-        return strict(choice["message"]["content"])
-
-
-class Anthropic:
-    path = "/v1/messages"
-
-    def prepare(self, model, packet, files=()):
-        require(not packet.pdf and not files, "unsupported")
-        parts = [dict(type="text", text=packet.instruction())]
-        for img in packet.all_images():
-            parts.append(dict(type="image", source=dict(type="base64", media_type="image/png", data=b64(img))))
-        body: dict[str, Any] = dict(model=model, max_tokens=packet.output_cap(), messages=[dict(role="user", content=parts)])
-        if packet.response_mode == "observation_first":
-            body["output_format"] = dict(type="json_schema", schema=packet.active_schema())
-        return body
-
-    def parse(self, body):
-        (part,) = body["content"]
-        require(body["stop_reason"] == "end_turn" and part["type"] == "text", "incomplete")
-        return strict(part["text"])
-
-
-class Gemini:
-    path = "/v1beta/models"
-
-    def prepare(self, model, packet, files=()):
-        require(not packet.pdf and not files, "unsupported")
-        parts: list[dict[str, Any]] = [dict(text=packet.instruction())]
-        for idx, img in enumerate(packet.all_images()):
-            parts.append(dict(inline_data=dict(mime_type="image/png", data=b64(img)), media_resolution=packet.resolution_for(idx)))
-        return dict(
-            model=model,
-            contents=[dict(role="user", parts=parts)],
-            generationConfig=dict(
-                temperature=0,
-                maxOutputTokens=packet.output_cap(),
-                responseMimeType="application/json",
-                responseSchema=packet.active_schema(),
-            ),
-        )
-
-    def parse(self, body):
-        (cand,) = body["candidates"]
-        require(cand.get("finishReason") == "STOP", "incomplete")
-        (part,) = cand["content"]["parts"]
-        return strict(part["text"])
-
-
-class Codex:
-    def prepare(self, model, packet, files=()):
-        require(not packet.pdf and not files, "unsupported")
-        argv = [
-            "codex", "exec", "--ephemeral", "--ignore-user-config", "--no-read-memories",
-            "--no-subagents", "--web-search", "disabled", "--sandbox", "read-only",
-            "--skip-git-repo-check", "--model", model, "--json",
-            "--output-schema", "/in/schema.json", "-o", "/out/result.json",
-        ]
-        imgs = packet.all_images()
-        for idx in range(len(imgs)):
-            argv.extend(["--image", f"/in/{idx + 1:03d}.png"])
-        return dict(argv=argv + ["-"], stdin=packet.instruction(), schema=packet.active_schema())
-
-    def parse(self, body):
-        events = [strict(line) for line in body["stdout"].splitlines()]
-        require(
-            body["exit"] == 0
-            and [e["type"] for e in events] == ["thread.started", "turn.started", "item.completed", "turn.completed"],
-            "sequence",
-        )
-        item = events[2]["item"]
-        require(item["type"] == "agent_message" and item["text"] == body["file"] and body["fresh_regular_file"] is True, "final file")
-        return strict(body["file"])
-
-
-class Agy:
-    def prepare(self, model, packet, files=()):
-        require(not packet.pdf and not files, "unsupported")
-        argv = [
-            "agy", "-p", "Read only the assigned packet in /in/task.json",
-            "--model", model, "--mode", "plan", "--sandbox", "--no-server",
-            "--disable-slash-commands", "--print-timeout", "120s",
-            "--output-format", "json", "--json-schema", "/in/schema.json", "--add-dir", "/in",
-        ]
-        return dict(argv=argv, task=packet.instruction(), schema=packet.active_schema())
-
-    def parse(self, body):
-        event = strict(body["stdout"])
-        require(
-            body["exit"] == 0 and event["status"] == "SUCCESS"
-            and not event.get("error") and not event.get("timeout")
-            and body["tool"] == "read_file" and body["range_ok"],
-            "tool",
-        )
-        return event["structured_output"]
-
-
-class Hub:
-    path = "/v1/jobs"
-    checks = {"image_delivery", "strict_json", "physical_log", "billing_ttl", "idempotency"}
-
-    def prepare(self, model, packet, files=()):
-        require(not packet.pdf and len(files) == int(bool(packet.png)) and len(set(files)) == len(files), "roles")
-        return dict(
-            execution_mode="async",
-            messages=[dict(role="user", content=packet.instruction())],
-            attachments=[dict(file_id=f, role="document") for f in files],
-            target=dict(account_id="synthetic", model=model, failover_policy="none"),
-            response_format=dict(
-                type="json_schema",
-                json_schema=dict(name="targets", strict=True, require_native_schema=True, schema=packet.active_schema()),
-            ),
-            max_repair_turns=0,
-            allow_paid_fallback=False,
-        )
-
-    def parse(self, body):
-        require(
-            body["status"] == "succeeded" and body["recovered"] is False
-            and body["attempts"] == 1 and body["raw_sha"] == sha(body["result"].encode()),
-            "hub",
-        )
-        return strict(body["result"])
-
-
-CHANNELS = {
-    "responses": Responses(),
-    "compatible": Compatible(),
-    "anthropic": Anthropic(),
-    "gemini": Gemini(),
-    "codex": Codex(),
-    "agy": Agy(),
-    "hub-codex": Hub(),
-    "hub-agy": Hub(),
-}
+__all__ = [
+    "CELL_STATES",
+    "CHANNELS",
+    "FORBIDDEN_KEYS",
+    "SOM_ALPHABET",
+    "SOM_TAG_PATTERN",
+    "UNCERTAINTY_REASONS",
+    "VALID_MEDIA_RESOLUTIONS",
+    "VISUAL_QUALITIES",
+    "VLM_SLOT_FIELD_ORDER",
+    "Agy",
+    "AnchorLeakError",
+    "Anthropic",
+    "CodecRegistry",
+    "Codex",
+    "Compatible",
+    "Gemini",
+    "Hub",
+    "Packet",
+    "Responses",
+    "WireCodec",
+    "assert_no_forbidden_keys",
+    "b64",
+    "core_parse_decimal",
+    "default_codec_registry",
+    "dynamic_output_cap",
+    "encode",
+    "observation_first_batch_schema",
+    "observation_first_slot_schema",
+    "require",
+    "schema",
+    "sha",
+    "som_tag",
+    "strict",
+    "validate_observation_first_response",
+    "validate_observation_first_slot",
+]

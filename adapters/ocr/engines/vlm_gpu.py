@@ -8,48 +8,24 @@ Blind-First FORBIDDEN_KEYS rejection.
 from __future__ import annotations
 
 import base64
-from collections import Counter
 from dataclasses import dataclass
 import io
-import json
 import math
 import time
 from typing import Any
-from urllib.parse import urlparse
-import urllib.request
 
+from adapters.common.loopback_http import (
+    LoopbackHttpClient,
+    detect_ngram_repetition,
+    is_forbidden_thinking_model,
+)
 from adapters.providers.protocol import (
     AnchorLeakError,
     assert_no_forbidden_keys,
     dynamic_output_cap,
 )
 
-_FORBIDDEN_MODEL_MARKERS = ("-thinking", "_thinking", "/thinking", " thinking")
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _VLM_STATUSES = frozenset({"OK", "GPU_UNAVAILABLE", "ENGINE_UNAVAILABLE", "OCR_EMPTY"})
-
-
-def is_forbidden_thinking_model(model_name: str) -> bool:
-    """Return True if `model_name` denotes a forbidden reasoning/thinking variant."""
-    low = (model_name or "").strip().lower()
-    return any(marker in low for marker in _FORBIDDEN_MODEL_MARKERS) or low.endswith("thinking")
-
-
-def detect_ngram_repetition(text: str, *, n: int = 4, max_repeats: int = 3) -> bool:
-    """Detect degenerate n-gram repetition loops in VLM text output."""
-    if not text or n <= 0 or max_repeats <= 0:
-        return False
-    tokens = text.split()
-    if len(tokens) >= n * max_repeats:
-        grams = [tuple(tokens[i : i + n]) for i in range(len(tokens) - n + 1)]
-        if grams and Counter(grams).most_common(1)[0][1] >= max_repeats:
-            return True
-    char_n = max(4, n * 2)
-    if len(text) >= char_n * max_repeats:
-        cgrams = [text[i : i + char_n] for i in range(len(text) - char_n + 1)]
-        if cgrams and Counter(cgrams).most_common(1)[0][1] >= max_repeats * 2:
-            return True
-    return False
 
 
 def dynamic_max_tokens(slot_count: int) -> int:
@@ -160,20 +136,7 @@ class VlmGpuEngine:
             enabled=config.enabled,
         )
 
-    def _call_endpoint(self, request) -> dict[str, Any]:
-        parsed = urlparse(self.endpoint or "")
-        if (
-            parsed.scheme != "http"
-            or parsed.hostname not in _LOOPBACK_HOSTS
-            or parsed.username
-            or parsed.password
-        ):
-            raise ValueError("unsafe_or_missing_endpoint")
-
-        class _NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *args, **kwargs):
-                return None
-
+    def _call_endpoint(self, request: Any) -> dict[str, Any]:
         assert_no_forbidden_keys(request.metadata or {})
         slot_count = int((request.metadata or {}).get("slot_count", 1))
         image_b64: str | None = None
@@ -205,31 +168,27 @@ class VlmGpuEngine:
             "blind_pixels_only": True,
         }
         assert_no_forbidden_keys(body_obj)
-        req = urllib.request.Request(
-            self.endpoint,
-            data=json.dumps(body_obj).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept-Encoding": "identity"},
-            method="POST",
-        )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-        with opener.open(req, timeout=self.timeout_s) as resp:
-            data = resp.read((1 << 20) + 1)
-        if len(data) > (1 << 20):
-            raise ValueError("response_too_large")
-        return json.loads(data.decode("utf-8"))
+        client = LoopbackHttpClient(self.endpoint or "", timeout_s=self.timeout_s, max_response_bytes=1 << 20)
+        return client.post_json(body_obj)
 
-    def run(self, request):
+    def run(self, request: Any) -> Any:
         from adapters.ocr.engines.registry import EngineResult
 
         if not self.spec.enabled:
             return EngineResult(
-                self.spec.engine_id, self.spec.version, "DISABLED",
-                confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",),
+                self.spec.engine_id,
+                self.spec.version,
+                "DISABLED",
+                confidence=0.0,
+                gaps=(f"{self.spec.engine_id}_disabled",),
             )
         if not self._gpu_available or (self._runner is None and not self.endpoint):
             return EngineResult(
-                self.spec.engine_id, self.spec.version, "GPU_UNAVAILABLE",
-                confidence=0.0, gaps=("gpu_unavailable",),
+                self.spec.engine_id,
+                self.spec.version,
+                "GPU_UNAVAILABLE",
+                confidence=0.0,
+                gaps=("gpu_unavailable",),
             )
         assert_no_forbidden_keys(request.metadata or {})
         start = time.monotonic_ns()
@@ -240,16 +199,27 @@ class VlmGpuEngine:
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
-                self.spec.engine_id, self.spec.version, "GPU_UNAVAILABLE",
-                confidence=0.0, gaps=("gpu_unavailable", type(exc).__name__), elapsed_ms=elapsed,
+                self.spec.engine_id,
+                self.spec.version,
+                "GPU_UNAVAILABLE",
+                confidence=0.0,
+                gaps=("gpu_unavailable", type(exc).__name__),
+                elapsed_ms=elapsed,
             )
         elapsed = (time.monotonic_ns() - start) // 1_000_000
         if isinstance(raw, EngineResult):
             return raw
         status, observations, conf, gaps = _parse_payload(
-            raw, ngram_n=self.config.ngram_n, ngram_max_repeats=self.config.ngram_max_repeats,
+            raw,
+            ngram_n=self.config.ngram_n,
+            ngram_max_repeats=self.config.ngram_max_repeats,
         )
         return EngineResult(
-            self.spec.engine_id, self.spec.version, status,
-            observations=observations, confidence=conf, gaps=gaps, elapsed_ms=elapsed,
+            self.spec.engine_id,
+            self.spec.version,
+            status,
+            observations=observations,
+            confidence=conf,
+            gaps=gaps,
+            elapsed_ms=elapsed,
         )

@@ -31,6 +31,16 @@ _FEEDBACK_VALIDATOR = jsonschema.Draft202012Validator(
 )
 
 
+class ValidatedReply(dict):
+    """Schema-validated wire reply dict avoiding redundant multi-pass validation of large payloads."""
+
+    __slots__ = ("schema_kind",)
+
+    def __init__(self, data: Mapping[str, Any], *, schema_kind: str) -> None:
+        super().__init__(data)
+        self.schema_kind = schema_kind
+
+
 def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

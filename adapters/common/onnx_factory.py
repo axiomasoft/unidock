@@ -60,7 +60,8 @@ def create_deterministic_session(
 
 
 def verify_sha256sums_manifest(base_dir: Path, *, require_non_empty: bool = False) -> dict[str, str]:
-    """Verify `SHA256SUMS` inside `base_dir` rejecting symlinks and digest mismatches."""
+    """Verify `SHA256SUMS` inside `base_dir` rejecting symlinks, path escapes, and digest mismatches."""
+    base_resolved = base_dir.resolve()
     sums_path = base_dir / "SHA256SUMS"
     if not sums_path.is_file() or sums_path.is_symlink():
         raise FileNotFoundError(f"missing {sums_path}")
@@ -69,10 +70,17 @@ def verify_sha256sums_manifest(base_dir: Path, *, require_non_empty: bool = Fals
         raw = line.strip()
         if not raw:
             continue
+        if "  " not in raw:
+            raise ValueError(f"malformed SHA256SUMS line in {base_dir}")
         expected, rel = raw.split("  ", 1)
-        target = base_dir / rel
-        if not target.is_file() or target.is_symlink():
+        rel_path = Path(rel)
+        if not rel or rel_path.is_absolute() or "\\" in rel or ".." in rel_path.parts:
+            raise ValueError(f"unsafe manifest path: {rel}")
+        target = base_dir / rel_path
+        if target.is_symlink() or not target.is_file():
             raise ValueError(f"missing manifest file: {rel}")
+        if not target.resolve().is_relative_to(base_resolved):
+            raise ValueError(f"manifest path escape: {rel}")
         actual = hashlib.sha256(target.read_bytes()).hexdigest()
         if actual != expected:
             raise ValueError(f"sha256 mismatch for {rel}: {actual} != {expected}")

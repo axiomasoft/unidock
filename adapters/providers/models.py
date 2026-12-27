@@ -1,28 +1,67 @@
-"""Pure data models for the unified config-driven CLI/VLM/GPU agent layer."""
+"""Pure data models, typed port protocols, and extra-arg allowlists for the provider layer."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 import hashlib
+import io
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from PIL import Image
 
 _API_KEY_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
-_UNSAFE_EXTRA = (
-    "--sandbox",
-    "--dangerously",
-    "--yolo",
-    "--full-auto",
-    "--add-dir",
-    "--web-search",
-    "--mode",
-)
 VALID_EFFORTS = frozenset({"none", "low", "medium", "high", "xhigh", "max"})
+
+
+@dataclass(frozen=True)
+class ExtraFlagPolicy:
+    """Strict allowlist of non-security extra CLI flags permitted per driver."""
+
+    boolean_flags: frozenset[str] = frozenset()
+    value_flags: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+
+DRIVER_EXTRA_FLAG_POLICIES: Mapping[str, ExtraFlagPolicy] = {
+    "agy": ExtraFlagPolicy(boolean_flags=frozenset({"--verbose", "--debug", "--no-color"})),
+    "codex": ExtraFlagPolicy(
+        boolean_flags=frozenset({"--verbose", "--debug"}),
+        value_flags={"--color": frozenset({"never", "auto", "always"})},
+    ),
+}
+
+
+def validate_extra_args(driver: str, extra_args: Sequence[str]) -> bool:
+    """Return True iff every token in `extra_args` is strictly allowlisted for `driver`."""
+    if not extra_args:
+        return True
+    policy = DRIVER_EXTRA_FLAG_POLICIES.get(driver)
+    if policy is None:
+        return False
+    idx = 0
+    total = len(extra_args)
+    while idx < total:
+        tok = extra_args[idx]
+        if not isinstance(tok, str) or not tok.startswith("-"):
+            return False
+        if "=" in tok:
+            flag, val = tok.split("=", 1)
+            allowed_vals = policy.value_flags.get(flag)
+            if allowed_vals is None or val not in allowed_vals:
+                return False
+            idx += 1
+        elif tok in policy.boolean_flags:
+            idx += 1
+        elif tok in policy.value_flags:
+            if idx + 1 >= total or extra_args[idx + 1] not in policy.value_flags[tok]:
+                return False
+            idx += 2
+        else:
+            return False
+    return True
 
 
 class PrivacyTier(str, Enum):
@@ -57,6 +96,60 @@ class AgentKind(str, Enum):
     CLI = "cli"
     HTTP = "http"
     LOCAL_GPU = "local_gpu"
+
+
+class AvailabilityState(str, Enum):
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    MISCONFIGURED = "misconfigured"
+    FORBIDDEN = "forbidden"
+
+
+@dataclass(frozen=True)
+class AvailabilityStatus:
+    """Typed driver availability outcome used by AgentRouter without driver-specific string sets."""
+
+    available: bool
+    state: AvailabilityState = AvailabilityState.AVAILABLE
+    reason: str | None = None
+
+    @classmethod
+    def ok(cls) -> "AvailabilityStatus":
+        return cls(available=True, state=AvailabilityState.AVAILABLE, reason=None)
+
+    @classmethod
+    def unavailable(cls, reason: str) -> "AvailabilityStatus":
+        return cls(available=False, state=AvailabilityState.UNAVAILABLE, reason=reason)
+
+    @classmethod
+    def misconfigured(cls, reason: str) -> "AvailabilityStatus":
+        return cls(available=False, state=AvailabilityState.MISCONFIGURED, reason=reason)
+
+    @classmethod
+    def forbidden(cls, reason: str) -> "AvailabilityStatus":
+        return cls(available=False, state=AvailabilityState.FORBIDDEN, reason=reason)
+
+
+@runtime_checkable
+class IdentityMonitorPort(Protocol):
+    """Explicit fail-closed contract between AgentRouter/AgentFacade and identity monitors."""
+
+    def is_quarantined(self, route_key: str) -> bool: ...
+
+    def record_observation(self, route_key: str, provenance: Mapping[str, Any]) -> None: ...
+
+
+@runtime_checkable
+class BudgetWalletPort(Protocol):
+    """Explicit fail-closed contract between AgentFacade and USD-8 budget wallets."""
+
+    def reserve(self, attempt_id: str, amount_usd8: int, *, pool: str = "primary") -> bool: ...
+
+    def freeze(self, attempt_id: str, *, reason: str = "unknown_outcome") -> None: ...
+
+    def settle(self, attempt_id: str, actual_usd8: int) -> int: ...
+
+    def release(self, attempt_id: str, *, reason: str = "pre_dispatch_cancel") -> int: ...
 
 
 @dataclass(frozen=True)
@@ -101,6 +194,21 @@ class AgentProfile:
     verify_model_identity: bool = True
     require_reported_model: bool = False
 
+    def _validate_paths_and_args(self) -> str | None:
+        if self.api_key_env is not None and not _API_KEY_ENV_RE.fullmatch(self.api_key_env):
+            return "invalid_api_key_env"
+        if self.auth_home is not None:
+            p = Path(self.auth_home)
+            if not p.is_absolute() or p.is_symlink() or not p.is_dir():
+                return "invalid_auth_home"
+        if self.binary_path is not None:
+            bp = Path(self.binary_path)
+            if not bp.is_absolute() or bp.is_symlink():
+                return "unsafe_binary_path"
+        if not validate_extra_args(self.driver, self.extra_args):
+            return "unsafe_extra_args"
+        return None
+
     def validate(self) -> str | None:
         if not self.enabled:
             return "disabled"
@@ -120,15 +228,7 @@ class AgentProfile:
             return "invalid_timeout"
         if self.max_calls_per_run < 0 or self.memory_limit_mb < 0:
             return "invalid_limits"
-        if self.api_key_env is not None and not _API_KEY_ENV_RE.fullmatch(self.api_key_env):
-            return "invalid_api_key_env"
-        if self.auth_home is not None:
-            p = Path(self.auth_home)
-            if not p.is_absolute() or p.is_symlink() or not p.is_dir():
-                return "invalid_auth_home"
-        if any(a.split("=", 1)[0].startswith(_UNSAFE_EXTRA) for a in self.extra_args):
-            return "unsafe_extra_args"
-        return None
+        return self._validate_paths_and_args()
 
 
 @dataclass(frozen=True)
@@ -209,8 +309,6 @@ class MediaArtifact:
         with Image.open(image_path) as im:
             rgb = im.convert("RGB")
             size = rgb.size
-            import io
-
             buf = io.BytesIO()
             rgb.save(buf, format="PNG")
             png_bytes = buf.getvalue()

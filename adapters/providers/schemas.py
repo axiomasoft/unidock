@@ -1,9 +1,10 @@
-"""Root-pinned JSON Schema loader and dynamic projections (zero inline schema dicts)."""
+"""Root-pinned JSON Schema loader, cached validators, and dynamic projections (zero inline schemas)."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import copy
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -29,14 +30,25 @@ def _resolve_schema_path(relpath: str) -> Path:
     return resolved
 
 
-def load_schema(relpath: str) -> tuple[dict[str, Any], str]:
-    """Load a shipped JSON Schema strictly under schemas/ and return (doc, sha256)."""
+@lru_cache(maxsize=64)
+def _load_schema_cached(relpath: str) -> tuple[dict[str, Any], str]:
     path = _resolve_schema_path(relpath)
     raw = path.read_bytes()
     doc = json.loads(raw.decode("utf-8"))
     if not isinstance(doc, dict):
         raise ValueError(f"schema_not_object:{relpath}")
     return doc, hashlib.sha256(raw).hexdigest()
+
+
+def load_schema(relpath: str) -> tuple[dict[str, Any], str]:
+    """Load a shipped JSON Schema strictly under schemas/ and return (doc_copy, sha256)."""
+    doc, digest = _load_schema_cached(relpath)
+    return copy.deepcopy(doc), digest
+
+
+@lru_cache(maxsize=128)
+def _compiled_validator(canonical_schema_json: str) -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(json.loads(canonical_schema_json))
 
 
 def project_targets_schema(targets: Sequence[str]) -> dict[str, Any]:
@@ -145,7 +157,8 @@ def strip_null_optionals(data: Any, canonical_schema: Mapping[str, Any]) -> Any:
 
 
 def validate_against_schema(data: Any, schema_doc: Mapping[str, Any]) -> None:
-    """Fail-closed Draft 2020-12 JSON Schema validation."""
-    errors = list(jsonschema.Draft202012Validator(dict(schema_doc)).iter_errors(data))
+    """Fail-closed Draft 2020-12 JSON Schema validation using cached compiled validators."""
+    canonical = json.dumps(dict(schema_doc), sort_keys=True, separators=(",", ":"))
+    errors = list(_compiled_validator(canonical).iter_errors(data))
     if errors:
         raise ValueError(f"cli_json_schema_mismatch:{errors[0].message}")

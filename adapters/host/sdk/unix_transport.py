@@ -14,7 +14,7 @@ from typing import Any
 
 from adapters.wire import encode
 from .errors import AuthorityUnavailableError, ReceiptConflictError, SchemaError, TransportLostError
-from .schemas import _READ_VALIDATOR, _RESPONSE_VALIDATOR, _ROOT
+from .schemas import _READ_VALIDATOR, _RESPONSE_VALIDATOR, _ROOT, ValidatedReply
 
 _MAX_FRAME = 1 << 20
 _CHUNK_SIZE = 65_536
@@ -133,7 +133,7 @@ class UnixSocketTransport:
             expected_sha = _request_sha(self.source, manifest)
             if reply["data"].get("request_sha") != expected_sha:
                 raise ReceiptConflictError("request_sha_mismatch", code="Conflict")
-        return reply
+        return ValidatedReply(reply, schema_kind="response")
 
     def ingest(self, manifest: dict[str, Any], data: bytes) -> dict[str, Any]:
         return self._ingest_or_status(manifest, data, op="host.ingest", req_id="send")
@@ -171,20 +171,21 @@ class UnixSocketTransport:
                         ended = True
                     elif kind == 4:
                         reply = json.loads(raw.decode("utf-8"))
-                        _READ_VALIDATOR.validate(reply)
+                        if not isinstance(reply, dict):
+                            raise SchemaError("expected_reply_object", code="BadSchema")
                         if body:
                             expected_meta = {
                                 "state": "stream",
                                 "bytes": len(body),
                                 "sha": hashlib.sha256(body).hexdigest(),
                             }
-                            if not ended or reply.get("data") != expected_meta:
+                            if not ended or reply.get("status") != "ok" or reply.get("data") != expected_meta:
                                 raise ReceiptConflictError("stream_metadata_mismatch", code="Corrupt")
                             reply["data"] = json.loads(body.decode("utf-8"))
-                            _READ_VALIDATOR.validate(reply)
+                        _READ_VALIDATOR.validate(reply)
                         if reply.get("status") == "ok" and reply.get("id") != req_id:
                             raise SchemaError("read_correlation_mismatch", code="BadSchema")
-                        return reply
+                        return ValidatedReply(reply, schema_kind="read")
                     else:
                         raise SchemaError(f"unexpected_wire_frame:{kind}", code="BadSchema")
         except OSError as exc:
@@ -242,7 +243,7 @@ class UnidockBinaryTransport:
         _RESPONSE_VALIDATOR.validate(reply)
         if proc.returncode != 0 and reply.get("status") != "error":
             raise TransportLostError("transport_failed", code="Unavailable", retry="lookup")
-        return reply
+        return ValidatedReply(reply, schema_kind="response")
 
     def _call_via_memfd(self, op: str, manifest: dict[str, Any], data: bytes | None) -> dict[str, Any]:
         if not hasattr(os, "memfd_create"):
@@ -322,7 +323,7 @@ class UnidockBinaryTransport:
             )
         reply = json.loads(proc.stdout.decode("utf-8"))
         _READ_VALIDATOR.validate(reply)
-        return reply
+        return ValidatedReply(reply, schema_kind="read")
 
     def feedback(self, receipt: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         raise AuthorityUnavailableError("feedback_transport_not_configured", code="Unavailable", retry="none")

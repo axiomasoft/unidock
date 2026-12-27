@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import math
 import time
 from typing import Any
-from urllib.parse import urlparse
-import urllib.request
+
+from adapters.common.loopback_http import LoopbackHttpClient
 
 _VLM_STATUSES = frozenset({"OK", "GPU_UNAVAILABLE", "ENGINE_UNAVAILABLE", "OCR_EMPTY"})
 
@@ -62,20 +61,6 @@ class DeepSeekGpuEngine:
         self.spec = EngineSpec("deepseek_ocr_2", version, EngineTier.GPU_VLM, requires_gpu=True, enabled=enabled)
 
     def _call_endpoint(self, request: Any) -> dict[str, Any]:
-        loopback = frozenset({"127.0.0.1", "::1", "localhost"})
-        parsed = urlparse(self.endpoint or "")
-        if (
-            parsed.scheme != "http"
-            or parsed.hostname not in loopback
-            or parsed.username
-            or parsed.password
-        ):
-            raise ValueError("unsafe_or_missing_endpoint")
-
-        class _NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *args, **kwargs):
-                return None
-
         image_b64: str | None = None
         if request.image is not None and hasattr(request.image, "save"):
             buf = io.BytesIO()
@@ -85,30 +70,18 @@ class DeepSeekGpuEngine:
                 raise ValueError("image_too_large")
             image_b64 = base64.b64encode(png).decode("ascii")
 
-        body = json.dumps(
-            dict(
-                model=self.spec.version,
-                source_sha=request.source_sha,
-                page=request.page,
-                crop_box=list(request.crop_box) if request.crop_box else None,
-                dpi=request.dpi,
-                address=request.address,
-                image_b64=image_b64,
-                max_retries=self.max_retries,
-            )
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            self.endpoint,
-            data=body,
-            headers={"Content-Type": "application/json", "Accept-Encoding": "identity"},
-            method="POST",
+        payload = dict(
+            model=self.spec.version,
+            source_sha=request.source_sha,
+            page=request.page,
+            crop_box=list(request.crop_box) if request.crop_box else None,
+            dpi=request.dpi,
+            address=request.address,
+            image_b64=image_b64,
+            max_retries=self.max_retries,
         )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-        with opener.open(req, timeout=self.timeout_s) as resp:
-            data = resp.read((1 << 20) + 1)
-        if len(data) > (1 << 20):
-            raise ValueError("response_too_large")
-        return json.loads(data.decode("utf-8"))
+        client = LoopbackHttpClient(self.endpoint or "", timeout_s=self.timeout_s, max_response_bytes=1 << 20)
+        return client.post_json(payload)
 
     def run(self, request: Any) -> Any:
         from adapters.ocr.engines.registry import EngineResult

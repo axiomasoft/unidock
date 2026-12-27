@@ -7,8 +7,8 @@ cd "$(dirname "$0")/../.."
 [[ ${TMPDIR:-} == "$PWD"/tmp/fs-*/work ]] || exec python3 -B ops/scratch.py run bash engines/tesseract/build.sh "$@"
 root=$PWD
 engine="$root/engines/tesseract"
-mkdir -p target/e05
-work="$root/target/e05"
+work="${UNIDOCK_MODELS_DIR:-$root/target/models}"
+mkdir -p "$work"
 exec 9>"$work/build.lock"
 flock -n 9
 cd "$work"
