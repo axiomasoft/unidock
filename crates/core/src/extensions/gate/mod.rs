@@ -362,4 +362,39 @@ mod tests {
         let m4 = compute_dag_merkle_sha256(&[a, b, c.clone(), c]);
         assert_ne!(m3, m4);
     }
+
+    #[test]
+    fn merkle_golden_vectors_match_python_sdk() {
+        let edges: Vec<ProvEdge> = (0..5)
+            .map(|i| ProvEdge {
+                source_id: format!("src_{i}"),
+                target_id: format!("tgt_{i}"),
+                role: "primary_value".into(),
+                address: json!({"part": "p1", "ref": format!("r{i}")}),
+                source_rev: Some("rev_a".into()),
+            })
+            .collect();
+        let expected = [
+            "a6c79a096c55326c7c4b9d3abc1e1144efff57720829650df867a1040ca1414d",
+            "e3edc95e9b3a126fe011ca80a8125ec5a4dd630fba2c110f1ce5bb590a6210ba",
+            "1e3bca3785ddc458b0b4cf0526dfa0257a2f61b67e931170991ecb40a7ca234d",
+            "81ee40fe5616b0161e47777538434f9b0dad3e0f7dd95cfd961a0de141bd8891",
+            "0eacf333e516cd87b392e99ae55d1de5687fc3d8024e63d4cb80e9da40d120e8",
+            "093d41115ba0be75e6c87b8d902201b253566364821f019e59aab9979b030e2c",
+        ];
+        for (n, want) in expected.iter().enumerate() {
+            assert_eq!(compute_dag_merkle_sha256(&edges[..n]), *want, "n={n}");
+        }
+        let dup3 = compute_dag_merkle_sha256(&[
+            edges[0].clone(),
+            edges[1].clone(),
+            edges[2].clone(),
+            edges[2].clone(),
+        ]);
+        assert_eq!(
+            dup3,
+            "ec5c6e68f2b6c0535b1f4c01d53ece6527dda5914dc8fb3ad9bee0d123d3e97a"
+        );
+        assert_ne!(dup3, expected[3]);
+    }
 }
