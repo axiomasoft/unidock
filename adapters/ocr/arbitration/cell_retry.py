@@ -6,8 +6,14 @@ import re
 import subprocess
 from typing import Any
 
+from adapters.common.bbox import group_boxes_into_lines
 from adapters.ocr.arbitration.config import RetryPolicy
-from adapters.ocr.arbitration.triggers import RetryTriggerRegistry, TriggerContext, default_retry_trigger_registry
+from adapters.ocr.arbitration.triggers import (
+    RetryTriggerRegistry,
+    TriggerContext,
+    default_retry_trigger_registry,
+    detect_numeric_columns,
+)
 from adapters.ocr.engines import worker
 from adapters.ocr.geometry.affine import bounds, pt
 from adapters.ocr.geometry.remap import upscale_crop_if_small
@@ -28,17 +34,7 @@ _DIAM_CAND_RE = re.compile(r"[@#][0-9]")
 
 
 def _ordered(hits):
-    lines = []
-    for item in sorted(hits, key=lambda h: h[1][1] + h[1][3]):
-        _, (_, top, _, bottom), _ = item
-        if lines:
-            _, (_, y, _, b), _ = lines[-1][0]
-            if min(b, bottom) - max(y, top) >= 0.5 * min(b - y, bottom - top):
-                lines[-1].append(item)
-                continue
-        lines.append([item])
-    for line in lines:
-        line.sort(key=lambda h: h[1][0])
+    lines = group_boxes_into_lines(hits, lambda h: h[1])
     return dict(words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines))
 
 
@@ -50,15 +46,17 @@ def _clamp_quad(quad, l, t, r, b):
     return [[max(l, min(r, p[0])), max(t, min(b, p[1]))] for p in quad]
 
 
-def _needs_numeric_voice(variants) -> bool:
+def _needs_numeric_voice(variants, *, is_numeric_col: bool = False) -> bool:
     for v in variants:
         if any(ch.isascii() and ch.isdigit() for ch in v) and sum(1 for ch in v if ch in "+*/()^|[]") >= 2:
+            return True
+        if is_numeric_col and len(v) == 1 and v.isalpha():
             return True
     return False
 
 
-def _needs_symbol_probe(variants, clean_crop) -> bool:
-    if _needs_numeric_voice(variants):
+def _needs_symbol_probe(variants, clean_crop, *, is_numeric_col: bool = False) -> bool:
+    if _needs_numeric_voice(variants, is_numeric_col=is_numeric_col):
         return True
     for v in variants:
         if _LETTER_QMARK_RE.search(v) or _SUPERSCRIPT_SPLIT_RE.fullmatch(v) or _DIAM_CAND_RE.search(v):
@@ -81,6 +79,7 @@ def disputed(
 ):
     """Select disputed cells ordered by lowest trigger priority (UnknownSymbolTrigger=-1 first)."""
     trig_reg = registry or default_retry_trigger_registry(policy)
+    num_cols = detect_numeric_columns(cells)
     candidates: list[tuple[int, int]] = []
     for i, cell in enumerate(cells):
         box = tuple(int(v) for v in cell["box"])
@@ -88,7 +87,18 @@ def disputed(
         if min(cw, ch) < policy.min_cell_side_px or cw * ch > policy.max_cell_area_px:
             continue
         variants = tuple(v["text"].strip() for v in cell["readings"].values() if v.get("text", "").strip())
-        prio = trig_reg.score(TriggerContext(image=image, cell=cell, box=box, variants=variants, clean_cache=clean_cache))
+        cols = cell.get("columns") or ()
+        is_num_col = len(cols) == 2 and int(cols[1]) - int(cols[0]) == 1 and int(cols[0]) in num_cols
+        prio = trig_reg.score(
+            TriggerContext(
+                image=image,
+                cell=cell,
+                box=box,
+                variants=variants,
+                clean_cache=clean_cache,
+                is_numeric_col=is_num_col,
+            )
+        )
         if prio is not None:
             candidates.append((prio, i))
     return [i for _, i in sorted(candidates)[:budget]]
@@ -102,18 +112,19 @@ def _resolve_symbol_reading(
     base_text: str,
     eslav_engine: Any = None,
     probe_registry: SymbolProbeRegistry | None = None,
+    is_numeric_col: bool = False,
 ) -> tuple[str | None, dict[str, Any] | None]:
     variants = [v["text"].strip() for v in cell["readings"].values() if v.get("text", "").strip()]
     if base_text and base_text not in variants:
         variants.insert(0, base_text)
-    if not _needs_symbol_probe(variants, clean_crop):
+    if not _needs_symbol_probe(variants, clean_crop, is_numeric_col=is_numeric_col):
         return None, None
     eslav_text, ctc_stats = recognize_eslav_lines(clean_crop, eslav_engine=eslav_engine)
     if eslav_text and ctc_stats is not None:
         cell["readings"]["eslav"] = {"words": [], "text": eslav_text, "ctc_stats": ctc_stats}
     v6_text: str | None = None
     v6_stats: dict[str, Any] | None = None
-    if _needs_numeric_voice(variants):
+    if _needs_numeric_voice(variants, is_numeric_col=is_numeric_col):
         v6_text, v6_stats = recognize_numeric_voice(clean_crop, eslav_engine=eslav_engine)
         if v6_text and v6_stats is not None:
             cell["readings"]["pp_ocrv6_num"] = {"words": [], "text": v6_text, "ctc_stats": v6_stats}
@@ -160,6 +171,7 @@ def local(
     clean_cache: dict[tuple[int, tuple[int, int, int, int]], Any] | None = None,
     probe_registry: SymbolProbeRegistry | None = None,
     policy: RetryPolicy = RetryPolicy(),
+    is_numeric_col: bool = False,
 ):
     l, t, r, b = (int(v) for v in cell["box"])
     cw, ch = r - l, b - t
@@ -218,7 +230,13 @@ def local(
     cell["readings"][mode] = ordered_res
     if not was_empty and "cell_symbol" not in cell["readings"]:
         sym_text, sym_meta = _resolve_symbol_reading(
-            cell, clean_crop, dpi=dpi, base_text=ordered_res["text"], eslav_engine=eslav_engine, probe_registry=probe_registry
+            cell,
+            clean_crop,
+            dpi=dpi,
+            base_text=ordered_res["text"],
+            eslav_engine=eslav_engine,
+            probe_registry=probe_registry,
+            is_numeric_col=is_numeric_col,
         )
         if sym_text:
             cell["readings"]["cell_symbol"] = {"words": list(ordered_res["words"]), "text": sym_text}

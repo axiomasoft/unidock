@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.common.bbox import group_boxes_into_lines, horiz_overlap_ratio as _horiz_overlap_ratio, poly_bbox_mpt, union_bbox
 from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, classify_value_state
+from adapters.ocr.assembly.config import BlockGroupingPolicy
 from adapters.ocr.geometry.affine import device, pt
 
 
@@ -87,44 +88,108 @@ def to_upright_bbox(
     return [x0, y0, x1, y1], w_mpt, h_mpt
 
 
+def _median_value(vals: list[float]) -> float:
+    s = sorted(vals)
+    m = len(s) // 2
+    return s[m] if (len(s) % 2 == 1) else 0.5 * (s[m - 1] + s[m])
+
+
+def _is_caption_line(
+    txt: str,
+    bb: Sequence[float],
+    prev_bb: Sequence[float] | None,
+    h_med: float,
+    body_left: float,
+    w_mpt: float,
+    policy: BlockGroupingPolicy,
+) -> bool:
+    bb_h = max(1.0, bb[3] - bb[1])
+    bb_w = max(0.0, bb[2] - bb[0])
+    s = txt.strip()
+    is_paren = s.startswith("(") or s.endswith(")")
+    if not is_paren and len(s) < policy.caption_min_chars:
+        return False
+    if not is_paren and prev_bb is not None and (bb[1] - prev_bb[3]) < policy.caption_min_gap_factor * h_med:
+        return False
+    return (
+        bb_h <= policy.caption_max_height_ratio * h_med
+        and (bb[0] - body_left) >= policy.caption_min_indent_ratio * w_mpt
+        and bb_w <= policy.caption_max_width_ratio * w_mpt
+    )
+
+
 def _group_ocr_lines(
     line_items: list[tuple[str, list[float]]],
     *,
     w_mpt: float,
+    policy: BlockGroupingPolicy = BlockGroupingPolicy(),
 ) -> list[list[tuple[str, list[float]]]]:
-    """Group OCR lines geometrically into cohesive blocks, preserving taller earlier columns."""
+    """Group OCR lines geometrically while isolating wide-to-narrow breaks and small captions."""
     if not line_items:
         return []
     ordered = sorted(line_items, key=lambda it: (it[1][1], it[1][0]))
-    heights = sorted(max(1.0, bb[3] - bb[1]) for _, bb in ordered)
-    h_med = heights[len(heights) // 2]
-    max_split_gap = max(1.6 * h_med, 14000.0)
-    tight_merge_gap = 1.2 * h_med
-    col_gap_limit = 0.08 * max(1.0, w_mpt)
+    heights = [max(1.0, bb[3] - bb[1]) for _, bb in ordered]
+    h_med = _median_value(heights)
+    full_lefts = sorted(bb[0] for _, bb in ordered if max(1.0, bb[3] - bb[1]) >= 0.80 * h_med)
+    body_left = full_lefts[len(full_lefts) // 4] if full_lefts else ordered[0][1][0]
+    cap_flags = [
+        _is_caption_line(
+            txt,
+            bb,
+            ordered[i - 1][1] if i > 0 else None,
+            h_med,
+            body_left,
+            w_mpt,
+            policy,
+        )
+        for i, (txt, bb) in enumerate(ordered)
+    ]
+
+    max_split_gap = max(policy.max_split_gap_factor * h_med, policy.max_split_gap_min_mpt)
+    tight_merge_gap = policy.tight_merge_gap_factor * h_med
+    col_gap_limit = policy.col_gap_width_ratio * max(1.0, w_mpt)
     groups: list[list[tuple[str, list[float]]]] = [[ordered[0]]]
     group_boxes: list[list[float]] = [list(ordered[0][1])]
-    for txt, bb in ordered[1:]:
-        best_idx = -1
-        best_dist = float("inf")
+    group_last_h: list[float] = [max(1.0, ordered[0][1][3] - ordered[0][1][1])]
+    group_is_cap: list[bool] = [cap_flags[0]]
+
+    for (txt, bb), is_cap in zip(ordered[1:], cap_flags[1:]):
+        bb_h = max(1.0, bb[3] - bb[1])
+        bb_w = max(0.0, bb[2] - bb[0])
+        best_idx, best_dist = -1, float("inf")
         for gi in range(len(groups) - 1, -1, -1):
+            if group_is_cap[gi] != is_cap:
+                continue
             gb = group_boxes[gi]
             dy = bb[1] - gb[3]
-            if dy > max_split_gap:
-                # Earlier groups may be taller columns extending lower than recent short groups.
+            if dy > max_split_gap or dy > tight_merge_gap:
                 continue
             ov_ratio = _horiz_overlap_ratio(gb, bb)
             h_gap = max(0.0, max(gb[0] - bb[2], bb[0] - gb[2]))
             if ov_ratio == 0.0 and h_gap > col_gap_limit:
                 continue
-            if dy <= tight_merge_gap and (ov_ratio >= 0.35 or h_gap <= col_gap_limit) and abs(dy) < best_dist:
-                best_dist = abs(dy)
-                best_idx = gi
+            if not (ov_ratio >= policy.horiz_overlap_min or h_gap <= col_gap_limit):
+                continue
+            gb_w = max(0.0, gb[2] - gb[0])
+            wide_to_narrow = (
+                gb_w >= policy.wide_row_width_ratio * w_mpt
+                and bb_w < policy.narrow_indent_width_ratio * gb_w
+                and abs(bb[0] - gb[0]) > policy.narrow_indent_x_factor * h_med
+                and dy >= policy.wide_to_narrow_max_dy_factor * min(group_last_h[gi], bb_h)
+            )
+            if wide_to_narrow:
+                continue
+            if abs(dy) < best_dist:
+                best_dist, best_idx = abs(dy), gi
         if best_idx >= 0:
             groups[best_idx].append((txt, bb))
             group_boxes[best_idx] = union_bbox([group_boxes[best_idx], bb], group_boxes[best_idx])
+            group_last_h[best_idx] = bb_h
         else:
             groups.append([(txt, bb)])
             group_boxes.append(list(bb))
+            group_last_h.append(bb_h)
+            group_is_cap.append(is_cap)
     for grp in groups:
         grp.sort(key=lambda it: (it[1][1], it[1][0]))
     return groups
@@ -158,6 +223,16 @@ def _assign_block_role(bbox: Sequence[float], text: str, *, w_mpt: float, h_mpt:
         and (not _has_numeric_value(text) or alpha_count >= 4)
     ):
         return "title"
+    s_strip = text.strip()
+    if (
+        bh <= 0.75 * h_med
+        and "\n" not in s_strip
+        and centered
+        and bbox[1] > h_mpt * 0.20
+        and len(s_strip) >= 4
+        and (s_strip.startswith("(") or s_strip.endswith(")"))
+    ):
+        return "footnote"
     return "footnote" if bbox[1] >= h_mpt * 0.92 else "paragraph"
 
 

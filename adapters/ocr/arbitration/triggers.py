@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from PIL import Image
 
-from adapters.ocr.arbitration.config import RetryPolicy
+from adapters.ocr.arbitration.config import NumericColumnPolicy, RetryPolicy
 from adapters.ocr.verification.cell_clean import clean_cell_once, has_edge_ink_bleed
 from adapters.ocr.verification.symbol_probes.superscript import find_raised_superscript_comps
 
@@ -34,6 +34,7 @@ class TriggerContext:
     box: tuple[int, int, int, int]
     variants: tuple[str, ...]
     clean_cache: dict[tuple[int, tuple[int, int, int, int]], Any] | None = None
+    is_numeric_col: bool = False
 
 
 class RetryTrigger(Protocol):
@@ -142,6 +143,46 @@ class FormulaCellTrigger:
 
 
 @dataclass(frozen=True)
+class NumericColumnSingleCharTrigger:
+    """Trigger dual-ONNX digit consensus when a single alpha char appears inside a numeric column."""
+
+    name: str = "numeric_col_single_char"
+
+    def evaluate(self, ctx: TriggerContext, policy: RetryPolicy) -> int | None:
+        del policy
+        if not ctx.is_numeric_col:
+            return None
+        if any(len(v) == 1 and v.isalpha() for v in ctx.variants):
+            return 0
+        return None
+
+
+def detect_numeric_columns(
+    cells: list[Mapping[str, Any]] | tuple[Mapping[str, Any], ...],
+    *,
+    policy: NumericColumnPolicy = NumericColumnPolicy(),
+) -> frozenset[int]:
+    """Identify single-column indices dominated by pure ASCII integer cells."""
+    total: dict[int, int] = {}
+    ints: dict[int, int] = {}
+    for cell in cells:
+        cols = cell.get("columns") or ()
+        if len(cols) != 2 or int(cols[1]) - int(cols[0]) != 1:
+            continue
+        texts = [str(v.get("text") or "").strip() for v in (cell.get("readings") or {}).values() if str(v.get("text") or "").strip()]
+        if not texts:
+            continue
+        c0 = int(cols[0])
+        total[c0] = total.get(c0, 0) + 1
+        if any(t.isascii() and t.isdigit() for t in texts):
+            ints[c0] = ints.get(c0, 0) + 1
+    return frozenset(
+        c0 for c0, cnt in total.items()
+        if cnt >= policy.min_nonempty_cells and (ints.get(c0, 0) / cnt) >= policy.min_integer_ratio
+    )
+
+
+@dataclass(frozen=True)
 class NumericDisagreementTrigger:
     name: str = "numeric_disagreement"
 
@@ -166,6 +207,7 @@ class RetryTriggerRegistry:
             NarrowNumericTrigger(),
             TrailingSeparatorTrigger(),
             FormulaCellTrigger(),
+            NumericColumnSingleCharTrigger(),
             NumericDisagreementTrigger(),
         ]
 
@@ -189,6 +231,7 @@ __all__ = [
     "EmptyInkTrigger",
     "FormulaCellTrigger",
     "NarrowNumericTrigger",
+    "NumericColumnSingleCharTrigger",
     "NumericDisagreementTrigger",
     "RaisedSuperscriptUnitTrigger",
     "RetryTrigger",
@@ -197,4 +240,5 @@ __all__ = [
     "TriggerContext",
     "UnknownSymbolTrigger",
     "default_retry_trigger_registry",
+    "detect_numeric_columns",
 ]

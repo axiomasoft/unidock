@@ -33,4 +33,21 @@ class RetryPolicy:
     ink_empty_max_pixels: int = 16
 
 
-__all__ = ["ArbitrationPolicy", "RetryPolicy"]
+@dataclass(frozen=True)
+class ColumnCasePolicy:
+    """Align single-letter unit case to dominant lowercase-with-superscript siblings in the same column."""
+
+    min_matching_siblings: int = 4
+    min_sibling_ratio: float = 0.70
+    supers_chars: str = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"
+
+
+@dataclass(frozen=True)
+class NumericColumnPolicy:
+    """Thresholds detecting pure-integer columns for dual-ONNX single-char disambiguation."""
+
+    min_nonempty_cells: int = 3
+    min_integer_ratio: float = 0.60
+
+
+__all__ = ["ArbitrationPolicy", "ColumnCasePolicy", "NumericColumnPolicy", "RetryPolicy"]

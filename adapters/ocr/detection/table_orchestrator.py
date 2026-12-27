@@ -442,6 +442,11 @@ class TableDetectionOrchestrator:
                 if passes_table_quality_gate(tiling.rectangles, axs, ays, tokens, v_probs=vv, policy=self.filter_pipeline.quality_policy):
                     cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[axs[c0], ays[r0], axs[c1], ays[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
                     return [(axs, ays, cells, dict(vertical=vv, horizontal=vh, recovered=[], solver=f"vec_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b=ev_full.branch_b_summary))]
+            from adapters.ocr.detection.horizontal_ruled import detect_horizontal_ruled_table
+
+            hr_tables = detect_horizontal_ruled_table(ev_full, tokens, image.width, image.height, quality_policy=self.filter_pipeline.quality_policy)
+            if hr_tables:
+                return hr_tables
             b_xs, b_ys, b_cells, b_diag = detect_borderless_band(
                 tokens,
                 (0.0, 0.0, float(image.width), float(image.height)),

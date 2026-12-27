@@ -97,10 +97,34 @@ class CadFilterPolicy:
     non_grid_ink_ratio: float = 0.55
 
 
+@dataclass(frozen=True)
+class CellTokenNoisePolicy:
+    """Reject tiny single-character alphanumeric OCR specks relative to table median height."""
+
+    min_hits: int = 8
+    max_speck_height_px: float = 8.0
+    max_speck_height_ratio: float = 0.28
+
+
+@dataclass(frozen=True)
+class HorizontalRuledTablePolicy:
+    """Detect borderless-column tables separated by repeated wide horizontal rules."""
+
+    min_rules: int = 3
+    min_rule_width_ratio: float = 0.55
+    max_rule_gap_factor: float = 14.0
+    min_river_width_factor: float = 1.8
+    max_col_mad_factor: float = 0.45
+    min_left_col_rows: int = 3
+    first_row_wrap_gap_factor: float = 0.90
+
+
 __all__ = [
     "CadFilterPolicy",
+    "CellTokenNoisePolicy",
     "CvLinePolicy",
     "EdgeTrimPolicy",
+    "HorizontalRuledTablePolicy",
     "PhantomAxisPolicy",
     "QualityGatePolicy",
     "StackedSplitPolicy",

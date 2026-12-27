@@ -240,6 +240,76 @@ def obb_unrotate_crop(
     return cropped, coeffs
 
 
+def stitch_tiled_lines(
+    words: list[dict[str, Any]],
+    *,
+    min_v_overlap: float = 0.55,
+    max_h_gap_factor: float = 3.0,
+) -> list[dict[str, Any]]:
+    """Stitch horizontal text lines split across overlapping tile boundaries back together."""
+    if len(words) < 2:
+        return list(words)
+    items = [dict(w) for w in words]
+    by_key: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+    for idx, w in enumerate(items):
+        q = w.get("quad")
+        if not q or len(q) != 4:
+            continue
+        key = (int(w.get("block", 0)), int(w.get("paragraph", 0)), int(w.get("line", 0)))
+        by_key[key].append(idx)
+    spans: list[tuple[float, float, float, float, tuple[int, int, int]]] = []
+    for key, idxs in by_key.items():
+        boxes = [_quad_bbox(items[i]["quad"]) for i in idxs]
+        spans.append((min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes), key))
+    spans.sort(key=lambda s: (s[1], s[0]))
+
+    parent: dict[tuple[int, int, int], tuple[int, int, int]] = {s[4]: s[4] for s in spans}
+
+    def _find(k: tuple[int, int, int]) -> tuple[int, int, int]:
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    for i, a in enumerate(spans):
+        ax0, ay0, ax1, ay1, ak = a
+        ah = max(1.0, ay1 - ay0)
+        for b in spans[i + 1 :]:
+            bx0, by0, bx1, by1, bk = b
+            if ak[0] // 1000 == bk[0] // 1000:
+                continue
+            bh = max(1.0, by1 - by0)
+            v_ov = min(ay1, by1) - max(ay0, by0)
+            if v_ov < min_v_overlap * min(ah, bh):
+                continue
+            left_x1, right_x0 = (ax1, bx0) if ax0 <= bx0 else (bx1, ax0)
+            gap = right_x0 - left_x1
+            if 0.0 <= gap <= max_h_gap_factor * max(ah, bh):
+                ra, rb = _find(ak), _find(bk)
+                if ra != rb:
+                    target, src = (ra, rb) if (spans_x := (ax0 <= bx0)) else (rb, ra)
+                    del spans_x
+                    parent[src] = target
+
+    for w in items:
+        q = w.get("quad")
+        if not q or len(q) != 4:
+            continue
+        old_k = (int(w.get("block", 0)), int(w.get("paragraph", 0)), int(w.get("line", 0)))
+        root_k = _find(old_k)
+        if root_k != old_k:
+            w["block"], w["paragraph"], w["line"] = root_k
+    items.sort(
+        key=lambda w: (
+            int(w.get("block", 0)),
+            int(w.get("paragraph", 0)),
+            int(w.get("line", 0)),
+            _quad_bbox(w["quad"])[0] if (w.get("quad") and len(w["quad"]) == 4) else 0.0,
+        )
+    )
+    return items
+
+
 __all__ = [
     "MAX_COORD_PT",
     "MAX_SMART_DPI",
@@ -256,5 +326,6 @@ __all__ = [
     "deduplicate_tile_words",
     "obb_unrotate_crop",
     "plan_smart_dpi_and_tiling",
+    "stitch_tiled_lines",
     "to_pdf_mpt",
 ]

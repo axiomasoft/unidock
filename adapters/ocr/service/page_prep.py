@@ -27,6 +27,7 @@ from adapters.ocr.geometry.tiling import (
     SINGLE_PASS_MAX_PIXELS,
     deduplicate_tile_words,
     plan_smart_dpi_and_tiling,
+    stitch_tiled_lines,
 )
 from adapters.ocr.verification.text_trust import text_layer_trustworthy
 
@@ -146,7 +147,7 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
             shifted["block"] = tile_idx * 1000 + int(word.get("block", 0))
             shifted["quad"] = [[u + tx, v + ty] for u, v in word["quad"]]
             collected.append(shifted)
-    return deduplicate_tile_words(collected, iou_threshold=0.45)
+    return stitch_tiled_lines(deduplicate_tile_words(collected, iou_threshold=0.45))
 
 
 def _reliable_ocr_score(ws: list[dict[str, Any]]) -> tuple[float, float, int]:

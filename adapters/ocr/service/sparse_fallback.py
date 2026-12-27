@@ -20,6 +20,72 @@ class SparsePageFallbackPolicy:
     min_digit_eslav_margin: float = 0.90
     min_digit_v6_conf: float = 0.95
     overlap_iou_threshold: float = 0.20
+    ink_dark_threshold: int = 185
+    ink_tight_pad_px: int = 2
+    sparse_line_v_overlap: float = 0.55
+
+
+def _tighten_box_to_ink(
+    image: Any,
+    box: tuple[int, int, int, int],
+    policy: SparsePageFallbackPolicy,
+) -> tuple[int, int, int, int]:
+    """Tighten a DBNet box to actual dark ink bounds so line height medians stay accurate."""
+    x0, y0, x1, y1 = box
+    if x1 <= x0 + 2 or y1 <= y0 + 2 or not hasattr(image, "crop"):
+        return box
+    crop = image.crop(box).convert("L")
+    cw, ch = crop.size
+    mask = crop.point(lambda v: 255 if v < policy.ink_dark_threshold else 0)
+    bb = mask.getbbox()
+    if bb is None:
+        return box
+    pad = policy.ink_tight_pad_px
+    tx0 = max(x0, x0 + max(0, bb[0] - pad))
+    ty0 = max(y0, y0 + max(0, bb[1] - pad))
+    tx1 = min(x1, x0 + min(cw, bb[2] + pad))
+    ty1 = min(y1, y0 + min(ch, bb[3] + pad))
+    if tx1 <= tx0 or ty1 <= ty0:
+        return box
+    return (tx0, ty0, tx1, ty1)
+
+
+def _unify_sparse_baselines(
+    words: list[dict[str, Any]],
+    policy: SparsePageFallbackPolicy,
+) -> list[dict[str, Any]]:
+    """Unify same-baseline sparse words split into separate blocks on ultra-sparse pages."""
+    if len(words) < 2 or len(words) > policy.max_prepared_words:
+        return words
+    items = [dict(w) for w in words]
+    boxes = [bounds(w["quad"]) if w.get("quad") else None for w in items]
+    order = sorted(
+        (i for i, b in enumerate(boxes) if b is not None),
+        key=lambda i: (0.5 * (boxes[i][1] + boxes[i][3]), boxes[i][0]),  # type: ignore[index]
+    )
+    row_groups: list[list[int]] = []
+    for idx in order:
+        bb = boxes[idx]
+        assert bb is not None
+        placed = False
+        for grp in row_groups:
+            ref = boxes[grp[0]]
+            assert ref is not None
+            ov = min(bb[3], ref[3]) - max(bb[1], ref[1])
+            min_h = max(1.0, min(bb[3] - bb[1], ref[3] - ref[1]))
+            if ov >= policy.sparse_line_v_overlap * min_h:
+                grp.append(idx)
+                placed = True
+                break
+        if not placed:
+            row_groups.append([idx])
+    for grp in row_groups:
+        grp.sort(key=lambda i: boxes[i][0])  # type: ignore[index]
+        target_key = (int(items[grp[0]].get("block", 0)), int(items[grp[0]].get("paragraph", 0)), int(items[grp[0]].get("line", 0)))
+        for idx in grp[1:]:
+            items[idx]["block"], items[idx]["paragraph"], items[idx]["line"] = target_key
+    items.sort(key=lambda w: (int(w.get("block", 0)), int(w.get("paragraph", 0)), int(w.get("line", 0)), bounds(w["quad"])[0] if w.get("quad") else 0.0))
+    return items
 
 
 def _merge_single_char_digit_consensus(
@@ -143,8 +209,9 @@ def supplement_sparse_page_words(
             res = sess.recognize_crop_fast(crop, model_id="eslav_pp_ocrv5_mobile_rec")
         except Exception:
             continue
-        quad = [[float(x0), float(y0)], [float(x1), float(y0)], [float(x1), float(y1)], [float(x0), float(y1)]]
-        cbox = (float(x0), float(y0), float(x1), float(y1))
+        tx0, ty0, tx1, ty1 = _tighten_box_to_ink(rectified_img, (int(x0), int(y0), int(x1), int(y1)), policy)
+        quad = [[float(tx0), float(ty0)], [float(tx1), float(ty0)], [float(tx1), float(ty1)], [float(tx0), float(ty1)]]
+        cbox = (float(tx0), float(ty0), float(tx1), float(ty1))
         overlap_idx = next(
             (idx for idx, eb in enumerate(existing_boxes) if box_iou(cbox, eb) >= policy.overlap_iou_threshold),
             None,
@@ -158,11 +225,13 @@ def supplement_sparse_page_words(
             "quad": quad,
             "pdf_pt": [pt(back_matrix, p) for p in quad],
         })
-    return merge_sparse_page_candidates(out_existing, candidates, policy=policy)
+    merged = merge_sparse_page_candidates(out_existing, candidates, policy=policy)
+    return _unify_sparse_baselines(merged, policy)
 
 
 __all__ = [
     "SparsePageFallbackPolicy",
+    "_tighten_box_to_ink",
     "merge_sparse_page_candidates",
     "supplement_sparse_page_words",
 ]

@@ -13,6 +13,7 @@ from PIL import Image
 from adapters.common.bbox import group_boxes_into_lines
 from adapters.common.numeric import normalize_numeric_whitespace, parse_decimal_strict
 from adapters.ocr.detection.channels.cv_lines import CV_MAX_COLS, CV_MAX_ROWS, extract_cv_lines
+from adapters.ocr.detection.config import CellTokenNoisePolicy
 from adapters.ocr.detection.filters import is_outer_drawing_frame as _is_outer_drawing_frame
 from adapters.ocr.detection.grid import continuation, projection, rules
 from adapters.ocr.detection.ink_assign import Token, assign_tokens_ink_aware, glue_unary_signs
@@ -126,14 +127,36 @@ def ordered(hits):
     return dict(words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines))
 
 
-def assign(cells, hits, mode):
+def filter_cell_micro_specks(
+    hits: Sequence[tuple[int, Sequence[float], str]],
+    *,
+    policy: CellTokenNoisePolicy = CellTokenNoisePolicy(),
+) -> list[tuple[int, Sequence[float], str]]:
+    """Drop tiny single-character alphanumeric OCR specks while keeping punctuation and operators."""
+    if len(hits) < policy.min_hits:
+        return list(hits)
+    heights = sorted(max(1.0, float(b[3]) - float(b[1])) for _, b, _ in hits)
+    h_med = heights[len(heights) // 2]
+    out: list[tuple[int, Sequence[float], str]] = []
+    for item in hits:
+        _i, b, s = item
+        txt = s.strip()
+        h = float(b[3]) - float(b[1])
+        if len(txt) == 1 and txt.isalnum() and h <= policy.max_speck_height_px and h < policy.max_speck_height_ratio * h_med:
+            continue
+        out.append(item)
+    return out
+
+
+def assign(cells, hits, mode, *, noise_policy: CellTokenNoisePolicy = CellTokenNoisePolicy()):
     if not cells:
         return [h[0] for h in hits]
+    clean_hits = filter_cell_micro_specks(hits, policy=noise_policy)
     res = assign_tokens_ink_aware(
         [{"box_px": tuple(float(v) for v in c["box"])} for c in cells],
-        [Token(token_id=i, box=tuple(float(v) for v in b), text=s) for i, b, s in hits],
+        [Token(token_id=i, box=tuple(float(v) for v in b), text=s) for i, b, s in clean_hits],
     )
-    hit_map = {i: (i, b, s) for i, b, s in hits}
+    hit_map = {i: (i, b, s) for i, b, s in clean_hits}
     for j, toks in res.cell_tokens.items():
         if toks:
             cells[j]["readings"][mode] = ordered([
@@ -240,6 +263,7 @@ __all__ = [
     "compare",
     "detect",
     "detect_multi",
+    "filter_cell_micro_specks",
     "glue_unary_signs",
     "number",
     "ordered",

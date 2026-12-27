@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.common.numeric import classify_value_state
 from adapters.common.text import normalize_whitespace
-from adapters.ocr.arbitration.config import ArbitrationPolicy
+from adapters.ocr.arbitration.config import ArbitrationPolicy, ColumnCasePolicy
 from adapters.ocr.contracts import (
     ArbitratedReading,
     ObservationWireCodec,
@@ -335,4 +336,63 @@ class ReadingArbiter:
         )
 
 
-__all__ = ["ReadingArbiter", "should_prefer_retry", "winning_word_confs"]
+def reconcile_column_base_case(
+    cells: Sequence[dict[str, Any]],
+    *,
+    policy: ColumnCasePolicy = ColumnCasePolicy(),
+    arbiter: ReadingArbiter | None = None,
+) -> int:
+    """Align single uppercase letter cells to dominant lowercase+superscript siblings in the same column."""
+    arb = arbiter or ReadingArbiter()
+    by_col: dict[int, list[tuple[dict[str, Any], ArbitratedReading]]] = defaultdict(list)
+    for cell in cells:
+        cols = cell.get("columns") or ()
+        if len(cols) != 2 or int(cols[1]) - int(cols[0]) != 1:
+            continue
+        res = arb.arbitrate(cell)
+        if res.text.strip():
+            by_col[int(cols[0])].append((cell, res))
+
+    updated = 0
+    for c0, items in by_col.items():
+        if len(items) < policy.min_matching_siblings:
+            continue
+        base_counts: Counter[str] = Counter()
+        for _cell, res in items:
+            txt = res.text.strip()
+            if len(txt) == 2 and txt[0].isalpha() and txt[0].islower() and txt[1] in policy.supers_chars:
+                base_counts[txt[0]] += 1
+        if not base_counts:
+            continue
+        base_ch, cnt = base_counts.most_common(1)[0]
+        if cnt < policy.min_matching_siblings or (cnt / len(items)) < policy.min_sibling_ratio:
+            continue
+        for cell, res in items:
+            txt = res.text.strip()
+            if not (len(txt) == 1 and txt.isupper() and txt.lower() == base_ch):
+                continue
+            readings = cell.setdefault("readings", {})
+            win_rd = readings.get(res.winner) if res.winner else None
+            win_words = list(win_rd.get("words") or ()) if isinstance(win_rd, Mapping) else []
+            receipt = VerificationReceipt(
+                verifier="column_base_case_consensus",
+                verified=True,
+                reason="superscript_sibling_case_aligned",
+                before_text=txt,
+                after_text=base_ch,
+                confidence=0.95,
+                evidence={"column": c0, "matching_siblings": cnt, "column_nonempty": len(items)},
+            )
+            readings["cell_symbol"] = {"words": win_words, "text": base_ch}
+            cell.setdefault("attempts", {})["cell_symbol"] = {
+                "status": "read",
+                "kind": "column_base_case_consensus",
+                "verified": True,
+                "conf": 0.95,
+                "receipt": receipt.to_dict(),
+            }
+            updated += 1
+    return updated
+
+
+__all__ = ["ReadingArbiter", "reconcile_column_base_case", "should_prefer_retry", "winning_word_confs"]

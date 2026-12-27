@@ -98,7 +98,10 @@ def prefer_numeric_consensus(
 
     reason = ""
     if agreed_exact or agreed_dec:
-        if len(v6_c) <= 8 and (v6_conf < policy.dual_digit_min_conf or min(v6_margin, esl_margin) < policy.dual_digit_min_margin):
+        if len(v6_c) == 1 and v6_c.isdigit():
+            if not (agreed_exact and v6_conf >= policy.dual_digit_min_conf and esl_conf >= policy.dual_digit_min_conf and min(v6_margin, esl_margin) >= policy.dual_digit_min_margin):
+                return None, None
+        elif len(v6_c) <= 8 and (v6_conf < policy.dual_digit_min_conf or min(v6_margin, esl_margin) < policy.dual_digit_min_margin):
             if not any(ch in "+-*/()" for ch in v6_c):
                 return None, None
         reason = "dual_onnx_exact_consensus" if agreed_exact else "dual_onnx_decimal_consensus"

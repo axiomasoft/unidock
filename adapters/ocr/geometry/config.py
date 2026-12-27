@@ -38,4 +38,16 @@ class SealPolicy:
     mono_max_seals: int = 4
 
 
-__all__ = ["ColorPolicy", "SealPolicy"]
+@dataclass(frozen=True)
+class SkewPolicy:
+    """Guardrails rejecting noisy angle estimates on sparse or unverified pages."""
+
+    sparse_inliers_max: int = 250
+    sparse_max_angle_deg: float = 2.5
+    sparse_min_proj_gain: float = 1.35
+    extreme_angle_deg: float = 12.0
+    extreme_min_inliers: int = 400
+    extreme_min_proj_gain: float = 1.25
+
+
+__all__ = ["ColorPolicy", "SealPolicy", "SkewPolicy"]

@@ -7,6 +7,7 @@ import math
 
 from PIL import Image
 
+from adapters.ocr.geometry.config import SkewPolicy
 from adapters.ocr.geometry.remap import box_area_downscale
 
 SKEW_DEAD_ZONE_DEG = 0.15
@@ -101,7 +102,7 @@ def _dual_projection_energy(gray: Image.Image, angle_deg: float) -> float:
     return sum((255 - x) * (255 - x) for x in proj_h) + sum((255 - x) * (255 - x) for x in proj_v)
 
 
-def estimate_skew(image: Image.Image) -> SkewEstimate:
+def estimate_skew(image: Image.Image, *, policy: SkewPolicy = SkewPolicy()) -> SkewEstimate:
     """Estimate full-range deskew angle in `(-45°, +45°]` without the legacy `±2.5°` ceiling."""
     gray = image.convert("L")
     small = box_area_downscale(gray, max_dim=640)
@@ -117,8 +118,10 @@ def estimate_skew(image: Image.Image) -> SkewEstimate:
         cand_e = cand[0]
         if cand_e > base_e * 1.02 or abs(coarse) >= SKEW_DEAD_ZONE_DEG:
             chosen = fold_to_pm45(cand[1] if cand_e >= _dual_projection_energy(small, coarse) else coarse)
-            # Reject extreme skew (> 12 deg) on sparse pages without overwhelming projection evidence.
-            if abs(chosen) > 12.0 and (n_inliers < 400 or cand_e < base_e * 1.25):
+            # Reject extreme skew (> 12 deg) or unverified angles on sparse pages.
+            if abs(chosen) > policy.extreme_angle_deg and (n_inliers < policy.extreme_min_inliers or cand_e < base_e * policy.extreme_min_proj_gain):
+                final = 0.0
+            elif n_inliers < policy.sparse_inliers_max and abs(chosen) > policy.sparse_max_angle_deg and cand_e < base_e * policy.sparse_min_proj_gain:
                 final = 0.0
             else:
                 final = 0.0 if abs(chosen) < SKEW_DEAD_ZONE_DEG else chosen

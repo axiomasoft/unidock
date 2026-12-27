@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import math
 
+from adapters.ocr.arbitration.reading_arbiter import reconcile_column_base_case
+from adapters.ocr.arbitration.triggers import detect_numeric_columns
 from adapters.ocr.cascade import retry
 from adapters.ocr.detection import grid, ruled
 from adapters.ocr.detection.table_orchestrator import TableDetectionOrchestrator
@@ -107,10 +109,13 @@ def _run_disputed_cell_retries(
 ):
     extra = []
     revised = copy.deepcopy(cells)
+    num_cols = detect_numeric_columns(revised)
     targets = retry.disputed(fixed, revised, tbl_budget, clean_cache=clean_cache)
     for i in targets:
         cell = revised[i]
         cell["attempts"] = {}
+        cols = cell.get("columns") or ()
+        is_num_col = len(cols) == 2 and int(cols[1]) - int(cols[0]) == 1 and int(cols[0]) in num_cols
         cl, ct, cr, cb = (int(v) for v in cell["box"])
         single_line = False
         if cr - cl >= 8 and cb - ct >= 8:
@@ -123,6 +128,7 @@ def _run_disputed_cell_retries(
                 fixed, cell, back, None, mode, words, dpi=dpi,
                 offset=base_offset + len(extra) + 1,
                 eslav_engine=eslav_engine, clean_cache=clean_cache,
+                is_numeric_col=is_num_col,
             )
             meta["crop_to_deskew"] = decimals(meta["crop_to_deskew"])
             cell["attempts"][mode] = meta
@@ -136,6 +142,10 @@ def _run_disputed_cell_retries(
             if m_idx == 0 and meta.get("status") == "read":
                 break
         ruled.compare(cell)
+    if reconcile_column_base_case(revised):
+        for cell in revised:
+            if (cell.get("attempts") or {}).get("cell_symbol", {}).get("kind") == "column_base_case_consensus":
+                ruled.compare(cell)
     return extra, revised, len(targets)
 
 
@@ -169,7 +179,6 @@ def table(path, n, primary, readings, rows, *, rectified_img=None, eslav_engine=
             cell["pdf_mpt"] = points([pt(back, p) for p in corners(cell["box"])])
             ruled.compare(cell)
 
-        initial = _format_table_layout(cells, xs, ys, back, angle, diag.get("solver"))
         tbl_budget = min(220, max(0, page_retry_budget - page_retries_used))
         if tbl_budget > 0:
             try:
@@ -185,7 +194,11 @@ def table(path, n, primary, readings, rows, *, rectified_img=None, eslav_engine=
                 rows[0]["gaps"].append("retry_limit")
             except Exception:
                 rows[0]["gaps"].append("retry_unavailable")
-        out_all.extend(initial)
+        if reconcile_column_base_case(cells):
+            for cell in cells:
+                if (cell.get("attempts") or {}).get("cell_symbol", {}).get("kind") == "column_base_case_consensus":
+                    ruled.compare(cell)
+        out_all.extend(_format_table_layout(cells, xs, ys, back, angle, diag.get("solver")))
     return out_all
 
 
