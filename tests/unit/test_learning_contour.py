@@ -206,7 +206,10 @@ class LearningContourTests(unittest.TestCase):
 
             with patch.object(isolate.subprocess, "run", side_effect=_fake_run) as mock_run:
                 # Without pinned env_dir and without allow_system_python=True, isolate.train fails closed.
-                with self.assertRaisesRegex(FileNotFoundError, "missing_pinned_learning_env"):
+                with (
+                    patch.object(isolate, "WORK", root / "missing_work"),
+                    self.assertRaisesRegex(FileNotFoundError, "missing_pinned_learning_env"),
+                ):
                     isolate.train("critic_v2", ds_dir, root / "out_no_env", authority=auth)
                 mock_run.assert_not_called()
 

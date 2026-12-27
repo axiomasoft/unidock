@@ -2,7 +2,7 @@
 
 [Документация](../README.md) · [Архитектура](../architecture/overview.md) · [API хоста](../integration/host-api.md)
 
-Все **44** поставляемые JSON Schema (19 базовых + расширенные контракты) перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
+Все **45** поставляемые JSON Schema (19 базовых + расширенные контракты) перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
 
 ## JSON Schema
 
@@ -30,6 +30,7 @@
 - **`schemas/eval/v1/`** (5 схем): [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15), [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json), `release-quality-passport.json`, [visual-page.json](../../schemas/eval/v1/visual-page.json) и `semantic-verdict.json`.
 - **`schemas/domain-module/v2/`** (1 схема): `contract.json` (`urn:unidock:domain-module:contract:2`).
 - **`schemas/providers/v1/`** (2 схемы): [tools-config.json](../../schemas/providers/v1/tools-config.json) (`tools-config/2`) и [cell-transcribe.json](../../schemas/providers/v1/cell-transcribe.json).
+- **`schemas/learning/v1/`** (1 схема): [training-spec.json](../../schemas/learning/v1/training-spec.json) (`TrainingSpec v1` для единой ML-платформы `tools/learning/`).
 
 ## Миграции PostgreSQL 19
 
@@ -51,6 +52,7 @@
 | 012 | `012_ir_overlays_graph_search.sql` | Гибридный IR (Вариант C): `lib_ir_node`, `lib_ir_edge`, `lib_ir_overlay`, `lib_ir_raster_ref` (16-way hash), `lib_page_summary`, запрет новых `png1` и `json1 > 2000 B` в `lib_block`, поиск `PG_UNICODE_FAST`/`dict_int`/`fs.ru_tech`/`confusable_key`/СИ |
 | 013 | `013_pol_calibration_cert.sql` | `fs.pol_stratum_certificate` (сертификаты `Mondrian Cluster-LTT`, строгий `CHECK` достаточности семейств, переходы дрейфа `e-CUSUM`) |
 | 014 | `014_pol_derived_lineage.sql` | `fs.pol_derived_artifact`, `fs.pol_derived_lineage` (W3C PROV-DM DAG), `FORCE RLS`, `fs.v_valid_artifacts`, кэш `K_schema` |
+| 015 | `015_perf_indexes_and_lineage_guards.sql` | 10 операционных/revocation-индексов, PG 19 `CYCLE`-проверки DAG, триггер кросс-тенантной целостности lineage и усиленная политика `FORCE RLS` `tenant_rev_isolation` |
 
 Вспомогательные скрипты первичной установки и проверки лежат в `migrations/install/`: `database.sql`, `history.sql`, `permissions.sql`, `validate.sql`.
 
@@ -69,7 +71,7 @@
 
 ## Правила версионирования и совместимости
 
-1. Существующие файлы миграций `001..014` неизменяемы; любое изменение схемы БД добавляется новым файлом `NNN_name.sql` без внешней транзакции и команд `psql`, с добавлением строки SHA-256 в конец `migrations/pg19/SHA256SUMS`.
+1. Существующие файлы миграций `001..015` неизменяемы; любое изменение схемы БД добавляется новым файлом `NNN_name.sql` без внешней транзакции и команд `psql`, с добавлением строки SHA-256 в конец `migrations/pg19/SHA256SUMS`.
 2. Несовместимое изменение контракта хоста требует новой версии схемы и параллельного окна перехода с тестом отката.
 3. Изменение любого JSON из `schemas/SHA256SUMS` требует обновления описи и проверки совместимости старого клиента.
 4. Переход на новый формат блоков (например, `zstd1` по D03) обязан сохранять чтение всех прежних адресов.

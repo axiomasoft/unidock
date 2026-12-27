@@ -79,6 +79,6 @@ sequenceDiagram
 
 - **Отзыв (`G12`):** `revoke_path` закрывает источник и всех потомков в дереве `lib_revision`, повышает `lib_gate.epoch` и публикует `revision.revoked`.
 - **Расширения `D12` и откат политики:** `pol_extension_registration` допускает только `narrowing_only = true`. Функция `fs.rollback_policy(...)` откатывает политику, повышает `epoch` и отзывает активные `pol_release_vote`.
-- **Удержание и удаление (`D13`, `E14`):** по умолчанию `keep`; освобождение работает в `preview`. Поддерживается опциональный per-object DEK `crypto-shredding` (Encrypt-then-MAC на базе HMAC-SHA256 + SHA-256 CTR с затиранием/fsync/unlink DEK), штатное физическое удаление выключено до подписания `E14`.
+- **Удержание и удаление (`D13`, `E14`):** по умолчанию `keep`; освобождение работает в `preview`. Поддерживается опциональный per-object DEK `crypto-shredding` (`ring::aead::AES_256_GCM`, конверт v2 с обратной совместимостью v1 и volatile zeroization ключей); техническая аттестация и операционное подписание `D13`/`E14` выполнены (`vostrikov`, `2026-12-27`), при этом fail-closed дефолт `keep` сохранён.
 - **Резервное копирование и DR:** `ops/volumes.py save|restore` снимает/восстанавливает четыре постоянных тома; `ops/dr_check.py` проверяет `checksum_failures == 0`, `pg_amcheck`/`bt_index_check`, `verify-store`, `ready` и `metrics`.
 - **Пост-коррекция (`G14–G17`):** `report_issue` → обход `influence` (при неполной карте консервативный запрет `whole_snapshot`) → перепроверка вне транзакции БД → `resolve_issue`/`fixed`/`dismissed` + публикация `quality.changed`.

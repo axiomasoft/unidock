@@ -3109,7 +3109,6 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "jsonschema",
- "png",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3155,14 +3154,12 @@ dependencies = [
  "anyhow",
  "hayro",
  "hayro-syntax",
- "hex",
  "libc",
  "lopdf",
  "png",
  "seccompiler",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "unidock-model",
 ]
 

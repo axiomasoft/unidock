@@ -2,7 +2,7 @@
 
 import sys
 
-from wire import encode, sha, strict
+from adapters.wire import encode, sha, strict
 
 
 def read(packet):

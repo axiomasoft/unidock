@@ -16,7 +16,14 @@ END $$;
 DO $$
 DECLARE t record;
 BEGIN
-  FOR t IN SELECT schemaname,tablename FROM pg_tables WHERE schemaname IN ('fs','sink') LOOP
+  FOR t IN
+    SELECT n.nspname AS schemaname, c.relname AS tablename
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN ('fs','sink')
+      AND c.relkind IN ('r','p')
+      AND NOT c.relispartition
+  LOOP
     EXECUTE format('CREATE TRIGGER shadow_capture AFTER INSERT OR UPDATE OR DELETE ON %I.%I
                     FOR EACH ROW EXECUTE FUNCTION shadow.capture()',t.schemaname,t.tablename);
   END LOOP;

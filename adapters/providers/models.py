@@ -11,8 +11,6 @@ from pathlib import Path
 import re
 from typing import Any, Protocol, runtime_checkable
 
-from PIL import Image
-
 _API_KEY_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 VALID_EFFORTS = frozenset({"none", "low", "medium", "high", "xhigh", "max"})
 
@@ -306,6 +304,8 @@ class MediaArtifact:
         packing_mode: str = "full_page",
         artifact_id: str | None = None,
     ) -> "MediaArtifact":
+        from PIL import Image
+
         with Image.open(image_path) as im:
             rgb = im.convert("RGB")
             size = rgb.size

@@ -17,12 +17,27 @@ DOC_GEOM_BIN = ROOT / "target/debug/doc-geom"
 
 
 def _ensure_doc_geom_bin() -> Path:
-    if not DOC_GEOM_BIN.is_file():
-        subprocess.run(
+    if DOC_GEOM_BIN.is_file():
+        return DOC_GEOM_BIN
+    try:
+        proc = subprocess.run(
             ["cargo", "build", "--locked", "--offline", "-p", "unidock-doc-geom", "--bin", "doc-geom"],
             cwd=ROOT,
-            check=True,
+            capture_output=True,
+            text=True,
+            check=False,
         )
+    except FileNotFoundError as exc:
+        raise unittest.SkipTest(
+            "doc-geom binary unavailable in python-only environment without cargo offline cache"
+        ) from exc
+    if proc.returncode != 0:
+        err = proc.stderr or ""
+        if "no matching package" in err or "offline mode" in err:
+            raise unittest.SkipTest(
+                "doc-geom binary unavailable in python-only environment without cargo offline cache"
+            )
+        raise AssertionError(err)
     return DOC_GEOM_BIN
 
 

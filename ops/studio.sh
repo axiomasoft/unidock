@@ -68,7 +68,8 @@ fi
 python3 -B -m benchmarks.corpus prepare >/dev/null
 
 ORIGINALS_TMP="$TMPDIR/originals"
-mkdir -p -m 700 "$ORIGINALS_TMP"
+mkdir -p "$ORIGINALS_TMP"
+chmod 700 "$ORIGINALS_TMP"
 SERVER_LOG="$TMPDIR/review-server.log"
 
 SERVER_PID=""

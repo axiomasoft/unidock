@@ -283,7 +283,7 @@ pub(crate) async fn layered_correction() -> Result<()> {
             .is_err()
     );
     assert_eq!(l.count("SELECT count(*) FROM lib_head").await?, 1);
-    std::fs::write(l.gate.0.join("restricted"), "p492-poppler\n")?;
+    std::fs::write(l.gate.0.join("restricted"), "p492-raster\n")?;
     assert!(library!(l).outcome(&mut l.db, &total, &g2).await.is_err());
     assert!(
         actor!(l, "human")

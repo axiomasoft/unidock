@@ -31,7 +31,7 @@ cid=$(docker run --pull=never --rm -d --network none --cap-drop=ALL --security-o
   exec postgres -D /tmp/p04 -k /ipc -c listen_addresses= -c unix_socket_permissions=0700 -c log_min_error_statement=panic "$@"' -- "${archive[@]}")
 if (( ${#archive[@]} )); then export FS_PITR_CID="$cid"; fi
 psql_lab() { docker exec -i "$cid" psql -X -q -v ON_ERROR_STOP=1 -h /ipc -U postgres "$@"; }
-for i in {1..100}; do
+for _ in {1..100}; do
   if psql_lab -d postgres -c 'SELECT 1' >/dev/null 2>&1; then break; fi
   sleep .1
 done

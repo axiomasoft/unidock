@@ -117,29 +117,27 @@ pub fn close_stray_fds(min_fd: u32) -> Result<()> {
     Err(err.into())
 }
 
-/// Checks available shmem (`/dev/shm`) and physical memory bounds (`sysinfo`) before reserving
-/// an anonymous `memfd` scratch mapping.
+/// Checks available space on the worker scratch directory (`.`), `/dev/shm`, and physical memory
+/// bounds (`sysinfo`) before reserving a sealed `memfd` scratch mapping.
 pub fn check_scratch_space(size: u64) -> Result<()> {
-    let mut checked = false;
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c"/dev/shm".as_ptr(), &mut st) } == 0 {
-        checked = true;
-        let avail = (st.f_bavail as u128).saturating_mul(st.f_frsize as u128);
-        if avail < size as u128 {
-            return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());
+    for (idx, path) in [c".", c"/dev/shm"].into_iter().enumerate() {
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(path.as_ptr(), &mut st) } == 0 {
+            let avail = (st.f_bavail as u128).saturating_mul(st.f_frsize as u128);
+            if avail < size as u128 {
+                return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());
+            }
+        } else if idx == 0 {
+            return Err(std::io::Error::last_os_error().into());
         }
     }
     let mut info: libc::sysinfo = unsafe { std::mem::zeroed() };
     if unsafe { libc::sysinfo(&mut info) } == 0 {
-        checked = true;
         let unit = (info.mem_unit as u128).max(1);
         let total_ram = (info.totalram as u128).saturating_mul(unit);
         if (size as u128) > total_ram {
             return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());
         }
-    }
-    if !checked {
-        return Err(std::io::Error::last_os_error().into());
     }
     Ok(())
 }

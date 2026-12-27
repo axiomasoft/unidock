@@ -353,7 +353,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/machete"
           bin=$(find "$RUNNER_TEMP/machete" -type f -name cargo-machete | head -n 1)
           install -D -m 0755 "$bin" "$HOME/.cargo/bin/cargo-machete"
-          cargo machete --with-metadata
+          cargo machete --with-metadata crates bins
       - uses: ./.github/actions/setup-unidock
         with:
           mode: save-target

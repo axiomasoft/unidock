@@ -128,8 +128,8 @@ class Simulator:
                 "--tmpfs",
                 "/home",
                 "--ro-bind",
-                ROOT / "adapters/wire.py",
-                "/wire.py",
+                ROOT / "adapters",
+                "/adapters",
                 "--ro-bind",
                 Path(__file__).with_name("runner.py"),
                 "/runner.py",
@@ -231,7 +231,7 @@ def main(directory):
         r["result"]["exact"] for r in results[0][1]
     )
     summary = report(results[0][1])
-    assert len(summary["routes"]) == 34
+    assert len(summary["routes"]) == len(profiles)
     assert all(
         r["winner"] is None and "false_confirmation" in r["stops"]
         for r in summary["primary"].values()

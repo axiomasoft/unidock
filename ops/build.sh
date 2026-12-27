@@ -55,7 +55,7 @@ for bin in unidock reader-worker pdf-render-worker; do
 done
 sha256sum target/release/reader-worker | cut -d' ' -f1 >"$stage/runtime/reader.sha"
 sha256sum target/release/pdf-render-worker | cut -d' ' -f1 >"$stage/runtime/pdf-render-worker.sha"
-while read -r sha schema; do
+while read -r _ schema; do
     [[ "$schema" =~ ^schemas/[a-z0-9/-]+\.json$ && ! -L "$schema" ]]
     install -D -m644 "$schema" "$stage/runtime/$schema"
 done <schemas/SHA256SUMS

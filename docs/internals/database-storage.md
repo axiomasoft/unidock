@@ -83,6 +83,7 @@ erDiagram
 - **Гибридный IR и поиск (`012_ir_overlays_graph_search.sql`):** разреженные append-only уточнения в `lib_ir_overlay`, граф `lib_ir_node`/`lib_ir_edge`, ссылки на растры `lib_ir_raster_ref` (16-way hash по `snap`), сводки `lib_page_summary`, а также `PG_UNICODE_FAST`, `dict_int`, `fs.ru_tech`, UTS #39 `confusable_key`, `code_tokens` и `GIN fastupdate=off`.
 - **Миграция `013_pol_calibration_cert.sql`:** `fs.pol_stratum_certificate` для сертификатов `Mondrian Cluster-LTT` (строгий `CHECK` минимального числа семейств, инвалидация и переходы дрейфа `e-CUSUM`).
 - **Миграция `014_pol_derived_lineage.sql`:** `fs.pol_derived_artifact`, `fs.pol_derived_lineage` (W3C PROV-DM DAG), `FORCE RLS`, `fs.v_valid_artifacts` (`security_invoker = true`) и кэш `K_schema`.
+- **Миграция `015_perf_indexes_and_lineage_guards.sql`:** 10 операционных/revocation-индексов, PG 19 `CYCLE`-проверки DAG, триггер кросс-тенантной целостности lineage и усиленная политика `FORCE RLS` `tenant_rev_isolation`.
 - **Миграция `011_gate_advisory_pitr_rls.sql`:** 3-уровневые `pg_advisory_xact_lock*` (`ns=1→2→3→99`) вместо синглтона `lib_gate FOR SHARE/UPDATE`, таблица `pol_tenant_gate`, поля PITR-якоря (`incarnation_id`, `last_timeline_id`, `acl_epoch`), `FORCE RLS` и `security_invoker` views.
 - **Forward-compatible JSON:** `crates/model/src/extensible.rs` (`ExtensibleObservation`, `ExtensibleMetadata`) сохраняет неизвестные будущие поля без `#[serde(flatten)]` на критичных путях и не ослабляя строгие схемы D18 v1.
 
@@ -126,6 +127,6 @@ End.proof     = SHA-256([part_proof_0, ..., part_proof_{m-1}])
 
 ## Ссылки
 
-- Исходные миграции: `migrations/pg19/001..014` и [Схемы и миграции](../reference/schemas.md).
+- Исходные миграции: `migrations/pg19/001..015` и [Схемы и миграции](../reference/schemas.md).
 - Формулы координат, уверенности, Conformal Risk Control и `set_IoU`: [Математика и инварианты](mathematics.md).
 - Представление форматов, сегментация строк и рабочие циклы: [Хранение сложных структур](document-representation.md) · [Процессы и механики](runtime-mechanics.md) · [Контуры обучения](learning-pipeline.md).

@@ -56,6 +56,9 @@ class Peer:
                 if route == "anthropic"
                 else item["image_url"]["url"].split(",")[1]
             )
+        elif route == "gemini":
+            item = body["contents"][0]["parts"][1]
+            png = base64.b64decode(item["inline_data"]["data"])
         elif route.startswith("hub-"):
             assert (
                 body["target"]["failover_policy"] == "none"
@@ -93,6 +96,12 @@ class Peer:
         elif route == "anthropic":
             payload.update(
                 stop_reason="end_turn", content=[dict(type="text", text=text)]
+            )
+        elif route == "gemini":
+            payload.update(
+                candidates=[
+                    dict(finishReason="STOP", content=dict(parts=[dict(text=text)]))
+                ]
             )
         elif route.startswith("hub-"):
             payload.update(

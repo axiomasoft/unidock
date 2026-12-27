@@ -260,11 +260,21 @@ pub(crate) async fn run_storage() -> Result<()> {
     let mut raw = vec![];
     let n = l.count("SELECT count(*) FROM lib_block").await?;
     for id in 0..n {
-        let bytes: Vec<u8> = query_scalar("SELECT body FROM lib_block WHERE n=$1")
-            .bind(id as i32)
-            .fetch_one(&mut l.db)
-            .await?;
-        let data: Value = serde_json::from_slice(&bytes)?;
+        let (codec, bytes, raw_size, raw_sha, packed_sha): (
+            String,
+            Vec<u8>,
+            i32,
+            Vec<u8>,
+            Vec<u8>,
+        ) = sqlx::query_as(
+            "SELECT codec, body, raw_size, raw_sha, packed_sha FROM lib_block WHERE n=$1",
+        )
+        .bind(id as i32)
+        .fetch_one(&mut l.db)
+        .await?;
+        let raw_bytes =
+            unidock_pg::blocks::decode_block(&codec, &bytes, raw_size, &raw_sha, &packed_sha)?;
+        let data: Value = serde_json::from_slice(&raw_bytes)?;
         for row in records(&data) {
             raw.push(serde_json::to_vec(row)?)
         }

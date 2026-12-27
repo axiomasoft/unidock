@@ -123,7 +123,7 @@ fi
 )
 
 MERGED_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
-python3 -B "$SCRIPT_DIR/queue.py" mark "$TASK" --status done --sha "$MERGED_SHA" --round "$META_ROUND" >/dev/null
+python3 -B "$SCRIPT_DIR/queue.py" mark "$TASK" --status "done" --sha "$MERGED_SHA" --round "$META_ROUND" >/dev/null
 printf -- '- [DONE] %s · sha=%s · R%s · utc=%s\n' \
   "$TASK" "${MERGED_SHA:0:12}" "$META_ROUND" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$STATE_DIR/PROGRESS.md"
 

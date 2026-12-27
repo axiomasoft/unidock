@@ -185,8 +185,11 @@ def run(pg, root):
     fs, sink = pair
     dbs = [fs, sink, "fs", "recipient"]
     original = (info / "original").read_bytes()
+    blobs = set(pg.sql("SELECT encode(sha,'hex') FROM fs.lib_blob", fs).splitlines())
     require(
-        pg.sql("SELECT encode(sha,'hex') FROM fs.lib_blob", fs) == sha(original), "object"
+        sha(original) in blobs
+        and pg.sql("SELECT DISTINCT encode(sha,'hex') FROM fs.lib_revision", fs) == sha(original),
+        "object",
     )
     # Compare the same original as bytea and managed immutable encrypted versions.
     pg.sql(f"CREATE TABLE held AS SELECT decode('{original.hex()}','hex') AS body")
@@ -405,7 +408,7 @@ def run(pg, root):
          SELECT count(*) FROM x, lib_gate g, lib_snapshot s JOIN lib_anchor t USING(snap) JOIN lib_block b USING(snap,part,n)
          WHERE g.space::text=a->>'space' AND s.rev=a->>'rev' AND s.snap=a->>'snap'
          AND t.part=a->>'part' AND t.ref=a->>'ref' AND readable(s.snap,t.ref)
-         AND b.raw_sha=sha256(b.body) AND t.locator=b.bounds""",
+         AND b.packed_sha=sha256(b.body) AND (b.codec<>'json1' OR b.raw_sha=sha256(b.body)) AND t.locator=b.bounds""",
             "fs",
             back,
         )

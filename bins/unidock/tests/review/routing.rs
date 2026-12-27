@@ -105,7 +105,7 @@ pub(crate) async fn stale_computation_and_new_analysis() -> Result<()> {
             Reader("lose_context").manifest()
         }
         fn execute(&self, packet: &Packet) -> Result<Vec<Answer>> {
-            std::fs::write(&self.0, "p492-poppler\n")?;
+            std::fs::write(&self.0, "p492-raster\n")?;
             Reader("second").execute(packet)
         }
     }

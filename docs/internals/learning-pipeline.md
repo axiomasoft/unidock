@@ -49,13 +49,15 @@ flowchart LR
 
 ## 3. Изолированное обучение ядра OCR (`tools/learning/isolate.py`, `train.py`)
 
-Обучение запускается **только явно** в одном из двух изолированных контуров (зависимости закреплены в [engines/learning/requirements-cpu.txt](../../engines/learning/requirements-cpu.txt), однокомандная установка CPU-рантайма в `target/learning/env` выполняется через `./engines/learning/setup_cpu_env.sh` с проверкой `python3 -B -m ops.doctor`, манифесты — в [engines/learning/README.md](../../engines/learning/README.md)):
+Обучение запускается **только явно** в одном из двух изолированных контуров (базовые зависимости закреплены в [engines/learning/requirements-cpu.txt](../../engines/learning/requirements-cpu.txt); профильные наборы разделены на Контур A CPU — `engines/learning/requirements-contour-a.txt` и Контур B GPU — `engines/learning/requirements-contour-b-gpu.txt`; однокомандная установка CPU-рантайма в `target/learning/env` выполняется через `./engines/learning/setup_cpu_env.sh` с проверкой `python3 -B -m ops.doctor`, манифесты — в [engines/learning/README.md](../../engines/learning/README.md)):
 
 - **Контур A (CPU `bwrap`, побитовый SHA-256):** `--unshare-all`, `--cap-drop ALL`, `--hostname sandbox`, `--die-with-parent`, `--new-session`, RO ФС, `OMP_NUM_THREADS=1`, `CUDA_VISIBLE_DEVICES=-1`. Обучает `MultiTaskCellCriticV2` (FP32) и `tsr_edges`; двойной прогон обязан дать идентичный SHA-256 артефакта (`verify_bit_exact_contour_a`).
 - **Контур B (GPU `--network=none`, CDI):** `engines/learning/Dockerfile.train-gpu`, `CUBLAS_WORKSPACE_CONFIG=:4096:8`, `CUDNN_DETERMINISTIC=1`, `CTC_BACKWARD_DEVICE=cpu`, свежая **LoRA/DoRA от замороженной базы `v0`** (`r ∈ {8, 16}`, `rsLoRA`; последовательная LoRA-on-LoRA запрещена). Приёмка — provenance + двойной прогон с `ΔCER_dev ≤ 0.001`.
 - **Анти-забывание и `Readiness Gate` (`tools/learning/readiness.py`):** Kish `DEFF` (`n_eff ≥ 30`), минимумы по тирам (`critic_v2`: ≥ 150 реальных из ≥ 15 семейств и ≥ 5 000 синтетики; `l1_lora`: ≥ 300 из ≥ 25; `vlm_lora`: ≥ 1 000 из ≥ 50), split `80/20` строго по `family_id`, replay `70–80%` синтетики с `m_max = 20`, `L2-SP`, `Canary Non-Forgetting` (200 строк, стоп при росте CER `> 0.2 п.п.`).
 
-Две поддерживаемые ветки в `tools/learning/train.py` (устаревшие `lstmtraining` и 1-битная Keras CNN `32×112×1` удалены):
+Платформа обучения в `tools/learning/` унифицирована поверх `TrainerRegistry`, `ModelFamilyPlugin` (`critic_v2` с реальными градиентами FiLM/`log_vars`, `tsr_edges`, `calibration` и явной заглушкой `l1_lora`), контракта [schemas/learning/v1/training-spec.json](../../schemas/learning/v1/training-spec.json) (`TrainingSpec v1`), общего модуля `cohort_guard.py`, цепочки `PromotionGate` и персистентного `PersistedRolloutManager` (сохранение `Registry.disabled` и tombstone-записей в `state.json`; мост `train → register → ModelBundleLoader → revoke` проверяется сквозными тестами).
+
+Поддерживаемые ветки в `tools/learning/train.py` (устаревшие `lstmtraining` и 1-битная Keras CNN `32×112×1` удалены):
 
 | Ветка | Движок и задача | Процедура | Артефакты и самоконтроль |
 |---|---|---|---|
@@ -69,7 +71,7 @@ flowchart LR
 - **`repro.py`:** проверяет строгие пины `engines/learning/requirements-cpu.txt`, `engines/learning/SHA256SUMS`, `engines/paddle-ocr/SHA256SUMS`, `bwrap` и офлайн-аудит `.whl` (SHA-256, запрет `.pth` и `AGPL`/`GPL`/`SSPL`/`BSL`).
 - **`unlearning.py`:** доказательный `Exact Unlearning` при `grant.revoked` (приближённые методы `GA`/`GD`/`KL`/`NPO`/`SCRUB`/`INFLUENCE` запрещены). Исключает целую `family_id` из `Authority.revoked_families()`, отключает всех потомков в DAG `Registry` до `v0`, увеличивает `catalog_epoch`, чистит производные кэши (`TRUNCATE fs.wrk_ocr_staging`) с сохранением оригиналов D13 `keep`, SLA `≤ 5 с` (`tenant-LoRA < 1 с`). Поддерживает семейный `SISA` (`S = 4..8, R = 4`) при `N ≥ 20 000`.
 - **`offload.py`:** статгейт Холма–Бонферрони по 5 защищённым классам (`comma`, `minus`, `zero`, `unit`, `wrong_address`), `FWER ≤ 0.05`, блокировка выхода из `shadow` при `n_eff < 200`; `OffloadRolloutManager` (`shadow → canary_5 → canary_20 → promoted`) с маршрутизацией по `hash(family_id) mod 100` и автооткатом по SHA-256.
-- **`amendments.py` / `evaluate.py` / `pipeline.py` / `__main__.py`:** `FileJournal` с поддержкой `family` и цепочкой SHA-256, `catalog_epoch` в `state.json`, единый CLI `python3 -B -m tools.learning {check-env,check-gold,export,train,evaluate,revoke,cycle}` (`critic_v2` / `l1_lora`).
+- **`amendments.py` / `evaluate.py` / `pipeline.py` / `__main__.py`:** `FileJournal` с поддержкой `family` и цепочкой SHA-256, `catalog_epoch` в `state.json`, единый CLI `python3 -B -m tools.learning {list-models,check-env,check-gold,export,train,evaluate,revoke,cycle}` (`critic_v2` / `tsr_edges` / `calibration` / `l1_lora`).
 - В `tools/learning/store.py` и `adapters/ocr/engines/{worker,tess_profile}.py` все прямые вызовы `tempfile` заменены на `ops.scratch.Scratch`.
 
 ## 5. Content-addressed реестр моделей и отзыв гранта (`tools/learning/registry.py`)
