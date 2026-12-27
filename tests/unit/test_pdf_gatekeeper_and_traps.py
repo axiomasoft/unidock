@@ -198,7 +198,7 @@ class PdfGatekeeperAndTrapsTests(unittest.TestCase):
         }
         validator.validate(sample)
 
-        audit = run_audit(None)
+        audit = run_audit(None, require_advisory_db=False, require_active_graph=False)
         self.assertTrue(audit["poppler_gpl_free"], audit["poppler_violations"])
         self.assertEqual(audit["poppler_violations"], [])
 

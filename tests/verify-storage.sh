@@ -12,4 +12,4 @@ FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
 getconf CLK_TCK
 tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --test storage -- --ignored --nocapture
-pdfinfo target/e04.pdf | grep -E '^Pages:[[:space:]]+500$'
+python3 -B -c 'from adapters.ocr.engines.worker import call_render_worker; meta, _ = call_render_worker({"op": "inventory"}, pdf_path="target/e04.pdf"); assert meta["pages"] == 500, meta'

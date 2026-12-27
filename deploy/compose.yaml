@@ -12,6 +12,7 @@ x-safe: &safe
 x-app: &app
   <<: *safe
   image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
+  user: "33:33"
   group_add: ["999"]
   environment:
     FS_RUNTIME:
@@ -42,10 +43,11 @@ services:
     <<: *safe
     restart: ${FS_RESTART_POLICY:-unless-stopped}
     image: ${FS_IMAGE_PREFIX:-unidock}/database:${FS_IMAGE_TAG:-current}
+    user: "999:999"
     pids_limit: ${FS_DB_PIDS_LIMIT:-48}
     mem_limit: ${FS_DB_MEM_LIMIT:-512m}
     cpus: ${FS_DB_CPUS:-2}
-    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    tmpfs: ["/tmp:size=32m,uid=999,gid=999,mode=0700,noexec,nosuid,nodev"]
     volumes:
       - data:/var/lib/postgresql
       - pgipc:/var/run/postgresql
