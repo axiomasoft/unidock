@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 # Shrink-only allowlist of legacy functions exceeding 100 lines or 15 `if` branches.
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "tools/security/audit.py:_match_atom",
         "benchmarks/corpus/core.py:scan",
         "benchmarks/corpus/snapshot_native.py:read_native_document",
         "benchmarks/corpus/snapshot_native_builders.py:build_sheet_blocks",
@@ -216,7 +215,8 @@ class OcrArchitectureGatesMixin:
 
     def test_function_complexity_ratchet(self) -> None:
         unexpected: list[str] = []
-        for top in ("adapters", "tools", "benchmarks", "ops"):
+        exceeded: set[str] = set()
+        for top in ("adapters", "tools", "benchmarks", "ops", "extensions"):
             base = ROOT / top
             if not base.is_dir():
                 continue
@@ -228,9 +228,17 @@ class OcrArchitectureGatesMixin:
                         flen = (node.end_lineno or node.lineno) - node.lineno + 1
                         ifs = sum(1 for x in ast.walk(node) if isinstance(x, ast.If))
                         key = f"{rel}:{node.name}"
-                        if (flen > 100 or ifs > 15) and key not in COMPLEXITY_ALLOWLIST:
-                            unexpected.append(f"{key} ({flen}L/{ifs}if)")
+                        if flen > 100 or ifs > 15:
+                            exceeded.add(key)
+                            if key not in COMPLEXITY_ALLOWLIST:
+                                unexpected.append(f"{key} ({flen}L/{ifs}if)")
         self.assertEqual(unexpected, [], f"new/expanded complex functions exceed ratchet: {unexpected}")  # type: ignore[attr-defined]
+        stale = sorted(COMPLEXITY_ALLOWLIST - exceeded)
+        self.assertEqual(
+            stale,
+            [],
+            f"COMPLEXITY_ALLOWLIST is self-shrinking; remove resolved/missing entries: {stale}",
+        )  # type: ignore[attr-defined]
 
 
 __all__ = ["COMPLEXITY_ALLOWLIST", "OcrArchitectureGatesMixin"]

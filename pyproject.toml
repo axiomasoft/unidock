@@ -25,15 +25,16 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "TID251"]
+select = ["E", "F", "W", "B", "S", "I", "UP", "SIM", "TID251"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # Core tests and neutral infra may use standard-library regexes for hygiene/format checks.
-"tests/**" = ["TID251"]
+"tests/**" = ["TID251", "S101"]
 "tools/**" = ["TID251"]
 "ops/**" = ["TID251"]
 "benchmarks/**" = ["TID251"]
+"adapters/common/numeric.py" = ["TID251"]
 "adapters/host/**" = ["TID251"]
 "adapters/ocr/**" = ["TID251"]
 "adapters/batch/**" = ["TID251"]
@@ -48,3 +49,10 @@ ignore = ["E501"]
 "fnmatch".msg = "fnmatch compiles regexes internally and is forbidden in extensions/ and adapters/extensions/."
 "lark".msg = "lark is forbidden in extensions/ and adapters/extensions/."
 "spacy".msg = "spacy is forbidden in extensions/ and adapters/extensions/."
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+ignore_missing_imports = true

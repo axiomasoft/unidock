@@ -45,7 +45,7 @@ def cmp_semver(a: SemVer, b: SemVer) -> int:
     ap, bp = a[3], b[3]
     if not ap or not bp:
         return 0 if ap == bp else (1 if not ap else -1)
-    for x, y in zip(ap, bp):
+    for x, y in zip(ap, bp, strict=False):
         if x == y:
             continue
         if isinstance(x, int) and isinstance(y, int):
@@ -137,6 +137,4 @@ def is_version_vulnerable(ver_str: str, versions_meta: dict) -> bool:
     unaffected = [str(r) for r in versions_meta.get("unaffected", ()) if r]
     if unaffected and matches_any_req(ver_str, unaffected):
         return False
-    if patched and matches_any_req(ver_str, patched):
-        return False
-    return True
+    return not (patched and matches_any_req(ver_str, patched))

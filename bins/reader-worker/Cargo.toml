@@ -26,3 +26,6 @@ default = ["office"]
 office = ["xlsx","unidock-readers/office"]
 pdf = ["unidock-readers/pdf"]
 xlsx = ["unidock-readers/xlsx"]
+
+[lints]
+workspace = true

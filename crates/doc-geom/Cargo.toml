@@ -20,3 +20,6 @@ zstd = "0.13"
 
 [dev-dependencies]
 jsonschema.workspace = true
+
+[lints]
+workspace = true
