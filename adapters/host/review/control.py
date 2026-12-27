@@ -1,12 +1,16 @@
-"""Neutral ControlStore backing /v1/control/* endpoints for the desktop client."""
+"""Thread-safe neutral ControlStore backing /v1/control/* endpoints with audit logging."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 import copy
+from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
+import tempfile
+import threading
 from typing import Any
 
 import jsonschema
@@ -28,9 +32,14 @@ _BRANCH_SPECS = (
 )
 
 
-def _validate_def(def_name: str, payload: Mapping[str, Any]) -> None:
+@lru_cache(maxsize=32)
+def _def_validator(def_name: str) -> jsonschema.Draft202012Validator:
     sub = {"$defs": _CONTROL_SCHEMA["$defs"], "$ref": f"#/$defs/{def_name}"}
-    errs = list(jsonschema.Draft202012Validator(sub).iter_errors(dict(payload)))
+    return jsonschema.Draft202012Validator(sub)
+
+
+def _validate_def(def_name: str, payload: Mapping[str, Any]) -> None:
+    errs = list(_def_validator(def_name).iter_errors(dict(payload)))
     if errs:
         raise ValueError(f"control_schema_invalid:{def_name}:{errs[0].message}")
 
@@ -38,17 +47,49 @@ def _validate_def(def_name: str, payload: Mapping[str, Any]) -> None:
 def _atomic_write_json(path: Path, data: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     raw = (json.dumps(dict(data), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp_path: Path | None = None
     try:
-        with tmp.open("wb") as fh:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
             fh.write(raw)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, path)
     except BaseException:
-        if tmp.exists():
-            tmp.unlink()
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
         raise
+
+
+def _append_jsonl_audit(path: Path, record: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.is_symlink():
+        raise ValueError("audit_log_symlink_forbidden")
+    line = (json.dumps(dict(record), ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(path), flags, 0o600)
+    try:
+        os.write(fd, line)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _safe_logical_path(path: Path) -> str:
+    """Return repo-relative label or basename without leaking host absolute directory paths."""
+    try:
+        return path.resolve().relative_to(_ROOT.resolve()).as_posix()
+    except ValueError:
+        return path.name
 
 
 def _load_json_if_exists(path: Path | None) -> dict[str, Any] | None:
@@ -59,7 +100,7 @@ def _load_json_if_exists(path: Path | None) -> dict[str, Any] | None:
 
 
 class ControlStore:
-    """File-backed neutral control store; never mutates deploy/tools.example.json."""
+    """Thread-safe file-backed neutral control store; never mutates deploy/tools.example.json."""
 
     def __init__(
         self,
@@ -70,13 +111,18 @@ class ControlStore:
         audit_report_path: Path = _ROOT / "target/reports/corpus-synthesis-audit.json",
         matrix_report_path: Path = _ROOT / "target/reports/ocr-matrix.json",
         learning_workspace: Path = _ROOT / "target/learning/workspace",
+        audit_log_path: Path | None = None,
     ) -> None:
+        self._lock = threading.RLock()
         self.review_store = review_store
         self.template_tools_config = Path(template_tools_config)
         self.runtime_tools_config = Path(runtime_tools_config)
         self.audit_report_path = Path(audit_report_path)
         self.matrix_report_path = Path(matrix_report_path)
         self.learning_workspace = Path(learning_workspace)
+        self.audit_log_path = (
+            Path(audit_log_path) if audit_log_path is not None else self.runtime_tools_config.parent / "control-audit.jsonl"
+        )
 
     def _active_tools_path(self) -> tuple[Path, bool]:
         if self.runtime_tools_config.is_file() and not self.runtime_tools_config.is_symlink():
@@ -86,7 +132,7 @@ class ControlStore:
     def _load_raw_tools_config(self) -> tuple[dict[str, Any], Path, bool]:
         path, is_override = self._active_tools_path()
         if path.is_symlink() or not path.is_file():
-            raise FileNotFoundError(f"missing_tools_config:{path}")
+            raise FileNotFoundError("missing_tools_config")
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError("tools_config_must_be_object")
@@ -100,6 +146,17 @@ class ControlStore:
         # Validate fail-closed invariants via ToolsConfig before writing.
         ToolsConfig.from_dict(raw)
         _atomic_write_json(self.runtime_tools_config, raw)
+
+    def _record_audit(self, action: str, actor: str, details: Mapping[str, Any]) -> None:
+        _append_jsonl_audit(
+            self.audit_log_path,
+            {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "action": action,
+                "actor": actor,
+                "details": dict(details),
+            },
+        )
 
     def get_audit_summary(self) -> dict[str, Any]:
         raw = _load_json_if_exists(self.audit_report_path)
@@ -160,74 +217,81 @@ class ControlStore:
         }
 
     def get_providers(self) -> dict[str, Any]:
-        raw, path, is_override = self._load_raw_tools_config()
-        cfg = ToolsConfig.from_dict(raw)
-        bundle = cfg.agent_bundle
-        assert bundle is not None
-        facade = AgentFacade(bundle)
-        disabled = set(cfg.synthesis.disabled_tools)
-        profiles_out: list[dict[str, Any]] = []
-        for pid, prof in sorted(bundle.profiles.items(), key=lambda kv: (kv[1].priority, kv[0])):
-            try:
-                drv = facade.drivers.get(prof.driver)
-                avail, unavail_reason = drv.is_available(prof)
-            except KeyError:
-                avail, unavail_reason = False, f"unknown_driver:{prof.driver}"
-            hard_off = pid in disabled or prof.driver in disabled
-            profiles_out.append(
-                {
-                    "profile_id": pid,
-                    "driver": prof.driver,
-                    "kind": prof.kind,
-                    "enabled": bool(prof.enabled),
-                    "model": prof.model,
-                    "model_family": prof.model_family,
-                    "effort": prof.effort,
-                    "privacy_tier": prof.privacy_tier,
-                    "cost_tier": prof.cost_tier,
-                    "priority": int(prof.priority),
-                    "available": bool(avail),
-                    "unavailable_reason": unavail_reason,
-                    "hard_disabled": hard_off,
-                    "capabilities": list(prof.capabilities),
-                }
-            )
-        return {
-            "schema": "control-providers/1",
-            "config_schema": cfg.config_schema,
-            "source_path": str(path),
-            "is_runtime_override": is_override,
-            "cascade_scheme": cfg.cascade_scheme.value,
-            "preferred_agent": cfg.preferred_agent,
-            "agent_grant": bool(cfg.agent_grant),
-            "pdf_ocr_enabled": bool(cfg.pdf_ocr_enabled),
-            "physical_deletion_enabled": bool(cfg.physical_deletion_enabled),
-            "disabled_tools": sorted(disabled),
-            "profiles": profiles_out,
-        }
+        with self._lock:
+            raw, path, is_override = self._load_raw_tools_config()
+            cfg = ToolsConfig.from_dict(raw)
+            bundle = cfg.agent_bundle
+            assert bundle is not None
+            facade = AgentFacade(bundle)
+            disabled = set(cfg.synthesis.disabled_tools)
+            profiles_out: list[dict[str, Any]] = []
+            for pid, prof in sorted(bundle.profiles.items(), key=lambda kv: (kv[1].priority, kv[0])):
+                try:
+                    drv = facade.drivers.get(prof.driver)
+                    avail, unavail_reason = drv.is_available(prof)
+                except KeyError:
+                    avail, unavail_reason = False, f"unknown_driver:{prof.driver}"
+                hard_off = pid in disabled or prof.driver in disabled
+                profiles_out.append(
+                    {
+                        "profile_id": pid,
+                        "driver": prof.driver,
+                        "kind": prof.kind,
+                        "enabled": bool(prof.enabled),
+                        "model": prof.model,
+                        "model_family": prof.model_family,
+                        "effort": prof.effort,
+                        "privacy_tier": prof.privacy_tier,
+                        "cost_tier": prof.cost_tier,
+                        "priority": int(prof.priority),
+                        "available": bool(avail),
+                        "unavailable_reason": unavail_reason,
+                        "hard_disabled": hard_off,
+                        "capabilities": list(prof.capabilities),
+                    }
+                )
+            return {
+                "schema": "control-providers/1",
+                "config_schema": cfg.config_schema,
+                "source_path": _safe_logical_path(path),
+                "is_runtime_override": is_override,
+                "cascade_scheme": cfg.cascade_scheme.value,
+                "preferred_agent": cfg.preferred_agent,
+                "agent_grant": bool(cfg.agent_grant),
+                "pdf_ocr_enabled": bool(cfg.pdf_ocr_enabled),
+                "physical_deletion_enabled": bool(cfg.physical_deletion_enabled),
+                "disabled_tools": sorted(disabled),
+                "profiles": profiles_out,
+            }
 
     def update_profile(self, profile_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         _validate_def("profile_update_request", payload)
         actor = str(payload.get("actor") or "").strip()
         if not actor:
             raise ValueError("actor_required")
-        raw, _, _ = self._load_raw_tools_config()
-        updated = copy.deepcopy(raw)
-        agents = updated.get("agents")
-        if not isinstance(agents, dict) or profile_id not in agents:
-            raise FileNotFoundError(f"unknown_profile:{profile_id}")
-        prof = agents[profile_id]
-        disabled = set((updated.get("synthesis") or {}).get("disabled_tools") or ())
-        if payload.get("enabled") is True and (profile_id in disabled or prof.get("driver") in disabled):
-            raise ValueError(f"profile_hard_disabled:{profile_id}")
-        if "enabled" in payload:
-            prof["enabled"] = bool(payload["enabled"])
-        if "model" in payload:
-            prof["model"] = str(payload["model"])
-        if "effort" in payload:
-            prof["effort"] = payload["effort"]
-        self._save_runtime_tools_config(updated)
-        return self.get_providers()
+        with self._lock:
+            raw, _, _ = self._load_raw_tools_config()
+            updated = copy.deepcopy(raw)
+            agents = updated.get("agents")
+            if not isinstance(agents, dict) or profile_id not in agents:
+                raise FileNotFoundError(f"unknown_profile:{profile_id}")
+            prof = agents[profile_id]
+            disabled = set((updated.get("synthesis") or {}).get("disabled_tools") or ())
+            if payload.get("enabled") is True and (profile_id in disabled or prof.get("driver") in disabled):
+                raise ValueError(f"profile_hard_disabled:{profile_id}")
+            changes: dict[str, Any] = {}
+            if "enabled" in payload:
+                prof["enabled"] = bool(payload["enabled"])
+                changes["enabled"] = prof["enabled"]
+            if "model" in payload:
+                prof["model"] = str(payload["model"])
+                changes["model"] = prof["model"]
+            if "effort" in payload:
+                prof["effort"] = payload["effort"]
+                changes["effort"] = prof["effort"]
+            self._save_runtime_tools_config(updated)
+            self._record_audit("update_profile", actor, {"profile_id": profile_id, "changes": changes})
+            return self.get_providers()
 
     def update_settings(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         _validate_def("settings_update_request", payload)
@@ -236,91 +300,98 @@ class ControlStore:
             raise ValueError("actor_required")
         if payload.get("physical_deletion_enabled") is True:
             raise ValueError("physical_deletion_locked_off")
-        raw, _, _ = self._load_raw_tools_config()
-        updated = copy.deepcopy(raw)
-        gates = dict(updated.get("gates") or {})
-        if "agent_grant" in payload:
-            updated["agent_grant"] = bool(payload["agent_grant"])
-        if "pdf_ocr_enabled" in payload:
-            gates["pdf_ocr_enabled"] = bool(payload["pdf_ocr_enabled"])
-        if "physical_deletion_enabled" in payload:
-            gates["physical_deletion_enabled"] = False
-        updated["gates"] = gates
-        if "cascade_scheme" in payload:
-            updated["cascade_scheme"] = str(payload["cascade_scheme"])
-        if "preferred_agent" in payload:
-            updated["preferred_agent"] = str(payload["preferred_agent"])
-        self._save_runtime_tools_config(updated)
-        return self.get_providers()
+        with self._lock:
+            raw, _, _ = self._load_raw_tools_config()
+            updated = copy.deepcopy(raw)
+            gates = dict(updated.get("gates") or {})
+            changes: dict[str, Any] = {}
+            if "agent_grant" in payload:
+                updated["agent_grant"] = bool(payload["agent_grant"])
+                changes["agent_grant"] = updated["agent_grant"]
+            if "pdf_ocr_enabled" in payload:
+                gates["pdf_ocr_enabled"] = bool(payload["pdf_ocr_enabled"])
+                changes["pdf_ocr_enabled"] = gates["pdf_ocr_enabled"]
+            if "physical_deletion_enabled" in payload:
+                gates["physical_deletion_enabled"] = False
+                changes["physical_deletion_enabled"] = False
+            updated["gates"] = gates
+            if "cascade_scheme" in payload:
+                updated["cascade_scheme"] = str(payload["cascade_scheme"])
+                changes["cascade_scheme"] = updated["cascade_scheme"]
+            if "preferred_agent" in payload:
+                updated["preferred_agent"] = str(payload["preferred_agent"])
+                changes["preferred_agent"] = updated["preferred_agent"]
+            self._save_runtime_tools_config(updated)
+            self._record_audit("update_settings", actor, {"changes": changes})
+            return self.get_providers()
 
     def _build_matrix_view(self, *, dry_run: bool, write_report: bool) -> dict[str, Any]:
-        raw, _, _ = self._load_raw_tools_config()
-        cfg = ToolsConfig.from_dict(raw)
-        bundle = cfg.agent_bundle
-        assert bundle is not None
-        facade = AgentFacade(bundle)
-        listing = self.review_store.list_documents()
-        combos_out: list[dict[str, Any]] = []
-        for combo in bundle.benchmark_matrix:
-            prof = bundle.profiles.get(combo.agent_profile)
-            if prof is None:
+        with self._lock:
+            raw, _, _ = self._load_raw_tools_config()
+            cfg = ToolsConfig.from_dict(raw)
+            bundle = cfg.agent_bundle
+            assert bundle is not None
+            facade = AgentFacade(bundle)
+            listing = self.review_store.list_documents()
+            combos_out: list[dict[str, Any]] = []
+            for combo in bundle.benchmark_matrix:
+                prof = bundle.profiles.get(combo.agent_profile)
+                if prof is None:
+                    combos_out.append(
+                        {
+                            **combo.to_dict(),
+                            "driver": "",
+                            "model": "",
+                            "model_family": "",
+                            "effort": None,
+                            "enabled": False,
+                            "eligible": False,
+                            "failure_status": "unknown_profile",
+                            "rejections": [],
+                        }
+                    )
+                    continue
+                probe = MediaArtifact(artifact_id="matrix-probe", address={"combo": combo.combo_id}, packing_mode="cell")
+                dec = facade.select(combo.task_id, probe, SelectionPolicy(preferred_profile=prof.profile_id))
                 combos_out.append(
                     {
                         **combo.to_dict(),
-                        "driver": "",
-                        "model": "",
-                        "model_family": "",
-                        "effort": None,
-                        "enabled": False,
-                        "eligible": False,
-                        "failure_status": "unknown_profile",
-                        "rejections": [],
+                        "driver": prof.driver,
+                        "model": prof.model,
+                        "model_family": prof.model_family,
+                        "effort": prof.effort,
+                        "enabled": bool(prof.enabled),
+                        "eligible": bool(dec.ok),
+                        "failure_status": dec.failure_status,
+                        "rejections": [list(r) for r in dec.rejections],
                     }
                 )
-                continue
-            probe = MediaArtifact(
-                artifact_id="matrix-probe",
-                address={"combo": combo.combo_id},
-                packing_mode="cell",
-            )
-            dec = facade.select(combo.task_id, probe, SelectionPolicy(preferred_profile=prof.profile_id))
-            combos_out.append(
-                {
-                    **combo.to_dict(),
-                    "driver": prof.driver,
-                    "model": prof.model,
-                    "model_family": prof.model_family,
-                    "effort": prof.effort,
-                    "enabled": bool(prof.enabled),
-                    "eligible": bool(dec.ok),
-                    "failure_status": dec.failure_status,
-                    "rejections": [list(r) for r in dec.rejections],
-                }
-            )
-        approved = int(listing["approved"])
-        total = int(listing["total"])
-        view = {
-            "schema": "control-matrix/1",
-            "dry_run": bool(dry_run),
-            "gold_approved_count": approved,
-            "total_snapshots": total,
-            "formal_eval_ready": approved > 0,
-            "report_path": str(self.matrix_report_path) if (write_report or self.matrix_report_path.is_file()) else None,
-            "combinations": combos_out,
-        }
-        if write_report:
-            report_payload = {
-                "schema": "ocr-matrix/1",
+            approved = int(listing["approved"])
+            total = int(listing["total"])
+            view = {
+                "schema": "control-matrix/1",
                 "dry_run": bool(dry_run),
-                "gold_gate": {
-                    "total_snapshots": total,
-                    "gold_approved": approved,
-                    "eligible_for_formal_eval": approved > 0,
-                },
+                "gold_approved_count": approved,
+                "total_snapshots": total,
+                "formal_eval_ready": approved > 0,
+                "report_path": _safe_logical_path(self.matrix_report_path)
+                if (write_report or self.matrix_report_path.is_file())
+                else None,
                 "combinations": combos_out,
             }
-            _atomic_write_json(self.matrix_report_path, report_payload)
-        return view
+            if write_report:
+                report_payload = {
+                    "schema": "ocr-matrix/1",
+                    "dry_run": bool(dry_run),
+                    "gold_gate": {
+                        "total_snapshots": total,
+                        "gold_approved": approved,
+                        "eligible_for_formal_eval": approved > 0,
+                    },
+                    "combinations": combos_out,
+                }
+                _atomic_write_json(self.matrix_report_path, report_payload)
+            return view
 
     def get_benchmark_matrix(self) -> dict[str, Any]:
         return self._build_matrix_view(dry_run=True, write_report=False)
@@ -331,43 +402,36 @@ class ControlStore:
         if not actor:
             raise ValueError("actor_required")
         dry_run = bool(payload.get("dry_run", True))
-        if not dry_run:
-            listing = self.review_store.list_documents()
-            if int(listing["approved"]) == 0:
-                raise ValueError("formal_benchmark_requires_human_approved_gold")
-        return self._build_matrix_view(dry_run=dry_run, write_report=True)
+        with self._lock:
+            if not dry_run:
+                listing = self.review_store.list_documents()
+                if int(listing["approved"]) == 0:
+                    raise ValueError("formal_benchmark_requires_human_approved_gold")
+            view = self._build_matrix_view(dry_run=dry_run, write_report=True)
+            self._record_audit("run_benchmark_matrix", actor, {"dry_run": dry_run, "total": view["total_snapshots"]})
+            return view
 
     def get_training_status(self) -> dict[str, Any]:
-        listing = self.review_store.list_documents()
-        docs = listing["documents"]
-        gold_verified = 0
-        silver = 0
-        disputed = 0
+        summaries = self.review_store.list_training_summaries()
+        gold_verified = silver = disputed = validation_count = training_eligible = 0
         families: set[str] = set()
-        validation_count = 0
-        training_eligible = 0
         train_families: set[str] = set()
         cohort_ok = True
-        for item in docs:
-            st = str(item.get("status") or "silver")
-            fam = str(item.get("family_id") or "")
+        for item in summaries:
+            st = item["status"]
+            fam = item["family_id"]
             if fam:
                 families.add(fam)
-            if st == "gold_verified" and item.get("human_verified") is True and item.get("reviewer"):
+            if st == "gold_verified" and item["human_verified"] is True and item["reviewer"]:
                 gold_verified += 1
             elif st == "disputed":
                 disputed += 1
             else:
                 silver += 1
-            # Inspect snapshot cohort directly (corpus/ must stay strictly validation).
-            try:
-                doc_detail = self.review_store.get_document(str(item["doc_id"]))
-                cohort = str((doc_detail.get("snapshot") or {}).get("cohort") or "validation")
-            except FileNotFoundError:
-                cohort = "validation"
+            cohort = item["cohort"]
             if cohort == "validation":
                 validation_count += 1
-            elif cohort == "train" and st == "gold_verified" and item.get("human_verified") is True:
+            elif cohort == "train" and st == "gold_verified" and item["human_verified"] is True:
                 training_eligible += 1
                 if fam:
                     train_families.add(fam)
@@ -375,9 +439,6 @@ class ControlStore:
                 cohort_ok = False
 
         ws_state = _load_json_if_exists(self.learning_workspace / "state.json") or {}
-        catalog_epoch = int(ws_state.get("catalog_epoch", 1))
-        registered_models = len(ws_state.get("catalog") or {})
-
         branches: list[dict[str, Any]] = []
         for br_id, model_name, contour, min_real, min_fams, min_syn in _BRANCH_SPECS:
             reasons: list[str] = []
@@ -404,7 +465,7 @@ class ControlStore:
         return {
             "schema": "control-training/1",
             "fixed_fallback_ocr": "tesseract-best",
-            "total_snapshots": len(docs),
+            "total_snapshots": len(summaries),
             "gold_verified": gold_verified,
             "silver": silver,
             "disputed": disputed,
@@ -412,7 +473,7 @@ class ControlStore:
             "validation_cohort_count": validation_count,
             "cohort_isolation_ok": cohort_ok,
             "training_eligible_gold": training_eligible,
-            "catalog_epoch": catalog_epoch,
-            "registered_models": registered_models,
+            "catalog_epoch": int(ws_state.get("catalog_epoch", 1)),
+            "registered_models": len(ws_state.get("catalog") or {}),
             "branches": branches,
         }

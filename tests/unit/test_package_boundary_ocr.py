@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 # Shrink-only allowlist of legacy functions exceeding 100 lines or 15 `if` branches.
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "adapters/host/review/projector.py:db_rows_to_snapshot",
-        "adapters/host/review/server.py:_make_handler",
         "adapters/ocr/assembly/stitching/horizontal_stitch.py:stitch_horizontal_pair",
         "adapters/ocr/cascade/critic.py:_compile_table_math_graph",
         "adapters/ocr/detection/milp/milp_solvers.py:_solve_dcel_fallback",

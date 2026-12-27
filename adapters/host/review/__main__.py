@@ -7,10 +7,17 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from adapters.host.review.control import ControlStore
-from adapters.host.review.server import create_review_server
+from adapters.host.review.server import ThreadingUnixHTTPServer, create_review_server
 from adapters.host.review.store import SnapshotArchiveReviewStore
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def _listening_banner(server: object, *, host: str, unix_socket: Path | None) -> str:
+    if isinstance(server, ThreadingUnixHTTPServer) or unix_socket is not None:
+        return f"unidock Review & Control API listening on unix:{unix_socket}"
+    port = getattr(server, "server_port", 0)
+    return f"unidock Review Studio listening on http://{host}:{port}/"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -26,6 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--unix-socket", type=Path, default=None)
+    parser.add_argument("--auth-token", default=None, help="Optional X-Unidock-Token (else UNIDOCK_REVIEW_TOKEN)")
     parser.add_argument("--check", action="store_true", help="Verify store loads cleanly and exit")
     args = parser.parse_args(argv)
 
@@ -48,18 +56,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         host=args.host,
         port=args.port,
         unix_socket=args.unix_socket,
+        auth_token=args.auth_token,
     )
-    if args.unix_socket is not None:
-        print(f"unidock Review & Control API listening on unix:{args.unix_socket}", flush=True)
-    else:
-        print(f"unidock Review Studio listening on http://{args.host}:{server.server_port}/", flush=True)
+    print(_listening_banner(server, host=args.host, unix_socket=args.unix_socket), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
-        if args.unix_socket is not None and args.unix_socket.exists():
+        if args.unix_socket is not None and not args.unix_socket.is_symlink() and args.unix_socket.exists():
             args.unix_socket.unlink()
     return 0
 
