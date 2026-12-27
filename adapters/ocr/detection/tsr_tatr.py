@@ -4,17 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
-from adapters.ocr.geometry.onnx_runtime import (
-    build_deterministic_session_options,
-    deterministic_provider_options,
-)
+from adapters.common.onnx_factory import verify_sha256sums_manifest
+from adapters.ocr.engines.manifest_onnx import ManifestOnnxRuntime
 
 ROOT = Path(__file__).resolve().parents[3]
 TSR_ENGINES_DIR = ROOT / "engines/tsr"
@@ -38,7 +34,7 @@ class RowStrip:
 @dataclass(frozen=True)
 class TsrChannelResult:
     model_id: str
-    status: str  # "OK" | "ORT_UNAVAILABLE" | "WEIGHTS_UNAVAILABLE" | "WEIGHTS_HASH_MISMATCH"
+    status: str
     x_axes: tuple[float, ...]
     y_axes: tuple[float, ...]
     h_probs: tuple[tuple[float, ...], ...]
@@ -62,23 +58,7 @@ class ArchetypeConfig:
 
 def verify_tsr_manifests(base_dir: Path = TSR_ENGINES_DIR) -> dict[str, str]:
     """Verify `engines/tsr/SHA256SUMS` against manifest files on disk."""
-    sums_path = base_dir / "SHA256SUMS"
-    if not sums_path.is_file():
-        raise FileNotFoundError(f"missing {sums_path}")
-    verified: dict[str, str] = {}
-    for line in sums_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        expected, rel = line.split("  ", 1)
-        target = base_dir / rel
-        if not target.is_file() or target.is_symlink():
-            raise ValueError(f"missing TSR manifest file: {rel}")
-        actual = hashlib.sha256(target.read_bytes()).hexdigest()
-        if actual != expected:
-            raise ValueError(f"sha256 mismatch for {rel}: {actual} != {expected}")
-        verified[rel] = actual
-    return verified
+    return verify_sha256sums_manifest(base_dir)
 
 
 class TsrOnnxRuntime:
@@ -92,55 +72,28 @@ class TsrOnnxRuntime:
         ort_module: Any | None = None,
         use_gpu: bool = False,
     ) -> None:
-        self.base_dir = base_dir
-        self.weights_dir = weights_dir
+        self._runtime = ManifestOnnxRuntime(
+            base_dir=base_dir,
+            weights_dir=weights_dir,
+            ort_module=ort_module,
+            use_gpu=use_gpu,
+            gap_prefix="tsr",
+        )
+        self.base_dir = self._runtime.base_dir
+        self.weights_dir = self._runtime.weights_dir
         self.ort_module = ort_module
         self.use_gpu = use_gpu
-        self.verified_manifests = verify_tsr_manifests(base_dir)
-        self.manifest = json.loads((base_dir / "manifest.json").read_text(encoding="utf-8"))
-        self._sessions: dict[str, Any] = {}
-        self._specs: dict[str, dict[str, Any]] = {}
-        for rel in self.manifest["models"]:
-            spec = json.loads((base_dir / rel).read_text(encoding="utf-8"))
-            self._specs[spec["model_id"]] = spec
+        self.verified_manifests = self._runtime.verified_manifests
+        self.manifest = self._runtime.manifest
 
     def list_models(self) -> tuple[str, ...]:
-        return tuple(sorted(self._specs.keys()))
+        return self._runtime.list_models()
 
     def model_spec(self, model_id: str) -> dict[str, Any]:
-        return dict(self._specs[model_id])
-
-    def _resolve_ort(self) -> Any | None:
-        if self.ort_module is not None:
-            return self.ort_module
-        try:
-            import onnxruntime  # type: ignore[import-not-found]
-        except Exception:
-            return None
-        return onnxruntime
+        return self._runtime.model_spec(model_id)
 
     def create_session(self, model_id: str) -> tuple[str, Any | None, str | None]:
-        if model_id not in self._specs:
-            raise KeyError(f"unknown TSR model: {model_id}")
-        spec = self._specs[model_id]
-        ort = self._resolve_ort()
-        if ort is None:
-            return "ORT_UNAVAILABLE", None, "tsr_ort_unavailable"
-        if self.weights_dir is None:
-            return "WEIGHTS_UNAVAILABLE", None, "tsr_weights_unavailable"
-        weights_path = self.weights_dir / spec["weights"]["filename"]
-        if not weights_path.is_file():
-            return "WEIGHTS_UNAVAILABLE", None, "tsr_weights_unavailable"
-        expected_sha = spec["weights"].get("sha256")
-        if expected_sha is not None:
-            actual_sha = hashlib.sha256(weights_path.read_bytes()).hexdigest()
-            if actual_sha != expected_sha:
-                return "WEIGHTS_HASH_MISMATCH", None, "tsr_weights_hash_mismatch"
-        if model_id not in self._sessions:
-            from adapters.common.onnx_factory import create_deterministic_session
-
-            self._sessions[model_id] = create_deterministic_session(ort, weights_path, use_gpu=self.use_gpu)
-        return "OK", self._sessions[model_id], None
+        return self._runtime.create_session(model_id)
 
 
 def plan_row_strips(
@@ -220,7 +173,6 @@ def run_tatr_striped(
         status, session, gap = runtime.create_session(model_id)
         if status != "OK" or session is None:
             return TsrChannelResult(model_id, status, (), (), (), (), len(strips), gap)
-        # External ONNX runtime session exists; callers provide model-specific tensor postprocessor via runner.
         return TsrChannelResult(model_id, "POSTPROCESS_MISSING", (), (), (), (), len(strips), "tsr_postprocess_missing")
 
     all_x: list[float] = []
@@ -235,10 +187,8 @@ def run_tatr_striped(
             cx1, cy1 = min(image.width, cx1), min(image.height, cy1)
             crop = image.crop((cx0, cy0, cx1, cy1)) if cx1 > cx0 and cy1 > cy0 else None
         out = runner(crop, strip, model_id)
-        for x in out.get("x_axes", ()):
-            all_x.append(float(x))
-        for y in out.get("y_axes", ()):
-            all_y.append(float(y))
+        all_x.extend(float(x) for x in out.get("x_axes", ()))
+        all_y.extend(float(y) for y in out.get("y_axes", ()))
         if out.get("h_probs"):
             h_prob_acc.extend(tuple(float(p) for p in r) for r in out["h_probs"])
         if out.get("v_probs"):
@@ -257,12 +207,11 @@ def run_tatr_striped(
 
 
 def _median_token_height(tokens: Sequence[Any]) -> float:
-    heights = []
-    for t in tokens:
-        box = t.box if hasattr(t, "box") else t[1]
-        h = float(box[3]) - float(box[1])
-        if h > 0:
-            heights.append(h)
+    heights = [
+        float(b[3]) - float(b[1])
+        for t in tokens
+        if (b := (t.box if hasattr(t, "box") else t[1])) and (float(b[3]) - float(b[1])) > 0
+    ]
     if not heights:
         return 12.0
     heights.sort()
@@ -301,15 +250,14 @@ def split_merged_tables(
     ]
     if len(inner_toks) < 2:
         return [(x0, y0, x1, y1)]
-    h_row = _median_token_height(inner_toks)
-    min_gap = max(8.0, gap_factor * h_row)
+    min_gap = max(8.0, gap_factor * _median_token_height(inner_toks))
 
-    # Check horizontal whitespace cut first, then vertical cut.
     for axis in ("y", "x"):
-        spans: list[tuple[float, float]] = []
-        for t in inner_toks:
-            b = t.box if hasattr(t, "box") else t[1]
-            spans.append((float(b[1]), float(b[3])) if axis == "y" else (float(b[0]), float(b[2])))
+        spans: list[tuple[float, float]] = [
+            (float(b[1]), float(b[3])) if axis == "y" else (float(b[0]), float(b[2]))
+            for t in inner_toks
+            if (b := (t.box if hasattr(t, "box") else t[1]))
+        ]
         for s in segments:
             if axis == "y" and s.orientation == "H" and s.x1 > x0 and s.x0 < x1:
                 spans.append((s.y0 - 2.0, s.y1 + 2.0))
@@ -324,12 +272,8 @@ def split_merged_tables(
         if best_gap[1] - best_gap[0] >= min_gap:
             cut = 0.5 * (best_gap[0] + best_gap[1])
             if axis == "y":
-                top = split_merged_tables((x0, y0, x1, cut), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
-                bot = split_merged_tables((x0, cut, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
-                return top + bot
-            left = split_merged_tables((x0, y0, cut, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
-            right = split_merged_tables((cut, y0, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
-            return left + right
+                return split_merged_tables((x0, y0, x1, cut), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1) + split_merged_tables((x0, cut, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
+            return split_merged_tables((x0, y0, cut, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1) + split_merged_tables((cut, y0, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
     return [(x0, y0, x1, y1)]
 
 
@@ -368,3 +312,22 @@ def classify_archetype(
     if rows >= config.min_data_rows and cols >= config.min_data_cols:
         return "data_grid"
     return "auxiliary_table"
+
+
+__all__ = [
+    "ROOT",
+    "TATR_STRIP_OVERLAP_ROWS",
+    "TATR_STRIP_ROWS",
+    "TATR_STRIP_TRIGGER_ROWS",
+    "TSR_ENGINES_DIR",
+    "XY_CUT_GAP_FACTOR",
+    "ArchetypeConfig",
+    "RowStrip",
+    "TsrChannelResult",
+    "TsrOnnxRuntime",
+    "classify_archetype",
+    "plan_row_strips",
+    "run_tatr_striped",
+    "split_merged_tables",
+    "verify_tsr_manifests",
+]

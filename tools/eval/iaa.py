@@ -15,7 +15,7 @@ import math
 import random
 from typing import Any, Callable, Mapping, Sequence
 
-from adapters.ocr.layout.alignment import box_iou
+from adapters.common.alignment import box_iou
 
 DEFAULT_THRESHOLDS: dict[str, float] = {
     "alpha_role": 0.800,

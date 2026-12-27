@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 import re
 from typing import Any
 
@@ -55,9 +55,7 @@ class AssignmentResult:
 def parse_strict_decimal(text: str) -> str | None:
     """Return canonical exact Decimal string or None without guessing ambiguous dots/units."""
     val = parse_decimal_strict(text, reject_ambiguous_three_digit=False, max_len=80)
-    if val is None:
-        return None
-    return format_decimal_plain(val)
+    return format_decimal_plain(val) if val is not None else None
 
 
 def glue_unary_signs(
@@ -70,12 +68,8 @@ def glue_unary_signs(
     ordered = sorted(tokens, key=lambda t: (0.5 * (t.box[1] + t.box[3]), t.box[0]))
     paired_sign: dict[int, int] = {}
     consumed_nums: set[int] = set()
-    # Pass 1: match signs to right-hand numbers before emitting so j < i never duplicates.
     for i, tok in enumerate(ordered):
-        if i in consumed_nums:
-            continue
-        stripped = tok.text.strip()
-        if stripped not in UNARY_SIGNS:
+        if i in consumed_nums or tok.text.strip() not in UNARY_SIGNS:
             continue
         sx0, sy0, sx1, sy1 = tok.box
         sh = max(1.0, sy1 - sy0)
@@ -89,8 +83,7 @@ def glue_unary_signs(
                 continue
             cx0, cy0, cx1, cy1 = cand.box
             ch = max(1.0, cy1 - cy0)
-            v_ov = min(sy1, cy1) - max(sy0, cy0)
-            if v_ov < 0.5 * min(sh, ch):
+            if (min(sy1, cy1) - max(sy0, cy0)) < 0.5 * min(sh, ch):
                 continue
             dx = cx0 - sx1
             if -2.0 <= dx <= 1.5 * ch and dx < best_dx:
@@ -101,7 +94,7 @@ def glue_unary_signs(
         if best_j is not None:
             paired_sign[i] = best_j
             consumed_nums.add(best_j)
-    # Pass 2: emit glued signs and unconsumed tokens exactly once.
+
     out: list[Token] = []
     for i, tok in enumerate(ordered):
         if i in consumed_nums:
@@ -110,8 +103,7 @@ def glue_unary_signs(
             cand = ordered[paired_sign[i]]
             sx0, sy0, sx1, sy1 = tok.box
             cx0, cy0, cx1, cy1 = cand.box
-            stripped = tok.text.strip()
-            sign_char = "−" if stripped == "−" else stripped
+            sign_char = "−" if tok.text.strip() == "−" else tok.text.strip()
             out.append(
                 Token(
                     token_id=cand.token_id,
@@ -144,6 +136,8 @@ def _barrier_cost(
     v_wall_strength: Sequence[Sequence[float]] | None,
     x_axes: Sequence[float],
     y_axes: Sequence[float],
+    x_inner: Sequence[float],
+    y_inner: Sequence[float],
 ) -> float:
     if not x_axes or not y_axes:
         return 0.0
@@ -152,18 +146,21 @@ def _barrier_cost(
     cx0, cy0, cx1, cy1 = cell_box
     ccx, ccy = 0.5 * (cx0 + cx1), 0.5 * (cy0 + cy1)
     barrier = 0.0
-    lo_x, hi_x = min(tcx, ccx), max(tcx, ccx)
-    lo_y, hi_y = min(tcy, ccy), max(tcy, ccy)
-    # Count strong walls crossed between token centroid and cell interior.
+    lo_x, hi_x = (tcx, ccx) if tcx <= ccx else (ccx, tcx)
+    lo_y, hi_y = (tcy, ccy) if tcy <= ccy else (ccy, tcy)
     if v_wall_strength:
-        r_idx = max(0, min(len(v_wall_strength) - 1, sum(1 for y in y_axes[1:-1] if tcy > y)))
-        for ci, x_ax in enumerate(x_axes):
-            if lo_x < x_ax < hi_x and ci < len(v_wall_strength[r_idx]):
-                barrier += 3.0 * float(v_wall_strength[r_idx][ci])
+        r_idx = max(0, min(len(v_wall_strength) - 1, bisect_left(y_inner, tcy)))
+        v_row = v_wall_strength[r_idx]
+        c_lo = bisect_right(x_axes, lo_x)
+        c_hi = bisect_left(x_axes, hi_x)
+        for ci in range(c_lo, min(c_hi, len(v_row))):
+            barrier += 3.0 * float(v_row[ci])
     if h_wall_strength:
-        c_idx = max(0, min(len(h_wall_strength[0]) - 1, sum(1 for x in x_axes[1:-1] if tcx > x)))
-        for ri, y_ax in enumerate(y_axes):
-            if lo_y < y_ax < hi_y and ri < len(h_wall_strength) and c_idx < len(h_wall_strength[ri]):
+        c_idx = max(0, min(len(h_wall_strength[0]) - 1, bisect_left(x_inner, tcx)))
+        r_lo = bisect_right(y_axes, lo_y)
+        r_hi = bisect_left(y_axes, hi_y)
+        for ri in range(r_lo, min(r_hi, len(h_wall_strength))):
+            if c_idx < len(h_wall_strength[ri]):
                 barrier += 3.0 * float(h_wall_strength[ri][c_idx])
     return barrier
 
@@ -175,8 +172,7 @@ def _cell_order_text(tokens: Sequence[Token]) -> str:
     for tok in sorted(tokens, key=lambda t: (t.box[1] + t.box[3], t.box[0])):
         if lines:
             ref = lines[-1][0].box
-            ov = min(ref[3], tok.box[3]) - max(ref[1], tok.box[1])
-            if ov >= 0.5 * min(ref[3] - ref[1], tok.box[3] - tok.box[1]):
+            if (min(ref[3], tok.box[3]) - max(ref[1], tok.box[1])) >= 0.5 * min(ref[3] - ref[1], tok.box[3] - tok.box[1]):
                 lines[-1].append(tok)
                 continue
         lines.append([tok])
@@ -213,6 +209,27 @@ def _make_evidence_bundle(
     )
 
 
+def _classify_assigned_cells(
+    cells: Sequence[dict[str, Any]],
+    cell_tokens: dict[int, list[Token]],
+) -> dict[int, tuple[str, str, str | None]]:
+    cell_states: dict[int, tuple[str, str, str | None]] = {}
+    for idx, cell in enumerate(cells):
+        toks = cell_tokens[idx]
+        text = _cell_order_text(toks)
+        if not toks:
+            cell_states[idx] = ("absent" if cell.get("explicit_absent") else "empty", "", None)
+        else:
+            dec = parse_strict_decimal(text)
+            if dec is not None:
+                cell_states[idx] = ("value", text, dec)
+            elif text.strip() in _ABSENT_MARKERS:
+                cell_states[idx] = ("absent", text, None)
+            else:
+                cell_states[idx] = ("value", text, None)
+    return cell_states
+
+
 def assign_tokens_ink_aware(
     cells: Sequence[dict[str, Any]],
     tokens: Sequence[Token],
@@ -229,18 +246,25 @@ def assign_tokens_ink_aware(
     wall_threshold: float = DEFAULT_WALL_THRESHOLD,
 ) -> AssignmentResult:
     """Assign tokens using `J(t,c) = 2.2*(1-IoA) + C_barrier + 2.0*d_y/h_t + C_align` with zero silent drops."""
+    x_ax = tuple(float(v) for v in x_axes)
+    y_ax = tuple(float(v) for v in y_axes)
+    x_inner = x_ax[1:-1] if len(x_ax) >= 2 else ()
+    y_inner = y_ax[1:-1] if len(y_ax) >= 2 else ()
+
     def _v_wall_between(x0: float, y0: float, x1: float, y1: float) -> float:
-        if not v_wall_strength or not x_axes or not y_axes:
+        if not v_wall_strength or not x_ax or not y_ax:
             return 0.0
-        ym = 0.5 * (y0 + y1)
-        r_idx = max(0, min(len(v_wall_strength) - 1, sum(1 for y in y_axes[1:-1] if ym > y)))
+        r_idx = max(0, min(len(v_wall_strength) - 1, bisect_left(y_inner, 0.5 * (y0 + y1))))
+        v_row = v_wall_strength[r_idx]
+        c_lo = bisect_left(x_ax, x0)
+        c_hi = bisect_right(x_ax, x1)
         strength = 0.0
-        for ci, x_ax in enumerate(x_axes):
-            if x0 <= x_ax <= x1 and ci < len(v_wall_strength[r_idx]):
-                strength = max(strength, float(v_wall_strength[r_idx][ci]))
+        for ci in range(c_lo, min(c_hi, len(v_row))):
+            strength = max(strength, float(v_row[ci]))
         return strength
 
     glued = glue_unary_signs(tokens, v_wall_strength_fn=_v_wall_between, wall_threshold=wall_threshold)
+    cell_boxes = [tuple(float(v) for v in c["box_px"]) for c in cells]
     cell_tokens: dict[int, list[Token]] = {i: [] for i in range(len(cells))}
     gaps: list[UnassignedGap] = []
     bundles: list[EvidenceBundle] = []
@@ -249,19 +273,18 @@ def assign_tokens_ink_aware(
         tx0, ty0, tx1, ty1 = tok.box
         ht = max(1.0, ty1 - ty0)
         tcy = 0.5 * (ty0 + ty1)
+        tcx = 0.5 * (tx0 + tx1)
+        pad = 2.0 * ht
         scores: list[tuple[float, int]] = []
-        for idx, cell in enumerate(cells):
-            cbox = tuple(float(v) for v in cell["box_px"])
+        for idx, cbox in enumerate(cell_boxes):
             cx0, cy0, cx1, cy1 = cbox
-            ioa = _ioa(tok.box, cbox)
-            # Only consider overlapping cells or close vertical/horizontal neighbors to stay fast on 20x50 tables.
-            if ioa == 0.0 and (tx1 < cx0 - 2.0 * ht or tx0 > cx1 + 2.0 * ht or ty1 < cy0 - 2.0 * ht or ty0 > cy1 + 2.0 * ht):
+            if tx1 < cx0 - pad or tx0 > cx1 + pad or ty1 < cy0 - pad or ty0 > cy1 + pad:
                 continue
+            ioa = _ioa(tok.box, cbox)
             dy = 0.0 if cy0 <= tcy <= cy1 else min(abs(tcy - cy0), abs(tcy - cy1))
-            cbar = _barrier_cost(tok.box, cbox, h_wall_strength, v_wall_strength, x_axes, y_axes)
-            calign = 0.0 if (cx0 <= 0.5 * (tx0 + tx1) <= cx1) else 0.35
-            cost = 2.2 * (1.0 - ioa) + cbar + 2.0 * (dy / ht) + calign
-            scores.append((cost, idx))
+            cbar = _barrier_cost(tok.box, cbox, h_wall_strength, v_wall_strength, x_ax, y_ax, x_inner, y_inner)
+            calign = 0.0 if (cx0 <= tcx <= cx1) else 0.35
+            scores.append((2.2 * (1.0 - ioa) + cbar + 2.0 * (dy / ht) + calign, idx))
         scores.sort(key=lambda p: (p[0], p[1]))
         if not scores:
             bundle = _make_evidence_bundle(page_image, tok.box, dpi=dpi, address_base=address_base, text=tok.text, reason="no_candidate_cell")
@@ -282,20 +305,17 @@ def assign_tokens_ink_aware(
         else:
             cell_tokens[best_idx].append(tok)
 
-    cell_states: dict[int, tuple[str, str, str | None]] = {}
-    for idx, cell in enumerate(cells):
-        toks = cell_tokens[idx]
-        text = _cell_order_text(toks)
-        if not toks:
-            cell_states[idx] = ("absent" if cell.get("explicit_absent") else "empty", "", None)
-        else:
-            dec = parse_strict_decimal(text)
-            if dec is not None:
-                # Strict 4-state: numeric 0 / -0 / 0,00 is ALWAYS "value", never "empty" or "absent".
-                cell_states[idx] = ("value", text, dec)
-            elif text.strip() in _ABSENT_MARKERS:
-                cell_states[idx] = ("absent", text, None)
-            else:
-                cell_states[idx] = ("value", text, None)
+    return AssignmentResult(cell_tokens, _classify_assigned_cells(cells, cell_tokens), tuple(gaps), tuple(bundles))
 
-    return AssignmentResult(cell_tokens, cell_states, tuple(gaps), tuple(bundles))
+
+__all__ = [
+    "DEFAULT_MAX_COST",
+    "DEFAULT_MIN_MARGIN",
+    "DEFAULT_WALL_THRESHOLD",
+    "AssignmentResult",
+    "Token",
+    "UnassignedGap",
+    "assign_tokens_ink_aware",
+    "glue_unary_signs",
+    "parse_strict_decimal",
+]

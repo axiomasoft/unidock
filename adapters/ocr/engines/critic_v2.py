@@ -118,8 +118,10 @@ class MultiTaskCellCriticV2Model:
         mixed_script: bool = False,
     ) -> list[float]:
         """Compute FiLM-conditioned fused 32-dim vector from RGB 48x192x3, (y1, y2), and 16 meta."""
-        _, visual = preprocess_rgb_crop(image)
-        meta = extract_meta_features(image, y1, y2, ctc_stats=ctc_stats, mixed_script=mixed_script)
+        resized, visual = preprocess_rgb_crop(image)
+        meta = extract_meta_features(
+            image, y1, y2, ctc_stats=ctc_stats, mixed_script=mixed_script, resized_rgb=resized
+        )
         e1 = encode_candidate_1d_cnn(y1)
         e2 = encode_candidate_1d_cnn(y2)
         mod_scale = sum(w * m for w, m in zip(self.film_scale_w, meta))

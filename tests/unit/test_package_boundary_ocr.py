@@ -13,26 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 # Shrink-only allowlist of legacy functions exceeding 100 lines or 15 `if` branches.
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "adapters/ocr/assembly/stitching/horizontal_stitch.py:stitch_horizontal_pair",
-        "adapters/ocr/cascade/critic.py:_compile_table_math_graph",
-        "adapters/ocr/detection/milp/milp_solvers.py:_solve_dcel_fallback",
-        "adapters/ocr/geometry/skew.py:glyph_nn_anisotropy_probs",
-        "adapters/ocr/layout/page.py:read",
-        "adapters/ocr/layout/ruled.py:recognize_table_grid",
-        "adapters/ocr/layout/trust.py:text_layer_trustworthy",
-        "adapters/ocr/layout/verify_grid.py:verify_tsr_grid",
-        "adapters/ocr/pipeline/dedup.py:deduplicate_pages",
-        "adapters/ocr/pipeline/headers.py:analyze_headers_and_epochs",
-        "adapters/ocr/pipeline/pss.py:segment_page_stream",
-        "adapters/ocr/service/local_table.py:table",
-        "adapters/ocr/service/page_pipeline.py:observe_page",
-        "adapters/ocr/verifier/hc4.py:eval_factor_consistent",
-        "adapters/ocr/verifier/hc4.py:_tighten_factor",
-        "adapters/ocr/verifier/hc4.py:run_hc4",
-        "adapters/ocr/verifier/pipeline.py:verify_math_graph",
-        "adapters/ocr/verifier/prefilter.py:run_prefilter",
-        "adapters/ocr/verifier/solver_worker.py:_solve_single_variable",
-        "adapters/ocr/verifier/solver_worker.py:solve_component",
         "tools/chaos_gen/emitters_pdf.py:emit_pdf_bytes",
         "tools/chaos_gen/generator.py:build_doc_ir",
         "tools/eval/acceptance.py:cmd_evaluate_gates",
@@ -131,9 +111,11 @@ class OcrArchitectureGatesMixin:
 
         self.assertEqual(sorted(graph.get("contracts", ())), [])  # type: ignore[attr-defined]
         self.assertLessEqual(graph.get("engines", set()), {"contracts"})  # type: ignore[attr-defined]
-        # Layers 0..8 must never import back into legacy layout/.
-        for lower in ("contracts", "engines", "geometry", "detection", "verification", "verifier", "arbitration", "pipeline", "assembly", "cascade"):
-            self.assertNotIn("layout", graph.get(lower, set()), f"{lower} must not import layout")  # type: ignore[attr-defined]
+        # Legacy adapters/ocr/layout/ is permanently retired.
+        self.assertFalse(
+            (ROOT / "adapters/ocr/layout").exists(),
+            "legacy adapters/ocr/layout/ must remain retired",
+        )  # type: ignore[attr-defined]
 
         cycles: list[list[str]] = []
 
@@ -214,7 +196,7 @@ class OcrArchitectureGatesMixin:
                 for needle in banned_paths:
                     if needle in txt:
                         path_hits.append(f"{rel}:{needle}")
-                if top == "benchmarks" or rel == "adapters/ocr/layout/trust.py":
+                if top == "benchmarks":
                     continue
                 tree = ast.parse(txt, filename=str(path))
                 for node in ast.walk(tree):

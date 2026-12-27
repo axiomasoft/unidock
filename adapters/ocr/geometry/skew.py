@@ -159,67 +159,65 @@ def _top_margin(probs: tuple[float, float, float, float]) -> tuple[int, float]:
     return order[0], probs[order[0]] - probs[order[1]]
 
 
-def glyph_nn_anisotropy_probs(gray: Image.Image) -> tuple[float, float, float, float]:
-    """Estimate horizontal vs vertical text-line anisotropy using 2..48 px connected components."""
-    small = box_area_downscale(gray.convert("L"), max_dim=480)
-    w, h = small.size
-    data = small.tobytes()
-    visited = bytearray(w * h)
-    centroids: list[tuple[float, float]] = []
-    # Sample evenly across horizontal bands so top margins do not saturate the cap.
-    y_start = int(h * 0.05)
-    y_end = max(y_start + 1, int(h * 0.95))
-    bands = 6
-    band_h = max(1, (y_end - y_start + bands - 1) // bands)
-    per_band_cap = 64
-    for b_idx in range(bands):
-        by0 = y_start + b_idx * band_h
-        by1 = min(y_end, by0 + band_h)
-        if by0 >= by1:
-            break
-        band_count = 0
-        for y in range(by0, by1):
-            row = y * w
-            for x in range(w):
-                i = row + x
-                if visited[i] or data[i] >= 180:
-                    continue
-                visited[i] = 1
-                stack = [(x, y)]
-                min_x = max_x = x
-                min_y = max_y = y
-                cnt = 0
-                while stack:
-                    cx, cy = stack.pop()
-                    cnt += 1
-                    if cx < min_x:
-                        min_x = cx
-                    if cx > max_x:
-                        max_x = cx
-                    if cy < min_y:
-                        min_y = cy
-                    if cy > max_y:
-                        max_y = cy
-                    if cnt > 2048:
-                        continue
-                    for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-                        if 0 <= nx < w and 0 <= ny < h:
-                            ni = ny * w + nx
-                            if not visited[ni] and data[ni] < 180:
-                                visited[ni] = 1
-                                stack.append((nx, ny))
-                bw, bh = max_x - min_x + 1, max_y - min_y + 1
-                if 2 <= bw <= 48 and 2 <= bh <= 48 and bw * bh <= 1600 and cnt >= 4:
-                    centroids.append((0.5 * (min_x + max_x), 0.5 * (min_y + max_y)))
-                    band_count += 1
-                    if band_count >= per_band_cap or len(centroids) >= 384:
-                        break
-            if band_count >= per_band_cap or len(centroids) >= 384:
-                break
-        if len(centroids) >= 384:
-            break
-    if len(centroids) < 4:
-        return (0.25, 0.25, 0.25, 0.25)
+def _flood_glyph_box(
+    data: bytes,
+    visited: bytearray,
+    w: int,
+    h: int,
+    sx: int,
+    sy: int,
+) -> tuple[int, int, int, int, int]:
+    visited[sy * w + sx] = 1
+    stack = [(sx, sy)]
+    min_x = max_x = sx
+    min_y = max_y = sy
+    cnt = 0
+    while stack:
+        cx, cy = stack.pop()
+        cnt += 1
+        min_x = cx if cx < min_x else min_x
+        max_x = cx if cx > max_x else max_x
+        min_y = cy if cy < min_y else min_y
+        max_y = cy if cy > max_y else max_y
+        if cnt > 2048:
+            continue
+        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                ni = ny * w + nx
+                if not visited[ni] and data[ni] < 180:
+                    visited[ni] = 1
+                    stack.append((nx, ny))
+    return min_x, min_y, max_x, max_y, cnt
+
+
+def _sample_band_centroids(
+    data: bytes,
+    visited: bytearray,
+    w: int,
+    h: int,
+    by0: int,
+    by1: int,
+    *,
+    per_band_cap: int,
+    remaining_cap: int,
+) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    limit = min(per_band_cap, remaining_cap)
+    for y in range(by0, by1):
+        row = y * w
+        for x in range(w):
+            if visited[row + x] or data[row + x] >= 180:
+                continue
+            min_x, min_y, max_x, max_y, cnt = _flood_glyph_box(data, visited, w, h, x, y)
+            bw, bh = max_x - min_x + 1, max_y - min_y + 1
+            if 2 <= bw <= 48 and 2 <= bh <= 48 and bw * bh <= 1600 and cnt >= 4:
+                out.append((0.5 * (min_x + max_x), 0.5 * (min_y + max_y)))
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def _tally_nn_directions(centroids: list[tuple[float, float]]) -> tuple[int, int]:
     horiz = vert = 0
     for i, (x0, y0) in enumerate(centroids):
         best_d2 = math.inf
@@ -235,6 +233,33 @@ def glyph_nn_anisotropy_probs(gray: Image.Image) -> tuple[float, float, float, f
             horiz += 1
         elif bdy > bdx * 1.15:
             vert += 1
+    return horiz, vert
+
+
+def glyph_nn_anisotropy_probs(gray: Image.Image) -> tuple[float, float, float, float]:
+    """Estimate horizontal vs vertical text-line anisotropy using 2..48 px connected components."""
+    small = box_area_downscale(gray.convert("L"), max_dim=480)
+    w, h = small.size
+    data = small.tobytes()
+    visited = bytearray(w * h)
+    centroids: list[tuple[float, float]] = []
+    y_start = int(h * 0.05)
+    y_end = max(y_start + 1, int(h * 0.95))
+    bands = 6
+    band_h = max(1, (y_end - y_start + bands - 1) // bands)
+    for b_idx in range(bands):
+        by0 = y_start + b_idx * band_h
+        by1 = min(y_end, by0 + band_h)
+        if by0 >= by1 or len(centroids) >= 384:
+            break
+        centroids.extend(
+            _sample_band_centroids(
+                data, visited, w, h, by0, by1, per_band_cap=64, remaining_cap=384 - len(centroids)
+            )
+        )
+    if len(centroids) < 4:
+        return (0.25, 0.25, 0.25, 0.25)
+    horiz, vert = _tally_nn_directions(centroids)
     total = max(1, horiz + vert)
     ph = 0.5 * (horiz / total)
     pv = 0.5 * (vert / total)

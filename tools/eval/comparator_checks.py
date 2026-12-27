@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
-from adapters.ocr.layout.alignment import set_iou
+from adapters.common.alignment import set_iou
 
 
 def norm_text(text: str) -> str:

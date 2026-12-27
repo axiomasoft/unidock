@@ -14,12 +14,12 @@ from unittest.mock import patch
 from jsonschema import Draft202012Validator
 from PIL import Image, ImageDraw
 
-from adapters.ocr.layout import ruled
-from adapters.ocr.layout.borderless import detect_borderless_grid
-from adapters.ocr.layout.cv_lsd import extract_cv_lines, normalize_channel_a_segments
-from adapters.ocr.layout.ink_assign import Token, assign_tokens_ink_aware, glue_unary_signs
-from adapters.ocr.layout.milp_tiling import FusionWeights, fuse_axes, score_grid_edges, solve_rectangular_tiling
-from adapters.ocr.layout.tsr_tatr import (
+from adapters.ocr.detection import ruled
+from adapters.ocr.detection.borderless import detect_borderless_grid
+from adapters.ocr.detection.channels.cv_lines import extract_cv_lines, normalize_channel_a_segments
+from adapters.ocr.detection.ink_assign import Token, assign_tokens_ink_aware, glue_unary_signs
+from adapters.ocr.detection.milp.milp_tiling import FusionWeights, fuse_axes, score_grid_edges, solve_rectangular_tiling
+from adapters.ocr.detection.tsr_tatr import (
     ArchetypeConfig,
     TsrOnnxRuntime,
     classify_archetype,
@@ -28,7 +28,7 @@ from adapters.ocr.layout.tsr_tatr import (
     split_merged_tables,
     verify_tsr_manifests,
 )
-from adapters.ocr.layout.verify_grid import (
+from adapters.ocr.verification.grid_verifier import (
     build_cell_address,
     compute_grits_top,
     validate_tsr_grid_schema,

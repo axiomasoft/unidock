@@ -123,6 +123,38 @@ class ArithmeticReport:
         return out
 
 
+def _make_critic_node(
+    idx: int,
+    raw: str,
+    *,
+    role: str,
+    rounding_mode: str,
+) -> MathNode:
+    nid = f"cell_{idx}"
+    parsed = parse_decimal(raw)
+    if parsed is None:
+        state, obs, dec_places = ("empty" if not str(raw).strip() else "gap"), None, 2
+    elif parsed == 0:
+        state, obs, dec_places = "zero", "0", _decimals_of(parsed)
+    else:
+        state, obs, dec_places = "present", format(parsed, "f"), _decimals_of(parsed)
+    return MathNode(
+        node_id=nid,
+        address=default_address("table", nid, page=1, row=idx),
+        state=state,
+        observed_value=obs,
+        raw_lexeme=str(raw) if raw is not None else None,
+        decimals=min(12, dec_places),
+        rounding_mode=rounding_mode,
+        upper_bound="1000000000000000",
+        allow_negative=True,
+        row_index=idx,
+        page=1,
+        role=role,
+        requires_audit=(state == "gap"),
+    )
+
+
 def _compile_table_math_graph(
     cell_texts: Mapping[int, str],
     *,
@@ -140,73 +172,31 @@ def _compile_table_math_graph(
         nid = idx_to_nid.get(idx)
         if nid is not None:
             return nid
-        nid = f"cell_{idx}"
-        idx_to_nid[idx] = nid
         raw = raw_override if raw_override is not None else cell_texts.get(idx, "")
-        parsed = parse_decimal(raw)
-        if parsed is None:
-            state = "empty" if not str(raw).strip() else "gap"
-            obs = None
-            dec_places = 2
-        elif parsed == 0:
-            state = "zero"
-            obs = "0"
-            dec_places = _decimals_of(parsed)
-        else:
-            state = "present"
-            obs = format(parsed, "f")
-            dec_places = _decimals_of(parsed)
-        nodes[nid] = MathNode(
-            node_id=nid,
-            address=default_address("table", nid, page=1, row=idx),
-            state=state,
-            observed_value=obs,
-            raw_lexeme=str(raw) if raw is not None else None,
-            decimals=min(12, dec_places),
-            rounding_mode=rounding_mode,
-            upper_bound="1000000000000000",
-            allow_negative=True,
-            row_index=idx,
-            page=1,
-            role=role,
-            requires_audit=(state == "gap"),
-        )
-        return nid
+        node = _make_critic_node(idx, raw, role=role, rounding_mode=rounding_mode)
+        idx_to_nid[idx] = node.node_id
+        nodes[node.node_id] = node
+        return node.node_id
 
     factors: list[MathFactor] = []
-    fid = 0
     for a, b, c in products:
         na, nb, nc = ensure_node(a), ensure_node(b), ensure_node(c, "total")
         if all(nodes[x].state in ("present", "zero") for x in (na, nb, nc)):
             factors.append(MathFactor(
-                factor_id=f"prod_{fid}",
-                kind="prod_round",
-                inputs=(na, nb),
-                output=nc,
-                decimals=nodes[nc].decimals,
-                rounding_mode=rounding_mode,
-                sum_policy=policy,
+                factor_id=f"prod_{len(factors)}", kind="prod_round", inputs=(na, nb), output=nc,
+                decimals=nodes[nc].decimals, rounding_mode=rounding_mode, sum_policy=policy,
                 addresses=(nodes[nc].address,),
             ))
-            fid += 1
 
     for kind_prefix, seq in (("hsum", horizontal_sums), ("vsum", vertical_sums)):
         for parts, total_idx in seq:
-            p_ids = tuple(ensure_node(i) for i in parts)
-            t_id = ensure_node(total_idx, "total")
+            p_ids, t_id = tuple(ensure_node(i) for i in parts), ensure_node(total_idx, "total")
             if all(nodes[x].state in ("present", "zero", "empty") for x in (*p_ids, t_id)):
                 factors.append(MathFactor(
-                    factor_id=f"{kind_prefix}_{fid}",
-                    kind="sum",
-                    inputs=p_ids,
-                    signs=tuple(1 for _ in p_ids),
-                    output=t_id,
-                    decimals=nodes[t_id].decimals,
-                    rounding_mode=rounding_mode,
-                    sum_policy=policy,
-                    addresses=(nodes[t_id].address,),
+                    factor_id=f"{kind_prefix}_{len(factors)}", kind="sum", inputs=p_ids,
+                    signs=tuple(1 for _ in p_ids), output=t_id, decimals=nodes[t_id].decimals,
+                    rounding_mode=rounding_mode, sum_policy=policy, addresses=(nodes[t_id].address,),
                 ))
-                fid += 1
 
     for base_idx, rate_idx, amount_idx in percentages:
         rate_raw = str(cell_texts.get(rate_idx, "")).rstrip("%").strip()
@@ -217,24 +207,14 @@ def _compile_table_math_graph(
         if rate_dec is not None and nodes[nb].state in ("present", "zero") and nodes[na].state in ("present", "zero"):
             rf = Fraction(rate_dec) / 100
             factors.append(MathFactor(
-                factor_id=f"pct_{fid}",
-                kind="ratio_round",
-                inputs=(nb,),
-                output=na,
-                ratio=(rf.numerator, rf.denominator),
-                decimals=nodes[na].decimals,
-                rounding_mode=rounding_mode,
-                sum_policy=policy,
-                addresses=(nodes[na].address,),
+                factor_id=f"pct_{len(factors)}", kind="ratio_round", inputs=(nb,), output=na,
+                ratio=(rf.numerator, rf.denominator), decimals=nodes[na].decimals,
+                rounding_mode=rounding_mode, sum_policy=policy, addresses=(nodes[na].address,),
             ))
-            fid += 1
 
     graph = MathGraph(
-        graph_id="table_critic",
-        nodes=tuple(nodes.values()),
-        factors=tuple(factors),
-        default_rounding_mode=rounding_mode,
-        default_sum_policy=policy,
+        graph_id="table_critic", nodes=tuple(nodes.values()), factors=tuple(factors),
+        default_rounding_mode=rounding_mode, default_sum_policy=policy,
     )
     return graph, idx_to_nid
 
