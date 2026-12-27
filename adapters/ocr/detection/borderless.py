@@ -75,10 +75,8 @@ def _compute_word_gap(lines: Sequence[Sequence[Any]]) -> float:
                 gaps.append(gap)
     if not gaps:
         return 8.0
-    # Use lower quartile / small intra-line gaps as s_word to stay robust against wide column gutters.
     gaps.sort()
-    k = max(0, len(gaps) // 4)
-    return gaps[k]
+    return gaps[max(0, len(gaps) // 4)]
 
 
 def _is_banner_line(line: Sequence[Any], table_width: float, s_word: float) -> bool:
@@ -88,7 +86,6 @@ def _is_banner_line(line: Sequence[Any], table_width: float, s_word: float) -> b
     span = _tok_box(line[-1])[2] - _tok_box(line[0])[0]
     if span <= BANNER_WIDTH_RATIO * table_width:
         return False
-    # A banner/header line flows continuously without wide column gutters.
     max_gap = max(_tok_box(b)[0] - _tok_box(a)[2] for a, b in zip(line, line[1:]))
     return max_gap <= max(2.2 * s_word, 0.08 * table_width)
 
@@ -101,23 +98,16 @@ def _find_breuel_rivers(
 ) -> list[tuple[float, float]]:
     if not lines or x_max <= x_min:
         return []
-    intervals: list[tuple[float, float]] = []
-    for line in lines:
-        for tok in line:
-            bx0, _, bx1, _ = _tok_box(tok)
-            intervals.append((bx0, bx1))
-    intervals.sort()
+    intervals = sorted((_tok_box(tok)[0], _tok_box(tok)[2]) for line in lines for tok in line)
+    if not intervals:
+        return []
     merged: list[list[float]] = [[intervals[0][0], intervals[0][1]]]
     for lo, hi in intervals[1:]:
         if lo <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], hi)
         else:
             merged.append([lo, hi])
-    rivers: list[tuple[float, float]] = []
-    for (_, a_hi), (b_lo, _) in zip(merged, merged[1:]):
-        if b_lo - a_hi >= min_river_width:
-            rivers.append((a_hi, b_lo))
-    return rivers
+    return [(a_hi, b_lo) for (_, a_hi), (b_lo, _) in zip(merged, merged[1:]) if b_lo - a_hi >= min_river_width]
 
 
 def _column_alignment_mad(lines: Sequence[Sequence[Any]], x_axes: Sequence[float]) -> float:
@@ -160,7 +150,6 @@ def _merge_wrapped_lines(
         cur_y0 = min(_tok_box(t)[1] for t in line)
         gap_y = cur_y0 - prev_y1
         has_lead = any(0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) < col0_hi for t in line)
-        # Merge continuation line when vertical spacing <= 1.25 * dy_line and leading column is empty.
         if not has_lead and gap_y <= WRAP_DY_FACTOR * max(dy_line, 1.0):
             out_lines[-1].extend(line)
         else:
@@ -209,8 +198,7 @@ def detect_borderless_grid(
 
     x_axes = [x_min, *(0.5 * (a + b) for a, b in rivers), x_max]
     mad_val = _column_alignment_mad(body_lines, x_axes)
-    passed_mad = mad_val <= MAD_MAX_FACTOR * max(h_med, 1.0)
-    if not passed_mad:
+    if mad_val > MAD_MAX_FACTOR * max(h_med, 1.0):
         return BorderlessGridResult(
             "rejected", tuple(x_axes), (), (), (), tuple(rivers), (), h_med, s_word, dy_line, mad_val, False
         )
@@ -225,20 +213,17 @@ def detect_borderless_grid(
     n_cols = len(x_axes) - 1
     banner_rows = tuple(r for r, flag in enumerate(merged_banners) if flag)
     h_probs = tuple(tuple(0.78 for _ in range(n_cols)) for _ in range(n_rows + 1))
-    v_probs: list[tuple[float, ...]] = []
-    for r, is_ban in enumerate(merged_banners):
-        if is_ban:
-            # Banner rows suppress internal vertical dividers so they span cleanly across columns.
-            v_probs.append(tuple([0.85] + [0.05] * max(0, n_cols - 1) + [0.85]))
-        else:
-            v_probs.append(tuple([0.85] + [0.76] * max(0, n_cols - 1) + [0.85]))
+    v_probs = tuple(
+        tuple([0.85] + ([0.05] if is_ban else [0.76]) * max(0, n_cols - 1) + [0.85])
+        for is_ban in merged_banners
+    )
 
     return BorderlessGridResult(
         status="ok",
         x_axes=tuple(x_axes),
         y_axes=tuple(y_axes),
         h_probs=h_probs,
-        v_probs=tuple(v_probs),
+        v_probs=v_probs,
         rivers=tuple(rivers),
         banner_rows=banner_rows,
         h_med=h_med,
@@ -247,3 +232,13 @@ def detect_borderless_grid(
         mad=mad_val,
         passed_alignment_test=True,
     )
+
+
+__all__ = [
+    "BANNER_WIDTH_RATIO",
+    "MAD_MAX_FACTOR",
+    "RIVER_MIN_FACTOR",
+    "WRAP_DY_FACTOR",
+    "BorderlessGridResult",
+    "detect_borderless_grid",
+]

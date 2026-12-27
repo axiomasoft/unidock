@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+
+from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.service.local_table import (
     MAX_PAGE_ROWS,
     MAX_RECORD_BYTES,
@@ -29,10 +32,25 @@ from adapters.ocr.service.socket_server import (
     verify,
 )
 
+_SERVICE_REGISTRY_LOCK = threading.Lock()
+_SERVICE_REGISTRY: EngineRegistry | None = None
 
-def observe(path, request, *, registry=None):
+
+def default_service_registry() -> EngineRegistry:
+    """Return the shared default EngineRegistry (avoids cold-reloading ONNX per page)."""
+    global _SERVICE_REGISTRY
+    if _SERVICE_REGISTRY is not None:
+        return _SERVICE_REGISTRY
+    with _SERVICE_REGISTRY_LOCK:
+        if _SERVICE_REGISTRY is None:
+            _SERVICE_REGISTRY = default_registry(eslav_enabled=True)
+        return _SERVICE_REGISTRY
+
+
+def observe(path, request, *, registry: EngineRegistry | None = None):
     """Observe one PDF page returning wire-encoded observation records."""
-    return list(observe_page(path, request, registry=registry).records)
+    eff_registry = registry if registry is not None else default_service_registry()
+    return list(observe_page(path, request, registry=eff_registry).records)
 
 
 __all__ = [
@@ -48,6 +66,7 @@ __all__ = [
     "_minimal_region",
     "build_pdf_requests",
     "crop_dims_mpt",
+    "default_service_registry",
     "fits",
     "handle",
     "max_ocr_pages",

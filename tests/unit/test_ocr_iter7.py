@@ -7,9 +7,11 @@ import unittest
 from PIL import Image, ImageDraw
 
 from adapters.ocr.geometry.color import _extract_seal_boxes, nick_binarize_lines_only
-from adapters.ocr.layout import cv_morph, cv_probes, ruled_filters, symbol_probe
-from adapters.ocr.layout.ink_assign import Token
-from adapters.ocr.layout.ruled_components import passes_table_quality_gate
+from adapters.ocr.detection import filters as ruled_filters
+from adapters.ocr.detection.channels import cv_line_probes as cv_probes, cv_morph
+from adapters.ocr.detection.filters import passes_table_quality_gate
+from adapters.ocr.detection.ink_assign import Token
+from adapters.ocr.verification import symbol_probes as symbol_probe
 from benchmarks.corpus.snapshot_visual_blocks import assemble_pdf_page_blocks
 from benchmarks.corpus.snapshot_visual_geom import extract_cell_reading
 
@@ -89,8 +91,10 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
         self.assertEqual(extract_cell_reading(r_unverified)[0], "abc")
 
         # Universal CTC-confidence 2nd-voice arbiter + expanded superscript map.
-        self.assertEqual(symbol_probe._SUP_MAP["4"], "⁴")
-        self.assertEqual(symbol_probe._SUP_MAP["−"], "⁻")
+        from adapters.ocr.verification.symbol_probes.superscript import _SUP_MAP
+
+        self.assertEqual(_SUP_MAP["4"], "⁴")
+        self.assertEqual(_SUP_MAP["−"], "⁻")
         arb_txt, arb_meta = symbol_probe.prefer_eslav_second_voice(
             "x? ±1", "x⁴ ±1", {"mean_confidence": 0.95, "min_margin": 0.72}
         )

@@ -5,7 +5,7 @@ Tier 1 O(N) structural rules -> Tier 2 Dual-Tower ONNX + Linear-Chain CRF + Beta
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
@@ -306,6 +306,56 @@ def _tier1_rule(left: PageStructuralSummary, right: PageStructuralSummary, hard_
     return None, "defer_tier2"
 
 
+def _score_boundary_stream(
+    summaries: Sequence[PageStructuralSummary],
+    barriers: frozenset[tuple[int, int]],
+    dual_tower: PssDualTowerRuntime | None,
+) -> tuple[list[tuple[str | None, str]], list[float], str]:
+    tier1: list[tuple[str | None, str]] = []
+    raw_scores: list[float] = []
+    dt_status = "CPU_FALLBACK"
+    for left, right in zip(summaries, summaries[1:]):
+        t1_dec, t1_reason = _tier1_rule(left, right, barriers)
+        tier1.append((t1_dec, t1_reason))
+        if t1_dec == "NEW_DOC":
+            raw_scores.append(0.99)
+        elif t1_dec == "CONT":
+            raw_scores.append(0.01)
+        elif dual_tower is not None:
+            dt_res = dual_tower.score_pair(left, right)
+            dt_status = dt_res.status
+            raw_scores.append(dt_res.score if (dt_res.status == "OK" and dt_res.score is not None) else _cpu_dual_tower_score(left, right))
+        else:
+            raw_scores.append(_cpu_dual_tower_score(left, right))
+    return tier1, raw_scores, dt_status
+
+
+def _resolve_boundary_tier(
+    idx: int,
+    t1_dec: str | None,
+    t1_reason: str,
+    crf_marginal: float,
+    *,
+    summaries: Sequence[PageStructuralSummary],
+    cal: BetaCalibrator,
+    crc: ClusteredHgCrc,
+    profile: str,
+    ricot_resolver: Callable[[tuple[PageStructuralSummary, ...], int], str | None] | None,
+    ricot_w_max: int,
+) -> tuple[str, int, float, str, bool]:
+    if t1_dec is not None:
+        return t1_dec, 1, (0.99 if t1_dec == "NEW_DOC" else 0.01), t1_reason, False
+    prob = round(cal.calibrate(crf_marginal), 6)
+    crc_cls = crc.classify(prob)
+    if crc_cls in ("CONT", "NEW_DOC"):
+        return crc_cls, 2, prob, f"tier2_crf_hg_crc_{crc_cls.lower()}", False
+    if profile == "gpu-hybrid" and ricot_resolver is not None:
+        res = ricot_resolver(build_ricot_window(summaries, idx, w_max=ricot_w_max), idx)
+        if res in ("CONT", "NEW_DOC"):
+            return res, 3, prob, "tier3_ricot_resolved", True
+    return "BOUNDARY_GAP", 3, prob, "boundary_ambiguous_gap", True
+
+
 def segment_page_stream(
     summaries: Sequence[PageStructuralSummary],
     *,
@@ -326,78 +376,32 @@ def segment_page_stream(
     if ricot_w_max > DEFAULT_RICOT_W_MAX or ricot_w_max < 2:
         raise ValueError(f"ricot_w_max_out_of_range:{ricot_w_max}")
 
-    barriers = frozenset(hard_barriers)
     cal = calibrator if calibrator is not None else BetaCalibrator()
     crc = hg_crc if hg_crc is not None else ClusteredHgCrc()
-    crf = LinearChainBoundaryCrf()
+    tier1, raw_scores, dt_status = _score_boundary_stream(summaries, frozenset(hard_barriers), dual_tower)
+    crf_marginals = LinearChainBoundaryCrf().marginals(raw_scores)
 
-    tier1: list[tuple[str | None, str]] = []
-    raw_scores: list[float] = []
-    dt_status = "CPU_FALLBACK"
-    for left, right in zip(summaries, summaries[1:]):
-        t1_dec, t1_reason = _tier1_rule(left, right, barriers)
-        tier1.append((t1_dec, t1_reason))
-        if t1_dec == "NEW_DOC":
-            raw_scores.append(0.99)
-        elif t1_dec == "CONT":
-            raw_scores.append(0.01)
-        elif dual_tower is not None:
-            dt_res = dual_tower.score_pair(left, right)
-            dt_status = dt_res.status
-            if dt_res.status == "OK" and dt_res.score is not None:
-                raw_scores.append(dt_res.score)
-            else:
-                raw_scores.append(_cpu_dual_tower_score(left, right))
-        else:
-            raw_scores.append(_cpu_dual_tower_score(left, right))
-
-    crf_marginals = crf.marginals(raw_scores)
     decisions: list[BoundaryDecision] = []
     links: list[GraphLink] = []
     gaps: list[PartGapRecord] = []
     gray_count = 0
 
     for idx, ((left, right), (t1_dec, t1_reason)) in enumerate(zip(zip(summaries, summaries[1:]), tier1)):
-        if t1_dec is not None:
-            prob = 0.99 if t1_dec == "NEW_DOC" else 0.01
-            dec = t1_dec
-            tier = 1
-            reason = t1_reason
-        else:
-            prob = round(cal.calibrate(crf_marginals[idx]), 6)
-            crc_cls = crc.classify(prob)
-            if crc_cls in ("CONT", "NEW_DOC"):
-                dec, tier, reason = crc_cls, 2, f"tier2_crf_hg_crc_{crc_cls.lower()}"
-            else:
-                gray_count += 1
-                if profile == "gpu-hybrid" and ricot_resolver is not None:
-                    win = build_ricot_window(summaries, idx, w_max=ricot_w_max)
-                    res = ricot_resolver(win, idx)
-                    if res in ("CONT", "NEW_DOC"):
-                        dec, tier, reason = res, 3, "tier3_ricot_resolved"
-                    else:
-                        dec, tier, reason = "BOUNDARY_GAP", 3, "boundary_ambiguous_gap"
-                else:
-                    dec, tier, reason = "BOUNDARY_GAP", 3, "boundary_ambiguous_gap"
-
+        dec, tier, prob, reason, is_gray = _resolve_boundary_tier(
+            idx, t1_dec, t1_reason, crf_marginals[idx],
+            summaries=summaries, cal=cal, crc=crc, profile=profile,
+            ricot_resolver=ricot_resolver, ricot_w_max=ricot_w_max,
+        )
+        gray_count += int(is_gray)
         if dec == "BOUNDARY_GAP":
             proof = hashlib.sha256(
                 json.dumps({"left": left.page_no, "right": right.page_no, "prob": prob}, sort_keys=True).encode("utf-8")
             ).hexdigest()
-            gaps.append(
-                PartGapRecord(
-                    snap=snap,
-                    part=f"pss-gap-{left.page_no}-{right.page_no}",
-                    ordinal=len(summaries) + len(gaps) + 1,
-                    locator={"kind": "boundary_ambiguous_gap", "left_page": left.page_no, "right_page": right.page_no, "prob": prob},
-                    acl="acl",
-                    reason="boundary_ambiguous_gap",
-                    proof=proof,
-                    blocks=0,
-                    state="gap",
-                )
-            )
-
+            gaps.append(PartGapRecord(
+                snap=snap, part=f"pss-gap-{left.page_no}-{right.page_no}", ordinal=len(summaries) + len(gaps) + 1,
+                locator={"kind": "boundary_ambiguous_gap", "left_page": left.page_no, "right_page": right.page_no, "prob": prob},
+                acl="acl", reason="boundary_ambiguous_gap", proof=proof, blocks=0, state="gap",
+            ))
         decisions.append(BoundaryDecision(left.page_no, right.page_no, tier, dec, prob, reason))
         rel = "same_subdoc" if dec == "CONT" else "subdoc_boundary"
         cert = (1.0 - prob) if dec == "CONT" else prob
@@ -408,7 +412,6 @@ def segment_page_stream(
         if d.decision == "CONT":
             segments[-1].append(d.right_page)
         else:
-            # Both NEW_DOC and BOUNDARY_GAP split conservatively to keep false merges < 0.5%.
             segments.append([d.right_page])
 
     return PssResult(

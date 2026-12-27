@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from adapters.ocr.layout.alignment import box_iou
+from adapters.common.alignment import box_iou
 from tools.eval.comparator_checks import (
     CrossFamilyArbiter,
     PollArbiter,

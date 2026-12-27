@@ -6,7 +6,7 @@
 
 Каждое распознанное слово и ячейка хранятся в тысячных долях пункта PDF (`pdf_mpt`, точность `0.001 pt`, целочисленное ограничение `|coord| ≤ 10^9`). Актуальный контракт преобразований — `schemas/v1/transform-dag.json` (`transform/2`, DAG глубиной до 4 узлов).
 
-Прямой и обратный конвейер (`crates/doc-geom/`, `adapters/ocr/geometry/{color,dag,grid_mesh,onnx_runtime,remap,skew}.py`, `adapters/ocr/layout/page.py`):
+Прямой и обратный конвейер (`crates/doc-geom/`, `adapters/ocr/geometry/{color,dag,grid_mesh,onnx_runtime,remap,skew}.py`, `adapters/ocr/service/page_prep.py`):
 
 - двухветочный RGB-конвейер Бера–Ламберта с защитой запятых/минусов и подавлением штампов (`Branch A` / `Branch B`);
 - инверсия `SO(2)`: `deskew ±45° mod 90°` (`LSD+FFT`) → 4-сигнальная ориентация `PP-LCNet_x1_0_doc_ori` (при `ΔP < 0.60` — `orientation_ambiguous`) → `DLT` + `UVDoc` dewarp-сетка (`local_deci_mpt_i32_delta_zstd1`, 4-угловой якобиан с откатом при складке);
@@ -50,7 +50,7 @@
 
 ## 4. Выравнивание адресов между версиями (`IoNew` и `set_IoU`)
 
-При смене весов OCR старые и новые боксы слов/ячеек могут совпадать (1:1), расщепляться (1:N) или сливаться (N:1). В `adapters/ocr/layout/alignment.py` определены:
+При смене весов OCR старые и новые боксы слов/ячеек могут совпадать (1:1), расщепляться (1:N) или сливаться (N:1). В `adapters/common/alignment.py` определены:
 
 ```text
 Area(R)        = max(0, x1 − x0) · max(0, y1 − y0)

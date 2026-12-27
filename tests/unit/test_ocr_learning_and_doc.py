@@ -3,7 +3,7 @@ import unittest
 
 from PIL import Image
 
-from adapters.ocr.layout.alignment import align_versions, box_iou, io_new, set_iou
+from adapters.common.alignment import align_versions, box_iou, io_new, set_iou
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
 from adapters.ocr.cascade.confidence import cell_confidence
 from adapters.ocr.cascade.critic import audit_table_arithmetic, check_percentage, check_product, check_sum, parse_decimal
@@ -128,7 +128,7 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
     def test_extreme_decimal_quantize_overflow_returns_mismatch(self):
         from decimal import Decimal
         from adapters.ocr.cascade.critic import _matches_quantized
-        from adapters.ocr.layout import ruled
+        from adapters.ocr.detection import ruled
 
         huge_a = "9" * 60
         huge_b = "9" * 60

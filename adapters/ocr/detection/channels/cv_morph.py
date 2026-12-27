@@ -3,41 +3,26 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from adapters.common.bbox import token_cut_ratio as _token_cut_ratio
-from adapters.common.cc import (
-    morph_close_1d_horizontal as _morph_close_1d_horizontal,
-    morph_open_1d_horizontal as _morph_open_1d_horizontal,
-    transpose_bytes as _transpose_bytes,
-)
+from adapters.ocr.contracts.grid import P_VEC_DEFAULT, Segment
 
-P_VEC_DEFAULT = 0.98
 CV_SPAN_GAP_FACTOR = 1.8
 CV_SPAN_PSI_CUT_MAX = 0.25
 
-
-@dataclass(frozen=True)
-class Segment:
-    orientation: str  # "H" | "V"
-    x0: float
-    y0: float
-    x1: float
-    y1: float
-    thickness: float = 1.0
-    kind: str = "stroke"
-    dashed: bool = False
-    prob: float = P_VEC_DEFAULT
-    source: str = "vec"
-
-    @property
-    def length(self) -> float:
-        return (self.x1 - self.x0) if self.orientation == "H" else (self.y1 - self.y0)
-
-    @property
-    def coord(self) -> float:
-        return 0.5 * (self.y0 + self.y1) if self.orientation == "H" else 0.5 * (self.x0 + self.x1)
+__all__ = [
+    "CV_SPAN_GAP_FACTOR",
+    "CV_SPAN_PSI_CUT_MAX",
+    "P_VEC_DEFAULT",
+    "Segment",
+    "_cluster_coords",
+    "_detect_axis_candidates",
+    "_extract_runs",
+    "_segment_prob_along_axis",
+    "_snap_and_join_segments",
+    "_token_cut_ratio",
+]
 
 
 def _cluster_coords(values: Sequence[float], tol: float, *, max_count: int | None = None) -> list[float]:

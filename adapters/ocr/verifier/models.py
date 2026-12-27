@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 
+from adapters.ocr.verifier.codec import (
+    math_audit_to_dict,
+    math_graph_from_dict,
+    math_graph_to_dict,
+)
 from adapters.ocr.verifier.rational import (
     AUTHOR_DEFECT_PRIOR_DEFAULT,
     INT64_SAFE_LIMIT,
@@ -208,99 +213,11 @@ class MathGraph:
     column_role_hypotheses: tuple[ColumnRoleHypothesis, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "v": 1,
-            "schema": "math-graph/1",
-            "graph_id": self.graph_id,
-            "scale_unit": int(self.scale_unit),
-            "default_rounding": {
-                "mode": self.default_rounding_mode,
-                "decimals": int(self.default_decimals),
-                "sum_policy": self.default_sum_policy,
-            },
-            "author_defect_prior": self.author_defect_prior,
-            "oov_nll_prior": self.oov_nll_prior,
-            "nodes": [n.to_dict() for n in self.nodes],
-            "factors": [f.to_dict() for f in self.factors],
-            "ratio_catalog": [r.to_dict() for r in self.ratio_catalog],
-            "sequence_groups": [s.to_dict() for s in self.sequence_groups],
-            "page_subtotals": [p.to_dict() for p in self.page_subtotals],
-            "column_role_hypotheses": [h.to_dict() for h in self.column_role_hypotheses],
-        }
+        return math_graph_to_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "MathGraph":
-        dr = data.get("default_rounding") or {}
-        nodes = tuple(
-            MathNode(
-                node_id=str(n["node_id"]),
-                address=dict(n["address"]),
-                state=str(n["state"]),
-                observed_value=n.get("observed_value"),
-                raw_lexeme=n.get("raw_lexeme"),
-                decimals=int(n.get("decimals", 2)),
-                rounding_mode=str(n.get("rounding_mode", "half_up")),
-                upper_bound=n.get("upper_bound"),
-                allow_negative=bool(n.get("allow_negative", False)),
-                row_index=n.get("row_index"),
-                page=n.get("page"),
-                role=str(n.get("role", "value")),
-                candidates=tuple(
-                    CandidateValue(str(c["value"]), str(c["nll"]), str(c.get("source", "ocr")))
-                    for c in (n.get("candidates") or ())
-                ),
-                l3_probe_cost=str(n.get("l3_probe_cost", "1")),
-                requires_audit=bool(n.get("requires_audit", False)),
-            )
-            for n in (data.get("nodes") or ())
-        )
-
-        def _pf(f: Mapping[str, Any]) -> MathFactor:
-            r = f.get("ratio")
-            return MathFactor(
-                factor_id=str(f["factor_id"]),
-                kind=str(f["kind"]),
-                inputs=tuple(str(x) for x in (f.get("inputs") or ())),
-                output=str(f["output"]),
-                signs=tuple(int(s) for s in (f.get("signs") or ())),
-                const_factors=tuple(str(c) for c in (f.get("const_factors") or ())),
-                ratio=(int(r["num"]), int(r["den"])) if isinstance(r, Mapping) else None,
-                addon_node=f.get("addon_node"),
-                decimals=int(f.get("decimals", 2)),
-                rounding_mode=str(f.get("rounding_mode", "half_up")),
-                sum_policy=str(f.get("sum_policy", "A")),
-                scale_unit=int(f["scale_unit"]) if f.get("scale_unit") is not None else None,
-                author_defect_prior=f.get("author_defect_prior"),
-                addresses=tuple(dict(a) for a in (f.get("addresses") or ())),
-            )
-
-        return cls(
-            graph_id=str(data["graph_id"]),
-            scale_unit=int(data.get("scale_unit", 1)),
-            default_rounding_mode=str(dr.get("mode", "half_up")),
-            default_decimals=int(dr.get("decimals", 2)),
-            default_sum_policy=str(dr.get("sum_policy", "A")),
-            author_defect_prior=str(data.get("author_defect_prior", "12.0")),
-            oov_nll_prior=str(data.get("oov_nll_prior", "9.210")),
-            nodes=nodes,
-            factors=tuple(_pf(f) for f in (data.get("factors") or ())),
-            ratio_catalog=tuple(
-                RatioEntry(str(r["catalog_id"]), int(r["num"]), int(r["den"]), str(r["kind"]))
-                for r in (data.get("ratio_catalog") or ())
-            ),
-            sequence_groups=tuple(
-                SequenceGroup(str(s["group_id"]), tuple(int(x) for x in s["ordinals"]), s.get("total_node"))
-                for s in (data.get("sequence_groups") or ())
-            ),
-            page_subtotals=tuple(
-                PageSubtotal(int(p["page"]), str(p["node_id"]), str(p["value"]))
-                for p in (data.get("page_subtotals") or ())
-            ),
-            column_role_hypotheses=tuple(
-                ColumnRoleHypothesis(str(h["hypothesis_id"]), str(h["label"]), tuple(_pf(f) for f in (h.get("factors") or ())))
-                for h in (data.get("column_role_hypotheses") or ())
-            ),
-        )
+        return math_graph_from_dict(data)
 
 
 @dataclass(frozen=True)
@@ -440,19 +357,47 @@ class MathAuditReport:
     peak_rss_kib: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "v": 1, "schema": "math-audit/1", "graph_id": self.graph_id,
-            "solver_backend": self.solver_backend,
-            "deterministic_config": {
-                "num_workers": 1, "random_seed": int(self.random_seed),
-                "int64_safe_limit": int(self.int64_safe_limit),
-            },
-            "overall_status": self.overall_status,
-            "confidence_boost_applied": False, "observed_mutated": False,
-            "prefilter_anomalies": [a.to_dict() for a in self.prefilter_anomalies],
-            "components": [c.to_dict() for c in self.components],
-            "node_findings": [f.to_dict() for f in self.node_findings],
-            "diagnoses": [d.to_dict() for d in self.diagnoses],
-            "l3_probe_queue": [p.to_dict() for p in self.l3_probe_queue],
-            "overlays": [o.to_dict() for o in self.overlays],
-        }
+        return math_audit_to_dict(self)
+
+
+__all__ = [
+    "AUTHOR_DEFECT_PRIOR_DEFAULT",
+    "FORMAL_STATUSES",
+    "INT64_SAFE_LIMIT",
+    "OOV_NLL_DEFAULT",
+    "VALID_FACTOR_KINDS",
+    "VALID_NODE_STATES",
+    "VALID_ROUNDING_MODES",
+    "VALID_SUM_POLICIES",
+    "Assumption",
+    "CandidateValue",
+    "ColumnRoleHypothesis",
+    "ComponentResult",
+    "Diagnosis",
+    "MathAuditReport",
+    "MathFactor",
+    "MathGraph",
+    "MathNode",
+    "NodeFinding",
+    "OverlayRecord",
+    "PageSubtotal",
+    "PrefilterAnomaly",
+    "ProbeCandidate",
+    "RatInterval",
+    "RatioEntry",
+    "SequenceGroup",
+    "decimal_rounding_mode",
+    "default_address",
+    "ensure_address",
+    "exceeds_int64_safe_limit",
+    "format_decimal",
+    "format_fraction",
+    "half_ulp",
+    "one_ulp",
+    "parse_exact_decimal",
+    "parse_exact_fraction",
+    "policy_a_tolerance",
+    "policy_b_tolerance",
+    "preimage_interval",
+    "round_fraction",
+]

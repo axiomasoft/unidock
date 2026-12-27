@@ -1,9 +1,14 @@
 """Cross-version OCR geometry alignment (IoNew / set_IoU) mapped to fs.lib_link rows."""
+
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
 import json
 from typing import Any
+
+from adapters.common.bbox import box_iou
 
 METHOD_SEED = "ocr-alignment/1"
 
@@ -51,9 +56,6 @@ def box_intersection(
     if ix1 <= ix0 or iy1 <= iy0:
         return 0.0
     return (ix1 - ix0) * (iy1 - iy0)
-
-
-from adapters.common.bbox import box_iou
 
 
 def io_new(
@@ -161,8 +163,8 @@ def align_versions(
     method = method_digest(min_iou, min_io_new)
     old_items = _extract_items(old_records)
     new_items = _extract_items(new_records)
-    old_boxes = {ref: box for ref, box in old_items}
-    new_boxes = {ref: box for ref, box in new_items}
+    old_boxes = dict(old_items)
+    new_boxes = dict(new_items)
 
     old_to_new: dict[str, list[str]] = {}
     new_to_old: dict[str, list[str]] = {}
@@ -183,8 +185,7 @@ def align_versions(
         o_box = old_boxes[o_ref]
         if len(n_refs) == 1:
             n_ref = n_refs[0]
-            parents = new_to_old[n_ref]
-            if len(parents) == 1:
+            if len(new_to_old[n_ref]) == 1:
                 n_box = new_boxes[n_ref]
                 iou = box_iou(o_box, n_box)
                 cov = io_new(o_box, n_box)
@@ -193,11 +194,7 @@ def align_versions(
                     links.append(AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_link", method, certainty, cov, iou))
                     matched_old.add(o_ref)
                     matched_new.add(n_ref)
-            else:
-                # N:1 merge handled in the merge loop below.
-                continue
         else:
-            # 1:N split: evaluate collective set_IoU of all children against old_box.
             siou = set_iou([o_box], [new_boxes[r] for r in n_refs])
             if siou >= min_iou:
                 for n_ref in sorted(n_refs):
@@ -220,3 +217,18 @@ def align_versions(
     unmatched_old = tuple(sorted(r for r, _ in old_items if r not in matched_old))
     unmatched_new = tuple(sorted(r for r, _ in new_items if r not in matched_new))
     return AlignmentResult(tuple(links), unmatched_old, unmatched_new, method)
+
+
+__all__ = [
+    "METHOD_SEED",
+    "AlignmentLink",
+    "AlignmentResult",
+    "align_versions",
+    "box_area",
+    "box_intersection",
+    "box_iou",
+    "io_new",
+    "method_digest",
+    "quad_to_box",
+    "set_iou",
+]

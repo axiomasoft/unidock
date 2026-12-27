@@ -11,9 +11,10 @@ import struct
 import threading
 import time
 
-from adapters.ocr.layout.page import ROOT, worker
+from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
 from adapters.ocr.service.page_pipeline import observe_page
+from adapters.ocr.service.page_prep import ROOT, worker
 from ops.scratch import Scratch
 
 LOCK = Path(__file__).resolve().parents[3] / "engines/ocr/method.lock"
@@ -70,7 +71,14 @@ def verify() -> str:
     return worker.sha(LOCK.read_bytes())
 
 
-def handle(sock, method, stats, *, request_deadline_s: float = DEFAULT_REQUEST_DEADLINE_S) -> None:
+def handle(
+    sock,
+    method,
+    stats,
+    *,
+    request_deadline_s: float = DEFAULT_REQUEST_DEADLINE_S,
+    registry: EngineRegistry | None = None,
+) -> None:
     start = time.monotonic()
     deadline = start + max(0.1, float(request_deadline_s))
     sock.settimeout(min(4.0, max(0.1, deadline - time.monotonic())))
@@ -100,7 +108,7 @@ def handle(sock, method, stats, *, request_deadline_s: float = DEFAULT_REQUEST_D
                     request["sha"],
                     deadline=deadline,
                 )
-                rows = list(observe_page(path, request).records)
+                rows = list(observe_page(path, request, registry=registry).records)
         frame = worker.encode(dict(request=request, records=rows))
         worker.require(len(frame) <= MAX_RESPONSE_BYTES, "response")
         if request.get("chunked"):
@@ -129,9 +137,11 @@ def serve(
     group_shared: bool = False,
     allowed_uids: frozenset[int] | None = None,
     request_deadline_s: float = DEFAULT_REQUEST_DEADLINE_S,
+    registry: EngineRegistry | None = None,
 ):
     method = verify()
     accepted_uids = allowed_peer_uids(allowed_uids)
+    shared_registry = registry if registry is not None else default_registry(eslav_enabled=True)
     sock_path = Path(path)
     worker.require(not sock_path.is_symlink(), "socket_symlink_forbidden")
     stop = threading.Event()
@@ -158,7 +168,13 @@ def serve(
                         raw_cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _PEERCRED_SIZE)
                         _, uid, _ = unpack_peercred(raw_cred)
                         worker.require(uid in accepted_uids, "peer")
-                        handle(sock, method, stats, request_deadline_s=request_deadline_s)
+                        handle(
+                            sock,
+                            method,
+                            stats,
+                            request_deadline_s=request_deadline_s,
+                            registry=shared_registry,
+                        )
                     except Exception as error:
                         stats.append(dict(error=type(error).__name__))
 

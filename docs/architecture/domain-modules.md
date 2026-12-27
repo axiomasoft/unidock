@@ -79,7 +79,7 @@ flowchart TB
    `header`, `title`, `paragraph`, `table`, `cell`, `footnote`, `stamp`, `signature`, `sidebar`, `drawing_callout`, `unreadable`.
 3. **Независимая проверка до `gold_verified`:**
    - `Decimal`-критик (`audit_table_decimals`) ловит арифметические ошибки внутри самого черновика;
-   - пиксельно-геометрическая сверка (`audit_geometry` на базе `set_iou`/`io_new` из `adapters/ocr/layout/alignment.py`) выявляет забытые участки с чернилами (боковики, штампы, мелкие сноски);
+   - пиксельно-геометрическая сверка (`audit_geometry` на базе `set_iou`/`io_new` из `adapters/common/alignment.py`) выявляет забытые участки с чернилами (боковики, штампы, мелкие сноски);
    - спорный остаток проходит арбитраж второй моделью или человеком; статус `gold_verified` присваивается только при нуле нерешённых расхождений;
    - усиленный протокол `silver → gold` включает **`Pure Double-Blind Gold Core (25–30%, ≥ 60 семейств)`**, запрет кросс-семейной утечки `silver` и **`5–10%` приманок** (`min_decoy_catch_rate ≥ 0.95`).
 

@@ -66,7 +66,7 @@ erDiagram
 ### 3. Якоря, выравнивание и поиск (`lib_anchor`, `lib_link`, `srch_*`)
 
 - **`lib_anchor(snap, ref)`:** редкие точки входа в конкретный `lib_block(snap, part, n)` с JSON-локатором. Селектор внутри блока проверяется декодером при чтении.
-- **`lib_link(src, a, dst, b, relation, method, certainty)`:** граф связей между якорями (в том числе выравнивание версий OCR `alignment_link` / `alignment_split` / `alignment_merge` из `adapters/ocr/layout/alignment.py`) с проверкой `CHECK (certainty BETWEEN 0 AND 1)`.
+- **`lib_link(src, a, dst, b, relation, method, certainty)`:** граф связей между якорями (в том числе выравнивание версий OCR `alignment_link` / `alignment_split` / `alignment_merge` из `adapters/common/alignment.py`) с проверкой `CHECK (certainty BETWEEN 0 AND 1)`.
 - **`srch_generation` и `srch_entry` (`005_srch.sql`):** версионируемый производный поисковый индекс (`building | published | retired`) с привязкой каждого фрагмента обратно к `lib_anchor(snap, ref)`. Включает:
   - русскую морфологию **`fs.ru_unaccent`** (`unaccent` + `ё→е` + `pg_catalog.russian_stem`);
   - триграммный поиск **`pg_trgm`** поверх локаленезависимого ключа `fs.trgm_key` (работает для кириллицы даже в БД с `LC_CTYPE=C`);

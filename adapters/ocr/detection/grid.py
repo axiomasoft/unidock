@@ -1,13 +1,16 @@
 """Conservative first-pass hypotheses from ruled lines. No field interpretation."""
+
+from __future__ import annotations
+
 from PIL import Image
 
 
-def projection(image):
+def projection(image: Image.Image) -> list[int]:
     gray = image if image.mode == "L" else image.convert("L")
     return [255 - x for x in gray.resize((1, gray.height), Image.Resampling.BOX).tobytes()]
 
 
-def skew(image):
+def skew(image: Image.Image) -> float:
     """Full-range `(-45°, +45°]` deskew replacing the legacy `±2.5°` ceiling."""
     from adapters.ocr.geometry.skew import estimate_skew
 
@@ -19,10 +22,10 @@ def rules(profile, minimum=60):
     for pos, value in enumerate(profile):
         if value < minimum:
             continue
-        if not lines or pos-lines[-1][-1] > 4:
+        if not lines or pos - lines[-1][-1] > 4:
             lines.append([])
         lines[-1].append(pos)
-    return [(line[0]+line[-1])//2 for line in lines if line[-1]-line[0] < 16]
+    return [(line[0] + line[-1]) // 2 for line in lines if line[-1] - line[0] < 16]
 
 
 def grid(image):
@@ -30,13 +33,12 @@ def grid(image):
 
 
 def boundary(image, x, top, bottom):
-    if bottom-top < 12:
+    if bottom - top < 12:
         return None
-    # Ignore intersections. A broken or faint separator remains uncertain.
-    strip = image.crop((x-3, top+4, x+4, bottom-4))
+    strip = image.crop((x - 3, top + 4, x + 4, bottom - 4))
     profile = projection(strip)
-    ratio = sum(v >= 24 for v in profile)/len(profile)
-    return True if ratio >= .7 else False if ratio <= .08 else None
+    ratio = sum(v >= 24 for v in profile) / len(profile)
+    return True if ratio >= 0.7 else False if ratio <= 0.08 else None
 
 
 def cells(image, xs, ys):
@@ -61,3 +63,6 @@ def continuation(left, right):
     from adapters.ocr.assembly.stitching.column_align import align_columns_vertical
 
     return align_columns_vertical(left, right).is_continuation
+
+
+__all__ = ["boundary", "cells", "continuation", "grid", "projection", "rules", "skew"]

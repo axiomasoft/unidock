@@ -106,6 +106,66 @@ class DedupResult:
     candidate_checks: int
 
 
+def _collect_dedup_candidates(
+    page: PageStructuralSummary,
+    summaries: Sequence[PageStructuralSummary],
+    by_raster: dict[str, list[int]],
+    by_minhash_band: dict[tuple[int, tuple[int, ...]], list[int]],
+    by_phash_chunk: dict[str, list[int]],
+    by_dhash_chunk: dict[str, list[int]],
+    *,
+    n_bands: int,
+    band_width: int,
+    minhash_threshold: float,
+    phash_max: int,
+    dhash_max: int,
+) -> dict[int, str]:
+    cands: dict[int, str] = {}
+    if page.raster_sha256:
+        for prev_idx in by_raster.get(page.raster_sha256, ()):
+            cands.setdefault(prev_idx, "sha256_raster")
+
+    if len(page.minhash_sig) >= n_bands * band_width:
+        for b in range(n_bands):
+            band = page.minhash_sig[b * band_width : (b + 1) * band_width]
+            for prev_idx in by_minhash_band.get((b, band), ()):
+                if prev_idx not in cands and minhash_jaccard(summaries[prev_idx].minhash_sig, page.minhash_sig) >= minhash_threshold:
+                    cands[prev_idx] = "minhash_lsh"
+
+    if len(page.phash) == 16 and len(page.dhash) == 16:
+        p_hits = {i for ch in _split_64bit_hex_7(page.phash) for i in by_phash_chunk.get(ch, ())}
+        d_hits = {i for ch in _split_64bit_hex_7(page.dhash) for i in by_dhash_chunk.get(ch, ())}
+        for prev_idx in p_hits & d_hits:
+            if prev_idx not in cands:
+                prev = summaries[prev_idx]
+                if hamming_hex(prev.phash, page.phash) <= phash_max and hamming_hex(prev.dhash, page.dhash) <= dhash_max:
+                    cands[prev_idx] = "perceptual_hash"
+    return cands
+
+
+def _index_canonical_page(
+    idx: int,
+    page: PageStructuralSummary,
+    by_raster: dict[str, list[int]],
+    by_minhash_band: dict[tuple[int, tuple[int, ...]], list[int]],
+    by_phash_chunk: dict[str, list[int]],
+    by_dhash_chunk: dict[str, list[int]],
+    *,
+    n_bands: int,
+    band_width: int,
+) -> None:
+    if page.raster_sha256:
+        by_raster[page.raster_sha256].append(idx)
+    if len(page.minhash_sig) >= n_bands * band_width:
+        for b in range(n_bands):
+            by_minhash_band[(b, page.minhash_sig[b * band_width : (b + 1) * band_width])].append(idx)
+    if len(page.phash) == 16 and len(page.dhash) == 16:
+        for ch in _split_64bit_hex_7(page.phash):
+            by_phash_chunk[ch].append(idx)
+        for ch in _split_64bit_hex_7(page.dhash):
+            by_dhash_chunk[ch].append(idx)
+
+
 def deduplicate_pages(
     summaries: Sequence[PageStructuralSummary],
     *,
@@ -121,97 +181,44 @@ def deduplicate_pages(
     by_phash_chunk: dict[str, list[int]] = defaultdict(list)
     by_dhash_chunk: dict[str, list[int]] = defaultdict(list)
 
-    n_bands = 16
-    band_width = 4
+    n_bands, band_width = 16, 4
     duplicate_of: dict[int, int] = {}
     links: list[GraphLink] = []
     rejected: list[RejectedDuplicate] = []
     candidate_checks = 0
 
     for idx, page in enumerate(summaries):
-        # Gather O(1)-bucket candidates strictly from prior canonical pages.
-        cands: dict[int, str] = {}
-        if page.raster_sha256:
-            for prev_idx in by_raster.get(page.raster_sha256, ()):
-                cands.setdefault(prev_idx, "sha256_raster")
-
-        if len(page.minhash_sig) >= n_bands * band_width:
-            for b in range(n_bands):
-                band = page.minhash_sig[b * band_width : (b + 1) * band_width]
-                for prev_idx in by_minhash_band.get((b, band), ()):
-                    if prev_idx not in cands:
-                        sim = minhash_jaccard(summaries[prev_idx].minhash_sig, page.minhash_sig)
-                        if sim >= minhash_threshold:
-                            cands[prev_idx] = "minhash_lsh"
-
-        if len(page.phash) == 16 and len(page.dhash) == 16:
-            p_chunks = _split_64bit_hex_7(page.phash)
-            d_chunks = _split_64bit_hex_7(page.dhash)
-            p_hits: set[int] = set()
-            d_hits: set[int] = set()
-            for ch in p_chunks:
-                p_hits.update(by_phash_chunk.get(ch, ()))
-            for ch in d_chunks:
-                d_hits.update(by_dhash_chunk.get(ch, ()))
-            for prev_idx in p_hits & d_hits:
-                if prev_idx not in cands:
-                    prev = summaries[prev_idx]
-                    if (
-                        hamming_hex(prev.phash, page.phash) <= phash_max
-                        and hamming_hex(prev.dhash, page.dhash) <= dhash_max
-                    ):
-                        cands[prev_idx] = "perceptual_hash"
-
+        cands = _collect_dedup_candidates(
+            page, summaries, by_raster, by_minhash_band, by_phash_chunk, by_dhash_chunk,
+            n_bands=n_bands, band_width=band_width, minhash_threshold=minhash_threshold,
+            phash_max=phash_max, dhash_max=dhash_max,
+        )
         matched = False
         for prev_idx in sorted(cands):
-            cand_reason = cands[prev_idx]
             canon = summaries[prev_idx]
             candidate_checks += 1
             ok, verifier_reason, dec_ratio = verify_decimal_duplicate(canon, page)
             if ok:
                 duplicate_of[page.page_no] = canon.page_no
-                links.append(
-                    GraphLink(
-                        src=snap,
-                        a=page.anchor_ref,
-                        dst=snap,
-                        b=canon.anchor_ref,
-                        relation="duplicate_of",
-                        method=method,
-                        certainty=float(dec_ratio),
-                    )
-                )
+                links.append(GraphLink(
+                    src=snap, a=page.anchor_ref, dst=snap, b=canon.anchor_ref,
+                    relation="duplicate_of", method=method, certainty=float(dec_ratio),
+                ))
                 matched = True
                 break
-            rejected.append(
-                RejectedDuplicate(
-                    candidate_page=page.page_no,
-                    canonical_page=canon.page_no,
-                    candidate_reason=cand_reason,
-                    verifier_reason=verifier_reason,
-                    decimal_jaccard=f"{dec_ratio:.4f}",
-                )
+            rejected.append(RejectedDuplicate(
+                candidate_page=page.page_no, canonical_page=canon.page_no,
+                candidate_reason=cands[prev_idx], verifier_reason=verifier_reason,
+                decimal_jaccard=f"{dec_ratio:.4f}",
+            ))
+        if not matched:
+            _index_canonical_page(
+                idx, page, by_raster, by_minhash_band, by_phash_chunk, by_dhash_chunk,
+                n_bands=n_bands, band_width=band_width,
             )
 
-        if matched:
-            continue
-
-        # Index only canonical pages to keep buckets small and duplicate chains shallow.
-        if page.raster_sha256:
-            by_raster[page.raster_sha256].append(idx)
-        if len(page.minhash_sig) >= n_bands * band_width:
-            for b in range(n_bands):
-                band = page.minhash_sig[b * band_width : (b + 1) * band_width]
-                by_minhash_band[(b, band)].append(idx)
-        if len(page.phash) == 16 and len(page.dhash) == 16:
-            for ch in _split_64bit_hex_7(page.phash):
-                by_phash_chunk[ch].append(idx)
-            for ch in _split_64bit_hex_7(page.dhash):
-                by_dhash_chunk[ch].append(idx)
-
-    kept = tuple(p.page_no for p in summaries)
     return DedupResult(
-        kept_pages=kept,
+        kept_pages=tuple(p.page_no for p in summaries),
         duplicate_of=duplicate_of,
         excluded_from_summation=frozenset(duplicate_of.keys()),
         links=tuple(links),

@@ -1,10 +1,13 @@
-"""Smart DPI planning, 2048x2048 overlapping tiling, IoU deduplication, and OBB unrotation."""
+"""Smart DPI planning, 2048x2048 overlapping tiling, spatial-hash IoU dedup, and OBB unrotation."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 import math
 from typing import Any
+
+from adapters.common.bbox import box_iou as bbox_iou
 
 TARGET_CAP_HEIGHT_PX = 32.0
 MIN_SMART_DPI = 150
@@ -118,9 +121,6 @@ def _quad_bbox(quad: list[list[float]] | tuple[tuple[float, float], ...]) -> tup
     return min(xs), min(ys), max(xs), max(ys)
 
 
-from adapters.common.bbox import box_iou as bbox_iou
-
-
 def _bbox_containment(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
     ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
     ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
@@ -137,13 +137,22 @@ def _bbox_containment(a: tuple[float, float, float, float], b: tuple[float, floa
     return inter / min_area if min_area > 0.0 else 0.0
 
 
+def _bucket_keys(box: tuple[float, float, float, float], cell_size: float) -> list[tuple[int, int]]:
+    gx0, gy0 = int(math.floor(box[0] / cell_size)), int(math.floor(box[1] / cell_size))
+    gx1, gy1 = int(math.floor(box[2] / cell_size)), int(math.floor(box[3] / cell_size))
+    # Cap span to avoid degenerate giant boxes flooding buckets.
+    if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64:
+        return [(-1, -1)]
+    return [(gx, gy) for gx in range(gx0, gx1 + 1) for gy in range(gy0, gy1 + 1)]
+
+
 def deduplicate_tile_words(
     words: list[dict[str, Any]],
     *,
     iou_threshold: float = 0.45,
     containment_threshold: float = 0.65,
 ) -> list[dict[str, Any]]:
-    """Deduplicate words and truncated seam fragments, restoring reading order (block, para, line, x0)."""
+    """Deduplicate tile seam words using spatial hash buckets, restoring reading order."""
     indexed = list(enumerate(words))
 
     def _sort_key(item: tuple[int, dict[str, Any]]) -> tuple[int, float, float]:
@@ -157,22 +166,32 @@ def deduplicate_tile_words(
         return (len(txt), area, float(w.get("confidence", 0.0)))
 
     ordered = sorted(indexed, key=_sort_key, reverse=True)
+    cell_size = 128.0
+    buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
     kept_items: list[tuple[int, dict[str, Any]]] = []
     kept_boxes: list[tuple[float, float, float, float]] = []
+
     for idx, word in ordered:
         quad = word.get("quad")
         if not quad or len(quad) != 4:
             kept_items.append((idx, word))
             continue
         box = _quad_bbox(quad)
+        keys = _bucket_keys(box, cell_size)
+        cand_ids: set[int] = set(buckets.get((-1, -1), ()))
+        for k in keys:
+            cand_ids.update(buckets.get(k, ()))
         if any(
-            bbox_iou(box, prev) >= iou_threshold
-            or _bbox_containment(box, prev) >= containment_threshold
-            for prev in kept_boxes
+            bbox_iou(box, kept_boxes[cid]) >= iou_threshold
+            or _bbox_containment(box, kept_boxes[cid]) >= containment_threshold
+            for cid in cand_ids
         ):
             continue
-        kept_items.append((idx, word))
+        box_id = len(kept_boxes)
         kept_boxes.append(box)
+        kept_items.append((idx, word))
+        for k in keys:
+            buckets[k].append(box_id)
 
     def _reading_key(item: tuple[int, dict[str, Any]]) -> tuple[int, int, int, float, float, int]:
         idx, w = item
@@ -198,7 +217,9 @@ def to_pdf_mpt(coord_pt: float) -> int:
     return round(coord_pt * 1000.0)
 
 
-def obb_unrotate_crop(image: Any, quad_px: list[tuple[float, float]]) -> tuple[Any, tuple[float, float, float, float, float, float]]:
+def obb_unrotate_crop(
+    image: Any, quad_px: list[tuple[float, float]]
+) -> tuple[Any, tuple[float, float, float, float, float, float]]:
     """Unrotate an oriented bounding box (e.g. angled SHX label) to horizontal for OCR."""
     if len(quad_px) != 4:
         raise ValueError("expected_4_point_obb")
@@ -210,7 +231,6 @@ def obb_unrotate_crop(image: Any, quad_px: list[tuple[float, float]]) -> tuple[A
     h = max(1, math.ceil(math.hypot(x3 - x0, y3 - y0)))
     rad = math.radians(angle_deg)
     cos_a, sin_a = math.cos(rad), math.sin(rad)
-    # PIL affine maps output (u, v) -> input (x, y) around OBB center.
     tx = cx - (w * 0.5) * cos_a + (h * 0.5) * sin_a
     ty = cy - (w * 0.5) * sin_a - (h * 0.5) * cos_a
     coeffs = (cos_a, -sin_a, tx, sin_a, cos_a, ty)
@@ -218,3 +238,23 @@ def obb_unrotate_crop(image: Any, quad_px: list[tuple[float, float]]) -> tuple[A
 
     cropped = image.transform((w, h), Image.Transform.AFFINE, coeffs, resample=Image.Resampling.BICUBIC, fillcolor=255)
     return cropped, coeffs
+
+
+__all__ = [
+    "MAX_COORD_PT",
+    "MAX_SMART_DPI",
+    "MAX_TILES_PER_PAGE",
+    "MIN_SMART_DPI",
+    "PT_PER_MM",
+    "SINGLE_PASS_MAX_PIXELS",
+    "TARGET_CAP_HEIGHT_PX",
+    "TILE_OVERLAP_PX",
+    "TILE_SIZE_PX",
+    "SmartDpiPlan",
+    "bbox_iou",
+    "compute_smart_dpi",
+    "deduplicate_tile_words",
+    "obb_unrotate_crop",
+    "plan_smart_dpi_and_tiling",
+    "to_pdf_mpt",
+]

@@ -18,7 +18,7 @@ import random
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
-from adapters.ocr.layout.alignment import io_new, set_iou
+from adapters.common.alignment import io_new, set_iou
 from tools.eval.silver_providers import (
     AgentDraftProvider,
     AgyNeonDraftProvider,
