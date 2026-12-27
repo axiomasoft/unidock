@@ -157,11 +157,14 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
     if not real_rows:
         return "synthetic-shadow"
 
+    disallowed_statuses = frozenset({"disputed", "rejected", "revoked", "quarantined", "unreviewed", "failed"})
     all_explicit_human = True
     for row in real_rows:
         vkind = str(row.get("verifier_kind") or "").strip().lower()
         status = str(row.get("status") or "").strip().lower()
         hver = row.get("human_verified")
+        if status in disallowed_statuses:
+            raise ValueError(f"disallowed_training_row_status:{status}")
         if vkind == "model" or status == "silver" or hver is False:
             return "model-silver-shadow"
         is_explicit_human = (vkind == "human") or (hver is True) or (status == "gold_verified")

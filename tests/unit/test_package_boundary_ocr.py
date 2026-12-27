@@ -63,9 +63,20 @@ class OcrArchitectureGatesMixin:
             tree = ast.parse(cur.read_bytes(), filename=str(cur))
             for node in ast.walk(tree):
                 mods: list[str] = []
-                if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 and node.module.startswith(("adapters.", "ops.")):
-                    mods.append(node.module)
-                    mods.extend(f"{node.module}.{alias.name}" for alias in node.names)
+                if isinstance(node, ast.ImportFrom):
+                    if node.level == 0 and node.module and node.module.startswith(("adapters.", "ops.")):
+                        mods.append(node.module)
+                        mods.extend(f"{node.module}.{alias.name}" for alias in node.names)
+                    elif node.level > 0:
+                        rel_parts = list(cur.relative_to(ROOT).with_suffix("").parts)
+                        if cur.name == "__init__.py":
+                            rel_parts = rel_parts[:-1]
+                        pkg_parts = rel_parts[: len(rel_parts) - node.level] if node.level <= len(rel_parts) else []
+                        if pkg_parts:
+                            base_mod = ".".join(pkg_parts + ([node.module] if node.module else []))
+                            if base_mod.startswith(("adapters.", "ops.")):
+                                mods.append(base_mod)
+                                mods.extend(f"{base_mod}.{alias.name}" for alias in node.names)
                 elif isinstance(node, ast.Import):
                     mods.extend(alias.name for alias in node.names if alias.name.startswith(("adapters.", "ops.")))
                 for mod in mods:
