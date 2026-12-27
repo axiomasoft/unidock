@@ -292,7 +292,11 @@ def prepare_page_raster(
     out_size = (h, w) if q_eff in (90, 270) else (w, h)
     fused_m = chain(deskew_m, clockwise(deskewed.size, q_eff))
     retain_rgb = bool(meta.get("retain_rectified_rgb"))
-    rectified = fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255) if (skew_est.angle_deg or q_eff) else branch_b.ocr_gray
+    rectified = (
+        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
+        if q_eff
+        else deskewed
+    )
     rectified_rgb = (
         fused_remap_single_pass(source_rgb.convert("RGB"), Affine2D(fused_m), out_size, fill=(255, 255, 255))
         if retain_rgb and (skew_est.angle_deg or q_eff)

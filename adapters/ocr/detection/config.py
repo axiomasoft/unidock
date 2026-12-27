@@ -66,6 +66,9 @@ class StackedSplitPolicy:
     gutter_inner_v_max: float = 0.20
     gutter_band_med_ratio: float = 0.75
     gutter_neighbor_strong_ratio: float = 0.70
+    distinct_banner_min_h_ratio: float = 2.2
+    distinct_col_delta_min: int = 2
+    distinct_lower_min_strong_v: int = 4
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ import math
 from adapters.ocr.engines import worker
 from adapters.ocr.geometry.affine import turn
 from adapters.ocr.geometry.color import run_branch_a, run_branch_b
+from adapters.ocr.geometry.config import OrientationProbePolicy
 from adapters.ocr.geometry.dag import Affine2D, TransformDag, TransformNode
 from adapters.ocr.geometry.remap import fused_remap_single_pass
 from adapters.ocr.geometry.skew import arbitrate_quadrant, estimate_skew, glyph_nn_anisotropy_probs
@@ -52,11 +53,11 @@ def _horizontal_mass(words):
     return mass
 
 
-def _probe_vertical_orientation(deskewed):
+def _probe_vertical_orientation(deskewed, *, policy: OrientationProbePolicy = OrientationProbePolicy()):
     """Preview probe across (0, 90, 270) weighted by confidence and alphanumeric mass."""
     from PIL import Image
 
-    scale = min(1.0, 1600.0 / max(1, max(deskewed.size)))
+    scale = min(1.0, float(policy.preview_max_dim) / max(1, max(deskewed.size)))
     if scale < 1.0:
         preview = deskewed.resize(
             (max(1, int(deskewed.width * scale)), max(1, int(deskewed.height * scale))),
@@ -70,7 +71,7 @@ def _probe_vertical_orientation(deskewed):
     for angle in (0, 90, 270):
         cand = preview if angle == 0 else preview.rotate(-angle, expand=True, fillcolor=255)
         try:
-            words = worker.tesseract(cand, 150, psm=6)
+            words = worker.tesseract(cand, policy.preview_dpi, psm=6)
         except Exception:
             return None
         conf = float(score(words, horizontal=True))
@@ -81,7 +82,7 @@ def _probe_vertical_orientation(deskewed):
     if max(raw_conf.values()) < 20.0:
         cand180 = preview.rotate(-180, expand=True, fillcolor=255)
         try:
-            words180 = worker.tesseract(cand180, 150, psm=6)
+            words180 = worker.tesseract(cand180, policy.preview_dpi, psm=6)
             c180 = float(score(words180, horizontal=True))
             m180 = _horizontal_mass(words180)
             masses[180] = m180

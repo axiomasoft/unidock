@@ -23,7 +23,7 @@ NARROW_COL_MIN_PX = 12.0
 NARROW_COL_MIN_FRACTION = 0.15
 TOKEN_SLICE_REJECT_RATIO = 0.20
 DEFAULT_TIME_LIMIT_S = 1.5
-DEFAULT_GAMMA_CONT = 0.8
+DEFAULT_GAMMA_CONT = 0.45
 
 
 @dataclass(frozen=True)
@@ -257,7 +257,7 @@ def solve_rectangular_tiling(
 ) -> TilingResult:
     """Solve global rectangular tiling via `HiGHS MILP` (1 thread, 1.5s cap) with DCEL fallback."""
     t0 = time.perf_counter()
-    gamma = max(0.6, min(1.0, gamma_cont))
+    gamma = max(0.4, min(1.0, gamma_cont))
     n_rows = len(v_scores) if v_scores else len(h_scores) + 1
     n_cols = len(h_scores[0]) if h_scores and h_scores[0] else (len(v_scores[0]) + 1 if v_scores and v_scores[0] else 1)
     vc_exp = 8 * max(0, n_rows - 1) * max(0, n_cols - 1)

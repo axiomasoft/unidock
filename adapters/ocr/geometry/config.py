@@ -50,4 +50,12 @@ class SkewPolicy:
     extreme_min_proj_gain: float = 1.25
 
 
-__all__ = ["ColorPolicy", "SealPolicy", "SkewPolicy"]
+@dataclass(frozen=True)
+class OrientationProbePolicy:
+    """Preview dimensions for bounded Tesseract 0/90/270 orientation probes."""
+
+    preview_max_dim: int = 1600
+    preview_dpi: int = 150
+
+
+__all__ = ["ColorPolicy", "OrientationProbePolicy", "SealPolicy", "SkewPolicy"]
