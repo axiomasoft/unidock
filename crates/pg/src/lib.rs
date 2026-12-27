@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use sqlx::{

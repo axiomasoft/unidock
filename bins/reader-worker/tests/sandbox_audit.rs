@@ -190,3 +190,52 @@ fn scratch_enospc_rejects_oversized_reservation() {
     let io_err = err.downcast_ref::<std::io::Error>().unwrap();
     assert_eq!(io_err.raw_os_error(), Some(libc::ENOSPC));
 }
+
+#[test]
+fn seccomp_kills_prot_exec_mmap_and_mprotect_sigsys() {
+    assert_killed_by_sigsys(|| unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            4096,
+            libc::PROT_READ | libc::PROT_EXEC,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
+    });
+    assert_killed_by_sigsys(|| unsafe {
+        let p = libc::mmap(
+            std::ptr::null_mut(),
+            4096,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
+        if p != libc::MAP_FAILED {
+            libc::mprotect(p, 4096, libc::PROT_READ | libc::PROT_EXEC);
+        }
+    });
+}
+
+#[test]
+fn close_stray_fds_fallback_closes_leaked_fd() {
+    let (code, sig) = fork_and_wait(|| {
+        let leaked = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+        if leaked < 3 {
+            return 20;
+        }
+        if unidock_reader_worker::sandbox::close_stray_fds_fallback(3).is_err() {
+            return 21;
+        }
+        let rc = unsafe { libc::fcntl(leaked, libc::F_GETFD) };
+        let err = std::io::Error::last_os_error().raw_os_error();
+        if rc == -1 && err == Some(libc::EBADF) {
+            0
+        } else {
+            22
+        }
+    });
+    assert_eq!(sig, None);
+    assert_eq!(code, Some(0));
+}

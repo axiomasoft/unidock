@@ -1,5 +1,6 @@
 //! Independent desktop GUI client for `unidock` built on `cpui`.
 //! Communicates exclusively via `/v1/review/*` and `/v1/control/*` over loopback HTTP or Unix socket.
+#![forbid(unsafe_code)]
 
 pub mod api;
 pub mod app;

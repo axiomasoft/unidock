@@ -1,7 +1,11 @@
 //! Hardened reader-worker sandbox primitives: sealed memfd scratch, close_range,
 //! Landlock LSM (ABI v1..=v7 degradation), and cBPF seccomp kill-process filter.
 use anyhow::{Context, Result, ensure};
-use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, sock_filter};
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule, sock_filter,
+};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::os::fd::FromRawFd;
 
@@ -64,7 +68,43 @@ pub fn allowed_syscalls() -> Vec<i64> {
     ]
 }
 
-/// Closes every file descriptor >= `min_fd` immediately (with safe fallback on ENOSYS).
+/// Fallback FD closer used when `SYS_close_range` returns `ENOSYS`.
+/// Scans `/proc/self/fd` first (closing collected FDs after closing the dirfd), falling back
+/// to `RLIMIT_NOFILE` bounded iteration if `/proc` is unavailable.
+pub fn close_stray_fds_fallback(min_fd: u32) -> Result<()> {
+    let min_i32 = i32::try_from(min_fd).unwrap_or(i32::MAX);
+    if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+        let mut fds = Vec::new();
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string()
+                && let Ok(fd) = name.parse::<i32>()
+                && fd >= min_i32
+            {
+                fds.push(fd);
+            }
+        }
+        // `entries` is dropped here before closing collected FDs so its own dirfd is already closed.
+        for fd in fds {
+            unsafe { libc::close(fd) };
+        }
+        return Ok(());
+    }
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    let max_fd = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } == 0 {
+        lim.rlim_cur.min(65_536) as i32
+    } else {
+        4_096
+    };
+    for fd in min_i32..max_fd {
+        unsafe { libc::close(fd) };
+    }
+    Ok(())
+}
+
+/// Closes every file descriptor >= `min_fd` immediately (with `/proc/self/fd` / rlimit fallback on ENOSYS).
 pub fn close_stray_fds(min_fd: u32) -> Result<()> {
     let rc = unsafe { libc::syscall(libc::SYS_close_range, min_fd, u32::MAX, 0u32) };
     if rc == 0 {
@@ -72,32 +112,34 @@ pub fn close_stray_fds(min_fd: u32) -> Result<()> {
     }
     let err = std::io::Error::last_os_error();
     if err.raw_os_error() == Some(libc::ENOSYS) {
-        let rc2 = unsafe {
-            libc::syscall(
-                libc::SYS_close_range,
-                min_fd,
-                u32::MAX,
-                libc::CLOSE_RANGE_CLOEXEC,
-            )
-        };
-        if rc2 == 0 {
-            return Ok(());
-        }
-        return Err(std::io::Error::last_os_error().into());
+        return close_stray_fds_fallback(min_fd);
     }
     Err(err.into())
 }
 
-/// Checks available space on the current working directory filesystem before reserving scratch.
+/// Checks available shmem (`/dev/shm`) and physical memory bounds (`sysinfo`) before reserving
+/// an anonymous `memfd` scratch mapping.
 pub fn check_scratch_space(size: u64) -> Result<()> {
+    let mut checked = false;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statvfs(c".".as_ptr(), &mut st) };
-    if rc != 0 {
-        return Err(std::io::Error::last_os_error().into());
+    if unsafe { libc::statvfs(c"/dev/shm".as_ptr(), &mut st) } == 0 {
+        checked = true;
+        let avail = (st.f_bavail as u128).saturating_mul(st.f_frsize as u128);
+        if avail < size as u128 {
+            return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());
+        }
     }
-    let avail = (st.f_bavail as u128).saturating_mul(st.f_frsize as u128);
-    if avail < size as u128 {
-        return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());
+    let mut info: libc::sysinfo = unsafe { std::mem::zeroed() };
+    if unsafe { libc::sysinfo(&mut info) } == 0 {
+        checked = true;
+        let unit = (info.mem_unit as u128).max(1);
+        let total_ram = (info.totalram as u128).saturating_mul(unit);
+        if (size as u128) > total_ram {
+            return Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into());
+        }
+    }
+    if !checked {
+        return Err(std::io::Error::last_os_error().into());
     }
     Ok(())
 }
@@ -138,7 +180,7 @@ pub fn allocate_sealed_scratch(size: u64) -> Result<memmap2::MmapMut> {
 }
 
 pub fn landlock_abi_version() -> Option<i64> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(target_os = "linux")]
     {
         let ver = unsafe {
             libc::syscall(
@@ -150,7 +192,7 @@ pub fn landlock_abi_version() -> Option<i64> {
         };
         if ver >= 1 { Some(ver as i64) } else { None }
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(target_os = "linux"))]
     {
         None
     }
@@ -212,13 +254,25 @@ pub fn apply_landlock() -> Result<LandlockStatus> {
 }
 
 /// Builds a cBPF seccomp program with an explicit `AUDIT_ARCH_X86_64` and `__X32_SYSCALL_BIT`
-/// prologue and default `SECCOMP_RET_KILL_PROCESS` action.
+/// prologue, W^X (`!PROT_EXEC`) enforcement on `mmap`/`mprotect`, and default
+/// `SECCOMP_RET_KILL_PROCESS` action.
 pub fn build_seccomp_program() -> Result<BpfProgram> {
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+    for nr in allowed_syscalls() {
+        if nr == libc::SYS_mmap || nr == libc::SYS_mprotect {
+            let no_exec = SeccompRule::new(vec![SeccompCondition::new(
+                2,
+                SeccompCmpArgLen::Qword,
+                SeccompCmpOp::MaskedEq(libc::PROT_EXEC as u64),
+                0,
+            )?])?;
+            rules.insert(nr, vec![no_exec]);
+        } else {
+            rules.insert(nr, vec![]);
+        }
+    }
     let base: BpfProgram = SeccompFilter::new(
-        allowed_syscalls()
-            .into_iter()
-            .map(|n| (n, vec![]))
-            .collect(),
+        rules,
         SeccompAction::KillProcess,
         SeccompAction::Allow,
         std::env::consts::ARCH.try_into()?,

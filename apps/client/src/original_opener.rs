@@ -2,16 +2,93 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
-/// Reject system `/tmp` and `/var/tmp` paths so host originals never leak outside project `tmp/`.
+static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Strict allowlist of non-executable document/image extensions permitted for desktop opening.
+pub const ALLOWED_DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "xlsx", "xlsm", "xlsb", "xls", "ods", "docx", "doc", "rtf", "txt", "csv", "png", "jpg",
+    "jpeg", "tif", "tiff", "webp", "bmp", "xml", "gsfx",
+];
+
+#[cfg(all(
+    target_os = "linux",
+    any(
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    )
+))]
+const O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    ))
+))]
+const O_NOFOLLOW: i32 = 0o400000;
+#[cfg(not(target_os = "linux"))]
+const O_NOFOLLOW: i32 = 0x0100;
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn is_raw_system_tmp(norm: &Path) -> bool {
+    norm == Path::new("/tmp")
+        || norm.starts_with(Path::new("/tmp"))
+        || norm == Path::new("/var/tmp")
+        || norm.starts_with(Path::new("/var/tmp"))
+}
+
+/// Reject system `/tmp` and `/var/tmp` paths (including `//tmp`, `..` traversals, and symlinks).
 pub fn is_forbidden_system_tmp(path: &Path) -> bool {
-    let s = path.to_string_lossy();
-    s == "/tmp" || s.starts_with("/tmp/") || s == "/var/tmp" || s.starts_with("/var/tmp/")
+    let norm = normalize_lexical(path);
+    if is_raw_system_tmp(&norm) {
+        return true;
+    }
+    let mut probe = Some(path);
+    while let Some(cur) = probe {
+        if cur.exists() {
+            if let Ok(canon) = fs::canonicalize(cur)
+                && is_raw_system_tmp(&canon)
+            {
+                return true;
+            }
+            break;
+        }
+        probe = cur.parent();
+    }
+    false
+}
+
+/// Returns `true` only if `filename` has an extension on `ALLOWED_DOCUMENT_EXTENSIONS`.
+pub fn is_allowed_document_extension(filename: &str) -> bool {
+    let Some(ext) = Path::new(filename).extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let lower = ext.to_ascii_lowercase();
+    ALLOWED_DOCUMENT_EXTENSIONS.contains(&lower.as_str())
 }
 
 /// Resolve a safe local directory for downloaded originals (`--tmp-dir`, `UNIDOCK_TMP_DIR`,
@@ -58,6 +135,12 @@ pub fn resolve_local_tmp_dir(explicit: Option<PathBuf>) -> Result<PathBuf, Strin
 }
 
 fn ensure_private_dir(path: &Path) -> Result<PathBuf, String> {
+    if is_forbidden_system_tmp(path) {
+        return Err(format!(
+            "Запрещён системный каталог временных файлов: {}",
+            path.display()
+        ));
+    }
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -65,10 +148,18 @@ fn ensure_private_dir(path: &Path) -> Result<PathBuf, String> {
     builder
         .create(path)
         .map_err(|e| format!("Не удалось создать {}: {e}", path.display()))?;
-    Ok(path.to_path_buf())
+    let canon = fs::canonicalize(path)
+        .map_err(|e| format!("Не удалось канонизировать {}: {e}", path.display()))?;
+    if is_raw_system_tmp(&canon) {
+        return Err(format!(
+            "Канонический каталог указывает на системный /tmp: {}",
+            canon.display()
+        ));
+    }
+    Ok(canon)
 }
 
-/// Sanitize an untrusted filename into a single safe path component.
+/// Sanitize an untrusted filename into a single safe path component (no leading `-` or `.`).
 pub fn sanitize_filename(raw: &str, fallback: &str) -> String {
     let base = raw
         .rsplit(['/', '\\'])
@@ -83,51 +174,72 @@ pub fn sanitize_filename(raw: &str, fallback: &str) -> String {
         })
         .take(120)
         .collect();
-    if cleaned.is_empty() {
+    let stripped = cleaned.trim_start_matches(['-', '.']).trim_end_matches('.');
+    if stripped.is_empty() {
         fallback.to_string()
     } else {
-        cleaned
+        stripped.to_string()
     }
 }
 
-/// Write original bytes with `0600` permissions inside `tmp_dir` and return the saved path.
+/// Write original bytes with `0600` permissions, `O_NOFOLLOW`, and `create_new(true)` inside
+/// canonicalized `tmp_dir`, enforcing the strict document extension allowlist.
 pub fn stage_original_file(
     tmp_dir: &Path,
     filename: &str,
     bytes: &[u8],
 ) -> Result<PathBuf, String> {
-    if is_forbidden_system_tmp(tmp_dir) {
+    let canonical_tmp_dir = ensure_private_dir(tmp_dir)?;
+    let safe = sanitize_filename(filename, "");
+    if safe.is_empty() || !is_allowed_document_extension(&safe) {
         return Err(format!(
-            "Отказ записи оригинала в системный /tmp: {}",
-            tmp_dir.display()
+            "Отказ открытия файла с неразрешённым расширением: {filename}"
         ));
     }
-    ensure_private_dir(tmp_dir)?;
-    let safe = sanitize_filename(filename, "original.bin");
-    let target = tmp_dir.join(safe);
+    let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let unique = format!("{}-{seq}-{safe}", std::process::id());
+    let target = canonical_tmp_dir.join(&unique);
+    if target.parent() != Some(canonical_tmp_dir.as_path())
+        || !target.starts_with(&canonical_tmp_dir)
+    {
+        return Err("Путь назначения выходит за пределы локального tmp/".into());
+    }
     let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create_new(true);
     #[cfg(unix)]
-    opts.mode(0o600);
+    opts.mode(0o600).custom_flags(O_NOFOLLOW);
     let mut file = opts
         .open(&target)
         .map_err(|e| format!("Не удалось записать {}: {e}", target.display()))?;
-    file.write_all(bytes)
-        .map_err(|e| format!("Ошибка записи {}: {e}", target.display()))?;
-    file.flush()
-        .map_err(|e| format!("Ошибка сброса буфера {}: {e}", target.display()))?;
+    if let Err(e) = file.write_all(bytes).and_then(|()| file.flush()) {
+        drop(file);
+        let _ = fs::remove_file(&target);
+        return Err(format!("Ошибка записи {}: {e}", target.display()));
+    }
     Ok(target)
 }
 
-/// Open a staged file using the desktop viewer (`xdg-open` on Linux) without blocking the UI.
+/// Open a staged file using the desktop viewer (`xdg-open -- <path>` on Linux) without blocking
+/// the UI, reaping the child process on a detached helper thread to avoid zombies.
 pub fn open_with_system_viewer(path: &Path) -> Result<(), String> {
-    Command::new("xdg-open")
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !is_allowed_document_extension(fname) {
+        return Err(format!(
+            "Отказ запуска просмотра для неразрешённого расширения: {}",
+            path.display()
+        ));
+    }
+    let mut child = Command::new("xdg-open")
+        .arg("--")
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("Не удалось запустить xdg-open: {e}"))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 
@@ -136,30 +248,74 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_system_tmp_and_sanitizes_filenames() {
-        assert!(is_forbidden_system_tmp(Path::new("/tmp")));
-        assert!(is_forbidden_system_tmp(Path::new("/tmp/foo")));
-        assert!(is_forbidden_system_tmp(Path::new("/var/tmp/bar")));
+    fn rejects_system_tmp_variants_symlinks_and_sanitizes_filenames() {
+        for bad in [
+            "/tmp",
+            "//tmp",
+            "/tmp/foo",
+            "/var/tmp/bar",
+            "/home/../tmp/evil",
+            "/var/./tmp/evil",
+        ] {
+            assert!(
+                is_forbidden_system_tmp(Path::new(bad)),
+                "expected bad: {bad}"
+            );
+        }
         assert!(!is_forbidden_system_tmp(Path::new(
             "/home/user/project/tmp/fs-abc/originals"
         )));
         assert!(resolve_local_tmp_dir(Some(PathBuf::from("/tmp/bad"))).is_err());
         assert_eq!(
-            sanitize_filename("../../evil:file?.pdf", "doc.bin"),
+            sanitize_filename("../../evil:file?.pdf", "doc.pdf"),
             "evilfile.pdf"
         );
-        assert_eq!(sanitize_filename("...", "fallback.bin"), "fallback.bin");
+        assert_eq!(sanitize_filename("--flag.pdf", "doc.pdf"), "flag.pdf");
+        assert_eq!(sanitize_filename("...", "fallback.pdf"), "fallback.pdf");
     }
 
     #[test]
-    fn stages_original_inside_local_tmp() {
+    fn enforces_document_extension_allowlist_and_unique_staging() {
         let cwd = std::env::current_dir().unwrap();
         let dir = cwd
             .join("target")
             .join(format!("test-orig-{}", std::process::id()));
-        let saved = stage_original_file(&dir, "sub/doc.pdf", b"%PDF-1.7").unwrap();
-        assert!(saved.starts_with(&dir));
-        assert_eq!(fs::read(&saved).unwrap(), b"%PDF-1.7");
+        for blocked in [
+            "evil.desktop",
+            "run.sh",
+            "xss.html",
+            "pic.svg",
+            "app.AppImage",
+            "noext",
+            "payload.bin",
+        ] {
+            assert!(
+                stage_original_file(&dir, blocked, b"data").is_err(),
+                "must block extension: {blocked}"
+            );
+        }
+        let saved1 = stage_original_file(&dir, "sub/-doc.pdf", b"%PDF-1.7").unwrap();
+        let saved2 = stage_original_file(&dir, "sub/-doc.pdf", b"%PDF-1.7").unwrap();
+        let canon = fs::canonicalize(&dir).unwrap();
+        assert!(saved1.starts_with(&canon));
+        assert_ne!(saved1, saved2);
+        assert_eq!(fs::read(&saved1).unwrap(), b"%PDF-1.7");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_pointing_to_system_tmp() {
+        let cwd = std::env::current_dir().unwrap();
+        let base = cwd
+            .join("target")
+            .join(format!("test-orig-sym-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let link = base.join("escape");
+        std::os::unix::fs::symlink("/tmp", &link).unwrap();
+        assert!(is_forbidden_system_tmp(&link));
+        assert!(stage_original_file(&link, "doc.pdf", b"%PDF-1.7").is_err());
+        let _ = fs::remove_dir_all(&base);
     }
 }

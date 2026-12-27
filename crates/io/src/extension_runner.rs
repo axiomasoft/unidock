@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::Duration;
 use unidock_core::extensions::{
     BiscuitAuthorizer, BiscuitToken, DomainModuleV2Output, PgSessionScope, ProofAndCoverageGate,
     WorkerIsolationProfile,
@@ -13,6 +14,7 @@ use unidock_core::extensions::{
 use unidock_model::Error;
 
 pub const MAX_WIRE_V1_FRAME_BYTES: usize = 16 * 1024 * 1024;
+pub const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,11 +74,45 @@ pub fn probe_landlock_abi() -> u32 {
     0
 }
 
+#[cfg(target_os = "linux")]
+fn verify_peer_cred(stream: &UnixStream, expected_uid: u32, expected_gid: u32) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: u32::MAX,
+        gid: u32::MAX,
+    };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut cred as *mut libc::ucred as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    ensure!(
+        rc == 0 && len as usize == std::mem::size_of::<libc::ucred>(),
+        Error::Denied
+    );
+    ensure!(
+        cred.uid == expected_uid && cred.gid == expected_gid,
+        Error::Denied
+    );
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn verify_peer_cred(_stream: &UnixStream, _expected_uid: u32, _expected_gid: u32) -> Result<()> {
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 /// Executes a single isolated domain-worker call over a Unix socket under Wire v1:
-/// 1. Validates the worker isolation profile (Barrier 3).
+/// 1. Validates the worker isolation profile (Barrier 3) and exact socket path binding.
 /// 2. Authorizes the Ed25519 Biscuit token (Barrier 1) to derive `PgSessionScope`.
-/// 3. Sends only explicit `allowed_revs` over the Unix socket (zero SQL creds, zero corpus scan).
+/// 3. Connects with strict I/O timeouts, verifies peer `SO_PEERCRED`, and sends explicit `allowed_revs`.
 /// 4. Validates the returned `DomainModuleV2Output` through `ProofAndCoverageGate` (Barrier 4).
 pub fn run_isolated_domain_worker_over_unix_socket(
     profile: &WorkerIsolationProfile,
@@ -90,6 +126,13 @@ pub fn run_isolated_domain_worker_over_unix_socket(
     payload: serde_json::Value,
 ) -> Result<(PgSessionScope, DomainModuleV2Output)> {
     profile.validate()?;
+    if let WorkerIsolationProfile::HardenedOciSocket {
+        socket_path: profile_sock,
+        ..
+    } = profile
+    {
+        ensure!(socket_path == Path::new(profile_sock), Error::Denied);
+    }
     let scope = BiscuitAuthorizer::authorize(
         token,
         root_public_key,
@@ -109,6 +152,14 @@ pub fn run_isolated_domain_worker_over_unix_socket(
         payload,
     };
     let mut stream = UnixStream::connect(socket_path)?;
+    stream.set_read_timeout(Some(SOCKET_IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(SOCKET_IO_TIMEOUT))?;
+    #[cfg(target_os = "linux")]
+    let (expected_uid, expected_gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    #[cfg(not(target_os = "linux"))]
+    let (expected_uid, expected_gid) = (0u32, 0u32);
+    verify_peer_cred(&stream, expected_uid, expected_gid)?;
+
     send_wire_v1(&mut stream, &req)?;
     let resp: WireV1Response = recv_wire_v1(&mut stream)?;
     ensure!(resp.protocol == "domain-wire/1", Error::BadSchema);
@@ -138,7 +189,9 @@ mod tests {
         }
         let tmp_root = Path::new("../../tmp");
         let _ = std::fs::create_dir_all(tmp_root);
-        let sock_guard = SockGuard(tmp_root.join(format!("xs-{}.sock", crate::nonce().unwrap())));
+        let abs_tmp_root = std::fs::canonicalize(tmp_root).unwrap();
+        let sock_guard =
+            SockGuard(abs_tmp_root.join(format!("xs-{}.sock", crate::nonce().unwrap())));
         let sock = sock_guard.0.clone();
         let listener = UnixListener::bind(&sock).unwrap();
 
@@ -158,6 +211,31 @@ mod tests {
             .unwrap()
             .seal_readonly()
             .unwrap();
+
+        // Mismatched socket_path vs profile.socket_path must fail closed before connecting.
+        let mismatched_profile = WorkerIsolationProfile::HardenedOciSocket {
+            image_digest: format!("sha256:{}", "c".repeat(64)),
+            socket_path: "/run/unidock/other.sock".into(),
+            network_none: true,
+            read_only_rootfs: true,
+            cap_drop_all: true,
+            no_new_privileges: true,
+            no_sql_or_volumes: true,
+            rss_limit_bytes: MAX_WORKER_RSS_BYTES,
+        };
+        let mismatch_err = run_isolated_domain_worker_over_unix_socket(
+            &mismatched_profile,
+            &sock,
+            &token,
+            &kp.public_key_bytes(),
+            "t_alpha",
+            "tsk_42",
+            5,
+            now + 10,
+            json!({"mode": "check"}),
+        )
+        .unwrap_err();
+        assert_eq!(Error::from_anyhow(&mismatch_err), Some(Error::Denied));
 
         let server = thread::spawn(move || {
             let (mut conn, _) = listener.accept().unwrap();
@@ -211,7 +289,7 @@ mod tests {
 
         let profile = WorkerIsolationProfile::HardenedOciSocket {
             image_digest: format!("sha256:{}", "c".repeat(64)),
-            socket_path: "/run/unidock/ext.sock".into(),
+            socket_path: sock.to_string_lossy().into_owned(),
             network_none: true,
             read_only_rootfs: true,
             cap_drop_all: true,
