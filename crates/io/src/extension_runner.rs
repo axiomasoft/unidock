@@ -102,10 +102,10 @@ pub fn run_isolated_domain_worker_over_unix_socket(
 
     let req = WireV1Request {
         protocol: "domain-wire/1".into(),
-        task_id: scope.task_id.clone(),
-        tenant_id: scope.tenant_id.clone(),
-        gate_epoch: scope.gate_epoch,
-        allowed_revs: scope.allowed_revs.iter().cloned().collect(),
+        task_id: scope.task_id().to_owned(),
+        tenant_id: scope.tenant_id().to_owned(),
+        gate_epoch: scope.gate_epoch(),
+        allowed_revs: scope.allowed_revs().iter().cloned().collect(),
         payload,
     };
     let mut stream = UnixStream::connect(socket_path)?;
@@ -155,6 +155,8 @@ mod tests {
                 issued_at: now,
                 expires_at: now + 120,
             })
+            .unwrap()
+            .seal_readonly()
             .unwrap();
 
         let server = thread::spawn(move || {
@@ -230,7 +232,7 @@ mod tests {
         )
         .unwrap();
         server.join().unwrap();
-        assert_eq!(scope.tenant_id, "t_alpha");
+        assert_eq!(scope.tenant_id(), "t_alpha");
         assert!(out.coverage_accounting.balanced);
         // Probe must succeed without panicking regardless of kernel version.
         let _abi = probe_landlock_abi();

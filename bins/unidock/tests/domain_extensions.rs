@@ -147,13 +147,29 @@ async fn biscuit_rls_scope_and_derived_lineage_cascade() -> Result<()> {
         .await?;
     }
 
-    let scope_a = unidock_pg::extensions::PgSessionScope {
-        tenant_id: "tenant_a".into(),
-        task_id: "task_lin_1".into(),
-        module_family: "alpha_domain".into(),
-        gate_epoch: epoch,
-        allowed_revs: BTreeSet::from([rev_a.into(), rev_b.into()]),
-    };
+    let kp = unidock_core::extensions::BiscuitKeyPair::generate()?;
+    let now = 1_700_000_000;
+    let tok = kp
+        .mint(&unidock_core::extensions::BiscuitAuthorityClaims {
+            tenant_id: "tenant_a".into(),
+            task_id: "task_lin_1".into(),
+            module_family: "alpha_domain".into(),
+            gate_epoch: epoch,
+            allowed_revs: BTreeSet::from([rev_a.into(), rev_b.into()]),
+            rights: BTreeSet::from(["analyze".into()]),
+            issued_at: now,
+            expires_at: now + 120,
+        })?
+        .seal_readonly()?;
+    let scope_a = unidock_core::extensions::BiscuitAuthorizer::authorize(
+        &tok,
+        &kp.public_key_bytes(),
+        "tenant_a",
+        "task_lin_1",
+        epoch,
+        "analyze",
+        now + 10,
+    )?;
     let mut tx = sqlx::Connection::begin(&mut lab.db).await?;
     apply_biscuit_rls_scope(&mut tx, &scope_a).await?;
     let base_a = persist_derived_artifact(

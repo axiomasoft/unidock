@@ -123,6 +123,8 @@ pub struct DomainModuleV2Output {
 }
 
 /// Computes canonical SHA-256 Merkle root over sorted PROV-DM `wasDerivedFrom` edges.
+/// Promotes unpaired odd nodes without duplication and binds the leaf count in the root tag
+/// to eliminate odd-leaf second-preimage collisions (`[A, B, C] != [A, B, C, C]`).
 pub fn compute_dag_merkle_sha256(edges: &[ProvEdge]) -> String {
     let mut leaves: Vec<String> = edges
         .iter()
@@ -145,22 +147,31 @@ pub fn compute_dag_merkle_sha256(edges: &[ProvEdge]) -> String {
     if leaves.is_empty() {
         return hex::encode(Sha256::digest(b"prov-dag-empty/1"));
     }
+    let leaf_count = leaves.len() as u64;
     let mut layer = leaves;
     while layer.len() > 1 {
         let mut next = Vec::with_capacity(layer.len().div_ceil(2));
         for pair in layer.chunks(2) {
-            let left = &pair[0];
-            let right = pair.get(1).unwrap_or(left);
-            let mut h = Sha256::new();
-            h.update(b"prov-node/1");
-            h.update(left.as_bytes());
-            h.update(b":");
-            h.update(right.as_bytes());
-            next.push(hex::encode(h.finalize()));
+            if pair.len() == 2 {
+                let mut h = Sha256::new();
+                h.update(b"prov-node/1");
+                h.update(pair[0].as_bytes());
+                h.update(b":");
+                h.update(pair[1].as_bytes());
+                next.push(hex::encode(h.finalize()));
+            } else {
+                // Promote unpaired odd node without duplication.
+                next.push(pair[0].clone());
+            }
         }
         layer = next;
     }
-    layer.pop().unwrap_or_default()
+    let top = layer.pop().unwrap_or_default();
+    let mut root = Sha256::new();
+    root.update(b"prov-root/1");
+    root.update(leaf_count.to_be_bytes());
+    root.update(top.as_bytes());
+    hex::encode(root.finalize())
 }
 
 fn is_valid_decimal_str(s: &str) -> bool {
@@ -226,6 +237,83 @@ fn ensure_dag_acyclic(edges: &[ProvEdge]) -> Result<()> {
     Ok(())
 }
 
+fn verify_coverage_accounting(cov: &CoverageAccounting) -> Result<()> {
+    ensure!(cov.balanced, Error::BadSchema);
+    ensure!(cov.missing_addresses.is_empty(), Error::BadSchema);
+    ensure!(cov.duplicate_addresses.is_empty(), Error::BadSchema);
+    ensure!(cov.foreign_addresses.is_empty(), Error::Denied);
+    ensure!(
+        cov.accepted_addresses.len() == cov.accepted_count,
+        Error::BadSchema
+    );
+    ensure!(cov.gap_addresses.len() == cov.gap_count, Error::BadSchema);
+
+    let mut ignored_sum = 0usize;
+    for interval in &cov.explicitly_ignored {
+        ignored_sum = ignored_sum
+            .checked_add(interval.item_count())
+            .ok_or_else(|| anyhow::anyhow!(Error::BadSchema))?;
+    }
+    ensure!(ignored_sum == cov.ignored_count, Error::BadSchema);
+
+    let total = cov
+        .accepted_count
+        .checked_add(cov.ignored_count)
+        .and_then(|s| s.checked_add(cov.gap_count))
+        .ok_or_else(|| anyhow::anyhow!(Error::BadSchema))?;
+    ensure!(total == cov.source_addresses_count, Error::BadSchema);
+
+    let mut seen = BTreeSet::new();
+    for addr in cov
+        .accepted_addresses
+        .iter()
+        .chain(cov.gap_addresses.iter())
+    {
+        ensure!(
+            !addr.is_empty() && seen.insert(addr.as_str()),
+            Error::BadSchema
+        );
+    }
+    for interval in &cov.explicitly_ignored {
+        match interval {
+            IgnoredInterval::Single { address, reason } => {
+                ensure!(
+                    !address.is_empty() && !reason.is_empty() && seen.insert(address.as_str()),
+                    Error::BadSchema
+                );
+            }
+            IgnoredInterval::Range {
+                start_address,
+                end_address,
+                count,
+                reason,
+            } => {
+                ensure!(
+                    *count >= 1
+                        && !start_address.is_empty()
+                        && !end_address.is_empty()
+                        && !reason.is_empty(),
+                    Error::BadSchema
+                );
+                if *count == 1 {
+                    ensure!(
+                        start_address == end_address && seen.insert(start_address.as_str()),
+                        Error::BadSchema
+                    );
+                } else {
+                    ensure!(
+                        start_address != end_address
+                            && seen.insert(start_address.as_str())
+                            && seen.insert(end_address.as_str()),
+                        Error::BadSchema
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub struct ProofAndCoverageGate;
 
 impl ProofAndCoverageGate {
@@ -241,38 +329,11 @@ impl ProofAndCoverageGate {
             output.max_input_scope == "explicit_rev_list_only",
             Error::Denied
         );
-        ensure!(output.tenant_id == scope.tenant_id, Error::Denied);
-        ensure!(output.gate_epoch == scope.gate_epoch, Error::Denied);
+        ensure!(output.tenant_id == scope.tenant_id(), Error::Denied);
+        ensure!(output.gate_epoch == scope.gate_epoch(), Error::Denied);
 
         // Coverage partition check: A ⊔ I ⊔ G = S.
-        let cov = &output.coverage_accounting;
-        ensure!(cov.balanced, Error::BadSchema);
-        ensure!(cov.missing_addresses.is_empty(), Error::BadSchema);
-        ensure!(cov.duplicate_addresses.is_empty(), Error::BadSchema);
-        ensure!(cov.foreign_addresses.is_empty(), Error::Denied);
-        ensure!(
-            cov.accepted_addresses.len() == cov.accepted_count,
-            Error::BadSchema
-        );
-        ensure!(cov.gap_addresses.len() == cov.gap_count, Error::BadSchema);
-        let ignored_sum: usize = cov
-            .explicitly_ignored
-            .iter()
-            .map(IgnoredInterval::item_count)
-            .sum();
-        ensure!(ignored_sum == cov.ignored_count, Error::BadSchema);
-        ensure!(
-            cov.accepted_count + cov.ignored_count + cov.gap_count == cov.source_addresses_count,
-            Error::BadSchema
-        );
-        let mut seen = BTreeSet::new();
-        for addr in cov
-            .accepted_addresses
-            .iter()
-            .chain(cov.gap_addresses.iter())
-        {
-            ensure!(seen.insert(addr.as_str()), Error::BadSchema);
-        }
+        verify_coverage_accounting(&output.coverage_accounting)?;
 
         // PROV-DM DAG acyclicity, role validity, Merkle root, and allowed_revs subset check.
         ensure_dag_acyclic(&output.provenance_dag.was_derived_from)?;
@@ -288,7 +349,7 @@ impl ProofAndCoverageGate {
         for edge in &output.provenance_dag.was_derived_from {
             let rev = edge.source_rev.as_deref().unwrap_or("");
             ensure!(
-                !rev.is_empty() && scope.allowed_revs.contains(rev),
+                !rev.is_empty() && scope.allowed_revs().contains(rev),
                 Error::Denied
             );
         }
@@ -320,16 +381,36 @@ impl ProofAndCoverageGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extensions::biscuit::{BiscuitAuthorityClaims, BiscuitAuthorizer, BiscuitKeyPair};
     use serde_json::json;
 
     fn sample_scope() -> PgSessionScope {
-        PgSessionScope {
-            tenant_id: "t1".into(),
-            task_id: "task_1".into(),
-            module_family: "sample_domain".into(),
-            gate_epoch: 3,
-            allowed_revs: BTreeSet::from(["rev_a".into()]),
-        }
+        let kp = BiscuitKeyPair::generate().unwrap();
+        let now = 1_700_000_000;
+        let tok = kp
+            .mint(&BiscuitAuthorityClaims {
+                tenant_id: "t1".into(),
+                task_id: "task_1".into(),
+                module_family: "sample_domain".into(),
+                gate_epoch: 3,
+                allowed_revs: BTreeSet::from(["rev_a".into()]),
+                rights: BTreeSet::from(["analyze".into()]),
+                issued_at: now,
+                expires_at: now + 120,
+            })
+            .unwrap()
+            .seal_readonly()
+            .unwrap();
+        BiscuitAuthorizer::authorize(
+            &tok,
+            &kp.public_key_bytes(),
+            "t1",
+            "task_1",
+            3,
+            "analyze",
+            now + 10,
+        )
+        .unwrap()
     }
 
     fn sample_output(rev: &str) -> DomainModuleV2Output {
@@ -415,5 +496,68 @@ mod tests {
         let mut bad_merkle = sample_output("rev_a");
         bad_merkle.provenance_dag.dag_merkle_sha256 = "0".repeat(64);
         assert!(ProofAndCoverageGate::verify(&bad_merkle, &scope).is_err());
+    }
+
+    #[test]
+    fn gate_rejects_overflow_duplicate_ignored_and_merkle_odd_leaf_duplication() {
+        let scope = sample_scope();
+
+        // Ignored interval sum overflow fails cleanly instead of wrapping/panicking.
+        let mut overflow = sample_output("rev_a");
+        overflow.coverage_accounting.explicitly_ignored = vec![
+            IgnoredInterval::Range {
+                start_address: "p1:r2".into(),
+                end_address: "p1:r3".into(),
+                count: usize::MAX,
+                reason: "noise".into(),
+            },
+            IgnoredInterval::Single {
+                address: "p1:r4".into(),
+                reason: "noise".into(),
+            },
+        ];
+        overflow.coverage_accounting.ignored_count = 0;
+        overflow.coverage_accounting.source_addresses_count = 2;
+        assert!(ProofAndCoverageGate::verify(&overflow, &scope).is_err());
+
+        // Duplicate ignored address or overlap with accepted address rejected.
+        let mut dup_ignored = sample_output("rev_a");
+        dup_ignored.coverage_accounting.explicitly_ignored = vec![IgnoredInterval::Single {
+            address: "p1:r1".into(), // overlaps accepted_addresses
+            reason: "dup".into(),
+        }];
+        dup_ignored.coverage_accounting.ignored_count = 1;
+        dup_ignored.coverage_accounting.source_addresses_count = 3;
+        assert!(ProofAndCoverageGate::verify(&dup_ignored, &scope).is_err());
+
+        let mut dup_pair = sample_output("rev_a");
+        dup_pair.coverage_accounting.explicitly_ignored = vec![
+            IgnoredInterval::Single {
+                address: "p1:r2".into(),
+                reason: "dup1".into(),
+            },
+            IgnoredInterval::Single {
+                address: "p1:r2".into(),
+                reason: "dup2".into(),
+            },
+        ];
+        dup_pair.coverage_accounting.ignored_count = 2;
+        dup_pair.coverage_accounting.source_addresses_count = 4;
+        assert!(ProofAndCoverageGate::verify(&dup_pair, &scope).is_err());
+
+        // Merkle second-preimage regression: [A, B, C] != [A, B, C, C].
+        let edge = |id: &str| ProvEdge {
+            source_id: format!("src_{id}"),
+            target_id: format!("tgt_{id}"),
+            role: "primary_value".into(),
+            address: json!({"part": "p1", "ref": id}),
+            source_rev: Some("rev_a".into()),
+        };
+        let a = edge("a");
+        let b = edge("b");
+        let c = edge("c");
+        let m3 = compute_dag_merkle_sha256(&[a.clone(), b.clone(), c.clone()]);
+        let m4 = compute_dag_merkle_sha256(&[a, b, c.clone(), c]);
+        assert_ne!(m3, m4);
     }
 }
