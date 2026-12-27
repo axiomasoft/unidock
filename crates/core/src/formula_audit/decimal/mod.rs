@@ -1,5 +1,12 @@
 //! Exact decimal arithmetic with `prec = 256` and `ROUND_HALF_UP` (zero `f64`).
 
+mod limbs;
+
+use limbs::{
+    BASE_DIGITS, BASE_U64, add_mag, cmp_mag, cmp_pos_parts, digits_str, divmod_mag, mul_mag,
+    mul_u32, parse_digits, round_digits_by_mode, round_digits_half_up, scale_up_digits_checked,
+    sub_mag, trim,
+};
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -8,9 +15,6 @@ pub const MAX_SCALE: i32 = 10_000;
 pub const MAX_LIMBS: usize = 512;
 pub const MAX_EXP: i32 = 1_000;
 const MAX_PARSE_EXP: u32 = 1_024;
-const BASE: u32 = 1_000_000_000;
-const BASE_U64: u64 = 1_000_000_000;
-const BASE_DIGITS: usize = 9;
 
 /// Exact base-10 decimal represented as `(-1)^neg * mag * 10^(-scale)`.
 /// `mag` is little-endian in base `10^9` with no trailing zero limbs.
@@ -41,287 +45,6 @@ impl fmt::Display for DecimalError {
 }
 
 impl std::error::Error for DecimalError {}
-
-fn trim(mag: &mut Vec<u32>) {
-    while mag.last() == Some(&0) {
-        mag.pop();
-    }
-}
-
-fn decimal_digits_u32(mut v: u32) -> usize {
-    let mut n = 1usize;
-    while v >= 10 {
-        v /= 10;
-        n += 1;
-    }
-    n
-}
-
-fn digit_len(mag: &[u32]) -> usize {
-    match mag.last() {
-        None => 0,
-        Some(&top) => (mag.len() - 1) * BASE_DIGITS + decimal_digits_u32(top),
-    }
-}
-
-fn cmp_mag(a: &[u32], b: &[u32]) -> Ordering {
-    let mut alen = a.len();
-    while alen > 0 && a[alen - 1] == 0 {
-        alen -= 1;
-    }
-    let mut blen = b.len();
-    while blen > 0 && b[blen - 1] == 0 {
-        blen -= 1;
-    }
-    alen.cmp(&blen).then_with(|| {
-        for i in (0..alen).rev() {
-            match a[i].cmp(&b[i]) {
-                Ordering::Equal => continue,
-                ord => return ord,
-            }
-        }
-        Ordering::Equal
-    })
-}
-
-fn cmp_pos_decimal(a: &Decimal256, b: &Decimal256) -> Ordering {
-    let a_digits = digit_len(&a.mag) as i64;
-    let b_digits = digit_len(&b.mag) as i64;
-    let a_order = a_digits - i64::from(a.scale);
-    let b_order = b_digits - i64::from(b.scale);
-    a_order.cmp(&b_order).then_with(|| {
-        let sa = digits_str(&a.mag);
-        let sb = digits_str(&b.mag);
-        let ba = sa.as_bytes();
-        let bb = sb.as_bytes();
-        let len = ba.len().max(bb.len());
-        for i in 0..len {
-            let ca = *ba.get(i).unwrap_or(&b'0');
-            let cb = *bb.get(i).unwrap_or(&b'0');
-            match ca.cmp(&cb) {
-                Ordering::Equal => continue,
-                ord => return ord,
-            }
-        }
-        Ordering::Equal
-    })
-}
-
-fn add_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let n = a.len().max(b.len());
-    let mut out = Vec::with_capacity(n + 1);
-    let mut carry = 0u64;
-    for i in 0..n {
-        let sum = u64::from(*a.get(i).unwrap_or(&0)) + u64::from(*b.get(i).unwrap_or(&0)) + carry;
-        out.push((sum % BASE_U64) as u32);
-        carry = sum / BASE_U64;
-    }
-    if carry > 0 {
-        out.push(carry as u32);
-    }
-    trim(&mut out);
-    out
-}
-
-/// Assumes `a >= b`.
-fn sub_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(a.len());
-    let mut borrow = 0i64;
-    for (i, &ai) in a.iter().enumerate() {
-        let diff = i64::from(ai) - i64::from(*b.get(i).unwrap_or(&0)) - borrow;
-        if diff < 0 {
-            out.push((diff + BASE_U64 as i64) as u32);
-            borrow = 1;
-        } else {
-            out.push(diff as u32);
-            borrow = 0;
-        }
-    }
-    trim(&mut out);
-    out
-}
-
-fn mul_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
-    if a.is_empty() || b.is_empty() {
-        return Vec::new();
-    }
-    let mut out = vec![0u32; a.len() + b.len()];
-    for (i, &ai) in a.iter().enumerate() {
-        let mut carry = 0u64;
-        for (j, &bj) in b.iter().enumerate() {
-            let cur = u64::from(out[i + j]) + u64::from(ai) * u64::from(bj) + carry;
-            out[i + j] = (cur % BASE_U64) as u32;
-            carry = cur / BASE_U64;
-        }
-        let mut k = i + b.len();
-        while carry > 0 {
-            let cur = u64::from(out[k]) + carry;
-            out[k] = (cur % BASE_U64) as u32;
-            carry = cur / BASE_U64;
-            k += 1;
-        }
-    }
-    trim(&mut out);
-    out
-}
-
-fn mul_u32(a: &[u32], m: u32) -> Vec<u32> {
-    if m == 0 || a.is_empty() {
-        return Vec::new();
-    }
-    if m == 1 {
-        return a.to_vec();
-    }
-    let mut out = Vec::with_capacity(a.len() + 1);
-    let mut carry = 0u64;
-    for &ai in a {
-        let cur = u64::from(ai) * u64::from(m) + carry;
-        out.push((cur % BASE_U64) as u32);
-        carry = cur / BASE_U64;
-    }
-    if carry > 0 {
-        out.push(carry as u32);
-    }
-    trim(&mut out);
-    out
-}
-
-fn pow10_mag(exp: usize) -> Vec<u32> {
-    let limbs = exp / BASE_DIGITS;
-    let rem = exp % BASE_DIGITS;
-    let mut out = vec![0u32; limbs + 1];
-    out[limbs] = 10u32.pow(rem as u32);
-    out
-}
-
-fn scale_up_digits_checked(mag: &[u32], digits: usize) -> Result<Vec<u32>, DecimalError> {
-    if digits == 0 || mag.is_empty() {
-        return Ok(mag.to_vec());
-    }
-    let added_limbs = digits / BASE_DIGITS + 1;
-    let total_limbs = mag
-        .len()
-        .checked_add(added_limbs)
-        .ok_or(DecimalError::Overflow)?;
-    if total_limbs > MAX_LIMBS + 1 {
-        return Err(DecimalError::Overflow);
-    }
-    let p = pow10_mag(digits);
-    let out = mul_mag(mag, &p);
-    if out.len() > MAX_LIMBS {
-        return Err(DecimalError::Overflow);
-    }
-    Ok(out)
-}
-
-fn digits_str(mag: &[u32]) -> String {
-    if mag.is_empty() {
-        return "0".into();
-    }
-    let mut s = mag.last().unwrap().to_string();
-    for &limb in mag.iter().rev().skip(1) {
-        s.push_str(&format!("{limb:09}"));
-    }
-    s
-}
-
-fn parse_digits(digits: &str) -> Vec<u32> {
-    let trimmed = digits.trim_start_matches('0');
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-    let bytes = trimmed.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len().div_ceil(BASE_DIGITS));
-    let mut end = bytes.len();
-    while end > 0 {
-        let start = end.saturating_sub(BASE_DIGITS);
-        let chunk = std::str::from_utf8(&bytes[start..end]).unwrap();
-        out.push(chunk.parse::<u32>().unwrap());
-        end = start;
-    }
-    trim(&mut out);
-    out
-}
-
-/// Long division of integer `num / den` returning `(quotient, remainder)`.
-fn divmod_mag(num: &[u32], den: &[u32]) -> (Vec<u32>, Vec<u32>) {
-    if cmp_mag(num, den) == Ordering::Less {
-        return (Vec::new(), num.to_vec());
-    }
-    let ds = digits_str(den);
-    let ns = digits_str(num);
-    let d_mag = parse_digits(&ds);
-    let mut rem: Vec<u32> = Vec::new();
-    let mut q_digits = String::with_capacity(ns.len());
-    for b in ns.bytes() {
-        rem = mul_u32(&rem, 10);
-        if b != b'0' {
-            rem = add_mag(&rem, &[u32::from(b - b'0')]);
-        }
-        if cmp_mag(&rem, &d_mag) == Ordering::Less {
-            if !q_digits.is_empty() {
-                q_digits.push('0');
-            }
-            continue;
-        }
-        // Binary search single decimal digit 1..=9.
-        let (mut lo, mut hi, mut best) = (1u32, 9u32, 0u32);
-        while lo <= hi {
-            let mid = (lo + hi) / 2;
-            let prod = mul_u32(&d_mag, mid);
-            if cmp_mag(&prod, &rem) != Ordering::Greater {
-                best = mid;
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        if best > 0 {
-            let prod = mul_u32(&d_mag, best);
-            rem = sub_mag(&rem, &prod);
-        }
-        q_digits.push((b'0' + best as u8) as char);
-    }
-    (parse_digits(&q_digits), rem)
-}
-
-fn round_digits_half_up(digits: &str, drop_count: usize) -> (String, bool) {
-    if drop_count == 0 || digits == "0" {
-        return (digits.to_owned(), false);
-    }
-    if drop_count >= digits.len() {
-        if drop_count == digits.len() && digits.as_bytes()[0] >= b'5' {
-            return ("1".into(), true);
-        }
-        return ("0".into(), false);
-    }
-    let split = digits.len() - drop_count;
-    let round_up = digits.as_bytes()[split] >= b'5';
-    let mut kept = digits.as_bytes()[..split].to_vec();
-    let mut carry = round_up;
-    for ch in kept.iter_mut().rev() {
-        if !carry {
-            break;
-        }
-        if *ch == b'9' {
-            *ch = b'0';
-        } else {
-            *ch += 1;
-            carry = false;
-        }
-    }
-    let mut out = String::new();
-    if carry {
-        out.push('1');
-    }
-    out.push_str(std::str::from_utf8(&kept).unwrap());
-    let trimmed = out.trim_start_matches('0');
-    if trimmed.is_empty() {
-        ("0".into(), round_up)
-    } else {
-        (trimmed.to_owned(), round_up)
-    }
-}
 
 impl Decimal256 {
     pub fn zero() -> Self {
@@ -548,7 +271,6 @@ impl Decimal256 {
                 .checked_sub(drop_i32)
                 .ok_or(DecimalError::Overflow)?;
         } else if !rem.is_empty() && q_str.len() == DECIMAL_PREC {
-            // Tie-break exact half: 2 * rem >= den
             let twice = mul_u32(&rem, 2);
             if cmp_mag(&twice, &other.mag) != Ordering::Less {
                 let inc = add_mag(&q, &[1]);
@@ -628,30 +350,7 @@ impl Decimal256 {
             .ok_or(DecimalError::Overflow)?;
         let drop = usize::try_from(drop_i32).map_err(|_| DecimalError::Overflow)?;
         let ds = digits_str(&self.mag);
-        let new_digits = if mode == 0 {
-            round_digits_half_up(&ds, drop).0
-        } else if mode < 0 {
-            // Truncate toward zero
-            if drop >= ds.len() {
-                "0".into()
-            } else {
-                ds[..ds.len() - drop].to_owned()
-            }
-        } else {
-            // Round away from zero if any dropped digit is non-zero
-            let (kept, dropped) = if drop >= ds.len() {
-                ("0", ds.as_str())
-            } else {
-                ds.split_at(ds.len() - drop)
-            };
-            let any_nz = dropped.bytes().any(|b| b != b'0');
-            if !any_nz {
-                kept.to_owned()
-            } else {
-                let inc = add_mag(&parse_digits(kept), &[1]);
-                digits_str(&inc)
-            }
-        };
+        let new_digits = round_digits_by_mode(&ds, drop, mode);
         let mag = parse_digits(&new_digits);
         if mag.is_empty() {
             return Ok(Self::zero());
@@ -746,15 +445,10 @@ impl Ord for Decimal256 {
         match (self.neg, other.neg) {
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
-            (false, false) => cmp_pos_decimal(self, other),
-            (true, true) => cmp_pos_decimal(other, self),
+            (false, false) => cmp_pos_parts(&self.mag, self.scale, &other.mag, other.scale),
+            (true, true) => cmp_pos_parts(&other.mag, other.scale, &self.mag, self.scale),
         }
     }
-}
-
-#[allow(dead_code)]
-fn _check_base() -> u32 {
-    BASE
 }
 
 #[cfg(test)]
@@ -774,15 +468,12 @@ mod tests {
             Err(DecimalError::Overflow)
         );
 
-        // Extreme scale difference in add returns Overflow cleanly.
         let big = Decimal256::parse("1e1000").unwrap().pow_int(5).unwrap();
         let tiny = Decimal256::parse("1e-1000").unwrap().pow_int(5).unwrap();
         assert_eq!(big.add(&tiny), Err(DecimalError::Overflow));
-        // Comparison works in O(1) without aligning huge scale differences.
         assert!(big > tiny);
         assert!(tiny < big);
 
-        // Rounding with extreme places returns Overflow cleanly instead of i32 underflow panic.
         let one_tenth = Decimal256::parse("0.1").unwrap();
         assert_eq!(
             one_tenth.round_half_up(i32::MIN),

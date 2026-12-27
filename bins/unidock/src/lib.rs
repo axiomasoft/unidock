@@ -167,6 +167,14 @@ impl RecordValidator for CellValidator {
     }
 }
 
+/// Optional runtime synthesis overrides propagated from `Settings.synthesis`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OcrBuildPolicy {
+    pub enabled: Option<bool>,
+    pub max_pages: Option<usize>,
+    pub max_input_bytes: Option<u64>,
+}
+
 pub struct Runtime<'a> {
     pub db: &'a mut PgConnection,
     pub worker: &'a Worker,
@@ -187,6 +195,21 @@ impl Runtime<'_> {
         partial: bool,
         codec: BlockCodec,
     ) -> Result<String> {
+        self.build_with_options(c, r, partial, codec, OcrBuildPolicy::default())
+            .await
+    }
+
+    pub async fn build_with_options(
+        &mut self,
+        c: &HostCommand,
+        r: &Accepted,
+        partial: bool,
+        codec: BlockCodec,
+        ocr_policy: OcrBuildPolicy,
+    ) -> Result<String> {
+        if let Some(max_bytes) = ocr_policy.max_input_bytes {
+            c.validate_bounded(max_bytes)?;
+        }
         let spec = reader_spec(self.worker)?;
         let schema: Value = serde_json::from_str(include_str!("../../../schemas/v1/cell.json"))?;
         let validator = CellValidator(jsonschema::validator_for(&schema)?);
@@ -211,12 +234,15 @@ impl Runtime<'_> {
             |_catalog, _locators| {
                 #[cfg(feature = "ocr-trial")]
                 {
-                    let max_pages = ocr::max_ocr_pages()?;
+                    let max_pages = ocr::max_ocr_pages_with_policy(ocr_policy)?;
                     planned_layers = ocr::layers_with_limit(_catalog, _locators, max_pages);
                     Ok(planned_layers.clone())
                 }
                 #[cfg(not(feature = "ocr-trial"))]
-                Ok(Vec::new())
+                {
+                    let _ = ocr_policy;
+                    Ok(Vec::new())
+                }
             },
         )
         .await?;

@@ -28,10 +28,10 @@ mod pressure;
 mod revocation;
 mod settings;
 mod state;
+use peer::ServicePaths;
 use settings::Settings;
 use state::*;
 
-const SOCKET: &str = "/ipc/library.sock";
 static STOP: AtomicBool = AtomicBool::new(false);
 extern "C" fn shutdown(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
@@ -39,7 +39,8 @@ extern "C" fn shutdown(_: libc::c_int) {
 fn stopping() -> bool {
     STOP.load(Ordering::Relaxed)
 }
-fn listen(path: &str) -> Result<UnixListener> {
+fn listen(path: impl AsRef<Path>) -> Result<UnixListener> {
+    let path = path.as_ref();
     if let Ok(meta) = fs::symlink_metadata(path) {
         ensure!(
             meta.file_type().is_socket() && meta.uid() == unsafe { libc::getuid() },
@@ -56,16 +57,16 @@ fn listen(path: &str) -> Result<UnixListener> {
     listener.set_nonblocking(true)?;
     Ok(listener)
 }
-fn live(dir: &str, path: &str) -> Result<()> {
-    let file = File::open(dir)?;
+fn live(dir: impl AsRef<Path>, path: impl AsRef<Path>) -> Result<()> {
+    let file = File::open(dir.as_ref())?;
     ensure!(
         matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
-            && fs::symlink_metadata(path)?.file_type().is_socket(),
+            && fs::symlink_metadata(path.as_ref())?.file_type().is_socket(),
         Error::Offline
     );
     Ok(())
 }
-async fn build(db: &mut PgConnection, rev: &str, codec: pg::blocks::BlockCodec) -> Result<()> {
+async fn build(db: &mut PgConnection, rev: &str, settings: &Settings) -> Result<()> {
     let (source, c, r) = pg::binding(db, rev).await?;
     let gate = Policy::remote(&source);
     Runtime {
@@ -74,7 +75,7 @@ async fn build(db: &mut PgConnection, rev: &str, codec: pg::blocks::BlockCodec) 
         worker: &worker()?,
         policy: &gate,
     }
-    .build_with_codec(&c, &r, false, codec)
+    .build_with_options(&c, &r, false, settings.block_codec, settings.ocr_policy())
     .await?;
     Ok(())
 }
@@ -173,7 +174,7 @@ async fn process_one(settings: &Settings, shedder: &SharedShedder) -> Result<boo
     if let Some(rev) = pg::queue::next(&mut db).await? {
         for attempt in 1..=settings.reader_attempts {
             pg::queue::recover(&mut db).await?;
-            match build(&mut db, &rev, settings.block_codec).await {
+            match build(&mut db, &rev, settings).await {
                 Ok(()) => break,
                 Err(e)
                     if e.downcast_ref::<sqlx::Error>().is_some()
@@ -223,15 +224,16 @@ fn drain(
     Ok(())
 }
 async fn serve(settings: Settings) -> Result<Value> {
-    let writer = File::open("/journal")?;
+    let paths = ServicePaths::default();
+    let writer = File::open(&paths.journal_dir)?;
     writer.try_lock().context(Error::Writer)?;
-    let ipc = File::open("/ipc")?;
+    let ipc = File::open(&paths.ipc_dir)?;
     ipc.try_lock().context(Error::Writer)?;
     let mut db = settings.connection("coordinator").await?;
     check(&mut db).await?;
     pg::storage::verify(&mut db, &settings.pools()?).await?;
     drop(db);
-    let mut listener = listen(SOCKET)?;
+    let mut listener = listen(&paths.ipc_socket)?;
     let shedder = std::sync::Arc::new(SharedShedder::new());
     let queue_shedder = shedder.clone();
     let queue_settings = settings.clone();
@@ -239,8 +241,8 @@ async fn serve(settings: Settings) -> Result<Value> {
     let queue = std::thread::spawn(move || drain(queue_settings, rx, queue_shedder));
     let mut last = None;
     while !stopping() {
-        if !Path::new(SOCKET).try_exists()? {
-            listener = listen(SOCKET)?;
+        if !paths.ipc_socket.try_exists()? {
+            listener = listen(&paths.ipc_socket)?;
         }
         ensure!(!queue.is_finished(), "queue");
         let result = tick(&listener, &settings, &shedder).await;
@@ -259,7 +261,7 @@ async fn serve(settings: Settings) -> Result<Value> {
     }
     drop(wake);
     queue.join().map_err(|_| anyhow::anyhow!("queue"))??;
-    fs::remove_file(SOCKET)?;
+    fs::remove_file(&paths.ipc_socket)?;
     Ok(json!("stopped"))
 }
 
@@ -314,12 +316,13 @@ pub async fn run(op: &str) -> Result<Value> {
     }
     let args: Vec<_> = env::args().skip(2).collect();
     let settings = Settings::load()?;
+    let paths = ServicePaths::default();
     match op {
         "settings" => Ok(json!(settings)),
         "policy" | "policy-live" => peer::policy(op, &args),
         "revoke-atomic" => revocation::revoke_atomic(settings, &args).await,
         "revoke" => {
-            if Path::new("/journal/space").exists() {
+            if paths.journal_space().exists() {
                 revocation::revoke_atomic(settings, &args).await
             } else {
                 peer::policy(op, &args)
@@ -332,14 +335,14 @@ pub async fn run(op: &str) -> Result<Value> {
             let mut raw = Vec::new();
             std::io::stdin().take(1048577).read_to_end(&mut raw)?;
             host::read::exchange(
-                std::os::unix::net::UnixStream::connect(SOCKET)?,
+                std::os::unix::net::UnixStream::connect(&paths.ipc_socket)?,
                 &raw,
                 cfg!(feature = "fault-injection") && op == "lose-read",
             )
         }
         "serve" => serve(settings).await,
         "live" => {
-            live("/ipc", SOCKET)?;
+            live(&paths.ipc_dir, &paths.ipc_socket)?;
             Ok(json!(true))
         }
         "init" | "register" => init(settings, op == "register").await,
@@ -351,7 +354,7 @@ pub async fn run(op: &str) -> Result<Value> {
         }
         "reconcile" => reconcile(settings).await,
         _ => {
-            live("/ipc", SOCKET)?;
+            live(&paths.ipc_dir, &paths.ipc_socket)?;
             let mut db = settings.connection("coordinator").await?;
             let space = check(&mut db).await?;
             match op {

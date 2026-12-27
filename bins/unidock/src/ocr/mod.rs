@@ -1,33 +1,34 @@
 //! Optional local derivative. The structural reader never owns a socket or sees the database.
-use super::*;
+
+mod validate;
+mod wire;
+
+use crate::*;
 use anyhow::bail;
-use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use validate::{decode_with_outcome, packets};
+pub use wire::{OcrTransport, UnixOcrTransport};
 
-pub use unidock_core::ocr_plan::{
-    DEFAULT_MAX_OCR_PAGES, OcrPageOutcome, OcrProfile, is_valid_observation_kind,
-    parse_max_ocr_pages, plan_ocr_layers, validate_channel_path,
-};
+#[cfg(not(test))]
+use unidock_core::ocr_plan::parse_max_ocr_pages;
+pub use unidock_core::ocr_plan::{DEFAULT_MAX_OCR_PAGES, OcrPageOutcome, plan_ocr_layers};
+#[cfg(test)]
+pub use unidock_core::ocr_plan::{OcrProfile, parse_max_ocr_pages, validate_channel_path};
 
-pub(super) const METHOD: &[u8] = include_bytes!("../../../engines/ocr/method.lock");
-const FRAME: usize = 1 << 20;
-const MAX_RESPONSE_BYTES: usize = 32 << 20;
-const MAX_OCR_ROWS: usize = 65_536;
+pub(super) const METHOD: &[u8] = include_bytes!("../../../../engines/ocr/method.lock");
 const BUDGET: usize = 256 << 20;
 
-pub fn max_ocr_pages() -> Result<usize> {
+pub fn max_ocr_pages_with_policy(policy: OcrBuildPolicy) -> Result<usize> {
+    if policy.enabled == Some(false) && std::env::var_os("FS_OCR_SOCKET").is_none() {
+        return Ok(0);
+    }
     match std::env::var("FS_OCR_MAX_PAGES") {
         Ok(val) => parse_max_ocr_pages(Some(&val)),
-        Err(std::env::VarError::NotPresent) => Ok(DEFAULT_MAX_OCR_PAGES),
+        Err(std::env::VarError::NotPresent) => {
+            Ok(policy.max_pages.unwrap_or(DEFAULT_MAX_OCR_PAGES))
+        }
         Err(_) => bail!(Error::Configuration),
     }
-}
-
-fn channel_path() -> Result<PathBuf> {
-    let raw = std::env::var("FS_OCR_SOCKET").map_err(|_| anyhow::anyhow!(Error::Configuration))?;
-    validate_channel_path(&raw)
 }
 
 #[cfg(test)]
@@ -39,182 +40,16 @@ pub fn layers_with_limit(catalog: &Value, pages: &[Value], max_pages: usize) -> 
     plan_ocr_layers(catalog, pages, max_pages, &hash(METHOD))
 }
 
-fn decode_with_outcome(buf: &[u8], request: &Value) -> Result<(Vec<Value>, OcrPageOutcome)> {
-    let mut reply: Value = serde_json::from_slice(buf)?;
-    ensure!(
-        serde_json::to_vec(&reply)? == buf && reply["request"] == *request,
-        Error::Corrupt
-    );
-    let values = reply["records"].take();
-    let region = &values[0];
-    ensure!(
-        region["object"] == request["object"]
-            && region["object"].is_array()
-            && region["rotate"] == request["rotate"]
-            && region["profiles"].is_object()
-            && region["gaps"].is_array(),
-        "identity"
-    );
-    let outcome = OcrPageOutcome::from_status(region["status"].as_str())?;
-    if region.get("status").is_some() && !region["status"].is_string() {
-        bail!(Error::BadSchema);
-    }
-    let references = |words: &Value, profile: &str, before: usize| -> Result<()> {
-        let ids = words.as_array().context("words")?;
-        ensure!(!ids.is_empty(), "words");
-        for id in ids {
-            let n = id.as_u64().context("word")? as usize;
-            ensure!(
-                n > 0
-                    && n <= before
-                    && values[n - 1]["kind"] == "word"
-                    && values[n - 1]["profile"] == profile,
-                "reference"
-            );
-        }
-        Ok(())
-    };
-    let mut rows = vec![];
-    for (i, data) in values.as_array().context("records")?.iter().enumerate() {
-        let kind = data["kind"].as_str().context("kind")?;
-        ensure!(
-            i < MAX_OCR_ROWS && serde_json::to_vec(data)?.len() <= 262_144,
-            Error::Limit
-        );
-        ensure!(
-            if i == 0 {
-                kind == "region"
-            } else {
-                is_valid_observation_kind(kind)
-            },
-            "kind"
-        );
-        if kind == "word" || kind == "line" {
-            let profile = data["profile"].as_str().context("profile")?;
-            ensure!(
-                OcrProfile::parse(profile).is_some() && region["profiles"][profile].is_object(),
-                "profile"
-            );
-            if kind == "line" {
-                references(&data["words"], profile, i)?;
-            } else {
-                ensure!(data["text"].is_string(), "text");
-            }
-        }
-        if kind == "cell" {
-            for (profile, reading) in data["readings"].as_object().context("readings")? {
-                references(&reading["words"], profile, i)?;
-            }
-            if let Some(sec) = data.get("secondary_readings") {
-                let sec_obj = sec.as_object().context("secondary_readings")?;
-                for (_name, reading) in sec_obj {
-                    ensure!(
-                        reading.is_object() && reading["text"].is_string(),
-                        "secondary_readings"
-                    );
-                }
-            }
-            if let Some(res) = data.get("resolution") {
-                let res_obj = res.as_object().context("resolution")?;
-                if let Some(winner) = res_obj.get("winner") {
-                    ensure!(winner.is_null() || winner.is_string(), "resolution");
-                }
-                if let Some(method) = res_obj.get("method") {
-                    ensure!(method.is_string(), "resolution");
-                }
-            }
-        }
-        if kind == "seal" {
-            for field in ["chromatic_ratio", "confidence"] {
-                let val = data[field].as_f64().context(field)?;
-                ensure!(val.is_finite() && (0.0..=1.0).contains(&val), field);
-            }
-        }
-        if kind == "word" || kind == "cell" || kind == "seal" {
-            let points = data["pdf_mpt"].as_array().context("coordinates")?;
-            ensure!(
-                points.len() == 4
-                    && points
-                        .iter()
-                        .all(|p| p.as_array().is_some_and(|v| v.len() == 2
-                            && v.iter().all(|n| n
-                                .as_i64()
-                                .is_some_and(|x| x.unsigned_abs() <= 1_000_000_000)))),
-                "coordinates"
-            );
-        }
-        // Never allow an engine to supply database keys, selectors, fragments or cells.
-        rows.push(
-            json!({"row":i+1,"cells":{},"strings":{},"v":1,"page":request["page"],
-            "source_sha":request["sha"],"method":request["method"],"observation":data}),
-        );
-    }
-    ensure!(!rows.is_empty(), "empty");
-    Ok((rows, outcome))
-}
-
-#[cfg(test)]
-fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
-    decode_with_outcome(buf, request).map(|(rows, _)| rows)
-}
-
-fn receive(mut socket: UnixStream, request: &Value) -> Result<(Vec<Value>, OcrPageOutcome)> {
-    let buf = if request["chunked"] == true {
-        let mut all = Vec::new();
-        loop {
-            let mut len = [0u8; 4];
-            socket.read_exact(&mut len)?;
-            let chunk_len = u32::from_be_bytes(len) as usize;
-            if chunk_len == 0 {
-                break;
-            }
-            ensure!(chunk_len <= FRAME, Error::Limit);
-            ensure!(all.len() + chunk_len <= MAX_RESPONSE_BYTES, Error::Limit);
-            let mut chunk = vec![0; chunk_len];
-            socket.read_exact(&mut chunk)?;
-            all.extend_from_slice(&chunk);
-        }
-        ensure!(!all.is_empty(), Error::Limit);
-        all
-    } else {
-        let mut len = [0u8; 4];
-        socket.read_exact(&mut len)?;
-        let len = u32::from_be_bytes(len) as usize;
-        ensure!((1..=MAX_RESPONSE_BYTES).contains(&len), Error::Limit);
-        let mut buf = vec![0; len];
-        socket.read_exact(&mut buf)?;
-        buf
-    };
-    decode_with_outcome(&buf, request)
-}
-
-fn packets(rows: Vec<Value>) -> Result<Vec<Value>> {
-    let mut result = vec![];
-    for chunk in rows.chunks(128) {
-        let value = json!({"v":1,"kind":"rows","cells":{},"strings":{},"records":chunk});
-        ensure!(serde_json::to_vec(&value)?.len() <= FRAME, Error::Limit);
-        result.push(value);
-    }
-    Ok(result)
-}
-
 impl Runtime<'_> {
-    fn request_page(
+    fn request_page_with<T: OcrTransport>(
         &self,
+        transport: &T,
         c: &HostCommand,
         epoch: i64,
         request: &Value,
         bytes: &[u8],
     ) -> Result<(Vec<Value>, OcrPageOutcome)> {
-        let mut socket = UnixStream::connect(channel_path()?)?;
-        socket.set_write_timeout(Some(Duration::from_secs(3)))?;
-        let header = serde_json::to_vec(request)?;
-        ensure!(header.len() <= 32768, Error::Limit);
-        socket.set_read_timeout(Some(Duration::from_secs(3)))?;
-        let mut method = [0; 32];
-        socket.read_exact(&mut method)?;
-        ensure!(hex::encode(method) == request["method"], "method");
-        {
+        let buf = transport.request_raw(request, bytes, &mut |send| {
             let permit = self
                 .policy
                 .require(c, "build")
@@ -224,12 +59,9 @@ impl Runtime<'_> {
                 Error::Denied
             );
             permit.check()?;
-            socket.write_all(&(header.len() as u32).to_be_bytes())?;
-            socket.write_all(&header)?;
-            socket.write_all(bytes)?;
-        }
-        socket.set_read_timeout(Some(Duration::from_secs(42)))?;
-        let (rows, outcome) = receive(socket, request)?;
+            send()
+        })?;
+        let (rows, outcome) = decode_with_outcome(&buf, request)?;
         Ok((packets(rows)?, outcome))
     }
 
@@ -249,11 +81,13 @@ impl Runtime<'_> {
             let lease = claim(self.db, epoch, &format!("{snap}-{part}")).await?;
             let saved = prefix(self.db, &lease).await?;
             if lease.done {
-                // A sealed part survives loss of its engine. Verify stored blocks, account their
-                // actual size and never hand its source to the engine a second time.
-                let (count, size): (i64,i64) = sqlx::query_as(
-                    "SELECT count(*),coalesce(sum(raw_size),0)::bigint FROM lib_block WHERE snap=$1 AND part=$2")
-                    .bind(snap).bind(part).fetch_one(&mut *self.db).await?;
+                let (count, size): (i64, i64) = sqlx::query_as(
+                    "SELECT count(*),coalesce(sum(raw_size),0)::bigint FROM lib_block WHERE snap=$1 AND part=$2",
+                )
+                .bind(snap)
+                .bind(part)
+                .fetch_one(&mut *self.db)
+                .await?;
                 ensure!(count == saved.len() as i64, Error::Corrupt);
                 remaining = remaining
                     .checked_sub(usize::try_from(size)?)
@@ -270,13 +104,20 @@ impl Runtime<'_> {
                 if start.elapsed() > Duration::from_secs(480) || remaining == 0 {
                     (vec![], OcrPageOutcome::Budget.reason())
                 } else {
-                    match self.request_page(c, epoch, &request, bytes) {
+                    match UnixOcrTransport::from_env()
+                        .and_then(|t| self.request_page_with(&t, c, epoch, &request, bytes))
+                    {
                         Ok((data, outcome)) => (data, outcome.reason()),
                         Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => return Err(e),
                         Err(_) => (vec![], OcrPageOutcome::Unavailable.reason()),
                     }
                 };
-            let size: usize = data.iter().map(|v| v.to_string().len()).sum();
+            let size: usize = data
+                .iter()
+                .map(json_encoded_len)
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .sum();
             if size > remaining {
                 reason = OcrPageOutcome::Budget.reason();
                 data.clear();
@@ -285,18 +126,23 @@ impl Runtime<'_> {
             }
             let mut proofs = vec![];
             ensure!(saved.len() <= data.len(), Error::CursorConflict);
+            let part_input_sha = hash(json!([snap, part, loc]).to_string());
             for (n, row) in data.iter().enumerate() {
                 let span = bounds(row);
                 let addresses = refs(part, row, &span)?;
                 let raw = serde_json::to_vec(row)?;
                 let sha = hash(&raw);
                 let codec = BlockCodec::Json1.select_for_write(raw.len());
-                let packed_sha = hash(encode_block(codec, &raw)?);
                 let permit = self.policy.require(c, "put")?;
                 ensure!(
                     permit.epoch == epoch && permit.denied_anchors.is_empty(),
                     Error::Denied
                 );
+                let packed_sha = if codec == BlockCodec::Json1 {
+                    sha.clone()
+                } else {
+                    hash(encode_block(codec, &raw)?)
+                };
                 if let Some((old, map)) = saved.get(n) {
                     ensure!(*old == sha && *map == addresses, Error::CursorConflict);
                 } else {
@@ -306,7 +152,7 @@ impl Runtime<'_> {
                     json!([
                         n,
                         codec.as_str(),
-                        hash(json!([snap, part, loc]).to_string()),
+                        &part_input_sha,
                         raw.len(),
                         sha,
                         packed_sha,
@@ -324,7 +170,9 @@ impl Runtime<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::validate::decode;
     use super::*;
+
     #[test]
     fn bind_and_confine() -> Result<()> {
         let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
@@ -344,22 +192,18 @@ mod tests {
     #[test]
     fn reject_invalid_records_and_cap_layers() -> Result<()> {
         let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
-        // Empty records rejected
         let empty = json!({"request":req,"records":[]});
         ensure!(decode(&serde_json::to_vec(&empty)?, &req).is_err());
-        // Unknown profile rejected
         let bad_profile = json!({"request":req,"records":[
             {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
             {"kind":"word","profile":"unknown","text":"1","pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}
         ]});
         ensure!(decode(&serde_json::to_vec(&bad_profile)?, &req).is_err());
-        // Out-of-range coordinate rejected
         let bad_coord = json!({"request":req,"records":[
             {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
             {"kind":"word","profile":"ocr","text":"1","pdf_mpt":[[2_000_000_000,0],[1,0],[1,1],[0,1]]}
         ]});
         ensure!(decode(&serde_json::to_vec(&bad_coord)?, &req).is_err());
-        // 40-page PDF caps at 32 deterministic ocr parts sharing method SHA
         let pages: Vec<Value> = (1..=40)
             .map(|n| json!({"part":format!("part{n}")}))
             .collect();
@@ -486,7 +330,6 @@ mod tests {
         );
         assert_eq!(rows[4]["observation"]["resolution"]["winner"], "eslav");
 
-        // Reject invalid seal chromatic_ratio > 1.0
         let bad_seal = json!({
             "request": req,
             "records": [
@@ -496,7 +339,6 @@ mod tests {
         });
         assert!(decode_with_outcome(&serde_json::to_vec(&bad_seal)?, &req).is_err());
 
-        // Reject secondary_readings lacking string text
         let bad_sec = json!({
             "request": req,
             "records": [

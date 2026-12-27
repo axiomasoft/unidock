@@ -241,7 +241,8 @@ impl Lab {
     }
     pub async fn revoke(&mut self) -> Result<()> {
         self.gate.revoke(&Denial("document/17/51".into()))?;
-        sqlx::query("SELECT revoke_path(1,rev,'test','w2',$1) FROM host_refs WHERE origin @> '[{\"kind\":\"document\",\"id\":\"17\",\"version\":\"51\"}]'").bind(sha("deny51")).execute(&mut self.db).await?;
+        let (_, mark) = self.gate.barrier()?;
+        sqlx::query("SELECT revoke_path(1,rev,'test',$1,$2) FROM host_refs WHERE origin @> '[{\"kind\":\"document\",\"id\":\"17\",\"version\":\"51\"}]'").bind(mark).bind(sha("deny51")).execute(&mut self.db).await?;
         Ok(())
     }
 }

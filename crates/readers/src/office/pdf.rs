@@ -296,5 +296,5 @@ use ObjectIdentifier as _KeepOid;
 use objects::CosDoc;
 
 #[cfg(test)]
-#[path = "pdf_tests.rs"]
+#[path = "pdf_tests/mod.rs"]
 mod tests;

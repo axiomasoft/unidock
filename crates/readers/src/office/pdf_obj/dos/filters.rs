@@ -1,149 +1,12 @@
-//! PDF DoS budgets, bounded stream decompression, and JBIG2 segment prescan.
-use super::*;
+//! Bounded PDF stream filter decoders and predictor reversal.
+
+use super::super::*;
+use super::budget::{
+    DocInflateBudget, FLATE_MAX_CHAIN, FLATE_MAX_RATIO, FLATE_MAX_RATIO_1BIT,
+    FLATE_MAX_STREAM_BYTES,
+};
 use flate2::read::{DeflateDecoder, ZlibDecoder};
 use std::io::Read;
-
-pub(crate) const FLATE_MAX_CHAIN: usize = 4;
-pub(crate) const FLATE_MAX_STREAM_BYTES: usize = 16 << 20;
-pub(crate) const FLATE_MAX_DOC_BYTES: usize = 64 << 20;
-#[allow(dead_code)]
-pub(crate) const FLATE_MAX_DOC_BYTES_PROD: usize = 256 << 20;
-pub(crate) const FLATE_MAX_RATIO: usize = 250;
-pub(crate) const FLATE_MAX_RATIO_1BIT: usize = 800;
-
-pub(crate) const JBIG2_MAX_SEGMENTS: usize = 4_096;
-pub(crate) const JBIG2_MAX_PIXELS: u64 = 64_000_000;
-pub(crate) const JBIG2_L2_CONFIDENCE_CAP: f64 = 0.55;
-
-pub(crate) const XOBJ_MAX_DEPTH: usize = 16;
-pub(crate) const XOBJ_MAX_TOTAL_INVOCATIONS: usize = 2_048;
-
-pub(crate) const GSTATE_MAX_DEPTH: usize = 64;
-pub(crate) const OC_MAX_DEPTH: usize = 64;
-pub(crate) const OPS_MAX_PAGE: usize = 250_000;
-#[allow(dead_code)]
-pub(crate) const OPS_MAX_CAD: usize = 1_000_000;
-#[allow(dead_code)]
-pub(crate) const VECTOR_MAX_SEGMENTS: usize = 16_384;
-pub(crate) const CHANNEL_A_MAX_SEGMENTS: usize = 50_000;
-
-#[derive(Debug, Clone)]
-pub(crate) struct DocInflateBudget {
-    remaining: usize,
-}
-
-impl DocInflateBudget {
-    pub(crate) fn new(limit: usize) -> Self {
-        Self { remaining: limit }
-    }
-
-    pub(crate) fn remaining(&self) -> usize {
-        self.remaining
-    }
-
-    pub(crate) fn consume(&mut self, bytes: usize) -> Result<()> {
-        ensure!(bytes <= self.remaining, Error::Limit);
-        self.remaining -= bytes;
-        Ok(())
-    }
-}
-
-impl Default for DocInflateBudget {
-    fn default() -> Self {
-        Self::new(FLATE_MAX_DOC_BYTES)
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Jbig2Audit {
-    pub segment_count: usize,
-    pub has_symbol_dict: bool,
-    pub has_text_region: bool,
-    pub has_refinement: bool,
-    pub lossy_substitution_risk: bool,
-    pub l2_confidence_cap: Option<f64>,
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn is_pdf_name_terminator(b: u8) -> bool {
-    matches!(
-        b,
-        0x00 | b'\t'
-            | b'\n'
-            | 0x0C
-            | b'\r'
-            | b' '
-            | b'('
-            | b')'
-            | b'<'
-            | b'>'
-            | b'['
-            | b']'
-            | b'{'
-            | b'}'
-            | b'/'
-            | b'%'
-    )
-}
-
-/// Decodes PDF Name objects (`/#XX` hex escapes per ISO 32000-1 §7.3.5) and matches `target`.
-fn contains_pdf_name(haystack: &[u8], target: &[u8]) -> bool {
-    let mut i = 0usize;
-    while i < haystack.len() {
-        if haystack[i] != b'/' {
-            i += 1;
-            continue;
-        }
-        i += 1;
-        let mut matched = 0usize;
-        let mut ok = true;
-        while i < haystack.len() && !is_pdf_name_terminator(haystack[i]) {
-            let decoded = if haystack[i] == b'#'
-                && i + 2 < haystack.len()
-                && let (Some(hi), Some(lo)) =
-                    (hex_nibble(haystack[i + 1]), hex_nibble(haystack[i + 2]))
-            {
-                i += 3;
-                (hi << 4) | lo
-            } else {
-                let b = haystack[i];
-                i += 1;
-                b
-            };
-            if ok {
-                if matched < target.len() && decoded == target[matched] {
-                    matched += 1;
-                } else {
-                    ok = false;
-                }
-            }
-        }
-        if ok && matched == target.len() {
-            return true;
-        }
-    }
-    false
-}
-
-/// Fast raw-byte check for an `/Encrypt` key (including `#XX` hex-escaped names) inside a PDF
-/// trailer or xref stream dictionary.
-pub(crate) fn has_trailer_encrypt(raw: &[u8]) -> bool {
-    if let Some(pos) = raw.windows(7).rposition(|w| w == b"trailer")
-        && contains_pdf_name(&raw[pos..], b"Encrypt")
-    {
-        return true;
-    }
-    let tail = &raw[raw.len().saturating_sub(65_536)..];
-    contains_pdf_name(tail, b"XRef") && contains_pdf_name(tail, b"Encrypt")
-}
 
 fn read_bounded(mut reader: impl Read, cap: usize) -> Result<Vec<u8>> {
     let mut out = Vec::new();
@@ -232,7 +95,6 @@ fn apply_predictor(
         return Ok(out);
     }
     if predictor >= 10 {
-        // Charge row scratch allocation against DocInflateBudget BEFORE allocating.
         budget.consume(row_bytes)?;
         let stride = row_bytes.saturating_add(1);
         let mut out = Vec::with_capacity(data.len());
@@ -418,8 +280,8 @@ fn decode_lzw_bounded(input: &[u8], cap: usize, early_change: bool) -> Result<Ve
         bit_pos: 0,
     };
     let mut dict: Vec<Vec<u8>> = (0..=255u8).map(|b| vec![b]).collect();
-    dict.push(Vec::new()); // 256
-    dict.push(Vec::new()); // 257
+    dict.push(Vec::new());
+    dict.push(Vec::new());
     let mut code_size = 9usize;
     let mut prev: Option<Vec<u8>> = None;
     let mut out = Vec::new();
@@ -527,109 +389,4 @@ pub(crate) fn decode_stream_bounded(
         budget.consume(current.len())?;
     }
     Ok(current)
-}
-
-fn scan_jbig2_segments(data: &[u8], audit: &mut Jbig2Audit) -> Result<()> {
-    let mut pos = 0usize;
-    while pos + 5 <= data.len() {
-        // Need 4-byte segment number + 1-byte header flags.
-        let flags = data[pos + 4];
-        let seg_type = flags & 0x3F;
-        let page_assoc_long = (flags & 0x40) != 0;
-        let retained_short = (flags & 0x80) == 0;
-        let seg_num = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
-        pos += 5;
-
-        let ref_count: usize;
-        if pos >= data.len() {
-            break;
-        }
-        let first_rc = data[pos];
-        let rc_prefix = first_rc >> 5;
-        if rc_prefix <= 4 {
-            ref_count = usize::from(rc_prefix);
-            pos += 1;
-        } else if rc_prefix == 7 {
-            if pos + 4 > data.len() {
-                break;
-            }
-            let raw_rc = u32::from_be_bytes([
-                data[pos] & 0x1F,
-                data[pos + 1],
-                data[pos + 2],
-                data[pos + 3],
-            ]);
-            ref_count = usize::try_from(raw_rc).map_err(|_| anyhow::anyhow!(Error::Limit))?;
-            ensure!(ref_count <= JBIG2_MAX_SEGMENTS, Error::Limit);
-            let retain_bytes = ref_count.saturating_add(1).div_ceil(8);
-            pos = pos.saturating_add(4 + retain_bytes);
-        } else {
-            // ITU-T T.88 §7.2.4 reserves values 5 and 6 in the 3-bit referred-to count prefix.
-            bail!(Error::Ambiguous);
-        }
-        let ref_size = if seg_num <= 256 {
-            1
-        } else if seg_num <= 65_536 {
-            2
-        } else {
-            4
-        };
-        let skip_refs = ref_count.saturating_mul(ref_size);
-        let page_assoc_len = if page_assoc_long { 4 } else { 1 };
-        if !retained_short {
-            // Long form retained count handled above.
-        }
-        pos = pos.saturating_add(skip_refs + page_assoc_len);
-        if pos + 4 > data.len() {
-            break;
-        }
-        let seg_data_len =
-            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
-        pos += 4;
-
-        audit.segment_count += 1;
-        ensure!(audit.segment_count <= JBIG2_MAX_SEGMENTS, Error::Limit);
-        match seg_type {
-            0 => audit.has_symbol_dict = true,
-            4 | 6 | 7 => audit.has_text_region = true,
-            40 | 42 | 43 => audit.has_refinement = true,
-            _ => {}
-        }
-        if seg_type == 51 {
-            // End of file segment.
-            break;
-        }
-        if seg_data_len == u32::MAX {
-            // Unknown length (immediate generic region); stop header walk conservatively.
-            break;
-        }
-        let next = pos.saturating_add(seg_data_len as usize);
-        if next <= pos || next > data.len() {
-            break;
-        }
-        pos = next;
-    }
-    Ok(())
-}
-
-/// Prescans JBIG2 image dimensions and segment headers before any C++/image decoder runs.
-pub(crate) fn prescan_jbig2(
-    stream: &Stream<'_>,
-    width: u64,
-    height: u64,
-    globals: Option<&[u8]>,
-) -> Result<Jbig2Audit> {
-    let pixels = width.saturating_mul(height);
-    ensure!(pixels <= JBIG2_MAX_PIXELS, Error::Limit);
-    let mut audit = Jbig2Audit::default();
-    if let Some(g) = globals {
-        scan_jbig2_segments(g, &mut audit)?;
-    }
-    let raw = stream.raw_data();
-    scan_jbig2_segments(&raw, &mut audit)?;
-    if audit.has_symbol_dict && (audit.has_text_region || audit.has_refinement) {
-        audit.lossy_substitution_risk = true;
-        audit.l2_confidence_cap = Some(JBIG2_L2_CONFIDENCE_CAP);
-    }
-    Ok(audit)
 }

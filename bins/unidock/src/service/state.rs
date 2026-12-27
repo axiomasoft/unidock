@@ -4,31 +4,44 @@ use std::os::unix::fs::OpenOptionsExt;
 use unidock_io::nonce;
 
 pub fn files() -> Files {
+    files_at(&ServicePaths::default())
+}
+
+pub fn files_at(paths: &ServicePaths) -> Files {
     Files {
-        root: "/originals".into(),
-        counter: Some("/journal/opens".into()),
+        root: paths.originals_dir.clone(),
+        counter: Some(paths.journal_opens()),
         reads: Default::default(),
     }
 }
+
 pub fn worker() -> Result<Worker> {
+    worker_at(&ServicePaths::default())
+}
+
+pub fn worker_at(paths: &ServicePaths) -> Result<Worker> {
     Ok(Worker {
-        path: "/reader-worker".into(),
-        binary: fs::read_to_string("/reader.sha")?.trim().to_owned(),
-        work: "/scratch".into(),
+        path: paths.reader_worker.clone(),
+        binary: fs::read_to_string(&paths.reader_sha)?.trim().to_owned(),
+        work: paths.scratch_dir.clone(),
     })
 }
+
 pub(super) fn config() -> Result<Value> {
+    let paths = ServicePaths::default();
     let bindings = peer::peers()?.map(|p| json!([p.uid, p.gid, p.source]));
     Ok(
         json!({"policy":"keep","minimum_recovery":"recheck_layer","bindings":bindings,
-        "authority":fs::read_to_string("/authority/identity")?}),
+        "authority":fs::read_to_string(paths.authority_identity())?}),
     )
 }
+
 fn journal() -> Policy {
-    Policy::local("/journal".into())
+    ServicePaths::default().journal_policy()
 }
+
 fn barrier() -> Result<(i64, String)> {
-    let epoch = Policy::local("/authority".into()).barrier()?;
+    let epoch = ServicePaths::default().authority_policy().barrier()?;
     for p in peer::peers()? {
         let gate = Policy::remote(&p.source);
         gate.probe("ready", None)?;
@@ -36,32 +49,38 @@ fn barrier() -> Result<(i64, String)> {
     }
     Ok(epoch)
 }
+
 pub async fn init(settings: Settings, register: bool) -> Result<Value> {
-    for (dir, mode) in [("/journal", 0o700), ("/originals", 0o700), ("/ipc", 0o750)] {
+    let paths = ServicePaths::default();
+    for (dir, mode) in [
+        (&paths.journal_dir, 0o700),
+        (&paths.originals_dir, 0o700),
+        (&paths.ipc_dir, 0o750),
+    ] {
         fs::set_permissions(dir, fs::Permissions::from_mode(mode))?;
     }
-    let lock = File::open("/journal")?;
+    let lock = File::open(&paths.journal_dir)?;
     // Separate from the writer lock so a no-op init can run on a live installation.
-    let setup = File::open("/originals")?;
+    let setup = File::open(&paths.originals_dir)?;
     setup.try_lock()?;
     let mut db = settings.connection("coordinator").await?;
     install::migrations(&mut db).await?;
-    let manifest = unidock_cli::reader_spec(&worker()?).context(Error::Worker)?;
+    let manifest = unidock_cli::reader_spec(&worker_at(&paths)?).context(Error::Worker)?;
     let current = barrier().context(Error::Policy)?;
     let fresh: bool = query_scalar("SELECT NOT EXISTS(SELECT FROM lib_gate)")
         .fetch_one(&mut db)
         .await?;
     if fresh {
         ensure!(current.0 == 1, Error::Journal);
-        for dir in ["/journal", "/originals"] {
+        for dir in [&paths.journal_dir, &paths.originals_dir] {
             ensure!(fs::read_dir(dir)?.next().is_none(), Error::Journal);
         }
         let space = pg::initialize(&mut db, manifest, &config()?, &settings.pools()?).await?;
-        for dir in ["/journal", "/originals"] {
-            record(&Path::new(dir).join("space"), space.as_bytes())?;
+        for dir in [&paths.journal_dir, &paths.originals_dir] {
+            record(&dir.join("space"), space.as_bytes())?;
         }
-        record(Path::new("/journal/opens"), b"")?;
-        record(Path::new("/journal/denials"), b"")?;
+        record(&paths.journal_opens(), b"")?;
+        record(&paths.journal_denials(), b"")?;
         let state = pg::gate::read_gate_pitr_state(&mut db).await?;
         let tl = pg::gate::query_timeline_id(&mut db).await?;
         pg::gate::record_timeline_id(&mut db, tl).await?;
@@ -71,7 +90,7 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
             tl,
             state.acl_epoch,
         );
-        unidock_io::anchor::write_anchor(Path::new("/journal/anchor.json"), &anchor)?;
+        unidock_io::anchor::write_anchor(&paths.journal_anchor(), &anchor)?;
         lock.sync_all()?;
     } else if register {
         // Explicit offline activation. Do not waive a previous administrative ban
@@ -83,8 +102,8 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
         let space:String=query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3")
             .bind(digest(&config()?)).bind(current.0).bind(&current.1).fetch_one(&mut *tx).await?;
         ensure!(
-            space == fs::read_to_string("/journal/space")?
-                && space == fs::read_to_string("/originals/space")?,
+            space == fs::read_to_string(paths.journal_space())?
+                && space == fs::read_to_string(paths.originals_space())?,
             Error::Binding
         );
         verify_originals(&mut tx, true).await?;
@@ -110,8 +129,9 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     Ok(json!({"space":space,"fresh":fresh}))
 }
 pub async fn check(db: &mut PgConnection) -> Result<String> {
+    let paths = ServicePaths::default();
     install::migrations(db).await?;
-    let denials_lock = File::open("/journal/denials").context(Error::Journal)?;
+    let denials_lock = File::open(paths.journal_denials()).context(Error::Journal)?;
     denials_lock.lock_shared().context(Error::Journal)?;
     let remote = barrier().context(Error::Policy)?;
     ensure!(
@@ -124,28 +144,28 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
         .await?
         .context(Error::Binding)?;
     for (dir, reason) in [
-        ("/journal", Error::Journal),
-        ("/originals", Error::Originals),
+        (&paths.journal_dir, Error::Journal),
+        (&paths.originals_dir, Error::Originals),
     ] {
         ensure!(
-            fs::read_to_string(Path::new(dir).join("space")).context(reason)? == space,
+            fs::read_to_string(dir.join("space")).context(reason)? == space,
             reason
         );
-        let probe = Path::new(dir).join(nonce()?);
+        let probe = dir.join(nonce()?);
         record(&probe, b"").context(reason)?;
         fs::remove_file(probe).context(reason)?;
     }
     verify_originals(db, false).await?;
     File::options()
         .append(true)
-        .open("/journal/opens")
+        .open(paths.journal_opens())
         .context(Error::Journal)?;
-    let anchor_path = Path::new("/journal/anchor.json");
+    let anchor_path = paths.journal_anchor();
     if !anchor_path.exists() {
         let _ = pg::gate::halt_gate_on_pitr(db, "anchor_missing").await;
         anyhow::bail!(Error::Journal);
     }
-    let anchor = unidock_io::anchor::read_anchor(anchor_path)?;
+    let anchor = unidock_io::anchor::read_anchor(&anchor_path)?;
     let pitr = pg::gate::read_gate_pitr_state(db).await?;
     let tl = pg::gate::query_timeline_id(db).await?;
     match unidock_io::anchor::verify_against_live(
@@ -166,14 +186,14 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
                 timeline_id,
                 acl_epoch,
             );
-            unidock_io::anchor::write_anchor(anchor_path, &updated)?;
+            unidock_io::anchor::write_anchor(&anchor_path, &updated)?;
         }
         unidock_io::anchor::AnchorCheck::ForkDetected { reason } => {
             let _ = pg::gate::halt_gate_on_pitr(db, reason).await;
             anyhow::bail!(Error::Journal);
         }
     }
-    let manifest = unidock_cli::reader_spec(&worker()?).context(Error::Worker)?;
+    let manifest = unidock_cli::reader_spec(&worker_at(&paths)?).context(Error::Worker)?;
     pg::ready(db, remote, &manifest).await?;
     drop(denials_lock);
     Ok(space)
@@ -222,17 +242,18 @@ pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
 }
 
 pub async fn reconcile(settings: Settings) -> Result<Value> {
+    let paths = ServicePaths::default();
     let mut db = settings.connection("coordinator").await?;
     install::migrations(&mut db).await?;
     let current = barrier()?;
-    let entries = Policy::local("/authority".into()).entries()?;
+    let entries = paths.authority_policy().entries()?;
     ensure!(checkpoint(&entries) == current, Error::Policy);
     let space: String = query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1")
         .bind(digest(&config()?))
         .fetch_one(&mut db)
         .await?;
     ensure!(
-        space == fs::read_to_string("/journal/space")?,
+        space == fs::read_to_string(paths.journal_space())?,
         Error::Journal
     );
     let saved = journal().entries()?;
@@ -246,9 +267,10 @@ pub async fn reconcile(settings: Settings) -> Result<Value> {
 }
 
 pub async fn metrics(db: &mut PgConnection, space: &str) -> Result<Value> {
+    let paths = ServicePaths::default();
     let mut out = pg::queue::metrics(db).await?;
     out["space"] = json!(space);
-    out["opens"] = json!(fs::metadata("/journal/opens")?.len());
+    out["opens"] = json!(fs::metadata(paths.journal_opens())?.len());
     Ok(out)
 }
 
@@ -289,12 +311,13 @@ fn fs_used_bytes(path: &Path) -> Option<u64> {
 }
 
 pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<Value> {
+    let paths = ServicePaths::default();
     let mut out = pg::queue::observability(db).await?;
     out["space"] = json!(space);
     out["unlinked_open_fds"] = json!(count_unlinked_open_fds());
-    let du = dir_size_bytes(Path::new("/originals"));
+    let du = dir_size_bytes(&paths.originals_dir);
     out["originals_du_bytes"] = json!(du);
-    if let Some(df_used) = fs_used_bytes(Path::new("/originals")) {
+    if let Some(df_used) = fs_used_bytes(&paths.originals_dir) {
         out["originals_df_used_bytes"] = json!(df_used);
         out["df_minus_du_bytes"] = json!(df_used as i128 - du as i128);
     } else {
