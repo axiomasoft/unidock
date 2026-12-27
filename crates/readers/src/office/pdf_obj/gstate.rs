@@ -452,8 +452,12 @@ pub(crate) fn scan_ops(
                     gs.stroke_rgb = cmyk_to_rgb(n[0], n[1], n[2], n[3]);
                 }
             }
-            b"BMC" => oc_stack.push(false),
+            b"BMC" => {
+                ensure!(oc_stack.len() < dos::OC_MAX_DEPTH, Error::Limit);
+                oc_stack.push(false);
+            }
             b"BDC" => {
+                ensure!(oc_stack.len() < dos::OC_MAX_DEPTH, Error::Limit);
                 let mut entered_hidden = false;
                 if matches!(ops.first(), Some(Object::Name(n)) if n.as_ref() == b"OC")
                     && let Some(prop) = ops.get(1)
@@ -642,6 +646,11 @@ pub(crate) fn scan_ops(
             b"B" | b"B*" | b"b" | b"b*" => {
                 count_vec(state, gs.hidden_oc);
                 state.z_index = state.z_index.saturating_add(1);
+                if matches!(op, b"b" | b"b*")
+                    && let (Some(prev), Some(st)) = (cur_pt, start_pt)
+                {
+                    path_lines.push((prev, st));
+                }
                 let skip_fill = rgb_close(gs.fill_rgb, gs.stroke_rgb);
                 for (a, b) in path_lines.drain(..) {
                     emit_stroke_segment(state, &gs, a, b);

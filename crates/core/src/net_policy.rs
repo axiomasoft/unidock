@@ -88,10 +88,18 @@ pub fn is_forbidden_ipv6(ip: Ipv6Addr) -> bool {
         || (segs[0] & 0xfe00) == 0xfc00
         // Link-local fe80::/10
         || (segs[0] & 0xffc0) == 0xfe80
+        // Deprecated site-local fec0::/10 (RFC 3879)
+        || (segs[0] & 0xffc0) == 0xfec0
         // Multicast ff00::/8
         || (segs[0] & 0xff00) == 0xff00
+        // Discard-only 100::/64 (RFC 6666)
+        || segs[0..4] == [0x0100, 0, 0, 0]
+        // Teredo tunneling 2001:0000::/32 (RFC 4380)
+        || (segs[0] == 0x2001 && segs[1] == 0x0000)
         // Documentation 2001:db8::/32
         || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+        // 6to4 tunneling 2002::/16 (RFC 3056)
+        || segs[0] == 0x2002
 }
 
 pub fn normalize_host(raw: &str) -> String {
@@ -188,6 +196,14 @@ mod tests {
             "::ffff:100.64.0.10",
             "64:ff9b::127.0.0.1",
             "64:ff9b::169.254.169.254",
+            "2002::1",
+            "2002:7f00:1::1",
+            "2001:0::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "fec0::1",
+            "feff::1",
+            "100::1",
+            "100::ffff:ffff:ffff:ffff",
         ] {
             let ip: IpAddr = forbidden.parse().unwrap();
             assert!(is_forbidden_ip(ip), "expected forbidden IP: {forbidden}");
@@ -197,6 +213,7 @@ mod tests {
             "8.8.8.8",
             "93.184.216.34",
             "2606:2800:220:1:248:1893:25c8:1946",
+            "2001:4860:4860::8888",
         ] {
             let ip: IpAddr = public.parse().unwrap();
             assert!(!is_forbidden_ip(ip), "expected public IP: {public}");

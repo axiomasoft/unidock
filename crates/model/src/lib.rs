@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 mod error;
 mod extensible;
 mod host_read;
@@ -20,6 +21,19 @@ pub fn sha(b: impl AsRef<[u8]>) -> Vec<u8> {
 }
 pub fn hash(b: impl AsRef<[u8]>) -> String {
     hex::encode(sha(b))
+}
+/// Streams `r` in 64 KiB chunks into SHA-256 without buffering the entire payload in memory.
+pub fn hash_reader(mut r: impl std::io::Read) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
 }
 pub fn digest(v: &Value) -> Vec<u8> {
     sha(v.to_string())

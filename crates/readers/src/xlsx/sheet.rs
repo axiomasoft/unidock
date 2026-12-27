@@ -19,6 +19,39 @@ struct SharedFormulaMeta {
 fn flag(v: &Value) -> bool {
     matches!(v.as_str(), Some("1" | "true"))
 }
+/// Validates an exact decimal lexeme strictly without passing through `f64`.
+fn is_valid_decimal_lexeme(s: &str) -> bool {
+    if s.is_empty() || s.len() > 256 {
+        return false;
+    }
+    let body = s
+        .strip_prefix('-')
+        .or_else(|| s.strip_prefix('+'))
+        .unwrap_or(s);
+    if body.is_empty() {
+        return false;
+    }
+    let (mantissa, exp) = match body.split_once(['e', 'E']) {
+        Some((m, e)) => (m, Some(e)),
+        None => (body, None),
+    };
+    let (int_p, frac_p) = match mantissa.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (mantissa, None),
+    };
+    let int_ok = int_p.bytes().all(|b| b.is_ascii_digit());
+    let frac_ok = frac_p.is_none_or(|f| f.bytes().all(|b| b.is_ascii_digit()));
+    let has_digit = !int_p.is_empty() || frac_p.is_some_and(|f| !f.is_empty());
+    let exp_ok = exp.is_none_or(|e| {
+        let eb = e
+            .strip_prefix('-')
+            .or_else(|| e.strip_prefix('+'))
+            .unwrap_or(e);
+        !eb.is_empty() && eb.bytes().all(|b| b.is_ascii_digit())
+    });
+    int_ok && frac_ok && has_digit && exp_ok
+}
+
 fn cache(kind: &str, value: Option<String>) -> Value {
     let Some(s) = value else {
         return json!({"state":"absent"});
@@ -29,7 +62,7 @@ fn cache(kind: &str, value: Option<String>) -> Value {
     let state = match kind {
         "e" => "error",
         "b" if !matches!(s.as_str(), "0" | "1" | "true" | "false") => "invalid",
-        "n" if !s.parse::<f64>().is_ok_and(f64::is_finite) => "invalid",
+        "n" if !is_valid_decimal_lexeme(&s) => "invalid",
         _ => "present",
     };
     json!({"state":state,"lexeme":s})
@@ -285,4 +318,21 @@ pub fn rows(
         Ok(())
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_cache_preserves_large_exact_decimals_and_rejects_non_numeric() {
+        assert_eq!(cache("n", Some("1e500".into()))["state"], "present");
+        assert_eq!(
+            cache("n", Some("-123456789012345678901234567890.0001".into()))["state"],
+            "present"
+        );
+        assert_eq!(cache("n", Some("NaN".into()))["state"], "invalid");
+        assert_eq!(cache("n", Some("inf".into()))["state"], "invalid");
+        assert_eq!(cache("n", Some("1.2.3".into()))["state"], "invalid");
+    }
 }

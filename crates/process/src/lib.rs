@@ -1,12 +1,12 @@
 use anyhow::{Result, ensure};
 use std::{
     fs::File,
-    io::Read,
+    io::Seek,
     os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
     process::{Child, Command, Stdio},
 };
-use unidock_model::{RSS, hash};
+use unidock_model::{RSS, hash_reader};
 
 pub mod cgroup;
 pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode, CgroupPolicy, CgroupTelemetry};
@@ -14,10 +14,10 @@ pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode, CgroupPolicy, CgroupTele
 pub const WORKER_STACK_LIMIT: u64 = 8 << 20;
 
 pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
-    let file = File::open(path)?;
-    let mut image = Vec::new();
-    (&file).take(64 << 20).read_to_end(&mut image)?;
-    ensure!(hash(image) == expected, "Unavailable");
+    let mut file = File::open(path)?;
+    let actual = hash_reader(&mut file)?;
+    file.rewind()?;
+    ensure!(actual == expected, "Unavailable");
     // Execute the same open inode. The child rechecks its own image before hello.
     let mut command = Command::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
     command

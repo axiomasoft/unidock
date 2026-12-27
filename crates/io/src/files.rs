@@ -92,7 +92,14 @@ impl Files {
             return Err(e);
         }
         File::open(&self.root)?.sync_all()?;
-        self.open_bounded(token, c, limit)
+        match self.open_bounded(token, c, limit) {
+            Ok(buf) => Ok(buf),
+            Err(e) => {
+                let _ = std::fs::remove_file(&p);
+                let _ = File::open(&self.root).and_then(|d| d.sync_all());
+                Err(e)
+            }
+        }
     }
     pub fn open_bounded(&self, token: &str, c: &HostCommand, limit: u64) -> Result<Vec<u8>> {
         ensure!(c.bytes <= limit.min(MAX_ORIGINAL), Error::Limit);

@@ -34,7 +34,7 @@ fn find<'a>(findings: &'a [AuditFinding], cell: &str) -> &'a AuditOutcome {
 fn decimal256_exact_arithmetic_and_rounding() {
     let a = Decimal256::parse("0.1").unwrap();
     let b = Decimal256::parse("0.2").unwrap();
-    assert_eq!(a.add(&b).to_canonical_string(), "0.3");
+    assert_eq!(a.add(&b).unwrap().to_canonical_string(), "0.3");
 
     let one = Decimal256::from_i64(1);
     let three = Decimal256::from_i64(3);
@@ -45,6 +45,7 @@ fn decimal256_exact_arithmetic_and_rounding() {
         Decimal256::parse("-2.5")
             .unwrap()
             .round_half_up(0)
+            .unwrap()
             .to_canonical_string(),
         "-3"
     );
@@ -52,6 +53,7 @@ fn decimal256_exact_arithmetic_and_rounding() {
         Decimal256::parse("2.31")
             .unwrap()
             .round_up_from_zero(1)
+            .unwrap()
             .to_canonical_string(),
         "2.4"
     );
@@ -59,6 +61,7 @@ fn decimal256_exact_arithmetic_and_rounding() {
         Decimal256::parse("-2.39")
             .unwrap()
             .round_down_to_zero(1)
+            .unwrap()
             .to_canonical_string(),
         "-2.3"
     );
@@ -66,6 +69,7 @@ fn decimal256_exact_arithmetic_and_rounding() {
         Decimal256::parse("-2.1")
             .unwrap()
             .floor_int()
+            .unwrap()
             .to_canonical_string(),
         "-3"
     );
@@ -272,6 +276,142 @@ fn functions_and_level2_shadow_oracle_tagging() {
         find(&off, "C4"),
         &AuditOutcome::UnsupportedFunction {
             name: "XLOOKUP".into()
+        }
+    );
+}
+
+#[test]
+fn formula_eval_rejects_negative_indices_lookup_dos_concat_bombs_and_propagates_gaps() {
+    let mut cells: BTreeMap<_, _> = [
+        mk_cell("A1", None, CellVal::Text("k1".into()), false),
+        mk_cell("B1", None, CellVal::Number(Decimal256::from_i64(10)), false),
+        mk_cell("A2", None, CellVal::Gap("ocr_uncertain".into()), false),
+        mk_cell("B2", None, CellVal::Number(Decimal256::from_i64(20)), false),
+        mk_cell("A3", None, CellVal::Text("k3".into()), false),
+        mk_cell("B3", None, CellVal::Gap("missing_val".into()), false),
+        // Negative/zero INDEX & VLOOKUP indices must return error cleanly (no u32 underflow panic).
+        mk_cell("C1", Some("INDEX(A1:B2,-1,1)"), CellVal::Absent, false),
+        mk_cell(
+            "C2",
+            Some(r#"VLOOKUP("k1",A1:B2,-1,FALSE)"#),
+            CellVal::Absent,
+            false,
+        ),
+        // Oversized VLOOKUP range capped at MAX_LOOKUP_ROWS.
+        mk_cell(
+            "C3",
+            Some(r#"VLOOKUP("k1",A1:B50000,2,FALSE)"#),
+            CellVal::Absent,
+            false,
+        ),
+        // Gap propagation in SUMIF, SUMIFS, COUNTA, SUBTOTAL(3), SUBTOTAL(103).
+        mk_cell(
+            "D1",
+            Some(r#"SUMIF(A1:A2,"k1",B1:B2)"#),
+            CellVal::Absent,
+            false,
+        ),
+        mk_cell(
+            "D2",
+            Some(r#"SUMIF(A3:A3,"k3",B3:B3)"#),
+            CellVal::Absent,
+            false,
+        ),
+        mk_cell(
+            "D3",
+            Some(r#"SUMIFS(B1:B2,A1:A2,"k1")"#),
+            CellVal::Absent,
+            false,
+        ),
+        mk_cell("D4", Some("COUNTA(A1:A2)"), CellVal::Absent, false),
+        mk_cell("D5", Some("SUBTOTAL(3,A1:A2)"), CellVal::Absent, false),
+        mk_cell("D6", Some("SUBTOTAL(103,A1:A2)"), CellVal::Absent, false),
+        // Decimal power bomb returns #NUM! cleanly instead of panicking or OOM-ing.
+        mk_cell("D7", Some("(1e1000)^1000"), CellVal::Absent, false),
+    ]
+    .into_iter()
+    .collect();
+
+    // Exponential string concatenation bomb: E1 = 1024 bytes, E2 = E1&E1, ..., E9 > 64 KiB.
+    cells.insert(
+        "E1".into(),
+        mk_cell("E1", None, CellVal::Text("x".repeat(1024)), false).1,
+    );
+    for i in 2..=9 {
+        let prev = format!("E{}", i - 1);
+        let cur = format!("E{i}");
+        let f = format!("{prev}&{prev}");
+        cells.insert(
+            cur.clone(),
+            mk_cell(&cur, Some(&f), CellVal::Absent, false).1,
+        );
+    }
+
+    let findings = audit_sheet(&cells, None, &OracleConfig::default());
+    assert_eq!(
+        find(&findings, "C1"),
+        &AuditOutcome::MissingCache {
+            computed: "#VALUE!".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "C2"),
+        &AuditOutcome::MissingCache {
+            computed: "#VALUE!".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "C3"),
+        &AuditOutcome::MissingCache {
+            computed: "#LIMIT!".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D1"),
+        &AuditOutcome::GapPropagated {
+            reason: "ocr_uncertain".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D2"),
+        &AuditOutcome::GapPropagated {
+            reason: "missing_val".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D3"),
+        &AuditOutcome::GapPropagated {
+            reason: "ocr_uncertain".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D4"),
+        &AuditOutcome::GapPropagated {
+            reason: "ocr_uncertain".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D5"),
+        &AuditOutcome::GapPropagated {
+            reason: "ocr_uncertain".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D6"),
+        &AuditOutcome::GapPropagated {
+            reason: "ocr_uncertain".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "D7"),
+        &AuditOutcome::MissingCache {
+            computed: "#NUM!".into()
+        }
+    );
+    assert_eq!(
+        find(&findings, "E9"),
+        &AuditOutcome::MissingCache {
+            computed: "#LIMIT!".into()
         }
     );
 }

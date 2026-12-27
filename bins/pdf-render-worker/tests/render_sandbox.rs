@@ -142,6 +142,29 @@ fn seccomp_blocks_fs_net_exec_and_x32() {
     assert_killed_by_sigsys(|| unsafe {
         libc::syscall((X32_SYSCALL_BIT | (libc::SYS_getpid as u32)) as libc::c_long);
     });
+    assert_killed_by_sigsys(|| unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            4096,
+            libc::PROT_READ | libc::PROT_EXEC,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
+    });
+    assert_killed_by_sigsys(|| unsafe {
+        let p = libc::mmap(
+            std::ptr::null_mut(),
+            4096,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
+        if p != libc::MAP_FAILED {
+            libc::mprotect(p, 4096, libc::PROT_READ | libc::PROT_EXEC);
+        }
+    });
 }
 
 #[test]

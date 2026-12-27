@@ -4,6 +4,10 @@ use std::cmp::Ordering;
 use std::fmt;
 
 pub const DECIMAL_PREC: usize = 256;
+pub const MAX_SCALE: i32 = 10_000;
+pub const MAX_LIMBS: usize = 512;
+pub const MAX_EXP: i32 = 1_000;
+const MAX_PARSE_EXP: u32 = 1_024;
 const BASE: u32 = 1_000_000_000;
 const BASE_U64: u64 = 1_000_000_000;
 const BASE_DIGITS: usize = 9;
@@ -44,6 +48,22 @@ fn trim(mag: &mut Vec<u32>) {
     }
 }
 
+fn decimal_digits_u32(mut v: u32) -> usize {
+    let mut n = 1usize;
+    while v >= 10 {
+        v /= 10;
+        n += 1;
+    }
+    n
+}
+
+fn digit_len(mag: &[u32]) -> usize {
+    match mag.last() {
+        None => 0,
+        Some(&top) => (mag.len() - 1) * BASE_DIGITS + decimal_digits_u32(top),
+    }
+}
+
 fn cmp_mag(a: &[u32], b: &[u32]) -> Ordering {
     let mut alen = a.len();
     while alen > 0 && a[alen - 1] == 0 {
@@ -56,6 +76,29 @@ fn cmp_mag(a: &[u32], b: &[u32]) -> Ordering {
     alen.cmp(&blen).then_with(|| {
         for i in (0..alen).rev() {
             match a[i].cmp(&b[i]) {
+                Ordering::Equal => continue,
+                ord => return ord,
+            }
+        }
+        Ordering::Equal
+    })
+}
+
+fn cmp_pos_decimal(a: &Decimal256, b: &Decimal256) -> Ordering {
+    let a_digits = digit_len(&a.mag) as i64;
+    let b_digits = digit_len(&b.mag) as i64;
+    let a_order = a_digits - i64::from(a.scale);
+    let b_order = b_digits - i64::from(b.scale);
+    a_order.cmp(&b_order).then_with(|| {
+        let sa = digits_str(&a.mag);
+        let sb = digits_str(&b.mag);
+        let ba = sa.as_bytes();
+        let bb = sb.as_bytes();
+        let len = ba.len().max(bb.len());
+        for i in 0..len {
+            let ca = *ba.get(i).unwrap_or(&b'0');
+            let cb = *bb.get(i).unwrap_or(&b'0');
+            match ca.cmp(&cb) {
                 Ordering::Equal => continue,
                 ord => return ord,
             }
@@ -151,12 +194,24 @@ fn pow10_mag(exp: usize) -> Vec<u32> {
     out
 }
 
-fn scale_up_digits(mag: &[u32], digits: usize) -> Vec<u32> {
+fn scale_up_digits_checked(mag: &[u32], digits: usize) -> Result<Vec<u32>, DecimalError> {
     if digits == 0 || mag.is_empty() {
-        return mag.to_vec();
+        return Ok(mag.to_vec());
+    }
+    let added_limbs = digits / BASE_DIGITS + 1;
+    let total_limbs = mag
+        .len()
+        .checked_add(added_limbs)
+        .ok_or(DecimalError::Overflow)?;
+    if total_limbs > MAX_LIMBS + 1 {
+        return Err(DecimalError::Overflow);
     }
     let p = pow10_mag(digits);
-    mul_mag(mag, &p)
+    let out = mul_mag(mag, &p);
+    if out.len() > MAX_LIMBS {
+        return Err(DecimalError::Overflow);
+    }
+    Ok(out)
 }
 
 fn digits_str(mag: &[u32]) -> String {
@@ -296,6 +351,17 @@ impl Decimal256 {
         self.mag.is_empty()
     }
 
+    fn finish_checked(self) -> Result<Self, DecimalError> {
+        let norm = self.normalize();
+        if norm.is_zero() {
+            return Ok(norm);
+        }
+        if norm.mag.len() > MAX_LIMBS || !(-MAX_SCALE..=MAX_SCALE).contains(&norm.scale) {
+            return Err(DecimalError::Overflow);
+        }
+        Ok(norm)
+    }
+
     pub fn parse(raw: &str) -> Result<Self, DecimalError> {
         let s = raw.trim();
         if s.is_empty() || s.len() > 1024 {
@@ -313,7 +379,7 @@ impl Decimal256 {
                 let ev: i32 = e
                     .parse()
                     .map_err(|_| DecimalError::ParseError(raw.to_owned()))?;
-                if ev.abs() > 1024 {
+                if ev.unsigned_abs() > MAX_PARSE_EXP {
                     return Err(DecimalError::Overflow);
                 }
                 (m, ev)
@@ -343,7 +409,7 @@ impl Decimal256 {
             .ok()
             .and_then(|fl: i32| fl.checked_sub(exp))
             .ok_or(DecimalError::Overflow)?;
-        Ok(Self { neg, mag, scale }.normalize())
+        Self { neg, mag, scale }.finish_checked()
     }
 
     pub fn normalize(mut self) -> Self {
@@ -379,52 +445,78 @@ impl Decimal256 {
         c
     }
 
-    fn align(a: &Self, b: &Self) -> (Vec<u32>, Vec<u32>, i32) {
+    fn align(a: &Self, b: &Self) -> Result<(Vec<u32>, Vec<u32>, i32), DecimalError> {
         if a.scale == b.scale {
-            (a.mag.clone(), b.mag.clone(), a.scale)
+            Ok((a.mag.clone(), b.mag.clone(), a.scale))
         } else if a.scale > b.scale {
-            let diff = (a.scale - b.scale) as usize;
-            (a.mag.clone(), scale_up_digits(&b.mag, diff), a.scale)
+            let diff_i32 = a.scale.checked_sub(b.scale).ok_or(DecimalError::Overflow)?;
+            let diff = usize::try_from(diff_i32).map_err(|_| DecimalError::Overflow)?;
+            Ok((
+                a.mag.clone(),
+                scale_up_digits_checked(&b.mag, diff)?,
+                a.scale,
+            ))
         } else {
-            let diff = (b.scale - a.scale) as usize;
-            (scale_up_digits(&a.mag, diff), b.mag.clone(), b.scale)
+            let diff_i32 = b.scale.checked_sub(a.scale).ok_or(DecimalError::Overflow)?;
+            let diff = usize::try_from(diff_i32).map_err(|_| DecimalError::Overflow)?;
+            Ok((
+                scale_up_digits_checked(&a.mag, diff)?,
+                b.mag.clone(),
+                b.scale,
+            ))
         }
     }
 
-    pub fn add(&self, other: &Self) -> Self {
+    pub fn add(&self, other: &Self) -> Result<Self, DecimalError> {
         if self.is_zero() {
-            return other.clone();
+            return Ok(other.clone());
         }
         if other.is_zero() {
-            return self.clone();
+            return Ok(self.clone());
         }
-        let (a, b, scale) = Self::align(self, other);
+        let (a, b, scale) = Self::align(self, other)?;
         let (neg, mag) = if self.neg == other.neg {
             (self.neg, add_mag(&a, &b))
         } else {
             match cmp_mag(&a, &b) {
-                Ordering::Equal => return Self::zero(),
+                Ordering::Equal => return Ok(Self::zero()),
                 Ordering::Greater => (self.neg, sub_mag(&a, &b)),
                 Ordering::Less => (other.neg, sub_mag(&b, &a)),
             }
         };
-        Self { neg, mag, scale }.normalize()
+        Self { neg, mag, scale }.finish_checked()
     }
 
-    pub fn sub(&self, other: &Self) -> Self {
+    pub fn sub(&self, other: &Self) -> Result<Self, DecimalError> {
         self.add(&other.neg())
     }
 
-    pub fn mul(&self, other: &Self) -> Self {
+    pub fn mul(&self, other: &Self) -> Result<Self, DecimalError> {
         if self.is_zero() || other.is_zero() {
-            return Self::zero();
+            return Ok(Self::zero());
+        }
+        let est_limbs = self
+            .mag
+            .len()
+            .checked_add(other.mag.len())
+            .ok_or(DecimalError::Overflow)?;
+        if est_limbs > MAX_LIMBS + 1 {
+            return Err(DecimalError::Overflow);
+        }
+        let scale = self
+            .scale
+            .checked_add(other.scale)
+            .ok_or(DecimalError::Overflow)?;
+        let max_pre_norm_scale = MAX_SCALE.saturating_add((MAX_LIMBS * BASE_DIGITS) as i32);
+        if scale < -MAX_SCALE || scale > max_pre_norm_scale {
+            return Err(DecimalError::Overflow);
         }
         Self {
             neg: self.neg ^ other.neg,
             mag: mul_mag(&self.mag, &other.mag),
-            scale: self.scale.saturating_add(other.scale),
+            scale,
         }
-        .normalize()
+        .finish_checked()
     }
 
     /// Exact decimal division rounded to `DECIMAL_PREC` (256) significant digits with `ROUND_HALF_UP`.
@@ -438,15 +530,23 @@ impl Decimal256 {
         let a_str = digits_str(&self.mag);
         let b_str = digits_str(&other.mag);
         let shift = (DECIMAL_PREC + 2 + b_str.len()).saturating_sub(a_str.len());
-        let num = scale_up_digits(&self.mag, shift);
+        let num = scale_up_digits_checked(&self.mag, shift)?;
         let (q, rem) = divmod_mag(&num, &other.mag);
         let mut q_str = digits_str(&q);
-        let mut out_scale = self.scale - other.scale + shift as i32;
+        let shift_i32 = i32::try_from(shift).map_err(|_| DecimalError::Overflow)?;
+        let mut out_scale = self
+            .scale
+            .checked_sub(other.scale)
+            .and_then(|s| s.checked_add(shift_i32))
+            .ok_or(DecimalError::Overflow)?;
         if q_str.len() > DECIMAL_PREC {
             let drop = q_str.len() - DECIMAL_PREC;
+            let drop_i32 = i32::try_from(drop).map_err(|_| DecimalError::Overflow)?;
             let (rounded, _) = round_digits_half_up(&q_str, drop);
             q_str = rounded;
-            out_scale -= drop as i32;
+            out_scale = out_scale
+                .checked_sub(drop_i32)
+                .ok_or(DecimalError::Overflow)?;
         } else if !rem.is_empty() && q_str.len() == DECIMAL_PREC {
             // Tie-break exact half: 2 * rem >= den
             let twice = mul_u32(&rem, 2);
@@ -455,16 +555,16 @@ impl Decimal256 {
                 q_str = digits_str(&inc);
             }
         }
-        Ok(Self {
+        Self {
             neg: self.neg ^ other.neg,
             mag: parse_digits(&q_str),
             scale: out_scale,
         }
-        .normalize())
+        .finish_checked()
     }
 
     pub fn pow_int(&self, exp: i32) -> Result<Self, DecimalError> {
-        if exp.abs() > 1000 {
+        if exp.unsigned_abs() > MAX_EXP as u32 {
             return Err(DecimalError::ExponentOutOfRange);
         }
         if exp == 0 {
@@ -475,11 +575,11 @@ impl Decimal256 {
         let mut acc = Self::from_i64(1);
         while e > 0 {
             if e & 1 == 1 {
-                acc = acc.mul(&base);
+                acc = acc.mul(&base)?;
             }
             e >>= 1;
             if e > 0 {
-                base = base.mul(&base);
+                base = base.mul(&base)?;
             }
         }
         if exp < 0 {
@@ -489,37 +589,44 @@ impl Decimal256 {
         }
     }
 
-    pub fn round_half_up(&self, places: i32) -> Self {
+    pub fn round_half_up(&self, places: i32) -> Result<Self, DecimalError> {
         self.round_mode(places, 0)
     }
 
-    pub fn round_up_from_zero(&self, places: i32) -> Self {
+    pub fn round_up_from_zero(&self, places: i32) -> Result<Self, DecimalError> {
         self.round_mode(places, 1)
     }
 
-    pub fn round_down_to_zero(&self, places: i32) -> Self {
+    pub fn round_down_to_zero(&self, places: i32) -> Result<Self, DecimalError> {
         self.round_mode(places, -1)
     }
 
-    pub fn trunc(&self, places: i32) -> Self {
+    pub fn trunc(&self, places: i32) -> Result<Self, DecimalError> {
         self.round_down_to_zero(places)
     }
 
     /// Excel `INT`: round down toward negative infinity.
-    pub fn floor_int(&self) -> Self {
-        let t = self.round_down_to_zero(0);
+    pub fn floor_int(&self) -> Result<Self, DecimalError> {
+        let t = self.round_down_to_zero(0)?;
         if self.neg && self != &t {
             t.sub(&Self::from_i64(1))
         } else {
-            t
+            Ok(t)
         }
     }
 
-    fn round_mode(&self, places: i32, mode: i8) -> Self {
+    fn round_mode(&self, places: i32, mode: i8) -> Result<Self, DecimalError> {
         if self.is_zero() || self.scale <= places {
-            return self.clone();
+            return Ok(self.clone());
         }
-        let drop = (self.scale - places) as usize;
+        if !(-MAX_SCALE..=MAX_SCALE).contains(&places) {
+            return Err(DecimalError::Overflow);
+        }
+        let drop_i32 = self
+            .scale
+            .checked_sub(places)
+            .ok_or(DecimalError::Overflow)?;
+        let drop = usize::try_from(drop_i32).map_err(|_| DecimalError::Overflow)?;
         let ds = digits_str(&self.mag);
         let new_digits = if mode == 0 {
             round_digits_half_up(&ds, drop).0
@@ -547,14 +654,14 @@ impl Decimal256 {
         };
         let mag = parse_digits(&new_digits);
         if mag.is_empty() {
-            return Self::zero();
+            return Ok(Self::zero());
         }
         Self {
             neg: self.neg,
             mag,
             scale: places,
         }
-        .normalize()
+        .finish_checked()
     }
 
     pub fn to_canonical_string(&self) -> String {
@@ -569,11 +676,12 @@ impl Decimal256 {
         }
         if norm.scale <= 0 {
             out.push_str(&ds);
-            for _ in 0..(-norm.scale) {
+            let zeros = norm.scale.unsigned_abs().min(MAX_SCALE as u32) as usize;
+            for _ in 0..zeros {
                 out.push('0');
             }
         } else {
-            let sc = norm.scale as usize;
+            let sc = (norm.scale as usize).min(MAX_SCALE as usize);
             if ds.len() <= sc {
                 out.push_str("0.");
                 for _ in 0..(sc - ds.len()) {
@@ -591,7 +699,7 @@ impl Decimal256 {
     }
 
     pub fn to_i64_trunc(&self) -> Option<i64> {
-        let t = self.trunc(0).to_canonical_string();
+        let t = self.trunc(0).ok()?.to_canonical_string();
         t.parse::<i64>().ok()
     }
 }
@@ -621,17 +729,25 @@ impl Ord for Decimal256 {
         if self.is_zero() && other.is_zero() {
             return Ordering::Equal;
         }
+        if self.is_zero() {
+            return if other.neg {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+        }
+        if other.is_zero() {
+            return if self.neg {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
         match (self.neg, other.neg) {
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
-            (false, false) => {
-                let (a, b, _) = Self::align(self, other);
-                cmp_mag(&a, &b)
-            }
-            (true, true) => {
-                let (a, b, _) = Self::align(self, other);
-                cmp_mag(&b, &a)
-            }
+            (false, false) => cmp_pos_decimal(self, other),
+            (true, true) => cmp_pos_decimal(other, self),
         }
     }
 }
@@ -639,4 +755,38 @@ impl Ord for Decimal256 {
 #[allow(dead_code)]
 fn _check_base() -> u32 {
     BASE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimal_bounds_reject_pow_bomb_and_extreme_scale_without_panic() {
+        let huge = Decimal256::parse("1e1000").unwrap();
+        assert_eq!(huge.pow_int(1000), Err(DecimalError::Overflow));
+        assert_eq!(
+            huge.pow_int(i32::MIN),
+            Err(DecimalError::ExponentOutOfRange)
+        );
+        assert_eq!(
+            Decimal256::parse("1e-2147483648"),
+            Err(DecimalError::Overflow)
+        );
+
+        // Extreme scale difference in add returns Overflow cleanly.
+        let big = Decimal256::parse("1e1000").unwrap().pow_int(5).unwrap();
+        let tiny = Decimal256::parse("1e-1000").unwrap().pow_int(5).unwrap();
+        assert_eq!(big.add(&tiny), Err(DecimalError::Overflow));
+        // Comparison works in O(1) without aligning huge scale differences.
+        assert!(big > tiny);
+        assert!(tiny < big);
+
+        // Rounding with extreme places returns Overflow cleanly instead of i32 underflow panic.
+        let one_tenth = Decimal256::parse("0.1").unwrap();
+        assert_eq!(
+            one_tenth.round_half_up(i32::MIN),
+            Err(DecimalError::Overflow)
+        );
+    }
 }
