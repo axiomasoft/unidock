@@ -114,7 +114,11 @@ class ProvEdge:
 
 
 def compute_dag_merkle_sha256(edges: Sequence[ProvEdge | Mapping[str, Any]]) -> str:
-    """Canonical SHA-256 Merkle root matching Rust `compute_dag_merkle_sha256`."""
+    """Canonical SHA-256 Merkle root matching Rust `compute_dag_merkle_sha256` byte-for-byte.
+
+    Promotes unpaired odd nodes without duplication and binds the leaf count in the
+    `prov-root/1` tag to prevent odd-leaf second-preimage collisions (`[A,B,C] != [A,B,C,C]`).
+    """
     leaves: list[str] = []
     for raw in edges:
         if isinstance(raw, ProvEdge):
@@ -140,20 +144,27 @@ def compute_dag_merkle_sha256(edges: Sequence[ProvEdge | Mapping[str, Any]]) -> 
     leaves.sort()
     if not leaves:
         return hashlib.sha256(b"prov-dag-empty/1").hexdigest()
+    leaf_count = len(leaves)
     layer = leaves
     while len(layer) > 1:
         nxt: list[str] = []
         for idx in range(0, len(layer), 2):
-            left = layer[idx]
-            right = layer[idx + 1] if idx + 1 < len(layer) else left
-            h = hashlib.sha256()
-            h.update(b"prov-node/1")
-            h.update(left.encode("utf-8"))
-            h.update(b":")
-            h.update(right.encode("utf-8"))
-            nxt.append(h.hexdigest())
+            if idx + 1 < len(layer):
+                h = hashlib.sha256()
+                h.update(b"prov-node/1")
+                h.update(layer[idx].encode("utf-8"))
+                h.update(b":")
+                h.update(layer[idx + 1].encode("utf-8"))
+                nxt.append(h.hexdigest())
+            else:
+                # Promote unpaired odd node without duplication.
+                nxt.append(layer[idx])
         layer = nxt
-    return layer[0]
+    root = hashlib.sha256()
+    root.update(b"prov-root/1")
+    root.update(leaf_count.to_bytes(8, "big", signed=False))
+    root.update(layer[0].encode("utf-8"))
+    return root.hexdigest()
 
 
 def ensure_acyclic(edges: Sequence[ProvEdge]) -> None:

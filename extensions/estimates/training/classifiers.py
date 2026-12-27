@@ -1,182 +1,42 @@
 """Trainable lightweight linear classifiers for estimates (D12/D15).
 
-Zero hardcoded regexes: uses character-based tokenization (unigrams + bigrams, yo->e) and
-strictly guards every training call with `guard_domain_training_cohort`.
+Zero hardcoded regexes: uses promoted `LinearMultiClassHead` (O(1) lazy averaged perceptron)
+and strictly guards every training call with `guard_domain_training_cohort`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import math
 from typing import Any
 
 from adapters.extensions.base import guard_domain_training_cohort
+from adapters.extensions.lexers import tokenize_unigrams_bigrams as tokenize_text
+from adapters.extensions.linear_head import LinearMultiClassHead
 
+__all__ = ["LinearMultiClassHead", "tokenize_text", "train_estimate_classifiers"]
 
-def tokenize_text(text: str) -> tuple[str, ...]:
-    """Character-based tokenizer producing normalized unigrams and adjacent bigrams."""
-    normalized = (text or "").casefold().replace("ё", "е")
-    words: list[str] = []
-    buf: list[str] = []
-    for ch in normalized:
-        if ch.isalnum() or ch in ("%", "№"):
-            buf.append(ch)
-        else:
-            if buf:
-                words.append("".join(buf))
-                buf.clear()
-    if buf:
-        words.append("".join(buf))
-    tokens = list(words)
-    for i in range(len(words) - 1):
-        tokens.append(f"{words[i]}_{words[i + 1]}")
-    return tuple(tokens)
-
-
-class LinearMultiClassHead:
-    """Serializable multi-class linear head with averaged-perceptron training."""
-
-    def __init__(
-        self,
-        classes: Sequence[str],
-        bias: Mapping[str, float] | None = None,
-        tokens: Mapping[str, Mapping[str, float]] | None = None,
-        features: Mapping[str, Mapping[str, float]] | None = None,
-    ) -> None:
-        self.classes = tuple(str(c) for c in classes)
-        self.bias: dict[str, float] = {c: float((bias or {}).get(c, 0.0)) for c in self.classes}
-        self.tokens: dict[str, dict[str, float]] = {
-            c: {str(k): float(v) for k, v in (tokens or {}).get(c, {}).items()} for c in self.classes
-        }
-        self.features: dict[str, dict[str, float]] = {
-            c: {str(k): float(v) for k, v in (features or {}).get(c, {}).items()} for c in self.classes
-        }
-
-    def is_trained(self) -> bool:
-        return any(self.tokens[c] or self.features[c] for c in self.classes)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "LinearMultiClassHead":
-        return cls(
-            classes=data.get("classes", ()),
-            bias=data.get("bias"),
-            tokens=data.get("tokens"),
-            features=data.get("features"),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "classes": list(self.classes),
-            "bias": {k: round(v, 6) for k, v in self.bias.items() if v != 0.0},
-            "tokens": {
-                c: {k: round(v, 6) for k, v in sorted(vals.items()) if v != 0.0}
-                for c, vals in self.tokens.items()
-                if any(v != 0.0 for v in vals.values())
-            },
-            "features": {
-                c: {k: round(v, 6) for k, v in sorted(vals.items()) if v != 0.0}
-                for c, vals in self.features.items()
-                if any(v != 0.0 for v in vals.values())
-            },
-        }
-
-    def score(self, text: str, struct_features: Mapping[str, float] | None = None) -> dict[str, float]:
-        toks = set(tokenize_text(text))
-        feats = struct_features or {}
-        scores: dict[str, float] = {}
-        for c in self.classes:
-            s = self.bias.get(c, 0.0)
-            tok_w = self.tokens.get(c, {})
-            for t in toks:
-                if t in tok_w:
-                    s += tok_w[t]
-            feat_w = self.features.get(c, {})
-            for k, v in feats.items():
-                if k in feat_w:
-                    s += feat_w[k] * float(v)
-            scores[c] = s
-        return scores
-
-    def predict(
-        self,
-        text: str,
-        struct_features: Mapping[str, float] | None = None,
-    ) -> tuple[str | None, float]:
-        if not self.classes or not self.is_trained():
-            return None, 0.0
-        scores = self.score(text, struct_features)
-        ranked = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))
-        best_label, best_score = ranked[0]
-        if best_score <= 0.0:
-            return None, 0.0
-        # Softmax probability calibrated to stay conservative on unseen tokens.
-        max_s = best_score
-        exps = [math.exp(max(-20.0, min(20.0, s - max_s))) for _, s in ranked]
-        denom = sum(exps)
-        conf = exps[0] / denom if denom > 0.0 else 0.0
-        return best_label, round(conf, 4)
-
-    def fit(
-        self,
-        samples: Sequence[tuple[str, Mapping[str, float], str]],
-        *,
-        epochs: int = 8,
-        lr: float = 0.25,
-    ) -> None:
-        """Averaged-perceptron multi-class update over (text, features, label) tuples."""
-        if not samples or not self.classes:
-            return
-        class_set = set(self.classes)
-        valid = [(text, dict(feats), label) for text, feats, label in samples if label in class_set]
-        if not valid:
-            return
-
-        # Pre-tokenize once for deterministic training speed.
-        encoded = [(set(tokenize_text(text)), feats, label) for text, feats, label in valid]
-        avg_bias: dict[str, float] = {c: 0.0 for c in self.classes}
-        avg_tok: dict[str, dict[str, float]] = {c: {} for c in self.classes}
-        avg_feat: dict[str, dict[str, float]] = {c: {} for c in self.classes}
-        steps = 0
-
-        for _ in range(max(1, epochs)):
-            for toks, feats, gold in encoded:
-                steps += 1
-                scores: dict[str, float] = {}
-                for c in self.classes:
-                    s = self.bias[c]
-                    tw = self.tokens[c]
-                    for t in toks:
-                        s += tw.get(t, 0.0)
-                    fw = self.features[c]
-                    for k, v in feats.items():
-                        s += fw.get(k, 0.0) * float(v)
-                    scores[c] = s
-                pred = max(self.classes, key=lambda c: (scores[c], c == gold))
-                if pred != gold or scores[gold] <= 0.0:
-                    self.bias[gold] += lr
-                    for t in toks:
-                        self.tokens[gold][t] = self.tokens[gold].get(t, 0.0) + lr
-                    for k, v in feats.items():
-                        self.features[gold][k] = self.features[gold].get(k, 0.0) + lr * float(v)
-                    if pred != gold:
-                        self.bias[pred] -= lr
-                        for t in toks:
-                            self.tokens[pred][t] = self.tokens[pred].get(t, 0.0) - lr
-                        for k, v in feats.items():
-                            self.features[pred][k] = self.features[pred].get(k, 0.0) - lr * float(v)
-
-                for c in self.classes:
-                    avg_bias[c] += self.bias[c]
-                    for t, w in self.tokens[c].items():
-                        avg_tok[c][t] = avg_tok[c].get(t, 0.0) + w
-                    for k, w in self.features[c].items():
-                        avg_feat[c][k] = avg_feat[c].get(k, 0.0) + w
-
-        inv = 1.0 / steps
-        for c in self.classes:
-            self.bias[c] = avg_bias[c] * inv
-            self.tokens[c] = {t: w * inv for t, w in avg_tok[c].items() if abs(w * inv) > 1e-6}
-            self.features[c] = {k: w * inv for k, w in avg_feat[c].items() if abs(w * inv) > 1e-6}
+_COL_CLASSES = ("pos", "code", "name", "unit", "qty", "price", "total")
+_ROW_CLASSES = ("section_header", "subsection_header", "item", "subtotal", "summary_row")
+_TOTAL_CLASSES = (
+    "direct_costs",
+    "labor",
+    "machinist_salary",
+    "materials",
+    "machines",
+    "equipment",
+    "overhead",
+    "profit",
+    "limited",
+    "contingency_reserve",
+    "subtotal_no_vat",
+    "input_vat_compensation",
+    "subtotal_with_compensation",
+    "vat",
+    "grand_total",
+    "returnable_informational",
+    "additional",
+    "other",
+)
 
 
 def _collect_samples(
@@ -218,42 +78,9 @@ def train_estimate_classifiers(
     guard_domain_training_cohort(examples)
     base = existing_weights or {}
 
-    col_head = LinearMultiClassHead.from_dict(
-        base.get("column_role_classifier", {"classes": ("pos", "code", "name", "unit", "qty", "price", "total")})
-    )
-    row_head = LinearMultiClassHead.from_dict(
-        base.get(
-            "row_type_classifier",
-            {"classes": ("section_header", "subsection_header", "item", "subtotal", "summary_row")},
-        )
-    )
-    total_head = LinearMultiClassHead.from_dict(
-        base.get(
-            "total_kind_classifier",
-            {
-                "classes": (
-                    "direct_costs",
-                    "labor",
-                    "machinist_salary",
-                    "materials",
-                    "machines",
-                    "equipment",
-                    "overhead",
-                    "profit",
-                    "limited",
-                    "contingency_reserve",
-                    "subtotal_no_vat",
-                    "input_vat_compensation",
-                    "subtotal_with_compensation",
-                    "vat",
-                    "grand_total",
-                    "returnable_informational",
-                    "additional",
-                    "other",
-                )
-            },
-        )
-    )
+    col_head = LinearMultiClassHead.from_dict(base.get("column_role_classifier", {"classes": _COL_CLASSES}))
+    row_head = LinearMultiClassHead.from_dict(base.get("row_type_classifier", {"classes": _ROW_CLASSES}))
+    total_head = LinearMultiClassHead.from_dict(base.get("total_kind_classifier", {"classes": _TOTAL_CLASSES}))
 
     col_samples, row_samples, total_samples = _collect_samples(examples)
     if col_samples:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from decimal import Decimal
-from typing import Any
 
 from adapters.ocr.cascade.calibration import (
     CalibrationCertificate,

@@ -6,13 +6,10 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
+from adapters.extensions.lexers import norm_text
 from adapters.extensions.structural import parse_decimal_exact
 
 from extensions.estimates.training.classifiers import LinearMultiClassHead
-
-
-def norm_text(text: str) -> str:
-    return " ".join((text or "").split()).casefold().replace("ё", "е")
 
 
 def extract_after_symbol(text: str, symbol: str) -> str | None:

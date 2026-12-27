@@ -78,45 +78,76 @@ def signature_similarity(sig_a: Sequence[str], sig_b: Sequence[str]) -> float:
     return matches / len(sig_a)
 
 
-def discover_arithmetic_triples(
+_PENNY = Decimal("0.01")
+_TRIPLE_SAMPLE_K = 25
+
+
+def _parse_and_quantize_rows(
     rows: Sequence[tuple[int, Mapping[int, str]]],
-    *,
-    tolerance: Decimal = Decimal("0.01"),
-    skip_rows: Sequence[int] = (),
-) -> list[tuple[int, int, int, float]]:
-    """Discovers (factor_col_a, factor_col_b, product_col, consistency_ratio) via exact Decimal math."""
+    skip_rows: Sequence[int],
+) -> tuple[list[dict[int, Decimal]], list[dict[int, Decimal]], list[int]]:
     skip = set(skip_rows)
-    parsed_rows: list[dict[int, Decimal]] = []
+    raw_rows: list[dict[int, Decimal]] = []
+    quant_rows: list[dict[int, Decimal]] = []
     cols: set[int] = set()
     for r, row in rows:
         if r in skip:
             continue
         nums: dict[int, Decimal] = {}
+        qnums: dict[int, Decimal] = {}
         for c, txt in row.items():
-            v = parse_decimal_exact(txt)
-            if v is not None:
-                nums[c] = v
+            val = parse_decimal_exact(txt)
+            if val is not None:
+                nums[c] = val
+                qnums[c] = val.quantize(_PENNY, rounding=ROUND_HALF_UP)
                 cols.add(c)
         if len(nums) >= 3:
-            parsed_rows.append(nums)
-    if not parsed_rows:
+            raw_rows.append(nums)
+            quant_rows.append(qnums)
+    return raw_rows, quant_rows, sorted(cols)
+
+
+def _score_arithmetic_triple(
+    raw_rows: Sequence[Mapping[int, Decimal]],
+    quant_rows: Sequence[Mapping[int, Decimal]],
+    ca: int,
+    cb: int,
+    cc: int,
+    tolerance: Decimal,
+    sample_k: int,
+) -> tuple[int, int]:
+    checked = 0
+    ok = 0
+    for idx, (row, qrow) in enumerate(zip(raw_rows, quant_rows)):
+        if ca not in row or cb not in row or cc not in row:
+            continue
+        checked += 1
+        prod = (row[ca] * row[cb]).quantize(_PENNY, rounding=ROUND_HALF_UP)
+        if abs(prod - qrow[cc]) <= tolerance:
+            ok += 1
+        if idx + 1 >= sample_k and checked >= 5 and ok == 0:
+            return 0, 0
+    return ok, checked
+
+
+def discover_arithmetic_triples(
+    rows: Sequence[tuple[int, Mapping[int, str]]],
+    *,
+    tolerance: Decimal = Decimal("0.01"),
+    skip_rows: Sequence[int] = (),
+    sample_k: int = _TRIPLE_SAMPLE_K,
+) -> list[tuple[int, int, int, float]]:
+    """Discovers (factor_col_a, factor_col_b, product_col, consistency_ratio) via exact Decimal math."""
+    raw_rows, quant_rows, col_list = _parse_and_quantize_rows(rows, skip_rows)
+    if not raw_rows:
         return []
-    col_list = sorted(cols)
     results: list[tuple[int, int, int, float]] = []
     for i, ca in enumerate(col_list):
         for cb in col_list[i + 1 :]:
             for cc in col_list:
                 if cc in (ca, cb):
                     continue
-                checked = 0
-                ok = 0
-                for row in parsed_rows:
-                    if ca in row and cb in row and cc in row:
-                        checked += 1
-                        prod = (row[ca] * row[cb]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                        target = row[cc].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                        if abs(prod - target) <= tolerance:
-                            ok += 1
+                ok, checked = _score_arithmetic_triple(raw_rows, quant_rows, ca, cb, cc, tolerance, sample_k)
                 if checked > 0 and ok > 0:
                     results.append((ca, cb, cc, ok / checked))
     results.sort(key=lambda t: (-t[3], t[2], t[0], t[1]))

@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from typing import Any
 
-from adapters.extensions.embeddings import OnnxTextEncoder, cosine_similarity
+from adapters.extensions.embeddings import OnnxTextEncoder, dot_product
 from adapters.extensions.provenance import classify_discrepancy, decimal_context_256
 
 DOC_FAMILIES = frozenset({"VOR", "LSR", "TZ", "KS2", "KS3", "KP"})
+_NUMERIC_TOL = Decimal("0.01")
 
 
 def _tokenize(text: str) -> frozenset[str]:
@@ -61,10 +62,21 @@ def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
 
 
 def _numeric_overlap(a: Sequence[Decimal], b: Sequence[Decimal]) -> float:
+    """O(|a| + |b|) sorted two-pointer numeric overlap within `0.01` Decimal tolerance."""
     if not a or not b:
         return 0.0
-    hits = sum(1 for va in a if any(abs(va - vb) <= Decimal("0.01") for vb in b))
-    return hits / max(len(a), len(b))
+    sorted_a = a if len(a) <= 1 or all(a[i] <= a[i + 1] for i in range(len(a) - 1)) else sorted(a)
+    sorted_b = b if len(b) <= 1 or all(b[i] <= b[i + 1] for i in range(len(b) - 1)) else sorted(b)
+    hits = 0
+    j = 0
+    nb = len(sorted_b)
+    for va in sorted_a:
+        lo = va - _NUMERIC_TOL
+        while j < nb and sorted_b[j] < lo:
+            j += 1
+        if j < nb and sorted_b[j] <= va + _NUMERIC_TOL:
+            hits += 1
+    return hits / max(len(sorted_a), nb)
 
 
 class TwoStageMatcher:
@@ -109,7 +121,7 @@ class TwoStageMatcher:
             block_key=block_key,
             tokens=_tokenize(text),
             embedding=self.encoder.encode(text),
-            numeric_values=tuple(numeric_values),
+            numeric_values=tuple(sorted(numeric_values)),
         )
 
     def stage1_candidates(
@@ -123,13 +135,21 @@ class TwoStageMatcher:
         scored: list[tuple[ReconcileItem, float]] = []
         for cand in pool:
             lex = _jaccard(left.tokens, cand.tokens)
-            emb = max(0.0, cosine_similarity(left.embedding, cand.embedding))
+            # Embeddings emitted by OnnxTextEncoder are already L2-normalized unit vectors.
+            emb = max(0.0, dot_product(left.embedding, cand.embedding))
             num = _numeric_overlap(left.numeric_values, cand.numeric_values)
             score = wl * lex + we * emb + wn * num
             if score >= self.min_stage1:
                 scored.append((cand, round(min(1.0, score), 4)))
         scored.sort(key=lambda pair: (-pair[1], pair[0].item_id))
         return scored[: self.top_k]
+
+    def _decimal_agreement(self, a: Decimal | None, b: Decimal | None) -> float:
+        if a is None or b is None:
+            return 0.0
+        diff = abs(a - b)
+        denom = max(abs(a), abs(b), Decimal("1"))
+        return 1.0 if diff <= self.tolerance else max(0.0, 1.0 - float(diff / denom))
 
     def comem_rerank(
         self,
@@ -147,21 +167,11 @@ class TwoStageMatcher:
         for cand, s1 in candidates[:4]:
             unit_ok = bool(left.unit and cand.unit and left.unit == cand.unit)
             with localcontext(decimal_context_256()):
-                qty_score = 0.0
-                if left.quantity is not None and cand.quantity is not None:
-                    diff = abs(left.quantity - cand.quantity)
-                    denom = max(abs(left.quantity), abs(cand.quantity), Decimal("1"))
-                    qty_score = 1.0 if diff <= self.tolerance else max(0.0, 1.0 - float(diff / denom))
-                amt_score = 0.0
-                if left.amount is not None and cand.amount is not None:
-                    diff = abs(left.amount - cand.amount)
-                    denom = max(abs(left.amount), abs(cand.amount), Decimal("1"))
-                    amt_score = 1.0 if diff <= self.tolerance else max(0.0, 1.0 - float(diff / denom))
-            comem = ws * s1 + wu * (1.0 if unit_ok else 0.0) + wq * qty_score + wa * amt_score
-            comem = round(min(1.0, comem), 4)
+                qty_score = self._decimal_agreement(left.quantity, cand.quantity)
+                amt_score = self._decimal_agreement(left.amount, cand.amount)
+            comem = round(min(1.0, ws * s1 + wu * (1.0 if unit_ok else 0.0) + wq * qty_score + wa * amt_score), 4)
             if comem < self.min_comem:
                 continue
-
             obs = left.amount if left.amount is not None else left.quantity
             rec = cand.amount if cand.amount is not None else cand.quantity
             disc = classify_discrepancy(

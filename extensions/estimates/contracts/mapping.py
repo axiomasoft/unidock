@@ -142,72 +142,75 @@ def nullable_int(val: Any) -> int | None:
     return val if isinstance(val, int) and not isinstance(val, bool) else None
 
 
+_NR_SP_KEYS = (
+    "fot_curr", "nr_rate_base", "nr_coeff", "nr_rate_applied", "nr_amount",
+    "nr_table_item", "sp_rate_base", "sp_coeff", "sp_rate_applied", "sp_amount",
+)
+
+
+def _attached_row_to_unidock(row: Mapping[str, Any], source_address: Mapping[str, Any] | None) -> dict[str, Any]:
+    attrs = {k: row[k] for k in ("vor_formula", "vor_project_link", "ks3_amounts", "modifiers") if row.get(k)}
+    if isinstance(row.get("equipment_costs"), Mapping):
+        if row["equipment_costs"].get("transport_cost") is not None:
+            attrs["equipment_transport_cost"] = row["equipment_costs"]["transport_cost"]
+        if row["equipment_costs"].get("zsr_cost") is not None:
+            attrs["equipment_zsr_cost"] = row["equipment_costs"]["zsr_cost"]
+    nr_sp = {k: row[k] for k in _NR_SP_KEYS if row.get(k) is not None}
+    if nr_sp:
+        attrs["nr_sp"] = nr_sp
+    resources: list[dict[str, Any]] = []
+    for r in row.get("resources") or ():
+        res_rec: dict[str, Any] = {
+            "resource_type": str(r.get("resource_type") or "other"),
+            "is_deductible": bool(r.get("is_deductible", False)),
+            "code": r.get("code"),
+            "name": str(r.get("name") or ""),
+            "unit": r.get("unit"),
+            "quantity": r.get("quantity"),
+            "price_base": r.get("price_base"),
+            "price_curr": r.get("price_curr"),
+            "index_code": r.get("index_code"),
+            "index_value": r.get("index_value"),
+            "transport_cost": r.get("transport_cost"),
+            "zsr_cost": r.get("zsr_cost"),
+        }
+        attach_provenance(r, res_rec, RESOURCE_PROVENANCE_KEYS)
+        resources.append(res_rec)
+    rec: dict[str, Any] = {
+        "row_index": int(row["row_index"]),
+        "row_type": row.get("row_type") or "item",
+        "source_position_number": row.get("source_position_number"),
+        "code": row.get("code"),
+        "name": str(row.get("name") or ""),
+        "unit": row.get("unit"),
+        "quantity": row.get("quantity"),
+        "unit_price_base": row.get("unit_price_base"),
+        "unit_price_curr": row.get("unit_price_curr"),
+        "total_price_base": row.get("total_price_base"),
+        "total_price_curr": row.get("total_price_curr"),
+        "index_code": row.get("index_code"),
+        "index_value": row.get("index_value"),
+        "work_type_name": row.get("work_type_name"),
+        "is_deductible": bool(row.get("is_deductible", False)),
+        "resources": resources,
+        "quality": row.get("quality"),
+        "source_location": row.get("source_location"),
+        "address": dict(source_address) if source_address else None,
+    }
+    if attrs:
+        rec["attributes"] = attrs
+    restore_row_provenance(row, rec, fallback_address=source_address)
+    return rec
+
+
 def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Convert one Canonical Attached Estimate v2 object into unidock estimates schema.json shape."""
     pp = dict(est.get("passport") or {})
     if "estimate_type" in pp and "type" not in pp and pp["estimate_type"] is not None:
         pp["type"] = pp["estimate_type"]
-    rows_out: list[dict[str, Any]] = []
-    items_out: list[dict[str, Any]] = []
-    for row in est.get("rows") or ():
-        attrs: dict[str, Any] = {}
-        for k in ("vor_formula", "vor_project_link", "ks3_amounts", "modifiers"):
-            if row.get(k):
-                attrs[k] = row[k]
-        if isinstance(row.get("equipment_costs"), Mapping):
-            if row["equipment_costs"].get("transport_cost") is not None:
-                attrs["equipment_transport_cost"] = row["equipment_costs"]["transport_cost"]
-            if row["equipment_costs"].get("zsr_cost") is not None:
-                attrs["equipment_zsr_cost"] = row["equipment_costs"]["zsr_cost"]
-        nr_sp = {k: row[k] for k in ("fot_curr", "nr_rate_base", "nr_coeff", "nr_rate_applied", "nr_amount", "nr_table_item", "sp_rate_base", "sp_coeff", "sp_rate_applied", "sp_amount") if row.get(k) is not None}
-        if nr_sp:
-            attrs["nr_sp"] = nr_sp
-        resources = []
-        for r in row.get("resources") or ():
-            res_rec: dict[str, Any] = {
-                "resource_type": str(r.get("resource_type") or "other"),
-                "is_deductible": bool(r.get("is_deductible", False)),
-                "code": r.get("code"),
-                "name": str(r.get("name") or ""),
-                "unit": r.get("unit"),
-                "quantity": r.get("quantity"),
-                "price_base": r.get("price_base"),
-                "price_curr": r.get("price_curr"),
-                "index_code": r.get("index_code"),
-                "index_value": r.get("index_value"),
-                "transport_cost": r.get("transport_cost"),
-                "zsr_cost": r.get("zsr_cost"),
-            }
-            attach_provenance(r, res_rec, RESOURCE_PROVENANCE_KEYS)
-            resources.append(res_rec)
-        rec: dict[str, Any] = {
-            "row_index": int(row["row_index"]),
-            "row_type": row.get("row_type") or "item",
-            "source_position_number": row.get("source_position_number"),
-            "code": row.get("code"),
-            "name": str(row.get("name") or ""),
-            "unit": row.get("unit"),
-            "quantity": row.get("quantity"),
-            "unit_price_base": row.get("unit_price_base"),
-            "unit_price_curr": row.get("unit_price_curr"),
-            "total_price_base": row.get("total_price_base"),
-            "total_price_curr": row.get("total_price_curr"),
-            "index_code": row.get("index_code"),
-            "index_value": row.get("index_value"),
-            "work_type_name": row.get("work_type_name"),
-            "is_deductible": bool(row.get("is_deductible", False)),
-            "resources": resources,
-            "quality": row.get("quality"),
-            "source_location": row.get("source_location"),
-            "address": dict(source_address) if source_address else None,
-        }
-        if attrs:
-            rec["attributes"] = attrs
-        restore_row_provenance(row, rec, fallback_address=source_address)
-        rows_out.append(rec)
-        if rec["row_type"] == "item":
-            items_out.append(rec)
-    totals_out = []
+    rows_out = [_attached_row_to_unidock(row, source_address) for row in (est.get("rows") or ())]
+    items_out = [rec for rec in rows_out if rec["row_type"] == "item"]
+    totals_out: list[dict[str, Any]] = []
     for idx, t in enumerate(est.get("totals") or (), 1):
         tot_rec: dict[str, Any] = {
             "node_id": str(t["node_id"]),
@@ -257,6 +260,66 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
     return result
 
 
+def _unidock_row_to_attached(idx: int, row: Mapping[str, Any], include_provenance: bool) -> dict[str, Any]:
+    attrs = row.get("attributes") if isinstance(row.get("attributes"), Mapping) else {}
+    t_cost, z_cost = attrs.get("equipment_transport_cost"), attrs.get("equipment_zsr_cost")
+    eq = {"transport_cost": t_cost, "zsr_cost": z_cost} if (t_cost is not None or z_cost is not None) else None
+    res_out: list[dict[str, Any]] = []
+    for r in row.get("resources") or ():
+        r_rec: dict[str, Any] = {
+            "resource_type": str(r.get("resource_type") or "other"),
+            "code": r.get("code"),
+            "name": str(r.get("name") or ""),
+            "unit": r.get("unit"),
+            "quantity": r.get("quantity"),
+            "is_deductible": bool(r.get("is_deductible", False)),
+            "price_base": r.get("price_base"),
+            "price_curr": r.get("price_curr"),
+            "index_code": r.get("index_code"),
+            "index_value": r.get("index_value"),
+            "transport_cost": r.get("transport_cost"),
+            "zsr_cost": r.get("zsr_cost"),
+        }
+        if include_provenance:
+            attach_provenance(r, r_rec, RESOURCE_PROVENANCE_KEYS)
+        res_out.append(r_rec)
+    out_row: dict[str, Any] = {
+        "row_index": int(row.get("row_index", idx)),
+        "row_type": str(row.get("row_type") or "item"),
+        "source_position_number": row.get("source_position_number"),
+        "code": row.get("code"),
+        "name": str(row.get("name") or ""),
+        "unit": row.get("unit"),
+        "quantity": row.get("quantity"),
+        "is_deductible": bool(row.get("is_deductible", False)),
+        "unit_price_base": row.get("unit_price_base"),
+        "unit_price_curr": row.get("unit_price_curr"),
+        "index_code": row.get("index_code"),
+        "index_value": row.get("index_value"),
+        "total_price_base": row.get("total_price_base"),
+        "total_price_curr": row.get("total_price_curr"),
+        "work_type_name": row.get("work_type_name"),
+        "vor_formula": attrs.get("vor_formula"),
+        "vor_project_link": attrs.get("vor_project_link"),
+        "equipment_costs": eq,
+        "modifiers": list(attrs.get("modifiers") or ()),
+        "ks3_amounts": attrs.get("ks3_amounts"),
+        "quality": row.get("quality"),
+        "source_location": str(row.get("source_location") or f"page:{row.get('page', 1)}:line:{idx}"),
+        "resources": res_out,
+    }
+    if include_provenance:
+        attach_provenance(row, out_row, ROW_PROVENANCE_KEYS)
+        merge_extra_attrs(attrs, out_row)
+    nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else {}
+    for _, full in EXT_ROW_FIELDS:
+        if nr_sp.get(full) is not None:
+            out_row[full] = nr_sp[full]
+    if nr_sp.get("nr_table_item") is not None:
+        out_row["nr_table_item"] = nr_sp["nr_table_item"]
+    return out_row
+
+
 def unidock_to_attached_v2(
     est: Mapping[str, Any],
     *,
@@ -282,66 +345,10 @@ def unidock_to_attached_v2(
     passport["unit_scale_rub"] = 1000 if pp_in.get("unit_scale_rub") == 1000 else 1
     passport["rows_expected"] = est.get("rows_expected") if est.get("rows_expected") is not None else pp_in.get("rows_expected")
 
-    rows_out: list[dict[str, Any]] = []
-    for idx, row in enumerate(est.get("rows") or est.get("items") or (), 1):
-        attrs = row.get("attributes") if isinstance(row.get("attributes"), Mapping) else {}
-        t_cost, z_cost = attrs.get("equipment_transport_cost"), attrs.get("equipment_zsr_cost")
-        eq = {"transport_cost": t_cost, "zsr_cost": z_cost} if (t_cost is not None or z_cost is not None) else None
-        out_row: dict[str, Any] = {
-            "row_index": int(row.get("row_index", idx)),
-            "row_type": str(row.get("row_type") or "item"),
-            "source_position_number": row.get("source_position_number"),
-            "code": row.get("code"),
-            "name": str(row.get("name") or ""),
-            "unit": row.get("unit"),
-            "quantity": row.get("quantity"),
-            "is_deductible": bool(row.get("is_deductible", False)),
-            "unit_price_base": row.get("unit_price_base"),
-            "unit_price_curr": row.get("unit_price_curr"),
-            "index_code": row.get("index_code"),
-            "index_value": row.get("index_value"),
-            "total_price_base": row.get("total_price_base"),
-            "total_price_curr": row.get("total_price_curr"),
-            "work_type_name": row.get("work_type_name"),
-            "vor_formula": attrs.get("vor_formula"),
-            "vor_project_link": attrs.get("vor_project_link"),
-            "equipment_costs": eq,
-            "modifiers": list(attrs.get("modifiers") or ()),
-            "ks3_amounts": attrs.get("ks3_amounts"),
-            "quality": row.get("quality"),
-            "source_location": str(row.get("source_location") or f"page:{row.get('page', 1)}:line:{idx}"),
-        }
-        res_out: list[dict[str, Any]] = []
-        for r in row.get("resources") or ():
-            r_rec: dict[str, Any] = {
-                "resource_type": str(r.get("resource_type") or "other"),
-                "code": r.get("code"),
-                "name": str(r.get("name") or ""),
-                "unit": r.get("unit"),
-                "quantity": r.get("quantity"),
-                "is_deductible": bool(r.get("is_deductible", False)),
-                "price_base": r.get("price_base"),
-                "price_curr": r.get("price_curr"),
-                "index_code": r.get("index_code"),
-                "index_value": r.get("index_value"),
-                "transport_cost": r.get("transport_cost"),
-                "zsr_cost": r.get("zsr_cost"),
-            }
-            if include_provenance:
-                attach_provenance(r, r_rec, RESOURCE_PROVENANCE_KEYS)
-            res_out.append(r_rec)
-        out_row["resources"] = res_out
-        if include_provenance:
-            attach_provenance(row, out_row, ROW_PROVENANCE_KEYS)
-            merge_extra_attrs(attrs, out_row)
-        nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else {}
-        for _, full in EXT_ROW_FIELDS:
-            if nr_sp.get(full) is not None:
-                out_row[full] = nr_sp[full]
-        if nr_sp.get("nr_table_item") is not None:
-            out_row["nr_table_item"] = nr_sp["nr_table_item"]
-        rows_out.append(out_row)
-
+    rows_out = [
+        _unidock_row_to_attached(idx, row, include_provenance)
+        for idx, row in enumerate(est.get("rows") or est.get("items") or (), 1)
+    ]
     totals_out: list[dict[str, Any]] = []
     for idx, t in enumerate(est.get("totals") or (), 1):
         t_rec: dict[str, Any] = {

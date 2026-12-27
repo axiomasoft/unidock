@@ -1,4 +1,4 @@
-"""Domain-neutral SDK for detachable D12 extensions over PostgreSQL observations."""
+"""Domain-neutral SDK for detachable D12/v2 extensions over PostgreSQL observations."""
 
 from adapters.extensions.base import (
     AgentResolver,
@@ -11,10 +11,35 @@ from adapters.extensions.base import (
     DomainModuleDescriptor,
     NumericObservation,
     guard_domain_training_cohort,
+    with_training_lineage,
 )
 from adapters.extensions.calibration import calibrate_domain_module_crc
-from adapters.extensions.embeddings import ENCODER_DIM, OnnxTextEncoder, cosine_similarity
 from adapters.extensions.coverage import CoverageAccountant, compress_ignored_intervals
+from adapters.extensions.embeddings import (
+    ENCODER_DIM,
+    OnnxTextEncoder,
+    cosine_similarity,
+    dot_product,
+)
+from adapters.extensions.grounding import ExtractedSpan, GroundedVerifier
+from adapters.extensions.lexers import (
+    AhoCorasickMatcher,
+    TokenSpan,
+    UnicodeTableDfa,
+    norm_text,
+    tokenize_unigrams_bigrams,
+)
+from adapters.extensions.linear_head import (
+    LinearMultiClassHead,
+    evaluate_linear_head,
+    export_guarded_jsonl_dataset,
+)
+from adapters.extensions.module_base import (
+    BaseDomainModule,
+    ExecutionContext,
+    TuneOptions,
+    WorkContext,
+)
 from adapters.extensions.provenance import (
     DECIMAL_PREC,
     DECIMAL_ROUNDING,
@@ -27,7 +52,12 @@ from adapters.extensions.provenance import (
     decimal_context_256,
     ensure_acyclic,
 )
-from adapters.extensions.registry import DomainOrchestrator
+from adapters.extensions.registry import (
+    DomainOrchestrator,
+    SeedVerificationReceipt,
+    generate_seed_sql,
+    verify_seed_sql,
+)
 from adapters.extensions.sanitizer import (
     SanitizationReceipt,
     SanitizedPayload,
@@ -50,12 +80,32 @@ from adapters.extensions.structural import (
     signature_similarity,
     table_rows,
 )
+from adapters.extensions.verification_base import (
+    VerificationDiagnostic,
+    VerificationRule,
+    VerificationRuleRegistry,
+)
+from adapters.extensions.weights_store import (
+    DEFAULT_MANIFEST_FILE,
+    DEFAULT_WEIGHTS_FILE,
+    DEFAULT_WEIGHTS_SCHEMA,
+    clear_weights_cache,
+    get_cached_weights_by_sha,
+    load_weights,
+    save_weights,
+    weights_stat_signature,
+)
 
 __all__ = [
     "AgentResolver",
+    "AhoCorasickMatcher",
+    "BaseDomainModule",
     "CoverageAccountant",
     "DECIMAL_PREC",
     "DECIMAL_ROUNDING",
+    "DEFAULT_MANIFEST_FILE",
+    "DEFAULT_WEIGHTS_FILE",
+    "DEFAULT_WEIGHTS_SCHEMA",
     "DecimalPair",
     "DomainAnalysisResult",
     "DomainBlock",
@@ -66,6 +116,10 @@ __all__ = [
     "DomainModuleDescriptor",
     "DomainOrchestrator",
     "ENCODER_DIM",
+    "ExecutionContext",
+    "ExtractedSpan",
+    "GroundedVerifier",
+    "LinearMultiClassHead",
     "NumericObservation",
     "OnnxTextEncoder",
     "PROV_ROLES",
@@ -77,9 +131,18 @@ __all__ = [
     "SanitizerPolicy",
     "SchemaCacheEntry",
     "SchemaInductionCache",
+    "SeedVerificationReceipt",
+    "TokenSpan",
+    "TuneOptions",
+    "UnicodeTableDfa",
     "UntrustedDocumentSanitizer",
+    "VerificationDiagnostic",
+    "VerificationRule",
+    "VerificationRuleRegistry",
+    "WorkContext",
     "calibrate_domain_module_crc",
     "classify_discrepancy",
+    "clear_weights_cache",
     "column_type_signature",
     "compress_ignored_intervals",
     "compute_dag_merkle_sha256",
@@ -88,11 +151,23 @@ __all__ = [
     "decimal_context_256",
     "delexicalize_tokens",
     "discover_arithmetic_triples",
+    "dot_product",
     "ensure_acyclic",
+    "evaluate_linear_head",
+    "export_guarded_jsonl_dataset",
+    "generate_seed_sql",
+    "get_cached_weights_by_sha",
     "guard_domain_training_cohort",
+    "load_weights",
+    "norm_text",
     "order_pages_structurally",
     "parse_decimal_exact",
+    "save_weights",
     "signature_similarity",
     "snapshot_to_domain_document",
     "table_rows",
+    "tokenize_unigrams_bigrams",
+    "verify_seed_sql",
+    "weights_stat_signature",
+    "with_training_lineage",
 ]
