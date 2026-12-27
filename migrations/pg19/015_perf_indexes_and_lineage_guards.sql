@@ -1,5 +1,5 @@
--- Domain lib_/wrk_/hst_/pol_/rev_: missing high-value operational & revocation indexes
--- plus PG 19 SQL-standard CYCLE guards on derived lineage DAG triggers/functions.
+-- Domain lib_/wrk_/hst_/pol_/rev_: missing high-value operational & revocation indexes,
+-- cross-tenant lineage & CYCLE DAG guards, and tightened parent-artifact RLS.
 -- Append-only migration; published 001..014 remain immutable.
 
 -- Family cohort isolation & training eligibility lookup indexes.
@@ -34,15 +34,28 @@ CREATE INDEX pol_derived_lineage_open_art_idx
     ON fs.pol_derived_lineage (artifact_id)
     WHERE invalidated_by_epoch IS NULL;
 
--- Reject multi-hop cycles in pol_derived_lineage at INSERT time (fail-closed DAG invariant).
+-- Reject cross-tenant lineage edges and multi-hop cycles in pol_derived_lineage (fail-closed DAG invariant).
 CREATE FUNCTION fs.trg_reject_lineage_cycle() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, fs, pg_temp AS $$
 DECLARE
+    v_art_tenant ident;
+    v_parent_tenant ident;
     v_has_cycle boolean := false;
 BEGIN
+    SELECT a.tenant INTO STRICT v_art_tenant
+    FROM fs.pol_derived_artifact a
+    WHERE a.artifact_id = NEW.artifact_id;
+    PERFORM fs.demand(v_art_tenant = NEW.tenant, 'cross-tenant lineage artifact');
+
     IF NEW.parent_artifact_id IS NULL THEN
         RETURN NEW;
     END IF;
+
+    SELECT p.tenant INTO STRICT v_parent_tenant
+    FROM fs.pol_derived_artifact p
+    WHERE p.artifact_id = NEW.parent_artifact_id;
+    PERFORM fs.demand(v_parent_tenant = v_art_tenant, 'cross-tenant lineage parent');
+
     WITH RECURSIVE descendants(aid, depth) AS (
         SELECT NEW.artifact_id, 0
         UNION ALL
@@ -61,10 +74,43 @@ BEGIN
 END $$;
 
 CREATE TRIGGER trg_pol_derived_lineage_no_cycle
-    BEFORE INSERT ON fs.pol_derived_lineage
+    BEFORE INSERT OR UPDATE OF artifact_id, parent_artifact_id, tenant ON fs.pol_derived_lineage
     FOR EACH ROW
-    WHEN (NEW.parent_artifact_id IS NOT NULL)
     EXECUTE FUNCTION fs.trg_reject_lineage_cycle();
+
+-- Tighten pol_derived_lineage FORCE RLS so source_rev IS NULL edges require an in-scope parent artifact.
+DROP POLICY tenant_rev_isolation ON fs.pol_derived_lineage;
+CREATE POLICY tenant_rev_isolation ON fs.pol_derived_lineage
+    USING (
+        CASE
+            WHEN COALESCE(current_setting('app.require_rev_scope', true), '') = 'on' THEN
+                fs.current_tenant_scope() IS NOT NULL
+                AND tenant = fs.current_tenant_scope()
+                AND (source_rev IS NOT NULL OR parent_artifact_id IS NOT NULL)
+                AND (source_rev IS NULL OR fs.allowed_rev_match(source_rev))
+                AND (
+                    parent_artifact_id IS NULL
+                    OR fs.artifact_within_rev_scope(parent_artifact_id)
+                )
+            ELSE
+                COALESCE(fs.current_tenant_scope(), tenant) = tenant
+        END
+    )
+    WITH CHECK (
+        CASE
+            WHEN COALESCE(current_setting('app.require_rev_scope', true), '') = 'on' THEN
+                fs.current_tenant_scope() IS NOT NULL
+                AND tenant = fs.current_tenant_scope()
+                AND (source_rev IS NOT NULL OR parent_artifact_id IS NOT NULL)
+                AND (source_rev IS NULL OR fs.allowed_rev_match(source_rev))
+                AND (
+                    parent_artifact_id IS NULL
+                    OR fs.artifact_within_rev_scope(parent_artifact_id)
+                )
+            ELSE
+                COALESCE(fs.current_tenant_scope(), tenant) = tenant
+        END
+    );
 
 -- Upgrade transitive_revs sync trigger to use bounded PG 19 CYCLE detection.
 CREATE OR REPLACE FUNCTION fs.trg_sync_artifact_transitive_revs() RETURNS trigger

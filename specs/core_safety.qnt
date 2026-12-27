@@ -17,6 +17,7 @@ module core_safety {
   var attemptFence: str -> int
   var externalCharges: str -> int
   var revokedRevs: Set[str]
+  var readEpochs: Set[{ rev: str, readEpoch: int }]
   var readEvents: Set[{ rev: str, readEpoch: int, revokeEpoch: int }]
   var heads: str -> str
   var headHistory: List[{ rev: str, fromSnap: str, toSnap: str, promotedEvent: bool }]
@@ -31,6 +32,8 @@ module core_safety {
 
   val Jobs = Set("j1", "j2")
   val Revs = Set("r1", "r2")
+  val Snaps = Set("s1", "s2", "s_next")
+  val Nodes = Set("n1", "n2")
   val Blobs = Set("b1")
   val Events = Set("e1", "e2")
 
@@ -43,6 +46,7 @@ module core_safety {
     attemptFence' = Map("j1" -> 0, "j2" -> 0),
     externalCharges' = Map("j1" -> 0, "j2" -> 0),
     revokedRevs' = Set(),
+    readEpochs' = Set(),
     readEvents' = Set(),
     heads' = Map("r1" -> "s1", "r2" -> "s2"),
     headHistory' = [],
@@ -68,6 +72,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -92,6 +97,7 @@ module core_safety {
     jobFence' = jobFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -118,6 +124,7 @@ module core_safety {
     jobFence' = jobFence,
     attemptFence' = attemptFence,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -143,6 +150,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -166,6 +174,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -179,10 +188,42 @@ module core_safety {
     maxObservedFence' = maxObservedFence,
   }
 
+  // Authenticated read permitted only while gate is ready and revision is not revoked.
+  action Read(r: str): bool = all {
+    ready,
+    not(revokedRevs.contains(r)),
+    readEpochs' = readEpochs.union(Set({ rev: r, readEpoch: epoch })),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  // Revoking revision r bumps gate epoch and stamps all observed reads of r with revokeEpoch.
   action Revoke(r: str, ev: str): bool = all {
     not(revokedRevs.contains(r)),
     epoch' = epoch + 1,
     revokedRevs' = revokedRevs.union(Set(r)),
+    readEvents' = readEvents.union(
+      readEpochs
+        .filter(x => x.rev == r)
+        .map(x => { rev: x.rev, readEpoch: x.readEpoch, revokeEpoch: epoch + 1 })
+    ),
     outbox' = outbox.union(Set(ev)),
     ready' = ready,
     jobState' = jobState,
@@ -190,7 +231,7 @@ module core_safety {
     attemptState' = attemptState,
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
-    readEvents' = readEvents,
+    readEpochs' = readEpochs,
     heads' = heads,
     headHistory' = headHistory,
     delivered' = delivered,
@@ -216,6 +257,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     delivered' = delivered,
     acked' = acked,
@@ -237,6 +279,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -260,6 +303,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -284,6 +328,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -308,12 +353,39 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
     outbox' = outbox,
     findings' = findings,
     exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+  }
+
+  // Output exposure is allowed only for snapshots free of partial-influence findings.
+  action ExposeOutput(snap: str, node: str): bool = all {
+    ready,
+    findings.forall(f => not(f.partialInfluence and f.snap == snap)),
+    exposedOutputs' = exposedOutputs.union(Set({ snap: snap, node: node })),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
@@ -330,6 +402,7 @@ module core_safety {
     attemptFence' = attemptFence,
     externalCharges' = externalCharges,
     revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
     readEvents' = readEvents,
     heads' = heads,
     headHistory' = headHistory,
@@ -349,7 +422,7 @@ module core_safety {
     {
       nondet r = Revs.oneOf()
       nondet ev = Events.oneOf()
-      any { Revoke(r, ev), Promote(r, "s_next", ev) }
+      any { Read(r), Revoke(r, ev), Promote(r, "s_next", ev) }
     },
     {
       nondet b = Blobs.oneOf()
@@ -359,7 +432,11 @@ module core_safety {
       nondet ev2 = Events.oneOf()
       DeliverAndAck(ev2)
     },
-    ReportIssue("s1", "*"),
+    {
+      nondet s = Snaps.oneOf()
+      nondet n = Nodes.oneOf()
+      any { ExposeOutput(s, n), ReportIssue(s, "*") }
+    },
   }
 
   // ---- 7 Safety Invariants ----
