@@ -42,13 +42,18 @@ pub trait SnapshotStore {
     async fn plan(&mut self, snap: &str, locators: &[Value], epoch: i64) -> Result<()>;
     async fn claim(&mut self, epoch: i64, job_key: &str) -> Result<PartLease>;
     async fn prefix(&mut self, lease: &PartLease) -> Result<Vec<(String, Value)>>;
+    #[allow(clippy::too_many_arguments)]
     async fn put_block(
         &mut self,
         lease: &PartLease,
         n: i32,
-        row: &Value,
-        span: &Value,
         codec: BlockCodec,
+        raw_len: usize,
+        raw_sha: &[u8],
+        packed: &[u8],
+        packed_sha: &[u8],
+        span: &Value,
+        addresses: &Value,
     ) -> Result<()>;
     async fn finish_part(
         &mut self,
@@ -68,7 +73,7 @@ pub trait SnapshotStore {
 }
 
 pub trait BlockCompressor {
-    fn packed_sha(&self, codec: BlockCodec, raw: &[u8]) -> Result<String>;
+    fn encode(&self, codec: BlockCodec, raw: &[u8]) -> Result<Vec<u8>>;
 }
 
 pub trait RecordValidator {
@@ -200,14 +205,31 @@ where
                     let p = policy.require(c, "put")?;
                     ensure!(p.epoch == epoch, Error::Denied);
                     let effective_codec = codec.select_for_write(raw.len());
-                    let raw_sha = hash(&raw);
-                    let packed_sha = compressor.packed_sha(effective_codec, &raw)?;
+                    let raw_sha_bytes = unidock_model::sha(&raw);
+                    let raw_sha = hex::encode(&raw_sha_bytes);
+                    let packed = compressor.encode(effective_codec, &raw)?;
+                    let packed_sha_bytes = if effective_codec == BlockCodec::Json1 {
+                        raw_sha_bytes.clone()
+                    } else {
+                        unidock_model::sha(&packed)
+                    };
+                    let packed_sha = hex::encode(&packed_sha_bytes);
                     if let Some((old, map)) = prefix.get(n as usize) {
                         ensure!(*old == raw_sha && *map == addresses, Error::CursorConflict);
                     } else {
                         ensure!(!lease.done, Error::CursorConflict);
                         store
-                            .put_block(&lease, n, &row, &span, effective_codec)
+                            .put_block(
+                                &lease,
+                                n,
+                                effective_codec,
+                                raw.len(),
+                                &raw_sha_bytes,
+                                &packed,
+                                &packed_sha_bytes,
+                                &span,
+                                &addresses,
+                            )
                             .await?;
                     }
                     packets.push(packet_proof(

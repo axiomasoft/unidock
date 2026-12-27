@@ -3,6 +3,15 @@ use unidock_core::Permit;
 
 const SCHEMA: &str = include_str!("../../../../schemas/host/v1/host-read.json");
 const MAX_RESULT: usize = 25 << 20;
+
+fn host_read_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    VALIDATOR.get_or_init(|| {
+        let schema: Value = serde_json::from_str(SCHEMA).expect("host-read schema json");
+        jsonschema::validator_for(&schema).expect("host-read validator")
+    })
+}
+
 pub fn hello() -> Value {
     json!({"v":1,"id":"hello","op":"hello","payload":{"protocol":"host-read/1",
         "schema":hash(SCHEMA),"max_items":128,"max_result":MAX_RESULT,"chunk":65536}})
@@ -116,8 +125,8 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
                 let mut buf = vec![0; size];
                 s.read_exact(&mut buf)?;
                 let mut reply: Value = serde_json::from_slice(&buf)?;
-                let schema: Value = serde_json::from_str(SCHEMA)?;
-                ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
+                let validator = host_read_validator();
+                ensure!(validator.is_valid(&reply), Error::BadSchema);
                 if !body.is_empty() {
                     ensure!(
                         ended
@@ -126,7 +135,7 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
                         Error::Corrupt
                     );
                     reply["data"] = serde_json::from_slice(&body)?;
-                    ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
+                    ensure!(validator.is_valid(&reply), Error::BadSchema);
                 }
                 ensure!(
                     reply["data"]["state"] != "stream" && reply["status"].is_string(),
@@ -135,7 +144,7 @@ pub fn exchange(mut s: UnixStream, raw: &[u8], lose: bool) -> Result<Value> {
                 if reply["status"] == "ok" {
                     let request: Value = serde_json::from_slice(raw)?;
                     ensure!(
-                        request["id"] == reply["id"] && jsonschema::is_valid(&schema, &request),
+                        request["id"] == reply["id"] && validator.is_valid(&request),
                         Error::BadSchema
                     );
                 }

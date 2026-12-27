@@ -68,13 +68,13 @@ pub async fn plan(
  "output_schema":hash(include_bytes!("../../../../schemas/v1/answer.json")),"targets":["E3","F3"],"context":["D3"],
  "inputs":inputs,"max_bytes":8192,"deadline_ms":5000});
     ensure!(json!([plan, grid]).to_string().len() <= 8192, Error::Limit);
-    ensure!(
-        jsonschema::is_valid(
-            &serde_json::from_str(include_str!("../../../../schemas/v1/task.json"))?,
-            &plan
-        ),
-        "task schema"
-    );
+    static TASK_SCHEMA: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    let task_validator = TASK_SCHEMA.get_or_init(|| {
+        let schema: Value = serde_json::from_str(include_str!("../../../../schemas/v1/task.json"))
+            .expect("task schema");
+        jsonschema::validator_for(&schema).expect("task validator")
+    });
+    ensure!(task_validator.is_valid(&plan), "task schema");
     let mut tx = db.begin().await?;
     query("SELECT guard($1)")
         .bind(p.epoch)
@@ -182,13 +182,15 @@ impl Task {
         answer: &Value,
         remote: bool,
     ) -> Result<()> {
-        ensure!(
-            jsonschema::is_valid(
-                &serde_json::from_str(include_str!("../../../../schemas/v1/answer.json"))?,
-                answer
-            ),
-            "answer schema"
-        );
+        static ANSWER_SCHEMA: std::sync::OnceLock<jsonschema::Validator> =
+            std::sync::OnceLock::new();
+        let answer_validator = ANSWER_SCHEMA.get_or_init(|| {
+            let schema: Value =
+                serde_json::from_str(include_str!("../../../../schemas/v1/answer.json"))
+                    .expect("answer schema");
+            jsonschema::validator_for(&schema).expect("answer validator")
+        });
+        ensure!(answer_validator.is_valid(answer), "answer schema");
         validate_answer(&self.plan, &self.grid, answer, Some("mock"))?;
         let mut tx = db.begin().await?;
         query("SELECT guard($1)")

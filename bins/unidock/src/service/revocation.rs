@@ -3,6 +3,7 @@
 use super::*;
 
 pub async fn revoke_atomic(settings: Settings, args: &[String]) -> Result<Value> {
+    let paths = ServicePaths::default();
     let [path] = args else {
         anyhow::bail!(Error::BadSchema);
     };
@@ -15,15 +16,15 @@ pub async fn revoke_atomic(settings: Settings, args: &[String]) -> Result<Value>
         .fetch_one(&mut db)
         .await?;
     ensure!(
-        space == fs::read_to_string("/journal/space").context(Error::Journal)?,
+        space == fs::read_to_string(paths.journal_space()).context(Error::Journal)?,
         Error::Journal
     );
     let (epoch, _) = unidock_cli::revoke_and_reconcile(
         &mut db,
-        Path::new("/authority"),
-        Path::new("/journal"),
+        &paths.authority_dir,
+        &paths.journal_dir,
         &denial,
-        peer::revoke_remote,
+        |d| peer::revoke_remote_with_paths(&paths, d),
     )
     .await?;
     check(&mut db).await?;

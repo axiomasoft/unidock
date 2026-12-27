@@ -65,7 +65,7 @@ fn main() -> Result<()> {
         }
         Request::Inventory => {
             ensure!(!pdf_bytes.is_empty(), "empty_pdf");
-            let info = backend.inventory(&pdf_bytes)?;
+            let info = backend.inventory_owned(pdf_bytes)?;
             let meta = ResponseMeta {
                 ok: true,
                 op: "inventory".into(),
@@ -86,7 +86,7 @@ fn main() -> Result<()> {
         }
         Request::Render(opts) => {
             ensure!(!pdf_bytes.is_empty(), "empty_pdf");
-            let rendered = backend.render(&pdf_bytes, &opts)?;
+            let rendered = backend.render_owned(pdf_bytes, &opts)?;
             let meta = ResponseMeta {
                 ok: true,
                 op: "render".into(),

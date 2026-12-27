@@ -46,4 +46,12 @@ pub trait RenderBackend {
     fn name(&self) -> &'static str;
     fn inventory(&self, pdf_bytes: &[u8]) -> Result<InventoryResult>;
     fn render(&self, pdf_bytes: &[u8], opts: &RenderOptions) -> Result<PageRenderResult>;
+
+    fn inventory_owned(&self, pdf_bytes: Vec<u8>) -> Result<InventoryResult> {
+        self.inventory(&pdf_bytes)
+    }
+
+    fn render_owned(&self, pdf_bytes: Vec<u8>, opts: &RenderOptions) -> Result<PageRenderResult> {
+        self.render(&pdf_bytes, opts)
+    }
 }
