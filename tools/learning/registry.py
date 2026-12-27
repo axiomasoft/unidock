@@ -347,7 +347,11 @@ class Registry:
         }
 
     def _allowed_outputs(self) -> dict[str, str]:
-        return dict(_OUTPUT_BY_OPERATION)
+        from .trainers.registry import default_trainer_registry
+
+        out = dict(_OUTPUT_BY_OPERATION)
+        out.update(default_trainer_registry().output_by_operation())
+        return out
 
     def choose(
         self,

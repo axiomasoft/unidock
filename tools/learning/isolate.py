@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from adapters.wire import require
+from tools.learning.trainers.registry import default_trainer_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/learning"
@@ -16,12 +17,7 @@ HERE = ROOT / "tools/learning"
 DEFAULT_TMPFS_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_AS_BYTES = 2 * 1024 * 1024 * 1024
 DEFAULT_MAX_FSIZE_BYTES = 256 * 1024 * 1024
-PROCESSOR: dict[str, str] = {
-    "critic_v2": "multitask-critic-v2",
-    "l1_lora": "pp-ocrv6-lora",
-    "tsr_edges": "tsr-edge-classifier",
-    "calibration": "confidence-calibration",
-}
+PROCESSOR: dict[str, str] = default_trainer_registry().processor_map()
 
 
 def resolve_runtime_paths(

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import random
@@ -22,8 +21,9 @@ from adapters.ocr.engines.critic_v2 import (
     compute_ece,
 )
 from ops.scratch import Scratch
-from tools.eval.snapshots import load_archive, reserved_families
 from tools.learning import isolate
+from tools.learning.cohort_guard import guard_validation_disjoint
+from tools.learning.io_utils import clamp01 as _clamp01
 from tools.learning.tsr_edge_trainer import EDGE_FEATURE_NAMES, train_tsr_weights_in_bwrap
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,17 +39,7 @@ def assert_disjoint_from_validation(
     validation_snapshots_dir: Path = DEFAULT_VALIDATION_SNAPSHOTS,
 ) -> dict[str, Any]:
     """Fail-closed D15 guard ensuring zero family overlap with the validation snapshot archive."""
-    val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
-    reserved = reserved_families(val_snaps)
-    train_set = {str(f).strip() for f in train_families if str(f).strip()}
-    overlap = sorted(train_set & reserved)
-    if overlap:
-        raise ValueError(f"validation_family_leak:{overlap[:10]}")
-    return {
-        "train_families": len(train_set),
-        "reserved_validation_families": len(reserved),
-        "overlap": 0,
-    }
+    return guard_validation_disjoint(train_families, validation_snapshots_dir)
 
 
 def _link_or_copy(src: Path, dst: Path) -> None:
@@ -60,10 +50,6 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         os.link(src, dst)
     except OSError:
         shutil.copy2(src, dst)
-
-
-def _clamp01(x: float) -> float:
-    return max(0.0, min(1.0, x))
 
 
 def build_synthetic_tsr_dataset(
@@ -336,8 +322,8 @@ def train_all_synthetic(
         # 1) TSR 14-feature edge classifier + fusion weights (dual run in bwrap)
         tsr_ds = work / "tsr_ds"
         tsr_manifest = build_synthetic_tsr_dataset(tsr_ds, validation_snapshots_dir=validation_snapshots_dir)
-        r1 = train_tsr_weights_in_bwrap(tsr_ds, work / "tsr_r1")
-        r2 = train_tsr_weights_in_bwrap(tsr_ds, work / "tsr_r2")
+        r1 = train_tsr_weights_in_bwrap(tsr_ds, work / "tsr_r1", env_dir=env_dir)
+        train_tsr_weights_in_bwrap(tsr_ds, work / "tsr_r2", env_dir=env_dir)
         b1 = (work / "tsr_r1/tsr_edge_model.json").read_bytes()
         b2 = (work / "tsr_r2/tsr_edge_model.json").read_bytes()
         sha1 = hashlib.sha256(b1).hexdigest()

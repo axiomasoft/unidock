@@ -20,13 +20,12 @@ from tools.learning.gold_dataset import (
     load_approved_gold_for_training,
 )
 from tools.learning.io_utils import atomic_write_json as _atomic_write_json
-from tools.learning.isolate import PROCESSOR
 from tools.learning.synthetic import SyntheticCellGenerator
+from tools.learning.trainers.registry import default_trainer_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC_MANIFEST = "manifest.json"
 COHORT_POLICY_FILE = "cohort-policy.json"
-_BRANCH_BY_PROCESSOR = {v: k for k, v in PROCESSOR.items()}
 
 
 def generate_synthetic_crops(
@@ -341,11 +340,8 @@ def _build_bundle_entries(
 
 
 def _resolve_requested_branch(processor: str) -> tuple[str, str]:
-    if processor in PROCESSOR:
-        return processor, PROCESSOR[processor]
-    if processor in _BRANCH_BY_PROCESSOR:
-        return _BRANCH_BY_PROCESSOR[processor], processor
-    raise ValueError(f"unsupported_processor:{processor}")
+    plugin = default_trainer_registry().require(processor)
+    return plugin.spec.family_id, plugin.spec.processor
 
 
 def export_dev_bundle(

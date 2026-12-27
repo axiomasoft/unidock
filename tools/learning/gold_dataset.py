@@ -9,12 +9,13 @@ from typing import Any
 from tools.eval.snapshots import (
     ModelVisaPolicy,
     filter_approved_gold,
-    filter_model_verified_silver,
     load_archive,
     reserved_families,
     validate_family_splits,
 )
-from tools.learning.readiness import TIER_MINIMUMS, compute_kish_deff
+from tools.learning.cohort_guard import filter_visa_eligible_snapshots, guard_validation_disjoint
+from tools.learning.readiness import compute_kish_deff
+from tools.learning.trainers.registry import default_trainer_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXED_FALLBACK_OCR = "tesseract-best"
@@ -59,17 +60,19 @@ def load_approved_gold_for_training(
     """
     candidates = load_archive(Path(train_snapshots_dir), recursive=recursive)
     validate_family_splits(candidates)
-    approved_by_id = {str(s["snapshot_id"]): s for s in filter_approved_gold(candidates)}
-    if allow_model_verified_silver:
-        for snap in filter_model_verified_silver(candidates, policy=model_visa_policy):
-            approved_by_id.setdefault(str(snap["snapshot_id"]), snap)
-    approved = list(approved_by_id.values())
+    human_gold, model_silver = filter_visa_eligible_snapshots(
+        candidates,
+        allow_model_verified_silver=allow_model_verified_silver,
+        model_visa_policy=model_visa_policy,
+    )
+    approved = [*human_gold, *model_silver]
+    approved_ids = {str(s["snapshot_id"]) for s in approved}
 
     if len(approved) != len(candidates):
         unapproved = sorted(
             str(s["snapshot_id"])
             for s in candidates
-            if str(s["snapshot_id"]) not in approved_by_id
+            if str(s["snapshot_id"]) not in approved_ids
         )
         raise ValueError(f"unapproved_snapshots_forbidden_in_training:{unapproved[:10]}")
 
@@ -80,13 +83,11 @@ def load_approved_gold_for_training(
             )
 
     if validation_snapshots_dir is not None and Path(validation_snapshots_dir).is_dir():
-        val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
-        blocked = reserved_families(val_snaps)
-        leaked = sorted(
-            str(s["family_id"]) for s in approved if str(s["family_id"]) in blocked
+        guard_validation_disjoint(
+            (str(s["family_id"]) for s in approved),
+            validation_snapshots_dir,
+            error_prefix="validation_family_leak_in_training",
         )
-        if leaked:
-            raise ValueError(f"validation_family_leak_in_training:{leaked[:10]}")
 
     return approved
 
@@ -99,18 +100,20 @@ def _collect_training_cohorts(
     if train_snapshots_dir is None or not Path(train_snapshots_dir).is_dir():
         return [], []
     raw_train = load_archive(Path(train_snapshots_dir), recursive=True)
+    human_gold, model_silver = filter_visa_eligible_snapshots(
+        raw_train,
+        allow_model_verified_silver=True,
+        model_visa_policy=model_visa_policy,
+    )
     train_gold = [
         snap
-        for snap in filter_approved_gold(raw_train)
+        for snap in human_gold
         if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
     ]
-    gold_ids = {str(s["snapshot_id"]) for s in train_gold}
     train_model_silver = [
         snap
-        for snap in filter_model_verified_silver(raw_train, policy=model_visa_policy)
-        if str(snap["snapshot_id"]) not in gold_ids
-        and snap.get("cohort") == "train"
-        and str(snap["family_id"]) not in blocked
+        for snap in model_silver
+        if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
     ]
     return train_gold, train_model_silver
 
@@ -147,11 +150,10 @@ def evaluate_gold_training_readiness(
     kish = compute_kish_deff(Counter(str(s["family_id"]) for s in eligible_for_gate))
 
     branches: list[dict[str, Any]] = []
-    for branch_id, model_name, contour in (
-        ("critic_v2", "MultiTaskCellCriticV2", "Contour A (CPU)"),
-        ("l1_lora", "PP-OCRv6 LoRA", "Contour B (GPU)"),
-    ):
-        spec = TIER_MINIMUMS[branch_id]
+    for plugin in default_trainer_registry().all():
+        spec_obj = plugin.spec
+        spec = spec_obj.to_readiness_minimums()
+        contour_label = "Contour A (CPU)" if spec_obj.contour == "A" else "Contour B (GPU)"
         reasons: list[str] = []
         if kish.n_capped < spec["min_real"]:
             reasons.append(f"insufficient_real_rows:{kish.n_capped}<{spec['min_real']}")
@@ -163,9 +165,9 @@ def evaluate_gold_training_readiness(
             reasons.append(f"insufficient_n_eff:{kish.n_eff:.2f}<{float(spec['min_n_eff']):.2f}")
         branches.append(
             {
-                "branch": branch_id,
-                "model_name": model_name,
-                "contour": contour,
+                "branch": spec_obj.family_id,
+                "model_name": spec_obj.display_name,
+                "contour": contour_label,
                 "ready": not reasons,
                 "min_real_rows": spec["min_real"],
                 "min_families": spec["min_families"],
