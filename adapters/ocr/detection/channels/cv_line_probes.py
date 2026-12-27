@@ -72,19 +72,40 @@ def _sharp_slanted_columns(
     min_hits = max(12, int(span * min_ratio))
     proj = [0] * w
     longest_run = [0] * w if require_continuous_run > 0 else []
-    cur_run = [0] * w if require_continuous_run > 0 else []
-    for y in range(y_top, y_bot):
-        row, shift = y * w, slope * (y - y_mid)
-        for x0 in range(lo_x, hi_x):
-            xx = int(round(x0 + shift))
-            if 0 <= xx < w and raw_ink[row + xx] == 0:
-                proj[x0] += 1
-                if require_continuous_run > 0:
-                    cur_run[x0] += 1
-                    if cur_run[x0] > longest_run[x0]:
-                        longest_run[x0] = cur_run[x0]
-            elif require_continuous_run > 0:
-                cur_run[x0] = 0
+    try:
+        import numpy as np
+
+        img = np.frombuffer(raw_ink, dtype=np.uint8).reshape(h, w) == 0
+        ys = np.arange(y_top, y_bot, dtype=np.int32)
+        shifts = np.rint(slope * (ys - y_mid)).astype(np.int32)
+        xs = np.arange(lo_x, hi_x, dtype=np.int32)
+        xx = xs[None, :] + shifts[:, None]
+        valid = (xx >= 0) & (xx < w)
+        safe_x = np.clip(xx, 0, w - 1)
+        hits_2d = valid & img[ys[:, None], safe_x]
+        proj_sub = hits_2d.sum(axis=0).tolist()
+        proj[lo_x:hi_x] = proj_sub
+        if require_continuous_run > 0:
+            cur = np.zeros(hi_x - lo_x, dtype=np.int32)
+            best = np.zeros(hi_x - lo_x, dtype=np.int32)
+            for row_hits in hits_2d:
+                cur = np.where(row_hits, cur + 1, 0)
+                best = np.maximum(best, cur)
+            longest_run[lo_x:hi_x] = best.tolist()
+    except Exception:
+        cur_run = [0] * w if require_continuous_run > 0 else []
+        for y in range(y_top, y_bot):
+            row, shift = y * w, slope * (y - y_mid)
+            for x0 in range(lo_x, hi_x):
+                xx = int(round(x0 + shift))
+                if 0 <= xx < w and raw_ink[row + xx] == 0:
+                    proj[x0] += 1
+                    if require_continuous_run > 0:
+                        cur_run[x0] += 1
+                        if cur_run[x0] > longest_run[x0]:
+                            longest_run[x0] = cur_run[x0]
+                elif require_continuous_run > 0:
+                    cur_run[x0] = 0
     hits: list[float] = []
     for x in range(lo_x, hi_x):
         val = max(proj[max(0, x - 1) : min(w, x + 2)])

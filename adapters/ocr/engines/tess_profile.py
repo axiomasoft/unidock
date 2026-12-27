@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,12 +23,25 @@ LANGUAGES = ("rus", "eng")
 TSV = DATA / "configs/tsv"
 TSV_SHA = "59d079bb75d8b3d7c839a3564580cb559e362c93a9d70f234e421c0c3e767e04"
 
+_VERIFIED_SHA_LOCK = threading.Lock()
+_VERIFIED_SHA_BY_STAT: dict[tuple[str, int, int], str] = {}
+
 
 def verify(path, expected):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Tesseract file missing or unsafe: {path}")
-    with path.open("rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    st = path.stat()
+    stat_key = (str(path.resolve()), st.st_mtime_ns, st.st_size)
+    actual = _VERIFIED_SHA_BY_STAT.get(stat_key)
+    if actual is None:
+        with _VERIFIED_SHA_LOCK:
+            actual = _VERIFIED_SHA_BY_STAT.get(stat_key)
+            if actual is None:
+                with path.open("rb") as stream:
+                    actual = hashlib.file_digest(stream, "sha256").hexdigest()
+                if len(_VERIFIED_SHA_BY_STAT) >= 128:
+                    _VERIFIED_SHA_BY_STAT.clear()
+                _VERIFIED_SHA_BY_STAT[stat_key] = actual
     if actual != expected:
         raise ValueError(f"Tesseract SHA mismatch: {path}")
     return path

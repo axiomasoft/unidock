@@ -8,6 +8,11 @@ from typing import Any
 from adapters.common.bbox import token_cut_ratio as _token_cut_ratio
 from adapters.ocr.contracts.grid import P_VEC_DEFAULT, Segment
 
+try:
+    import numpy as _np
+except Exception:  # pragma: no cover - pure-Python fallback
+    _np = None
+
 CV_SPAN_GAP_FACTOR = 1.8
 CV_SPAN_PSI_CUT_MAX = 0.25
 
@@ -123,8 +128,12 @@ def _detect_axis_candidates(
     max_axes: int,
     tokens: Sequence[Any] = (),
 ) -> list[float]:
-    raw_counts = [raw_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
-    closed_counts = [closed_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
+    if _np is not None and w > 0 and h > 0:
+        raw_counts = (_np.frombuffer(raw_ink, dtype=_np.uint8).reshape(h, w) == 0).sum(axis=1).tolist()
+        closed_counts = (_np.frombuffer(closed_ink, dtype=_np.uint8).reshape(h, w) == 0).sum(axis=1).tolist()
+    else:
+        raw_counts = [raw_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
+        closed_counts = [closed_ink[y * w : (y + 1) * w].count(0) for y in range(h)]
     min_px = max(12, int(w * min_coverage))
     raw_hits: list[float] = []
     for y in range(h):
@@ -177,25 +186,33 @@ def _segment_prob_along_axis(
     span = hi - lo
     if span <= 2:
         return 0.0
-    band = range(max(0, pos - 2), min(h, pos + 3))
-    raw_hits = 0
-    closed_hits = 0
-    max_gap = 0
-    cur_gap = 0
-    for x in range(lo, hi):
-        r_hit = any(raw_ink[y * w + x] == 0 for y in band)
-        c_hit = any(closed_ink[y * w + x] == 0 for y in band)
-        if r_hit:
-            raw_hits += 1
-        if c_hit:
-            closed_hits += 1
-            if cur_gap > max_gap:
-                max_gap = cur_gap
-            cur_gap = 0
+    y0, y1 = max(0, pos - 2), min(h, pos + 3)
+    if _np is not None and y1 > y0:
+        r_band = _np.frombuffer(raw_ink, dtype=_np.uint8).reshape(h, w)[y0:y1, lo:hi]
+        c_band = _np.frombuffer(closed_ink, dtype=_np.uint8).reshape(h, w)[y0:y1, lo:hi]
+        raw_hits = int((r_band == 0).any(axis=0).sum())
+        c_col = (c_band == 0).any(axis=0)
+        closed_hits = int(c_col.sum())
+        if closed_hits == span:
+            max_gap = 0
+        elif closed_hits == 0:
+            max_gap = span
         else:
-            cur_gap += 1
-    if cur_gap > max_gap:
-        max_gap = cur_gap
+            hit_pos = _np.flatnonzero(c_col)
+            max_gap = int(max(int(hit_pos[0]), int(span - 1 - hit_pos[-1]), int((_np.diff(hit_pos) - 1).max(initial=0))))
+    else:
+        band = range(y0, y1)
+        raw_hits = closed_hits = max_gap = cur_gap = 0
+        for x in range(lo, hi):
+            if any(raw_ink[y * w + x] == 0 for y in band):
+                raw_hits += 1
+            if any(closed_ink[y * w + x] == 0 for y in band):
+                closed_hits += 1
+                max_gap = max(max_gap, cur_gap)
+                cur_gap = 0
+            else:
+                cur_gap += 1
+        max_gap = max(max_gap, cur_gap)
     raw_ratio = raw_hits / span
     closed_ratio = closed_hits / span
     if raw_ratio >= 0.72:
