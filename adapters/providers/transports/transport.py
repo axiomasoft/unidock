@@ -16,44 +16,6 @@ from PIL import Image, ImageDraw
 
 from ..protocol import encode, require, strict
 
-
-class Loopback:
-    """Bounded API transport for the explicit loopback trial profile only."""
-
-    def __init__(self, port, ca, key):
-        self.port = port
-        self.context = ssl.create_default_context(cafile=str(ca))
-        self.key = key
-
-    def send(self, path, body, send_key):
-        require(
-            path
-            in {"/v1/responses", "/v1/messages", "/v1/chat/completions", "/v1/jobs"},
-            "target",
-        )
-        headers = {"Content-Type": "application/json"}
-        if path == "/v1/messages":
-            headers.update({"x-api-key": self.key, "anthropic-version": "2023-06-01"})
-        else:
-            headers["Authorization"] = "Bearer " + self.key
-        if path == "/v1/jobs":
-            headers["Idempotency-Key"] = send_key
-        client = HTTPSConnection(
-            "127.0.0.1", self.port, context=self.context, timeout=2
-        )
-        try:
-            client.request("POST", path, encode(body), headers)
-            response = client.getresponse()
-            require(response.status in (200, 202), "HTTP " + str(response.status))
-            data = response.read((1 << 20) + 1)
-            require(
-                len(data) == int(response.getheader("Content-Length", "-1")), "partial"
-            )
-            return strict(data)
-        finally:
-            client.close()
-
-
 _FORBIDDEN_NETS = (
     ipaddress.ip_network("0.0.0.0/8"),
     ipaddress.ip_network("10.0.0.0/8"),
@@ -110,6 +72,40 @@ class TransportPolicy:
         require(self.max_response_bytes > 0, "invalid_max_response_bytes")
 
 
+class Loopback:
+    """Bounded API transport for the explicit loopback trial profile only."""
+
+    def __init__(self, port: int, ca: Any, key: str, *, max_response_bytes: int = TransportPolicy.max_response_bytes):
+        self.port = port
+        self.context = ssl.create_default_context(cafile=str(ca))
+        self.key = key
+        self.max_response_bytes = max_response_bytes
+
+    def send(self, path: str, body: dict[str, Any], send_key: str) -> Any:
+        require(
+            path in {"/v1/responses", "/v1/messages", "/v1/chat/completions", "/v1/jobs"},
+            "target",
+        )
+        headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
+        if path == "/v1/messages":
+            headers.update({"x-api-key": self.key, "anthropic-version": "2023-06-01"})
+        else:
+            headers["Authorization"] = "Bearer " + self.key
+        if path == "/v1/jobs":
+            headers["Idempotency-Key"] = send_key
+        client = HTTPSConnection("127.0.0.1", self.port, context=self.context, timeout=2)
+        try:
+            client.request("POST", path, encode(body), headers)
+            response = client.getresponse()
+            require(response.status in (200, 202), "HTTP " + str(response.status))
+            data = response.read(self.max_response_bytes + 1)
+            require(len(data) <= self.max_response_bytes, "response_too_large")
+            require(len(data) == int(response.getheader("Content-Length", "-1")), "partial")
+            return strict(data)
+        finally:
+            client.close()
+
+
 class _PinnedHTTPSConnection(HTTPSConnection):
     def __init__(self, pinned_ip: str, sni_host: str, port: int, *, context: ssl.SSLContext, timeout: float):
         super().__init__(pinned_ip, port=port, timeout=timeout, context=context)
@@ -126,7 +122,7 @@ class _PinnedHTTPSConnection(HTTPSConnection):
 
 
 class HttpsTransport:
-    """Single-attempt SSRF-safe HTTPS transport with DNS pinning and Accept-Encoding: identity."""
+    """Single-attempt SSRF-safe HTTPS transport with DNS pinning, ZDR enforcement, and prefix preservation."""
 
     allowed_paths: frozenset[str] = frozenset({"/v1/responses", "/v1/messages", "/v1/chat/completions"})
     max_retries: int = 0
@@ -139,6 +135,7 @@ class HttpsTransport:
             and parsed.hostname is not None
             and not parsed.username
             and not parsed.password
+            and not parsed.query
             and not parsed.fragment,
             "invalid_endpoint",
         )
@@ -146,6 +143,7 @@ class HttpsTransport:
         allowed = {h.lower().rstrip(".") for h in policy.allowed_hosts}
         require(host in allowed, "host_not_allowlisted")
         self.base_url = base_url.rstrip("/")
+        self._base_path = parsed.path.rstrip("/")
         self.host = host
         self.port = parsed.port or 443
         self.key = key
@@ -167,6 +165,7 @@ class HttpsTransport:
         return chosen
 
     def _headers(self, path: str, send_key: str) -> dict[str, str]:
+        del path
         return {
             "Host": self.host if self.port == 443 else f"{self.host}:{self.port}",
             "Content-Type": "application/json",
@@ -175,16 +174,22 @@ class HttpsTransport:
             "Idempotency-Key": send_key,
         }
 
-    def _validate_body(self, path: str, body: dict[str, Any]) -> None:
+    def _validate_path(self, path: str) -> None:
         require(path in self.allowed_paths, "target")
+
+    def _validate_body(self, path: str, body: dict[str, Any]) -> None:
+        self._validate_path(path)
+        require(isinstance(body, dict), "invalid_body")
         if self.policy.require_zdr:
-            require(isinstance(body, dict), "invalid_body")
+            require(body.get("store") is not True, "zdr_store_forbidden")
+            require(not body.get("retain_data") and not body.get("log_request"), "zdr_retention_forbidden")
 
     def send(self, path: str, body: dict[str, Any], send_key: str) -> dict[str, Any]:
         self._validate_body(path, body)
         pinned_ip = self._pin_ip()
         headers = self._headers(path, send_key)
         payload = encode(body)
+        req_path = f"{self._base_path}{path}"
         conn = _PinnedHTTPSConnection(
             pinned_ip,
             self.host,
@@ -193,13 +198,16 @@ class HttpsTransport:
             timeout=self.policy.timeout_s,
         )
         try:
-            conn.request("POST", path, payload, headers)
+            conn.request("POST", req_path, payload, headers)
             resp = conn.getresponse()
             # Never follow redirects (D00 / T-02).
             require(resp.status in (200, 201), f"HTTP {resp.status}")
             enc = (resp.getheader("Content-Encoding") or "identity").lower()
             require(enc == "identity", "unexpected_content_encoding")
             declared = resp.getheader("Content-Length")
+            if declared is not None:
+                decl_len = int(declared)
+                require(0 <= decl_len <= self.policy.max_response_bytes, "response_too_large")
             data = resp.read(self.policy.max_response_bytes + 1)
             require(len(data) <= self.policy.max_response_bytes, "response_too_large")
             if declared is not None:
@@ -215,8 +223,9 @@ class OpenAIResponsesTransport(HttpsTransport):
     allowed_paths = frozenset({"/v1/responses"})
 
     def _validate_body(self, path: str, body: dict[str, Any]) -> None:
+        self._validate_path(path)
+        require(isinstance(body, dict) and body.get("store") is False, "store_must_be_false")
         super()._validate_body(path, body)
-        require(body.get("store") is False, "store_must_be_false")
 
 
 class AnthropicTransport(HttpsTransport):
@@ -226,6 +235,7 @@ class AnthropicTransport(HttpsTransport):
     anthropic_version = "2023-06-01"
 
     def _headers(self, path: str, send_key: str) -> dict[str, str]:
+        del path
         return {
             "Host": self.host if self.port == 443 else f"{self.host}:{self.port}",
             "Content-Type": "application/json",
@@ -240,6 +250,22 @@ class CompatibleVllmTransport(HttpsTransport):
     """OpenAI-compatible / vLLM chat completions transport with max_retries=0."""
 
     allowed_paths = frozenset({"/v1/chat/completions"})
+
+
+class GeminiTransport(HttpsTransport):
+    """Gemini HTTPS transport with x-goog-api-key header and strict path allowlist."""
+
+    allowed_paths = frozenset({"/v1beta/models"})
+
+    def _headers(self, path: str, send_key: str) -> dict[str, str]:
+        del path
+        return {
+            "Host": self.host if self.port == 443 else f"{self.host}:{self.port}",
+            "Content-Type": "application/json",
+            "Accept-Encoding": "identity",
+            "x-goog-api-key": self.key,
+            "Idempotency-Key": send_key,
+        }
 
 
 class VisionCanary:

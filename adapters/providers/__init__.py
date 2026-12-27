@@ -1,5 +1,7 @@
 """Public surface of the unified config-driven CLI/VLM/GPU provider layer."""
 
+from adapters.providers.billing import BillingReconciler, USD8Wallet
+from adapters.providers.codecs import CodecRegistry, WireCodec, default_codec_registry
 from adapters.providers.config import (
     AgentConfigBundle,
     BenchmarkCombination,
@@ -19,19 +21,26 @@ from adapters.providers.drivers import (
     default_driver_registry,
 )
 from adapters.providers.facade import AgentFacade, FacadeEngineAdapter
+from adapters.providers.identity_monitor import RouteIdentityMonitor, RouteIdentityRegistry
 from adapters.providers.media import PreparedMedia, prepare_media
 from adapters.providers.models import (
     AgentKind,
     AgentProfile,
     AgentProvenance,
     AgentResponse,
+    AvailabilityState,
+    AvailabilityStatus,
+    BudgetWalletPort,
     CostTier,
+    ExtraFlagPolicy,
+    IdentityMonitorPort,
     ImageInput,
     InputLimits,
     MediaArtifact,
     PdfPageInput,
     PrivacyTier,
     SelectionPolicy,
+    validate_extra_args,
 )
 from adapters.providers.router import AgentRouter, QuotaTracker, SelectionDecision
 from adapters.providers.tasks import (
@@ -51,13 +60,20 @@ __all__ = [
     "AgentResponse",
     "AgentRouter",
     "AgyDriver",
+    "AvailabilityState",
+    "AvailabilityStatus",
     "BenchmarkCombination",
+    "BillingReconciler",
+    "BudgetWalletPort",
     "CliDriverBase",
+    "CodecRegistry",
     "CodexDriver",
     "CostTier",
     "DriverRegistry",
+    "ExtraFlagPolicy",
     "FacadeEngineAdapter",
     "HttpVlmDriver",
+    "IdentityMonitorPort",
     "ImageInput",
     "InputLimits",
     "LocalGpuVlmDriver",
@@ -66,16 +82,22 @@ __all__ = [
     "PreparedMedia",
     "PrivacyTier",
     "QuotaTracker",
+    "RouteIdentityMonitor",
+    "RouteIdentityRegistry",
     "SelectionDecision",
     "SelectionPolicy",
     "StrictTemplateFormatter",
     "TaskRegistry",
     "TaskRouteSpec",
     "TaskSpec",
+    "USD8Wallet",
+    "WireCodec",
     "apply_env_overrides",
+    "default_codec_registry",
     "default_driver_registry",
     "default_task_registry",
     "parse_agent_bundle",
     "prepare_media",
     "synthesize_profiles_from_tools",
+    "validate_extra_args",
 ]

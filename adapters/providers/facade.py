@@ -1,17 +1,23 @@
-"""Single caller entrypoint (AgentFacade) hiding drivers, media prep, schemas, and prompts."""
+"""Single caller entrypoint (AgentFacade) hiding drivers, media prep, schemas, wallet, and monitor."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import itertools
+import threading
 from typing import Any
 
 from adapters.providers.config import AgentConfigBundle
 from adapters.providers.drivers.registry import DriverRegistry, default_driver_registry
 from adapters.providers.media import PdfRasterizer, artifact_metadata, prepare_media
 from adapters.providers.models import (
+    AgentProfile,
     AgentProvenance,
     AgentResponse,
+    BudgetWalletPort,
+    CostTier,
+    IdentityMonitorPort,
     MediaArtifact,
     SelectionPolicy,
 )
@@ -22,6 +28,14 @@ from adapters.providers.schemas import (
     project_targets_schema,
 )
 from adapters.providers.tasks import TaskRegistry, default_task_registry
+
+_DEFAULT_RESERVE_USD8_BY_COST_TIER: Mapping[str, int] = {
+    CostTier.FREE_LOCAL.value: 0,
+    CostTier.LOW.value: 5_000,
+    CostTier.MEDIUM.value: 13_000,
+    CostTier.HIGH.value: 50_000,
+}
+_PRE_EXEC_RELEASE_STATUSES = frozenset({"ENGINE_UNAVAILABLE", "GPU_UNAVAILABLE", "DISABLED", "INVALID_REQUEST"})
 
 
 @dataclass(frozen=True)
@@ -103,18 +117,26 @@ class AgentFacade:
         *,
         task_registry: TaskRegistry | None = None,
         driver_registry: DriverRegistry | None = None,
-        identity_monitor: Any = None,
-        wallet: Any = None,
+        identity_monitor: IdentityMonitorPort | None = None,
+        wallet: BudgetWalletPort | None = None,
         pdf_rasterizer: PdfRasterizer | None = None,
         quota: QuotaTracker | None = None,
+        default_reserve_usd8: int | None = None,
     ) -> None:
+        if identity_monitor is not None and not isinstance(identity_monitor, IdentityMonitorPort):
+            raise TypeError("invalid_identity_monitor_port")
+        if wallet is not None and not isinstance(wallet, BudgetWalletPort):
+            raise TypeError("invalid_budget_wallet_port")
         self.config = config_bundle
         self.tasks = task_registry if task_registry is not None else default_task_registry()
         self.drivers = driver_registry if driver_registry is not None else default_driver_registry()
-        self.identity_monitor = identity_monitor
-        self.wallet = wallet
+        self.identity_monitor: IdentityMonitorPort | None = identity_monitor
+        self.wallet: BudgetWalletPort | None = wallet
         self.pdf_rasterizer = pdf_rasterizer
         self.quota = quota if quota is not None else QuotaTracker()
+        self._default_reserve_usd8 = default_reserve_usd8
+        self._seq_lock = threading.Lock()
+        self._attempt_seq = itertools.count(1)
         self.router = AgentRouter(
             self.config,
             self.drivers,
@@ -144,6 +166,34 @@ class AgentFacade:
             return project_targets_schema(targets), schema_sha
         return raw_doc, schema_sha
 
+    def _next_attempt_id(self, profile_id: str) -> str:
+        with self._seq_lock:
+            seq = next(self._attempt_seq)
+        return f"facade:{profile_id}:{seq}"
+
+    def _reserve_cap_for(self, profile: AgentProfile, reserve_usd8: int | None) -> int:
+        if reserve_usd8 is not None:
+            return reserve_usd8
+        if self._default_reserve_usd8 is not None:
+            return self._default_reserve_usd8
+        return _DEFAULT_RESERVE_USD8_BY_COST_TIER.get(profile.cost_tier, 13_000)
+
+    def _reconcile_wallet(self, attempt_id: str, cap_usd8: int, resp: AgentResponse) -> None:
+        if self.wallet is None:
+            return
+        if resp.status in _PRE_EXEC_RELEASE_STATUSES:
+            self.wallet.release(attempt_id, reason=f"pre_exec:{resp.status.lower()}")
+            return
+        if resp.status == "TIMEOUT":
+            self.wallet.freeze(attempt_id, reason="timeout_unknown_outcome")
+            return
+        if resp.ok:
+            reported_cost = resp.provenance.cost_usd8 if resp.provenance is not None else None
+            actual = reported_cost if (type(reported_cost) is int and 0 <= reported_cost <= cap_usd8) else cap_usd8
+            self.wallet.settle(attempt_id, actual)
+            return
+        self.wallet.freeze(attempt_id, reason=f"outcome:{resp.status.lower()}")
+
     def execute(
         self,
         task_id: str,
@@ -152,6 +202,8 @@ class AgentFacade:
         variables: Mapping[str, Any] | None = None,
         targets: tuple[str, ...] = ("value",),
         constraints: SelectionPolicy | None = None,
+        reserve_usd8: int | None = None,
+        pool: str = "primary",
     ) -> AgentResponse:
         spec = self.tasks.get(task_id)
         rendered_prompt = spec.render_prompt(variables, address=artifact.address)
@@ -164,6 +216,11 @@ class AgentFacade:
         if not self.quota.try_reserve(profile.profile_id, profile.max_calls_per_run):
             return AgentResponse(status="QUOTA_EXCEEDED", gaps=(f"{profile.profile_id}:quota_exceeded",))
 
+        attempt_id = self._next_attempt_id(profile.profile_id)
+        cap_usd8 = self._reserve_cap_for(profile, reserve_usd8)
+        if self.wallet is not None and not self.wallet.reserve(attempt_id, cap_usd8, pool=pool):
+            return AgentResponse(status="BUDGET_EXCEEDED", gaps=(f"{profile.profile_id}:budget_exceeded",))
+
         schema_doc, schema_sha = self._resolve_schema(task_id, targets)
         try:
             prepared = prepare_media(
@@ -174,7 +231,10 @@ class AgentFacade:
                 schema_sha=schema_sha,
                 pdf_rasterizer=self.pdf_rasterizer,
             )
+            driver = self.drivers.get(profile.driver)
         except Exception as exc:
+            if self.wallet is not None:
+                self.wallet.release(attempt_id, reason=f"pre_dispatch:{type(exc).__name__}")
             return AgentResponse(
                 status="INPUT_TOO_LARGE" if "input_too_large" in str(exc) else "INVALID_REQUEST",
                 provenance=AgentProvenance(
@@ -188,23 +248,26 @@ class AgentFacade:
                 gaps=(f"media_prep_failed:{exc}",),
             )
 
-        driver = self.drivers.get(profile.driver)
         task_meta = artifact_metadata(artifact, targets)
         # Exactly one dispatch (max_retries=0); never retry or fail over post-dispatch.
-        resp = driver.execute(
-            profile,
-            spec,
-            prepared,
-            rendered_prompt,
-            schema_doc,
-            schema_sha,
-            targets=targets,
-            task_meta=task_meta,
-        )
+        try:
+            resp = driver.execute(
+                profile,
+                spec,
+                prepared,
+                rendered_prompt,
+                schema_doc,
+                schema_sha,
+                targets=targets,
+                task_meta=task_meta,
+            )
+        except BaseException as exc:
+            if self.wallet is not None:
+                self.wallet.freeze(attempt_id, reason=f"dispatch_exception:{type(exc).__name__}")
+            raise
+        self._reconcile_wallet(attempt_id, cap_usd8, resp)
         if self.identity_monitor is not None and resp.provenance is not None:
-            rec_fn = getattr(self.identity_monitor, "record_observation", None)
-            if callable(rec_fn):
-                rec_fn(profile.profile_id, resp.provenance.to_dict())
+            self.identity_monitor.record_observation(profile.profile_id, resp.provenance.to_dict())
         return resp
 
     def as_engine_adapter(

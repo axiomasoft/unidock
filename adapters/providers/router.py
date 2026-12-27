@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import threading
-from typing import Any
 
 from adapters.providers.config import AgentConfigBundle
 from adapters.providers.drivers.registry import DriverRegistry
 from adapters.providers.models import (
     AgentKind,
     AgentProfile,
+    AvailabilityState,
     CostTier,
+    IdentityMonitorPort,
     MediaArtifact,
     PrivacyTier,
     SelectionPolicy,
@@ -65,24 +66,21 @@ class AgentRouter:
         drivers: DriverRegistry,
         *,
         quota: QuotaTracker | None = None,
-        identity_monitor: Any = None,
+        identity_monitor: IdentityMonitorPort | None = None,
     ) -> None:
+        if identity_monitor is not None and not isinstance(identity_monitor, IdentityMonitorPort):
+            raise TypeError("invalid_identity_monitor_port")
         self.bundle = bundle
         self.drivers = drivers
         self.quota = quota if quota is not None else QuotaTracker()
-        self.identity_monitor = identity_monitor
+        self.identity_monitor: IdentityMonitorPort | None = identity_monitor
 
     def _is_quarantined(self, profile: AgentProfile) -> bool:
         if self.identity_monitor is None:
             return False
-        fn = getattr(self.identity_monitor, "is_quarantined", None)
-        if callable(fn):
-            if fn(profile.profile_id) or fn(profile.driver):
-                return True
-        quarantined = getattr(self.identity_monitor, "quarantined_routes", None)
-        if quarantined and (profile.profile_id in quarantined or profile.driver in quarantined):
-            return True
-        return False
+        return self.identity_monitor.is_quarantined(profile.profile_id) or self.identity_monitor.is_quarantined(
+            profile.driver
+        )
 
     def _candidates(self, task_id: str, policy: SelectionPolicy) -> list[str]:
         if policy.preferred_profile:
@@ -90,41 +88,31 @@ class AgentRouter:
         route = self.bundle.task_routes.get(task_id)
         if route is not None and route.candidates:
             return list(route.candidates)
+        ordered = [pid for pid, _ in sorted(self.bundle.profiles.items(), key=lambda kv: (kv[1].priority, kv[0]))]
         if self.bundle.preferred_agent in self.bundle.profiles:
-            ordered = [self.bundle.preferred_agent]
-            for pid, prof in sorted(self.bundle.profiles.items(), key=lambda kv: (kv[1].priority, kv[0])):
-                if pid not in ordered:
-                    ordered.append(pid)
-            return ordered
-        return [pid for pid, _ in sorted(self.bundle.profiles.items(), key=lambda kv: (kv[1].priority, kv[0]))]
+            return [self.bundle.preferred_agent, *(pid for pid in ordered if pid != self.bundle.preferred_agent)]
+        return ordered
 
-    def _check_profile(
+    def _check_policy_constraints(
         self,
         profile: AgentProfile,
         task_id: str,
         artifact: MediaArtifact,
         policy: SelectionPolicy,
     ) -> str | None:
-        if profile.profile_id in self.bundle.disabled_tools or profile.driver in self.bundle.disabled_tools:
-            return "hard_disabled"
-        if profile.kind in (AgentKind.CLI.value, AgentKind.HTTP.value) and not self.bundle.agent_grant:
-            return "agent_grant_denied"
-        err = profile.validate()
-        if err is not None:
-            return err
         if profile.profile_id in policy.exclude_profiles:
             return "excluded_profile"
         if profile.model_family.casefold() in {f.casefold() for f in policy.exclude_model_families}:
             return "excluded_model_family"
         route = self.bundle.task_routes.get(task_id)
-        max_priv = policy.max_privacy_tier
-        if max_priv is None and route is not None and route.max_privacy_tier:
-            max_priv = PrivacyTier(route.max_privacy_tier)
+        max_priv = policy.max_privacy_tier or (
+            PrivacyTier(route.max_privacy_tier) if route is not None and route.max_privacy_tier else None
+        )
         if max_priv is not None and PrivacyTier(profile.privacy_tier).rank() > max_priv.rank():
             return "privacy_tier_exceeded"
-        max_cost = policy.max_cost_tier
-        if max_cost is None and route is not None and route.max_cost_tier:
-            max_cost = CostTier(route.max_cost_tier)
+        max_cost = policy.max_cost_tier or (
+            CostTier(route.max_cost_tier) if route is not None and route.max_cost_tier else None
+        )
         if max_cost is not None and CostTier(profile.cost_tier).rank() > max_cost.rank():
             return "cost_tier_exceeded"
         if profile.capabilities and task_id not in profile.capabilities:
@@ -133,18 +121,38 @@ class AgentRouter:
             return "multi_image_unsupported"
         if policy.require_direct_pdf and not profile.input_limits.supports_direct_pdf:
             return "direct_pdf_unsupported"
+        return None
+
+    def _check_profile(
+        self,
+        profile: AgentProfile,
+        task_id: str,
+        artifact: MediaArtifact,
+        policy: SelectionPolicy,
+    ) -> tuple[str | None, str | None]:
+        if profile.profile_id in self.bundle.disabled_tools or profile.driver in self.bundle.disabled_tools:
+            return "hard_disabled", "disabled"
+        if profile.kind in (AgentKind.CLI.value, AgentKind.HTTP.value) and not self.bundle.agent_grant:
+            return "agent_grant_denied", "disabled"
+        err = profile.validate()
+        if err is not None:
+            return err, ("disabled" if err == "disabled" else "ineligible")
+        policy_err = self._check_policy_constraints(profile, task_id, artifact, policy)
+        if policy_err is not None:
+            return policy_err, "ineligible"
         if self._is_quarantined(profile):
-            return "route_quarantined"
+            return "route_quarantined", "quarantined"
         if self.quota.used(profile.profile_id) >= profile.max_calls_per_run:
-            return "quota_exceeded"
+            return "quota_exceeded", "quota"
         try:
             driver = self.drivers.get(profile.driver)
         except KeyError:
-            return "driver_unregistered"
-        avail, avail_reason = driver.is_available(profile)
-        if not avail:
-            return avail_reason or "unavailable"
-        return None
+            return "driver_unregistered", "ineligible"
+        avail = driver.check_availability(profile)
+        if not avail.available:
+            cat = "unavailable" if avail.state == AvailabilityState.UNAVAILABLE else "ineligible"
+            return avail.reason or "unavailable", cat
+        return None, None
 
     def select(
         self,
@@ -155,34 +163,32 @@ class AgentRouter:
         policy = constraints if constraints is not None else SelectionPolicy()
         candidates = self._candidates(task_id, policy)
         rejections: list[tuple[str, str]] = []
+        categories: set[str] = set()
 
         for idx, pid in enumerate(candidates):
             prof = self.bundle.profiles.get(pid)
             if prof is None:
                 rejections.append((pid, "unknown_profile"))
+                categories.add("ineligible")
                 continue
-            reason = self._check_profile(prof, task_id, artifact, policy)
+            reason, cat = self._check_profile(prof, task_id, artifact, policy)
             if reason is None:
                 return SelectionDecision(profile=prof, failure_status=None, rejections=tuple(rejections))
             rejections.append((pid, reason))
+            categories.add(cat or "ineligible")
             # Threat 8: never silently fail over away from a quarantined explicit/primary route.
-            if reason == "route_quarantined" and (policy.preferred_profile == pid or idx == 0):
-                return SelectionDecision(
-                    profile=None,
-                    failure_status="ROUTE_QUARANTINED",
-                    rejections=tuple(rejections),
-                )
+            if cat == "quarantined" and (policy.preferred_profile == pid or idx == 0):
+                return SelectionDecision(profile=None, failure_status="ROUTE_QUARANTINED", rejections=tuple(rejections))
 
-        reasons = {r for _, r in rejections}
         if not rejections:
             status = "NO_ELIGIBLE_AGENT"
-        elif "route_quarantined" in reasons:
+        elif "quarantined" in categories:
             status = "ROUTE_QUARANTINED"
-        elif reasons <= {"disabled", "hard_disabled", "agent_grant_denied"}:
+        elif categories == {"disabled"}:
             status = "DISABLED"
-        elif reasons == {"quota_exceeded"}:
+        elif categories == {"quota"}:
             status = "QUOTA_EXCEEDED"
-        elif reasons <= {"agy_binary_not_found", "codex_binary_not_found", "gpu_unavailable", "unavailable"}:
+        elif categories == {"unavailable"}:
             status = "ENGINE_UNAVAILABLE"
         else:
             status = "NO_ELIGIBLE_AGENT"

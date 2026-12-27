@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import contextlib
 import json
 import os
@@ -14,7 +14,12 @@ import time
 from typing import Any, Protocol
 
 from adapters.providers.media import PreparedMedia
-from adapters.providers.models import AgentProfile, AgentProvenance, AgentResponse
+from adapters.providers.models import (
+    AgentProfile,
+    AgentProvenance,
+    AgentResponse,
+    AvailabilityStatus,
+)
 from adapters.providers.protocol import (
     assert_no_forbidden_keys,
     validate_observation_first_response,
@@ -23,10 +28,15 @@ from adapters.providers.schemas import validate_against_schema
 from adapters.providers.tasks import TaskSpec
 from ops.scratch import Scratch
 
+_STDERR_EXCERPT_LIMIT = 4096
+_MAX_AUTH_FILE_BYTES = 1 << 20
+
 
 class AgentDriver(Protocol):
     driver_id: str
     max_retries: int
+
+    def check_availability(self, profile: AgentProfile) -> AvailabilityStatus: ...
 
     def is_available(self, profile: AgentProfile) -> tuple[bool, str | None]: ...
 
@@ -61,6 +71,53 @@ def read_bounded(path: Path, limit: int) -> bytes:
     return data
 
 
+def read_stderr_excerpt(path: Path, limit: int = _STDERR_EXCERPT_LIMIT) -> bytes:
+    """Read at most `limit` bytes from a regular non-symlink stderr file."""
+    if path.is_symlink() or not path.is_file():
+        return b""
+    with path.open("rb") as fh:
+        return fh.read(limit)
+
+
+def unwrap_scalar_json(val: Any) -> Any:
+    """Unwrap single-key `{"value": ...}` scalar JSON wrappers emitted by some CLIs."""
+    if isinstance(val, str):
+        s = val.strip()
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                inner = json.loads(s)
+                if isinstance(inner, dict) and "value" in inner and len(inner) == 1:
+                    return inner["value"]
+            except ValueError:
+                pass
+    return val
+
+
+def stage_auth_files(
+    auth_root: Path,
+    dest_home: Path,
+    rel_paths: Sequence[str],
+    *,
+    max_bytes: int = _MAX_AUTH_FILE_BYTES,
+) -> None:
+    """Copy only allowlisted regular auth config files into an isolated scratch HOME."""
+    resolved_root = auth_root.resolve()
+    resolved_dest = dest_home.resolve()
+    for rel in rel_paths:
+        src = auth_root / rel
+        if src.is_symlink() or not src.is_file():
+            continue
+        if not src.resolve().is_relative_to(resolved_root):
+            continue
+        data = read_bounded(src, max_bytes)
+        dst = dest_home / rel
+        if not dst.resolve().is_relative_to(resolved_dest):
+            continue
+        dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        dst.chmod(0o600)
+
+
 def validate_driver_output(
     parsed: Any,
     task_spec: TaskSpec,
@@ -92,15 +149,19 @@ class CliDriverBase:
     def _resolve_binary(self, profile: AgentProfile) -> str | None:
         if profile.binary_path:
             p = Path(profile.binary_path)
-            if p.is_file() and os.access(p, os.X_OK):
-                return str(p)
-            return None
+            if p.is_symlink() or not p.is_file() or not os.access(p, os.X_OK):
+                return None
+            return str(p)
         return shutil.which(self.driver_id)
 
-    def is_available(self, profile: AgentProfile) -> tuple[bool, str | None]:
+    def check_availability(self, profile: AgentProfile) -> AvailabilityStatus:
         if self._resolve_binary(profile) is None:
-            return False, f"{self.driver_id}_binary_not_found"
-        return True, None
+            return AvailabilityStatus.unavailable(f"{self.driver_id}_binary_not_found")
+        return AvailabilityStatus.ok()
+
+    def is_available(self, profile: AgentProfile) -> tuple[bool, str | None]:
+        st = self.check_availability(profile)
+        return st.available, st.reason
 
     def _prepare_env(self, cwd: Path, binary: str, profile: AgentProfile) -> dict[str, str]:
         return minimal_env(cwd, extra_path=str(Path(binary).parent))
@@ -177,7 +238,7 @@ class CliDriverBase:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-        return proc.returncode, read_bounded(stdout_path, max_out), stderr_path.read_bytes()[:4096]
+        return proc.returncode, read_bounded(stdout_path, max_out), read_stderr_excerpt(stderr_path)
 
     def _make_provenance(
         self,
@@ -204,6 +265,52 @@ class CliDriverBase:
             usage=1,
         )
 
+    def _stage_workspace(
+        self,
+        root: Path,
+        media: PreparedMedia,
+        payload: dict[str, Any],
+        wire_schema: Mapping[str, Any],
+    ) -> tuple[Path, Path, tuple[Path, ...], Path | None, Path]:
+        in_dir = root / "in"
+        out_dir = root / "out"
+        in_dir.mkdir(mode=0o700)
+        out_dir.mkdir(mode=0o700)
+        image_paths: list[Path] = []
+        for idx, raw_png in enumerate(media.image_bytes_list):
+            p = in_dir / ("evidence.png" if idx == 0 else f"evidence_{idx}.png")
+            p.write_bytes(raw_png)
+            image_paths.append(p)
+        staged_pdf: Path | None = None
+        if media.pdf_path is not None:
+            staged_pdf = in_dir / "source.pdf"
+            staged_pdf.write_bytes(media.pdf_path.read_bytes())
+        staged_payload = dict(payload)
+        staged_payload["image_files"] = [p.name for p in image_paths]
+        if staged_pdf is not None:
+            staged_payload["pdf_file"] = staged_pdf.name
+        schema_path = in_dir / "schema.json"
+        schema_path.write_text(json.dumps(wire_schema, ensure_ascii=False), encoding="utf-8")
+        task_path = in_dir / "task.json"
+        task_path.write_text(json.dumps(staged_payload, ensure_ascii=False), encoding="utf-8")
+        return task_path, schema_path, tuple(image_paths), staged_pdf, out_dir / "result.json"
+
+    def _finalize_identity(
+        self,
+        profile: AgentProfile,
+        media: PreparedMedia,
+        schema_sha: str,
+        elapsed_ms: int,
+        parsed: dict[str, Any],
+        reported_model: str | None,
+    ) -> AgentResponse:
+        prov = self._make_provenance(profile, media, schema_sha, elapsed_ms, reported_model=reported_model)
+        if reported_model is not None and profile.verify_model_identity and reported_model != profile.model:
+            return AgentResponse("MODEL_MISMATCH", data=parsed, provenance=prov, gaps=("model_identity_mismatch",))
+        if reported_model is None and profile.require_reported_model:
+            return AgentResponse("MODEL_UNVERIFIED", data=parsed, provenance=prov, gaps=("model_identity_unreported",))
+        return AgentResponse("OK", data=parsed, provenance=prov)
+
     def execute(
         self,
         profile: AgentProfile,
@@ -220,100 +327,38 @@ class CliDriverBase:
         binary = self._resolve_binary(profile)
         if binary is None:
             return AgentResponse("ENGINE_UNAVAILABLE", gaps=(f"{self.driver_id}_binary_not_found",))
-
         payload = dict(task_meta or {})
-        payload["instruction"] = rendered_prompt
-        payload["blind_pixels_only"] = bool(task_spec.blind_first)
-        payload["max_retries"] = 0
+        payload.update({"instruction": rendered_prompt, "blind_pixels_only": bool(task_spec.blind_first), "max_retries": 0})
         if task_spec.blind_first:
             assert_no_forbidden_keys(payload)
-
         wire_schema = self._prepare_schema(schema_doc)
         try:
             with Scratch() as folder:
                 root = Path(folder)
-                in_dir = root / "in"
-                out_dir = root / "out"
-                in_dir.mkdir(mode=0o700)
-                out_dir.mkdir(mode=0o700)
-
-                image_paths: list[Path] = []
-                for idx, raw_png in enumerate(media.image_bytes_list):
-                    name = "evidence.png" if idx == 0 else f"evidence_{idx}.png"
-                    p = in_dir / name
-                    p.write_bytes(raw_png)
-                    image_paths.append(p)
-                staged_pdf: Path | None = None
-                if media.pdf_path is not None:
-                    staged_pdf = in_dir / "source.pdf"
-                    staged_pdf.write_bytes(media.pdf_path.read_bytes())
-
-                payload["image_files"] = [p.name for p in image_paths]
-                if staged_pdf is not None:
-                    payload["pdf_file"] = staged_pdf.name
-
-                schema_path = in_dir / "schema.json"
-                schema_path.write_text(json.dumps(wire_schema, ensure_ascii=False), encoding="utf-8")
-                task_path = in_dir / "task.json"
-                task_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-                out_path = out_dir / "result.json"
-
+                task_path, schema_path, img_paths, pdf_path, out_path = self._stage_workspace(root, media, payload, wire_schema)
                 argv, stdin_bytes = self._build_command(
-                    binary,
-                    profile,
-                    task_path=task_path,
-                    schema_path=schema_path,
-                    image_paths=tuple(image_paths),
-                    pdf_path=staged_pdf,
-                    out_path=out_path,
-                    work_dir=root,
-                    rendered_prompt=rendered_prompt,
-                    targets=targets,
-                    response_mode=task_spec.response_mode,
+                    binary, profile, task_path=task_path, schema_path=schema_path, image_paths=img_paths,
+                    pdf_path=pdf_path, out_path=out_path, work_dir=root, rendered_prompt=rendered_prompt,
+                    targets=targets, response_mode=task_spec.response_mode,
                 )
-                env = self._prepare_env(root, binary, profile)
-                rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, env, profile)
+                rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, self._prepare_env(root, binary, profile), profile)
                 elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
                 if rc != 0:
                     prov = self._make_provenance(profile, media, schema_sha, elapsed_ms)
-                    return AgentResponse(
-                        "CLI_ERROR",
-                        provenance=prov,
-                        gaps=(f"{self.driver_id}_exit_{rc}",),
-                        raw_meta={"stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256]},
-                    )
-                parsed, reported_model = self._parse_output(
-                    stdout, out_path, profile, task_spec, schema_doc, targets
-                )
+                    return AgentResponse("CLI_ERROR", provenance=prov, gaps=(f"{self.driver_id}_exit_{rc}",),
+                                         raw_meta={"stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256]})
+                parsed, reported_model = self._parse_output(stdout, out_path, profile, task_spec, schema_doc, targets)
         except subprocess.TimeoutExpired:
             elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
-            return AgentResponse(
-                "TIMEOUT",
-                provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
-                gaps=(f"{self.driver_id}_timeout",),
-            )
-        except RuntimeError as exc:
-            elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
-            if str(exc) == "prlimit_unavailable":
-                return AgentResponse("ENGINE_UNAVAILABLE", gaps=("prlimit_unavailable",))
-            return AgentResponse(
-                "INVALID_OUTPUT",
-                provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
-                gaps=(f"{self.driver_id}_invalid_output:{type(exc).__name__}",),
-                raw_meta={"error_detail": " ".join(str(exc).split())[:200]},
-            )
+            return AgentResponse("TIMEOUT", provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
+                                 gaps=(f"{self.driver_id}_timeout",))
         except Exception as exc:
             elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
+            if isinstance(exc, RuntimeError) and str(exc) == "prlimit_unavailable":
+                return AgentResponse("ENGINE_UNAVAILABLE", gaps=("prlimit_unavailable",))
             return AgentResponse(
-                "INVALID_OUTPUT",
-                provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
+                "INVALID_OUTPUT", provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
                 gaps=(f"{self.driver_id}_invalid_output:{type(exc).__name__}",),
                 raw_meta={"error_detail": " ".join(str(exc).split())[:200]},
             )
-
-        prov = self._make_provenance(profile, media, schema_sha, elapsed_ms, reported_model=reported_model)
-        if reported_model is not None and profile.verify_model_identity and reported_model != profile.model:
-            return AgentResponse("MODEL_MISMATCH", data=parsed, provenance=prov, gaps=("model_identity_mismatch",))
-        if reported_model is None and profile.require_reported_model:
-            return AgentResponse("MODEL_UNVERIFIED", data=parsed, provenance=prov, gaps=("model_identity_unreported",))
-        return AgentResponse("OK", data=parsed, provenance=prov)
+        return self._finalize_identity(profile, media, schema_sha, elapsed_ms, parsed, reported_model)

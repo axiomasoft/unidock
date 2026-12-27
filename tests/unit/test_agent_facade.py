@@ -52,6 +52,13 @@ def _make_fake_cli(root: Path, name: str, script: str) -> Path:
 class _QuarantineMonitor:
     def __init__(self, routes: set[str]) -> None:
         self.quarantined_routes = routes
+        self.recorded: list[tuple[str, dict]] = []
+
+    def is_quarantined(self, route_key: str) -> bool:
+        return route_key in self.quarantined_routes
+
+    def record_observation(self, route_key: str, provenance: dict) -> None:
+        self.recorded.append((route_key, dict(provenance)))
 
 
 class AgentFacadeTests(unittest.TestCase):

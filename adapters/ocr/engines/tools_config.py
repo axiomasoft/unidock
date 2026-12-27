@@ -334,28 +334,42 @@ class ToolsConfig:
         threshold: float = 0.85,
         evidence_dpi: int | None = None,
     ) -> CascadePolicy:
+        effective_agent = (
+            self.agent_bundle.preferred_agent
+            if (self.agent_bundle is not None and self.agent_bundle.preferred_agent)
+            else self.preferred_agent
+        )
         agent_enabled = False
-        if self.preferred_agent in ("agy", "codex") and not self.synthesis.is_disabled(self.preferred_agent):
-            agent_enabled = getattr(self, self.preferred_agent).enabled
-        elif self.agent_bundle is not None and self.preferred_agent in self.agent_bundle.profiles:
-            prof = self.agent_bundle.profiles[self.preferred_agent]
+        if self.agent_bundle is not None and effective_agent in self.agent_bundle.profiles:
+            prof = self.agent_bundle.profiles[effective_agent]
             agent_enabled = (
                 prof.enabled
                 and not self.synthesis.is_disabled(prof.profile_id)
                 and not self.synthesis.is_disabled(prof.driver)
             )
+        elif effective_agent in ("agy", "codex") and not self.synthesis.is_disabled(effective_agent):
+            agent_enabled = getattr(self, effective_agent).enabled
+
         gpu_enabled = False
-        if self.preferred_gpu_engine in ("vlm_gpu", "paddleocr_vl", "deepseek_ocr_2") and not self.synthesis.is_disabled(
+        if self.agent_bundle is not None and self.preferred_gpu_engine in self.agent_bundle.profiles:
+            gprof = self.agent_bundle.profiles[self.preferred_gpu_engine]
+            gpu_enabled = (
+                gprof.enabled
+                and not self.synthesis.is_disabled(gprof.profile_id)
+                and not self.synthesis.is_disabled(gprof.driver)
+            )
+        elif self.preferred_gpu_engine in ("vlm_gpu", "paddleocr_vl", "deepseek_ocr_2") and not self.synthesis.is_disabled(
             self.preferred_gpu_engine
         ):
             gpu_enabled = getattr(self, self.preferred_gpu_engine).enabled
+
         return CascadePolicy(
             scheme=self.cascade_scheme,
             threshold=threshold,
             gpu_available=gpu_available and gpu_enabled,
             agent_grant=self.agent_grant and agent_enabled,
             preferred_gpu_engine=self.preferred_gpu_engine,
-            preferred_agent=self.preferred_agent,
+            preferred_agent=effective_agent,
             evidence_dpi=self.synthesis.evidence_dpi if evidence_dpi is None else evidence_dpi,
             max_escalations_per_page=self.synthesis.max_escalations_per_page,
             budget_usd8=self.synthesis.budget_usd8,
