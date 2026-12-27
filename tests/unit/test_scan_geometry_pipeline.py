@@ -40,9 +40,9 @@ from adapters.ocr.geometry.onnx_runtime import (
     build_deterministic_session_options,
     deterministic_provider_options,
 )
-from adapters.ocr.layout import geometry as layout_geom
-from adapters.ocr.layout import grid as layout_grid
-from adapters.ocr.layout import page as layout_page
+from adapters.ocr.detection import grid as layout_grid
+from adapters.ocr.geometry import affine as layout_geom
+from adapters.ocr.service import page_prep as layout_page
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -323,7 +323,7 @@ class ScanGeometryPipelineTests(unittest.TestCase):
         )
         self.assertNotIn("MedianFilter", local_src)
         self.assertNotIn("autocontrast", local_src)
-        geom_src = (ROOT / "adapters/ocr/layout/geometry.py").read_text(encoding="utf-8")
+        geom_src = (ROOT / "adapters/ocr/geometry/affine.py").read_text(encoding="utf-8")
         self.assertNotIn("LANCZOS", geom_src)
         retry_src = (
             (ROOT / "adapters/ocr/cascade/retry.py").read_text(encoding="utf-8")
@@ -331,9 +331,9 @@ class ScanGeometryPipelineTests(unittest.TestCase):
         )
         self.assertNotIn("LANCZOS", retry_src)
         self.assertNotIn("autocontrast", retry_src)
-        grid_src = (ROOT / "adapters/ocr/layout/grid.py").read_text(encoding="utf-8")
+        grid_src = (ROOT / "adapters/ocr/detection/grid.py").read_text(encoding="utf-8")
         self.assertNotIn("range(-25, 26)", grid_src)
-        page_src = (ROOT / "adapters/ocr/layout/page.py").read_text(encoding="utf-8")
+        page_src = (ROOT / "adapters/ocr/service/page_prep.py").read_text(encoding="utf-8")
         self.assertNotIn("autocontrast", page_src)
 
 

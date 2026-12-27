@@ -55,6 +55,16 @@ impl OriginalStore for Files {
     }
 }
 impl Files {
+    fn record_open(&self) -> Result<()> {
+        if let Some(path) = &self.counter {
+            let mut f = OpenOptions::new().append(true).open(path)?;
+            f.write_all(b"1")?;
+            f.sync_data()?;
+        }
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
     pub fn stage_bounded(
         &self,
         token: &str,
@@ -70,19 +80,26 @@ impl Files {
             .write(true)
             .mode(0o400)
             .open(&p)?;
+        let mut data = Vec::with_capacity(c.bytes as usize);
         let write_res = (|| -> Result<()> {
-            let mut buf = vec![0; 65536];
-            let mut len = 0;
+            let mut chunk = [0u8; 65536];
+            let mut hasher = StreamingSha256::new();
+            let mut len = 0u64;
             loop {
-                let n = r.read(&mut buf)?;
+                let n = r.read(&mut chunk)?;
                 if n == 0 {
                     break;
                 }
                 len += n as u64;
                 ensure!(len <= c.bytes, Error::Corrupt);
-                f.write_all(&buf[..n])?;
+                f.write_all(&chunk[..n])?;
+                hasher.update(&chunk[..n]);
+                data.extend_from_slice(&chunk[..n]);
             }
-            ensure!(len == c.bytes, Error::Corrupt);
+            ensure!(
+                len == c.bytes && hasher.finalize_hex() == c.sha,
+                Error::Corrupt
+            );
             f.sync_all()?;
             Ok(())
         })();
@@ -92,18 +109,27 @@ impl Files {
             return Err(e);
         }
         File::open(&self.root)?.sync_all()?;
-        self.open_bounded(token, c, limit)
+        let verify = (|| -> Result<()> {
+            self.record_open()?;
+            let meta = std::fs::symlink_metadata(&p)?;
+            ensure!(meta.is_file() && meta.len() == c.bytes, Error::Corrupt);
+            Ok(())
+        })();
+        match verify {
+            Ok(()) => Ok(data),
+            Err(e) => {
+                let _ = std::fs::remove_file(&p);
+                let _ = File::open(&self.root).and_then(|d| d.sync_all());
+                Err(e)
+            }
+        }
     }
+
     pub fn open_bounded(&self, token: &str, c: &HostCommand, limit: u64) -> Result<Vec<u8>> {
         ensure!(c.bytes <= limit.min(MAX_ORIGINAL), Error::Limit);
         ensure!(id(token), Error::Denied);
-        if let Some(path) = &self.counter {
-            let mut f = OpenOptions::new().append(true).open(path)?;
-            f.write_all(b"1")?;
-            f.sync_data()?;
-        }
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        let mut buf = vec![];
+        self.record_open()?;
+        let mut buf = Vec::with_capacity(c.bytes as usize);
         File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)

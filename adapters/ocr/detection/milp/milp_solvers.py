@@ -77,6 +77,94 @@ def extract_rectangles_from_edges(
     return rects
 
 
+def _repair_dcel_vertex(
+    r: int,
+    c: int,
+    fv: Sequence[Sequence[int]],
+    fh: Sequence[Sequence[int]],
+    h_int: list[list[int]],
+    v_int: list[list[int]],
+    h_scores: Sequence[Sequence[float]],
+    v_scores: Sequence[Sequence[float]],
+) -> tuple[bool, int]:
+    n_e, s_e, w_e, e_e = fv[r - 1][c], fv[r][c], fh[r][c - 1], fh[r][c]
+    deg = n_e + s_e + w_e + e_e
+    if deg == 1:
+        if n_e or s_e:
+            rr, cc = (r if n_e else r - 1), c - 1
+            v_int[rr][cc] = 1
+            return True, int(v_scores[rr][cc] < -0.5)
+        rr, cc = r - 1, (c if w_e else c - 1)
+        h_int[rr][cc] = 1
+        return True, int(h_scores[rr][cc] < -0.5)
+    if deg == 2 and n_e != s_e and w_e != e_e:
+        cands = [
+            item
+            for flag, item in (
+                (not n_e, ("v", r - 1, c - 1, v_scores[r - 1][c - 1])),
+                (not s_e, ("v", r, c - 1, v_scores[r][c - 1])),
+                (not w_e, ("h", r - 1, c - 1, h_scores[r - 1][c - 1])),
+                (not e_e, ("h", r - 1, c, h_scores[r - 1][c])),
+            )
+            if flag
+        ]
+        cands.sort(key=lambda t: t[3], reverse=True)
+        kind, rr, cc, best_s = cands[0]
+        amb = int(best_s < -0.5 or (len(cands) > 1 and best_s - cands[1][3] < 0.15))
+        (v_int if kind == "v" else h_int)[rr][cc] = 1
+        return True, amb
+    return False, 0
+
+
+def _merge_rectangles_indexed(
+    rects: Sequence[tuple[int, int, int, int]],
+    h_scores: Sequence[Sequence[float]],
+    v_scores: Sequence[Sequence[float]],
+    gamma_cont: float,
+) -> list[tuple[int, int, int, int]]:
+    """O(1)-indexed neighbor lookup rectangle merge maximizing exact MILP objective."""
+    by_rc = set(rects)
+    by_left: dict[tuple[int, int, int], tuple[int, int, int, int]] = {(r[0], r[1], r[2]): r for r in rects}
+    by_top: dict[tuple[int, int, int], tuple[int, int, int, int]] = {(r[2], r[3], r[0]): r for r in rects}
+
+    def _drop(rect: tuple[int, int, int, int]) -> None:
+        by_rc.discard(rect)
+        by_left.pop((rect[0], rect[1], rect[2]), None)
+        by_top.pop((rect[2], rect[3], rect[0]), None)
+
+    def _add(rect: tuple[int, int, int, int]) -> None:
+        by_rc.add(rect)
+        by_left[(rect[0], rect[1], rect[2])] = rect
+        by_top[(rect[2], rect[3], rect[0])] = rect
+
+    merged_any = True
+    while merged_any:
+        merged_any = False
+        for rect in sorted(by_rc):
+            if rect not in by_rc:
+                continue
+            r0, r1, c0, c1 = rect
+            right = by_left.get((r0, r1, c1))
+            if right is not None:
+                gain = -sum(v_scores[r][c1 - 1] for r in range(r0, r1)) - max(0, r1 - r0 - 1) * gamma_cont
+                if gain > 0:
+                    _drop(rect)
+                    _drop(right)
+                    _add((r0, r1, c0, right[3]))
+                    merged_any = True
+                    break
+            below = by_top.get((c0, c1, r1))
+            if below is not None:
+                gain = -sum(h_scores[r1 - 1][c] for c in range(c0, c1)) - max(0, c1 - c0 - 1) * gamma_cont
+                if gain > 0:
+                    _drop(rect)
+                    _drop(below)
+                    _add((r0, below[1], c0, c1))
+                    merged_any = True
+                    break
+    return sorted(by_rc)
+
+
 def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
     """Deterministic valid rectangular tiling optimizing the exact MILP objective."""
     n_rows = len(v_scores) if v_scores else len(h_scores) + 1
@@ -97,65 +185,14 @@ def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
         fh, fv = _full_edges(h_int, v_int, n_cols)
         for r in range(1, n_rows):
             for c in range(1, n_cols):
-                n_e, s_e, w_e, e_e = fv[r - 1][c], fv[r][c], fh[r][c - 1], fh[r][c]
-                deg = n_e + s_e + w_e + e_e
-                if deg == 0:
-                    continue
-                if deg == 1:
-                    if n_e or s_e:
-                        rr, cc = (r if n_e else r - 1), c - 1
-                        if v_scores[rr][cc] < -0.5:
-                            ambiguous_repairs += 1
-                        v_int[rr][cc] = 1
-                    else:
-                        rr, cc = r - 1, (c if w_e else c - 1)
-                        if h_scores[rr][cc] < -0.5:
-                            ambiguous_repairs += 1
-                        h_int[rr][cc] = 1
+                did_fix, amb = _repair_dcel_vertex(r, c, fv, fh, h_int, v_int, h_scores, v_scores)
+                if did_fix:
                     changed = True
-                elif deg == 2 and n_e != s_e and w_e != e_e:
-                    cands = []
-                    if not n_e:
-                        cands.append(("v", r - 1, c - 1, v_scores[r - 1][c - 1]))
-                    if not s_e:
-                        cands.append(("v", r, c - 1, v_scores[r][c - 1]))
-                    if not w_e:
-                        cands.append(("h", r - 1, c - 1, h_scores[r - 1][c - 1]))
-                    if not e_e:
-                        cands.append(("h", r - 1, c, h_scores[r - 1][c]))
-                    cands.sort(key=lambda t: t[3], reverse=True)
-                    kind, rr, cc, best_s = cands[0]
-                    if best_s < -0.5 or (len(cands) > 1 and best_s - cands[1][3] < 0.15):
-                        ambiguous_repairs += 1
-                    (v_int if kind == "v" else h_int)[rr][cc] = 1
-                    changed = True
+                    ambiguous_repairs += amb
 
     rects = extract_rectangles_from_edges(*_full_edges(h_int, v_int, n_cols))
-    by_rc = set(rects)
-    merged_any = True
-    while merged_any:
-        merged_any = False
-        for rect in sorted(by_rc):
-            if rect not in by_rc:
-                continue
-            r0, r1, c0, c1 = rect
-            right = next((q for q in by_rc if q[0] == r0 and q[1] == r1 and q[2] == c1), None)
-            if right is not None:
-                gain = -sum(v_scores[r][c1 - 1] for r in range(r0, r1)) - max(0, r1 - r0 - 1) * gamma_cont
-                if gain > 0:
-                    by_rc.difference_update((rect, right))
-                    by_rc.add((r0, r1, c0, right[3]))
-                    merged_any = True
-                    break
-            below = next((q for q in by_rc if q[2] == c0 and q[3] == c1 and q[0] == r1), None)
-            if below is not None:
-                gain = -sum(h_scores[r1 - 1][c] for c in range(c0, c1)) - max(0, c1 - c0 - 1) * gamma_cont
-                if gain > 0:
-                    by_rc.difference_update((rect, below))
-                    by_rc.add((r0, below[1], c0, c1))
-                    merged_any = True
-                    break
-    h_int, v_int = _rect_to_edges(sorted(by_rc), n_rows, n_cols)
+    merged = _merge_rectangles_indexed(rects, h_scores, v_scores, gamma_cont)
+    h_int, v_int = _rect_to_edges(merged, n_rows, n_cols)
     return h_int, v_int, _tiling_objective(h_int, v_int, h_scores, v_scores, gamma_cont), ambiguous_repairs
 
 

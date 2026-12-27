@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import time
 from typing import Any
@@ -20,28 +19,13 @@ from tools.learning.gold_dataset import (
     evaluate_gold_training_readiness,
     load_approved_gold_for_training,
 )
-from tools.learning.isolate import PROCESSOR
+from tools.learning.io_utils import atomic_write_json as _atomic_write_json
 from tools.learning.synthetic import SyntheticCellGenerator
+from tools.learning.trainers.registry import default_trainer_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC_MANIFEST = "manifest.json"
 COHORT_POLICY_FILE = "cohort-policy.json"
-
-
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    raw = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with tmp.open("wb") as fh:
-            fh.write(raw)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        if tmp.exists():
-            tmp.unlink()
-        raise
 
 
 def generate_synthetic_crops(
@@ -66,7 +50,7 @@ def generate_synthetic_crops(
         sample.image.save(buf, format="PNG")
         raw = buf.getvalue()
         digest = hashlib.sha256(raw).hexdigest()
-        if not dest.is_file() or hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
+        if not (dest.is_file() and dest.stat().st_size == len(raw) and dest.read_bytes() == raw):
             dest.write_bytes(raw)
         entries.append(
             {
@@ -99,8 +83,13 @@ def generate_synthetic_crops(
     }
 
 
-def verify_synthetic_dir(synth_dir: Path, *, spot_check: int = 25) -> tuple[int, dict[str, Any]]:
-    """Validate synthetic manifest and spot-check PNG SHA-256 digests."""
+def verify_synthetic_dir(
+    synth_dir: Path,
+    *,
+    spot_check: int = 25,
+    full_verify: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Validate synthetic manifest and verify PNG SHA-256 digests (spot-check or full)."""
     base = Path(synth_dir)
     manifest_path = base / SYNTHETIC_MANIFEST
     if manifest_path.is_symlink() or not manifest_path.is_file():
@@ -112,25 +101,29 @@ def verify_synthetic_dir(synth_dir: Path, *, spot_check: int = 25) -> tuple[int,
     declared = int(data.get("count", len(entries)))
     if declared != len(entries):
         raise ValueError(f"synthetic_count_mismatch:{declared}!={len(entries)}")
+    base_resolved = base.resolve()
+    checked = 0
     if entries:
-        step = max(1, len(entries) // max(1, spot_check))
-        checked = 0
-        for idx in range(0, len(entries), step):
+        if full_verify:
+            indices: Iterable[int] = range(len(entries))
+        else:
+            step = max(1, len(entries) // max(1, spot_check))
+            indices = range(0, len(entries), step)
+        for idx in indices:
             entry = entries[idx]
             rel = str(entry["file"])
             path = base / rel
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(base_resolved):
                 raise ValueError(f"missing_synthetic_crop:{rel}")
             actual = hashlib.sha256(path.read_bytes()).hexdigest()
             if actual != str(entry["sha256"]):
                 raise ValueError(f"synthetic_crop_sha_mismatch:{rel}")
             checked += 1
-    else:
-        checked = 0
     return len(entries), {
         "available": True,
         "count": len(entries),
         "checked_files": checked,
+        "full_verify": bool(full_verify or checked == len(entries)),
         "seed": data.get("seed"),
         "manifest": str(manifest_path),
     }
@@ -198,9 +191,36 @@ def _family_split(family_id: str, *, seed: int = 20261224) -> str:
     return "train" if bucket < 8000 else "validation"
 
 
+def _load_cached_source_page(
+    src_path: Path,
+    pno: int,
+    page_cache: dict[tuple[Path, int], Image.Image] | None,
+) -> Image.Image | None:
+    cache_key = (src_path, pno)
+    if page_cache is not None and cache_key in page_cache:
+        return page_cache[cache_key]
+    suffix = src_path.suffix.lower()
+    if suffix in (".jpg", ".jpeg", ".png"):
+        with Image.open(src_path) as im:
+            rgb = im.convert("RGB")
+    elif suffix == ".pdf":
+        from adapters.ocr.engines import worker
+
+        rgb = worker.rasterize(src_path, pno, dpi=200).convert("RGB")
+    else:
+        return None
+    if page_cache is not None:
+        if len(page_cache) >= 16:
+            page_cache.pop(next(iter(page_cache)))
+        page_cache[cache_key] = rgb
+    return rgb
+
+
 def _extract_real_crop_png(
     snap: dict[str, Any],
     unpacked_dir: Path | None,
+    *,
+    page_cache: dict[tuple[Path, int], Image.Image] | None = None,
 ) -> bytes | None:
     """Render a real bbox crop from source PDF/image in `unpacked_dir` when present."""
     if unpacked_dir is None or not unpacked_dir.is_dir():
@@ -220,14 +240,8 @@ def _extract_real_crop_png(
             if not (isinstance(bbox, Sequence) and len(bbox) == 4):
                 continue
             try:
-                if src_path.suffix.lower() in (".jpg", ".jpeg", ".png"):
-                    with Image.open(src_path) as im:
-                        rgb = im.convert("RGB")
-                elif src_path.suffix.lower() == ".pdf":
-                    from adapters.ocr.engines import worker
-
-                    rgb = worker.rasterize(src_path, pno, dpi=200).convert("RGB")
-                else:
+                rgb = _load_cached_source_page(src_path, pno, page_cache)
+                if rgb is None:
                     return None
                 rw, rh = rgb.size
                 x0 = max(0, min(rw - 1, int(round(float(bbox[0]) / max(1.0, w_mpt) * rw))))
@@ -279,24 +293,27 @@ def _build_bundle_entries(
     validation_items: list[dict[str, Any]] = []
     visa_breakdown = {"human": 0, "model": 0}
     skipped_duplicates = 0
+    page_cache: dict[tuple[Path, int], Image.Image] = {}
     for snap in approved:
         issue, fam = str(snap["snapshot_id"]), str(snap["family_id"])
         first_text = _snapshot_first_text(snap)
-        crop_bytes = _extract_real_crop_png(snap, unpacked_dir) or _render_crop_png(first_text or issue)
+        crop_bytes = _extract_real_crop_png(snap, unpacked_dir, page_cache=page_cache) or _render_crop_png(first_text or issue)
         orig_sha = sha(crop_bytes)
         if orig_sha in origins and origins[orig_sha]["family"] != fam:
             skipped_duplicates += 1
             continue
         split = _family_split(fam)
         prov = snap.get("provenance") or {}
-        visa = prov.get("verification_visa") if isinstance(prov.get("verification_visa"), dict) else {}
+        raw_visa = prov.get("verification_visa")
+        visa: dict[str, Any] = raw_visa if isinstance(raw_visa, dict) else {}
         verifier_kind = str(visa.get("verifier_kind") or ("human" if prov.get("human_verified") else "model"))
         verifier_id = str(visa.get("verifier_id") or prov.get("reviewer") or "").strip()
         visa_breakdown[verifier_kind] = visa_breakdown.get(verifier_kind, 0) + 1
-        orig_dir = originals_dir / orig_sha
-        orig_dir.mkdir(parents=True, exist_ok=True)
-        (orig_dir / "page.png").write_bytes(crop_bytes)
-        (crops_dir / f"{orig_sha}.png").write_bytes(crop_bytes)
+        if orig_sha not in origins:
+            orig_dir = originals_dir / orig_sha
+            orig_dir.mkdir(parents=True, exist_ok=True)
+            (orig_dir / "page.png").write_bytes(crop_bytes)
+            (crops_dir / f"{orig_sha}.png").write_bytes(crop_bytes)
         basis_item = {"original": orig_sha, "crop_sha": orig_sha}
         origins[orig_sha] = {"cohort": "development", "family": fam, "split": split, "address": sha(basis_item)}
         label = {"text": first_text or issue}
@@ -307,6 +324,8 @@ def _build_bundle_entries(
         rec = {
             "purpose": purpose,
             "state": "fixed",
+            "status": str(snap.get("status") or ("gold_verified" if verifier_kind == "human" else "silver")),
+            "human_verified": bool(prov.get("human_verified") is True and verifier_kind == "human"),
             "author": "local-ocr/1",
             "reviewer": verifier_id,
             "verifier_kind": verifier_kind,
@@ -344,6 +363,11 @@ def _build_bundle_entries(
     return origins, records, permissions, validation_items, visa_breakdown, skipped_duplicates
 
 
+def _resolve_requested_branch(processor: str) -> tuple[str, str]:
+    plugin = default_trainer_registry().require(processor)
+    return plugin.spec.family_id, plugin.spec.processor
+
+
 def export_dev_bundle(
     train_snapshots_dir: Path,
     synthetic_dir: Path,
@@ -355,19 +379,22 @@ def export_dev_bundle(
     processor: str = "critic_v2",
     expires_at: float | None = None,
     allow_model_verified_silver: bool = False,
+    full_verify: bool = False,
 ) -> dict[str, Any]:
     """Export eligible disjoint train snapshots into a D15-compliant bundle.json."""
-    eff_processor = PROCESSOR.get(processor, processor)
-    syn_count, syn_info = verify_synthetic_dir(synthetic_dir)
+    branch_id, eff_processor = _resolve_requested_branch(processor)
+    syn_count, syn_info = verify_synthetic_dir(synthetic_dir, full_verify=full_verify)
     readiness = evaluate_gold_training_readiness(
         validation_snapshots_dir,
         train_snapshots_dir=train_snapshots_dir,
         synthetic_count=syn_count,
         allow_model_verified_silver=allow_model_verified_silver,
     )
-    branch_rep = next(b for b in readiness["branches"] if b["branch"] == "critic_v2")
+    branch_rep = next((b for b in readiness["branches"] if b["branch"] == branch_id), None)
+    if branch_rep is None:
+        raise ValueError(f"unsupported_readiness_branch:{branch_id}")
     if not branch_rep["ready"]:
-        raise ValueError(f"critic_v2_readiness_blocked:{','.join(branch_rep['reasons'])}")
+        raise ValueError(f"{branch_id}_readiness_blocked:{','.join(branch_rep['reasons'])}")
 
     approved = load_approved_gold_for_training(
         train_snapshots_dir,

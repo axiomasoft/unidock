@@ -5,11 +5,19 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
+
+from tools.security.semver import (
+    is_version_vulnerable as _is_version_vulnerable,
+    match_atom as _match_atom,
+    matches_any_req as _matches_any_req,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,6 +40,21 @@ PINNED_SECURITY_ADVISORIES = (
     ("RUSTSEC-2026-0659", "serde_json"),
 )
 TARGET_LIBARCHIVE_CVES = ("CVE-2026-16517", "CVE-2026-124851")
+FORBIDDEN_COPYLEFT_LICENSES = (
+    "GPL-2.0",
+    "GPL-2.0-only",
+    "GPL-2.0-or-later",
+    "GPL-3.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "AGPL-3.0",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+    "SSPL-1.0",
+    "BSL-1.0",
+)
+CLIENT_FORBIDDEN_DB_DEPS = ("sqlx", "postgres", "tokio-postgres", "unidock-pg")
+POPPLER_FORBIDDEN_TOKENS = ("pdftoppm", "pdfinfo", "libpoppler", "/usr/share/poppler")
 
 
 def _parse_cargo_lock(path: Path) -> dict[str, set[str]]:
@@ -45,137 +68,35 @@ def _parse_cargo_lock(path: Path) -> dict[str, set[str]]:
     return pkgs
 
 
-def _parse_semver(ver: str) -> tuple[int, int, int, tuple[int | str, ...]] | None:
-    """Parse a core semver version (ignoring +build metadata)."""
-    core = ver.strip().lstrip("v").split("+", 1)[0]
-    if not core:
+def _resolve_crates_dir(db_root: Path) -> Path | None:
+    if not db_root.is_dir():
         return None
-    if "-" in core:
-        num_part, pre_part = core.split("-", 1)
-        pre_items: list[int | str] = []
-        for tok in pre_part.split("."):
-            pre_items.append(int(tok) if tok.isdigit() else tok)
-        pre = tuple(pre_items)
-    else:
-        num_part = core
-        pre = ()
-    parts = num_part.split(".")
-    nums: list[int] = []
-    for p in parts:
-        if not p.isdigit():
-            return None
-        nums.append(int(p))
-    while len(nums) < 3:
-        nums.append(0)
-    return (nums[0], nums[1], nums[2], pre)
+    if (db_root / "crates").is_dir():
+        return db_root / "crates"
+    dbs = sorted(p for p in db_root.iterdir() if (p / "crates").is_dir())
+    return dbs[0] / "crates" if dbs else None
 
 
-def _cmp_semver(a: tuple[int, int, int, tuple[int | str, ...]], b: tuple[int, int, int, tuple[int | str, ...]]) -> int:
-    if a[:3] != b[:3]:
-        return -1 if a[:3] < b[:3] else 1
-    ap, bp = a[3], b[3]
-    if not ap and not bp:
-        return 0
-    if not ap:
-        return 1
-    if not bp:
-        return -1
-    for x, y in zip(ap, bp):
-        if x == y:
-            continue
-        if isinstance(x, int) and isinstance(y, int):
-            return -1 if x < y else 1
-        if isinstance(x, int):
-            return -1
-        if isinstance(y, int):
-            return 1
-        return -1 if x < y else 1
-    return -1 if len(ap) < len(bp) else (1 if len(ap) > len(bp) else 0)
-
-
-def _match_atom(ver_str: str, atom: str) -> bool:
-    """Match a single semver comparator like '>= 1.2.3', '<2.0', '^0.4.1', '~1.2.0', '=1.0.0'."""
-    atom = atom.strip()
-    if not atom or atom == "*":
-        return True
-    v = _parse_semver(ver_str)
-    if v is None:
-        return False
-    for op in (">=", "<=", "!=", "==", "=", ">", "<", "^", "~"):
-        if atom.startswith(op):
-            target_str = atom[len(op) :].strip()
-            break
-    else:
-        op = "^"
-        target_str = atom
-    raw_nums = target_str.split("-", 1)[0].split("+")[0].split(".")
-    t = _parse_semver(target_str)
-    if t is None:
-        return False
-    c = _cmp_semver(v, t)
-    if op == ">=":
-        return c >= 0
-    if op == "<=":
-        return c <= 0
-    if op == ">":
-        return c > 0
-    if op == "<":
-        return c < 0
-    if op in ("=", "=="):
-        return c == 0
-    if op == "!=":
-        return c != 0
-    if op == "^":
-        if c < 0:
-            return False
-        maj, mn, pa, _ = t
-        if maj > 0:
-            upper = (maj + 1, 0, 0, ())
-        elif mn > 0:
-            upper = (0, mn + 1, 0, ())
-        else:
-            upper = (0, 0, pa + 1, ())
-        return _cmp_semver(v, upper) < 0
-    if op == "~":
-        if c < 0:
-            return False
-        maj, mn, _, _ = t
-        upper = (maj + 1, 0, 0, ()) if len(raw_nums) == 1 else (maj, mn + 1, 0, ())
-        return _cmp_semver(v, upper) < 0
-    return False
-
-
-def _matches_any_req(ver_str: str, reqs: list[str]) -> bool:
-    """Return True if ver_str satisfies at least one Cargo VersionReq string."""
-    for req in reqs:
-        atoms = [a.strip() for a in req.split(",") if a.strip()]
-        if atoms and all(_match_atom(ver_str, a) for a in atoms):
-            return True
-    return False
-
-
-def _is_version_vulnerable(ver_str: str, versions_meta: dict) -> bool:
-    """Return True if ver_str is NOT covered by [versions].patched or [versions].unaffected."""
-    patched = [str(r) for r in versions_meta.get("patched", ()) if r]
-    unaffected = [str(r) for r in versions_meta.get("unaffected", ()) if r]
-    if unaffected and _matches_any_req(ver_str, unaffected):
-        return False
-    if patched and _matches_any_req(ver_str, patched):
-        return False
-    # If patched is empty and unaffected is empty, advisory applies to all versions.
-    return True
+def _parse_advisory_md(md: Path) -> dict | None:
+    text = md.read_text(encoding="utf-8", errors="replace")
+    if not text.startswith("```toml"):
+        return None
+    parts = text.split("```", 2)
+    if len(parts) < 3:
+        return None
+    try:
+        return tomllib.loads(parts[1].removeprefix("toml").strip())
+    except Exception:
+        return None
 
 
 def _check_offline_advisories(
     cargo_pkgs: dict[str, set[str]], db_root: Path
 ) -> tuple[bool, list[dict], list[dict], int]:
-    """Scans Cargo.lock packages against cached RustSec advisory markdown files."""
-    if not db_root.is_dir():
+    """Scan Cargo.lock packages against cached RustSec advisory markdown files."""
+    crates_dir = _resolve_crates_dir(db_root)
+    if crates_dir is None:
         return False, [], [], 0
-    dbs = sorted(p for p in db_root.iterdir() if (p / "crates").is_dir())
-    if not dbs:
-        return False, [], [], 0
-    crates_dir = dbs[0] / "crates"
     checked = 0
     vulnerable: list[dict] = []
     informational: list[dict] = []
@@ -185,16 +106,8 @@ def _check_offline_advisories(
             continue
         for md in sorted(adv_dir.glob("*.md")):
             checked += 1
-            text = md.read_text(encoding="utf-8", errors="replace")
-            if not text.startswith("```toml"):
-                continue
-            parts = text.split("```", 2)
-            if len(parts) < 3:
-                continue
-            meta_toml = parts[1].removeprefix("toml").strip()
-            try:
-                meta = tomllib.loads(meta_toml)
-            except Exception:
+            meta = _parse_advisory_md(md)
+            if not meta:
                 continue
             advisory = meta.get("advisory", {})
             if advisory.get("withdrawn"):
@@ -212,7 +125,9 @@ def _check_offline_advisories(
                 "patched": list(versions_meta.get("patched", ())),
                 "unaffected": list(versions_meta.get("unaffected", ())),
             }
-            if advisory.get("informational"):
+            info_kind = advisory.get("informational")
+            # Memory-unsoundness advisories are security-critical and must fail audit.
+            if info_kind and info_kind != "unsound":
                 informational.append(entry)
             else:
                 vulnerable.append(entry)
@@ -247,13 +162,17 @@ def audit_deny_toml(deny_path: Path) -> tuple[bool, list[str]]:
     allowed = set(data.get("licenses", {}).get("allow", ()))
     if not allowed:
         errors.append("empty_license_allowlist")
-    for forbidden in ("GPL-2.0", "GPL-3.0", "AGPL-3.0"):
+    for forbidden in FORBIDDEN_COPYLEFT_LICENSES:
         if forbidden in allowed:
             errors.append(f"copyleft_license_allowed:{forbidden}")
     if data.get("bans", {}).get("wildcards") != "deny":
         errors.append("wildcards_not_denied")
     if data.get("sources", {}).get("unknown-registry") != "deny":
         errors.append("unknown_registry_not_denied")
+    if data.get("sources", {}).get("unknown-git") != "deny":
+        errors.append("unknown_git_not_denied")
+    if data.get("advisories", {}).get("yanked") != "deny":
+        errors.append("yanked_not_denied")
     return len(errors) == 0, errors
 
 
@@ -286,17 +205,14 @@ def _active_cargo_packages() -> dict[str, set[str]] | None:
     for line in res.stdout.splitlines():
         parts = line.strip().split()
         if len(parts) >= 2:
-            name = parts[0]
-            ver = parts[1].lstrip("v")
-            pkgs.setdefault(name, set()).add(ver)
+            pkgs.setdefault(parts[0], set()).add(parts[1].lstrip("v"))
     return pkgs
 
 
 def _check_pinned_security(cargo_pkgs: dict[str, set[str]], db_root: Path) -> dict:
     """Explicitly check pinned RustSec advisories and key crate versions."""
     versions = {name: sorted(cargo_pkgs.get(name, ())) for name in PINNED_KEY_CRATES}
-    dbs = sorted(p for p in db_root.iterdir() if (p / "crates").is_dir()) if db_root.is_dir() else []
-    crates_dir = dbs[0] / "crates" if dbs else None
+    crates_dir = _resolve_crates_dir(db_root)
     advisories: dict[str, dict] = {}
     for adv_id, crate in PINNED_SECURITY_ADVISORIES:
         vers = sorted(cargo_pkgs.get(crate, ()))
@@ -307,9 +223,7 @@ def _check_pinned_security(cargo_pkgs: dict[str, set[str]], db_root: Path) -> di
         if not md.is_file():
             advisories[adv_id] = {"crate": crate, "versions": vers, "status": "not_in_db"}
             continue
-        text = md.read_text(encoding="utf-8", errors="replace")
-        parts = text.split("```", 2) if text.startswith("```toml") else []
-        meta = tomllib.loads(parts[1].removeprefix("toml").strip()) if len(parts) >= 3 else {}
+        meta = _parse_advisory_md(md) or {}
         vmeta = meta.get("versions", {})
         affected = [v for v in vers if _is_version_vulnerable(v, vmeta)]
         status = "vulnerable" if affected else ("patched_or_unaffected" if vers else "not_present")
@@ -326,15 +240,15 @@ def _check_pinned_security(cargo_pkgs: dict[str, set[str]], db_root: Path) -> di
 
 def _audit_system_libarchive() -> dict:
     """Inspect host libarchive13 package version and Debian security changelog for target CVEs."""
+    base = {
+        "package": None,
+        "version": None,
+        "patched_cves": [],
+        "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
+    }
     dpkg = shutil.which("dpkg-query")
     if not dpkg:
-        return {
-            "package": None,
-            "version": None,
-            "patched_cves": [],
-            "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
-            "status": "dpkg_query_unavailable",
-        }
+        return {**base, "status": "dpkg_query_unavailable"}
     try:
         res = subprocess.run(
             [dpkg, "-W", "-f=${Package} ${Version}\n", "libarchive13t64", "libarchive13"],
@@ -343,13 +257,7 @@ def _audit_system_libarchive() -> dict:
             timeout=15,
         )
     except (OSError, subprocess.SubprocessError):
-        return {
-            "package": None,
-            "version": None,
-            "patched_cves": [],
-            "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
-            "status": "dpkg_query_failed",
-        }
+        return {**base, "status": "dpkg_query_failed"}
     pkg, version = None, None
     for line in res.stdout.splitlines():
         parts = line.strip().split(None, 1)
@@ -357,15 +265,7 @@ def _audit_system_libarchive() -> dict:
             pkg, version = parts[0], parts[1]
             break
     if not pkg:
-        return {
-            "package": None,
-            "version": None,
-            "patched_cves": [],
-            "unconfirmed_cves": list(TARGET_LIBARCHIVE_CVES),
-            "status": "not_installed",
-        }
-    patched: list[str] = []
-    unconfirmed: list[str] = []
+        return {**base, "status": "not_installed"}
     changelog = Path(f"/usr/share/doc/{pkg}/changelog.Debian.gz")
     changelog_text = ""
     if changelog.is_file():
@@ -373,11 +273,8 @@ def _audit_system_libarchive() -> dict:
             changelog_text = gzip.decompress(changelog.read_bytes()).decode("utf-8", errors="replace")
         except OSError:
             changelog_text = ""
-    for cve in TARGET_LIBARCHIVE_CVES:
-        if cve in changelog_text:
-            patched.append(cve)
-        else:
-            unconfirmed.append(cve)
+    patched = [cve for cve in TARGET_LIBARCHIVE_CVES if cve in changelog_text]
+    unconfirmed = [cve for cve in TARGET_LIBARCHIVE_CVES if cve not in changelog_text]
     return {
         "package": pkg,
         "version": version,
@@ -387,60 +284,150 @@ def _audit_system_libarchive() -> dict:
     }
 
 
-def _audit_no_gpl_poppler_in_ocr() -> dict:
-    """Ensure adapters/ocr/ has zero references to GPL Poppler binaries or fontconfig dirs."""
-    forbidden = ("/usr/bin/pdftoppm", "/usr/bin/pdfinfo", "/usr/share/poppler")
-    ocr_dir = ROOT / "adapters/ocr"
+def _iter_poppler_scan_paths(root: Path = ROOT) -> list[Path]:
+    paths: list[Path] = []
+    scan_specs = (
+        (root / "adapters/ocr", ("*.py",)),
+        (root / "crates", ("*.rs",)),
+        (root / "bins", ("*.rs",)),
+        (root / "ops", ("*.py", "*.sh")),
+    )
+    for base, globs in scan_specs:
+        if base.is_dir():
+            for pat in globs:
+                paths.extend(sorted(base.rglob(pat)))
+    tests_dir = root / "tests"
+    if tests_dir.is_dir():
+        paths.extend(sorted(tests_dir.glob("verify*.sh")))
+    return paths
+
+
+def _audit_no_gpl_poppler(root: Path = ROOT) -> dict:
+    """Ensure core Rust, OCR, ops, and verify scripts have zero GPL Poppler references."""
     violations: list[str] = []
-    if ocr_dir.is_dir():
-        for py in sorted(ocr_dir.rglob("*.py")):
-            text = py.read_text(encoding="utf-8")
-            for pat in forbidden:
-                if pat in text:
-                    violations.append(f"{py.relative_to(ROOT).as_posix()}:{pat}")
+    for path in _iter_poppler_scan_paths(root):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for pat in POPPLER_FORBIDDEN_TOKENS:
+            if pat in text:
+                violations.append(f"{path.relative_to(root).as_posix()}:{pat}")
     return {
         "poppler_gpl_free": len(violations) == 0,
         "poppler_violations": violations,
     }
 
 
-def run_audit(report_path: Path | None = None) -> dict:
+def _audit_client_workspace(root: Path, db_root: Path) -> dict:
+    """Audit standalone apps/client Cargo.toml, Cargo.lock, and deny.toml."""
+    client_dir = root / "apps/client"
+    if not client_dir.is_dir():
+        return {"present": False, "ok": True}
+    lock_path = client_dir / "Cargo.lock"
+    manifest_path = client_dir / "Cargo.toml"
+    deny_path = client_dir / "deny.toml"
+    errors: list[str] = []
+    pkgs: dict[str, set[str]] = {}
+    if lock_path.is_file():
+        pkgs = _parse_cargo_lock(lock_path)
+    else:
+        errors.append("missing_client_cargo_lock")
+    forbidden_db_deps: list[str] = []
+    if manifest_path.is_file():
+        manifest_text = manifest_path.read_text(encoding="utf-8")
+        for dep in CLIENT_FORBIDDEN_DB_DEPS:
+            if re.search(rf"^\s*{re.escape(dep)}\s*=", manifest_text, re.M):
+                forbidden_db_deps.append(dep)
+        if forbidden_db_deps:
+            errors.append(f"forbidden_client_db_deps:{','.join(forbidden_db_deps)}")
+    else:
+        errors.append("missing_client_cargo_toml")
+    deny_ok, deny_errors = (audit_deny_toml(deny_path) if deny_path.is_file() else (False, ["missing_client_deny_toml"]))
+    if not deny_ok:
+        errors.extend(f"client_deny:{e}" for e in deny_errors)
+    adv_scanned, vuln_advs, info_advs, adv_checked = _check_offline_advisories(pkgs, db_root)
+    return {
+        "present": True,
+        "ok": not errors and deny_ok and not vuln_advs,
+        "cargo_packages": len(pkgs),
+        "deny_toml_ok": deny_ok,
+        "deny_errors": deny_errors,
+        "forbidden_db_deps": forbidden_db_deps,
+        "advisory_db_scanned": adv_scanned,
+        "advisories_checked": adv_checked,
+        "vulnerable_advisories_count": len(vuln_advs),
+        "vulnerable_advisories": vuln_advs,
+        "informational_advisories_count": len(info_advs),
+        "errors": errors,
+    }
+
+
+def _probe_external_tools() -> dict[str, str]:
+    tools: dict[str, str] = {}
+    for tool in ("cargo-audit", "cargo-deny"):
+        found = shutil.which(tool)
+        if not found:
+            tools[tool] = "not_installed_offline_fallback"
+            continue
+        try:
+            res = subprocess.run([found, "--version"], cwd=ROOT, capture_output=True, text=True, timeout=10)
+            tools[tool] = res.stdout.strip() if res.returncode == 0 and res.stdout.strip() else "available"
+        except (OSError, subprocess.SubprocessError):
+            tools[tool] = "available"
+    return tools
+
+
+def _partition_active_advisories(
+    all_vuln_advs: list[dict], active_pkgs: dict[str, set[str]] | None
+) -> tuple[list[dict], list[dict]]:
+    if active_pkgs is None:
+        return list(all_vuln_advs), []
+    active: list[dict] = []
+    inactive: list[dict] = []
+    for entry in all_vuln_advs:
+        active_vers = active_pkgs.get(entry["crate"], set())
+        matched = [v for v in entry["affected_versions"] if v in active_vers]
+        if matched:
+            active.append({**entry, "affected_versions": matched})
+        else:
+            inactive.append(entry)
+    return active, inactive
+
+
+def run_audit(
+    report_path: Path | None = None,
+    *,
+    require_advisory_db: bool = True,
+    require_active_graph: bool = True,
+    advisory_db_root: Path | None = None,
+) -> dict:
     cargo_pkgs = _parse_cargo_lock(ROOT / "Cargo.lock")
     active_pkgs = _active_cargo_packages()
     lock_ok, lock_errors = audit_lockfile(ROOT / "lockfile.toml")
     deny_ok, deny_errors = audit_deny_toml(ROOT / "deny.toml")
-    poppler_info = _audit_no_gpl_poppler_in_ocr()
-    db_root = Path.home() / ".cargo/advisory-dbs"
-    adv_scanned, all_vuln_advs, informational_advs, adv_checked = _check_offline_advisories(
-        cargo_pkgs, db_root
-    )
+    poppler_info = _audit_no_gpl_poppler(ROOT)
+    env_db = os.environ.get("UNIDOCK_ADVISORY_DB")
+    db_root = advisory_db_root or (Path(env_db) if env_db else Path.home() / ".cargo/advisory-dbs")
+    adv_scanned, all_vuln_advs, informational_advs, adv_checked = _check_offline_advisories(cargo_pkgs, db_root)
     pinned_checks = _check_pinned_security(cargo_pkgs, db_root)
     libarchive_info = _audit_system_libarchive()
-    active_vuln_advs: list[dict] = []
-    inactive_vuln_advs: list[dict] = []
-    for entry in all_vuln_advs:
-        if active_pkgs is not None:
-            active_vers = active_pkgs.get(entry["crate"], set())
-            matched_active = [v for v in entry["affected_versions"] if v in active_vers]
-            if matched_active:
-                active_vuln_advs.append({**entry, "affected_versions": matched_active})
-            else:
-                inactive_vuln_advs.append(entry)
-        else:
-            active_vuln_advs.append(entry)
+    client_audit = _audit_client_workspace(ROOT, db_root)
+    active_vuln_advs, inactive_vuln_advs = _partition_active_advisories(all_vuln_advs, active_pkgs)
+    external_tools = _probe_external_tools()
 
-    external_tools: dict[str, str] = {}
-    for tool in ("cargo-audit", "cargo-deny"):
-        found = shutil.which(tool)
-        if found:
-            res = subprocess.run([found], cwd=ROOT, capture_output=True, text=True, timeout=60)
-            external_tools[tool] = "ok" if res.returncode == 0 else f"exit_{res.returncode}"
-        else:
-            external_tools[tool] = "not_installed_offline_fallback"
-
+    db_ok = adv_scanned or not require_advisory_db
+    graph_ok = (active_pkgs is not None) or not require_active_graph
+    ok = (
+        lock_ok
+        and deny_ok
+        and bool(client_audit["ok"])
+        and poppler_info["poppler_gpl_free"]
+        and len(active_vuln_advs) == 0
+        and db_ok
+        and graph_ok
+    )
     report = {
         "schema": "supply-chain-audit/1",
-        "ok": lock_ok and deny_ok and poppler_info["poppler_gpl_free"] and len(active_vuln_advs) == 0,
+        "ok": ok,
+        "strict_mode": require_advisory_db and require_active_graph,
         "cargo_packages": len(cargo_pkgs),
         "active_cargo_packages": len(active_pkgs) if active_pkgs is not None else None,
         "deny_toml_ok": deny_ok,
@@ -458,6 +445,7 @@ def run_audit(report_path: Path | None = None) -> dict:
         "informational_advisories_count": len(informational_advs),
         "informational_advisories": informational_advs,
         "pinned_security_checks": pinned_checks,
+        "client_audit": client_audit,
         "system_libarchive": libarchive_info,
         "external_tools": external_tools,
     }
@@ -470,11 +458,41 @@ def run_audit(report_path: Path | None = None) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run supply-chain, license, and 152-FZ audit.")
     parser.add_argument("--report", default="target/reports/supply-chain.json")
+    parser.add_argument(
+        "--advisory-db",
+        default=None,
+        help="Optional path to RustSec advisory-db directory or parent advisory-dbs root.",
+    )
+    parser.add_argument(
+        "--allow-missing-db",
+        action="store_true",
+        help="Allow passing offline when RustSec advisory-db or cargo graph is unavailable.",
+    )
     args = parser.parse_args(argv)
-    report = run_audit(ROOT / args.report)
+    db_path = Path(args.advisory_db) if args.advisory_db else None
+    report = run_audit(
+        ROOT / args.report,
+        require_advisory_db=not args.allow_missing_db,
+        require_active_graph=not args.allow_missing_db,
+        advisory_db_root=db_path,
+    )
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["ok"] else 1
 
+
+__all__ = [
+    "FORBIDDEN_COPYLEFT_LICENSES",
+    "PINNED_KEY_CRATES",
+    "PINNED_SECURITY_ADVISORIES",
+    "TARGET_LIBARCHIVE_CVES",
+    "_is_version_vulnerable",
+    "_match_atom",
+    "_matches_any_req",
+    "audit_deny_toml",
+    "audit_lockfile",
+    "main",
+    "run_audit",
+]
 
 if __name__ == "__main__":
     sys.exit(main())

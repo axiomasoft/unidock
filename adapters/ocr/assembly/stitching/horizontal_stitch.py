@@ -180,6 +180,50 @@ def _cell_dict(cell: Any, extra_addrs: Sequence[dict[str, Any]] = ()) -> dict[st
     return base
 
 
+def _merge_stitched_rows(
+    left_rows: Sequence[Mapping[str, Any]],
+    right_rows: Sequence[Mapping[str, Any]],
+    y_ops: Sequence[AlignmentOp],
+    deduped_cols: tuple[int, ...],
+) -> tuple[list[dict[str, Any]], int]:
+    dedup_set = set(deduped_cols)
+    l_ncols = max((len(r.get("cells") or ()) for r in left_rows), default=0)
+    r_ncols = max((len(r.get("cells") or ()) for r in right_rows), default=0)
+    r_keep = [c for c in range(r_ncols) if c not in dedup_set]
+    merged_rows: list[dict[str, Any]] = []
+
+    for op in y_ops:
+        l_addrs = [a for li in op.left_indices if li < len(left_rows) for a in _collect_addresses(left_rows[li])]
+        r_addrs = [a for ri in op.right_indices if ri < len(right_rows) for a in _collect_addresses(right_rows[ri])]
+        row_addrs = list(l_addrs)
+        for a in r_addrs:
+            if a not in row_addrs:
+                row_addrs.append(a)
+        l_cells_src = left_rows[op.left_indices[0]].get("cells") or () if op.left_indices and op.left_indices[0] < len(left_rows) else ()
+        r_cells_src = right_rows[op.right_indices[0]].get("cells") or () if op.right_indices and op.right_indices[0] < len(right_rows) else ()
+
+        merged_cells: list[dict[str, Any]] = []
+        for c in range(l_ncols):
+            src_cell = l_cells_src[c] if c < len(l_cells_src) else {"text": ""}
+            extra = list(l_addrs)
+            if c in dedup_set and c < len(r_cells_src):
+                extra.extend(_collect_addresses(r_cells_src[c]))
+                extra.extend(r_addrs)
+            merged_cells.append(_cell_dict(src_cell, extra))
+        for c in r_keep:
+            src_cell = r_cells_src[c] if c < len(r_cells_src) else {"text": ""}
+            merged_cells.append(_cell_dict(src_cell, r_addrs))
+
+        merged_rows.append({
+            "row_index": len(merged_rows),
+            "op": op.op,
+            "inferred_border": op.inferred_border,
+            "cells": merged_cells,
+            "source_addresses": row_addrs,
+        })
+    return merged_rows, l_ncols + len(r_keep)
+
+
 def stitch_horizontal_pair(
     left_page: Mapping[str, Any],
     right_page: Mapping[str, Any],
@@ -208,7 +252,6 @@ def stitch_horizontal_pair(
     if fit.inlier_ratio < min_inliers:
         return HorizontalStitchResult("horizontal_align_gap", False, "horizontal_align_gap", fit, 0.0, (), 0, (), ())
 
-    # Normalize Y arrays using left span as reference for Semi-Markov NW and row-height correlation.
     if max(max(left_y), max(right_y)) <= 1.35 and min(min(left_y), min(right_y)) >= -0.25:
         ly_n, ry_n = left_y, right_y
     else:
@@ -217,21 +260,20 @@ def stitch_horizontal_pair(
         ly_n = [(v - origin) / span for v in left_y]
         ry_n = [(v - origin) / span for v in right_y]
 
-    lh = [ly_n[i + 1] - ly_n[i] for i in range(len(ly_n) - 1)]
-    rh = [ry_n[j + 1] - ry_n[j] for j in range(len(ry_n) - 1)]
-    r_h = row_height_correlation(lh, rh)
+    r_h = row_height_correlation(
+        [ly_n[i + 1] - ly_n[i] for i in range(len(ly_n) - 1)],
+        [ry_n[j + 1] - ry_n[j] for j in range(len(ry_n) - 1)],
+    )
     if r_h < min_row_corr:
         return HorizontalStitchResult("horizontal_align_gap", False, "horizontal_align_gap", fit, r_h, (), 0, (), ())
 
     ly_mapped = [fit.scale * y + fit.shift for y in ly_n]
-    l_iv = [(ly_mapped[i], ly_mapped[i + 1]) for i in range(len(ly_mapped) - 1)]
-    r_iv = [(ry_n[j], ry_n[j + 1]) for j in range(len(ry_n) - 1)]
-    y_ops, _ = semi_markov_nw_align(l_iv, r_iv)
-
+    y_ops, _ = semi_markov_nw_align(
+        [(ly_mapped[i], ly_mapped[i + 1]) for i in range(len(ly_mapped) - 1)],
+        [(ry_n[j], ry_n[j + 1]) for j in range(len(ry_n) - 1)],
+    )
     deduped_cols = _detect_repeated_left_cols(left_rows, right_rows, y_ops, anchor_sim_threshold=anchor_sim_threshold)
-    # Also respect explicit column-number progression when header numbers are provided.
-    l_hnums = left_page.get("header_numbers") or ()
-    r_hnums = right_page.get("header_numbers") or ()
+    l_hnums, r_hnums = left_page.get("header_numbers") or (), right_page.get("header_numbers") or ()
     if l_hnums and r_hnums:
         is_prog, rep_len = detect_header_col_progression(l_hnums, r_hnums)
         if not is_prog:
@@ -239,76 +281,19 @@ def stitch_horizontal_pair(
         if rep_len > len(deduped_cols):
             deduped_cols = tuple(range(rep_len))
 
-    dedup_set = set(deduped_cols)
-    l_ncols = max((len(r.get("cells") or ()) for r in left_rows), default=0)
-    r_ncols = max((len(r.get("cells") or ()) for r in right_rows), default=0)
-    r_keep = [c for c in range(r_ncols) if c not in dedup_set]
-    merged_rows: list[dict[str, Any]] = []
-
-    for op in y_ops:
-        l_addrs: list[dict[str, Any]] = []
-        r_addrs: list[dict[str, Any]] = []
-        for li in op.left_indices:
-            if li < len(left_rows):
-                l_addrs.extend(_collect_addresses(left_rows[li]))
-        for ri in op.right_indices:
-            if ri < len(right_rows):
-                r_addrs.extend(_collect_addresses(right_rows[ri]))
-        row_addrs = list(l_addrs)
-        for a in r_addrs:
-            if a not in row_addrs:
-                row_addrs.append(a)
-
-        l_cells_src = left_rows[op.left_indices[0]].get("cells") or () if op.left_indices and op.left_indices[0] < len(left_rows) else ()
-        r_cells_src = right_rows[op.right_indices[0]].get("cells") or () if op.right_indices and op.right_indices[0] < len(right_rows) else ()
-
-        merged_cells: list[dict[str, Any]] = []
-        for c in range(l_ncols):
-            src_cell = l_cells_src[c] if c < len(l_cells_src) else {"text": ""}
-            extra: list[dict[str, Any]] = list(l_addrs)
-            if c in dedup_set and c < len(r_cells_src):
-                extra.extend(_collect_addresses(r_cells_src[c]))
-                extra.extend(r_addrs)
-            merged_cells.append(_cell_dict(src_cell, extra))
-        for c in r_keep:
-            src_cell = r_cells_src[c] if c < len(r_cells_src) else {"text": ""}
-            merged_cells.append(_cell_dict(src_cell, r_addrs))
-
-        merged_rows.append(
-            {
-                "row_index": len(merged_rows),
-                "op": op.op,
-                "inferred_border": op.inferred_border,
-                "cells": merged_cells,
-                "source_addresses": row_addrs,
-            }
-        )
-
+    merged_rows, merged_cols = _merge_stitched_rows(left_rows, right_rows, y_ops, deduped_cols)
     link = None
-    src_ref = left_page.get("anchor_ref")
-    dst_ref = right_page.get("anchor_ref")
+    src_ref, dst_ref = left_page.get("anchor_ref"), right_page.get("anchor_ref")
     if snap and src_ref and dst_ref:
         link = GraphLink(
-            src=snap,
-            a=str(src_ref),
-            dst=snap,
-            b=str(dst_ref),
-            relation="continues_horizontal",
-            method=_METHOD_HORIZONTAL,
+            src=snap, a=str(src_ref), dst=snap, b=str(dst_ref),
+            relation="continues_horizontal", method=_METHOD_HORIZONTAL,
             certainty=round(max(0.0, min(1.0, min(fit.inlier_ratio, r_h))), 6),
         )
-
     return HorizontalStitchResult(
-        status="stitched",
-        stitched=True,
-        gap_reason=None,
-        y_affine=fit,
-        row_height_corr=r_h,
-        deduped_left_cols=deduped_cols,
-        merged_col_count=l_ncols + len(r_keep),
-        merged_rows=tuple(merged_rows),
-        y_ops=y_ops,
-        link=link,
+        status="stitched", stitched=True, gap_reason=None, y_affine=fit, row_height_corr=r_h,
+        deduped_left_cols=deduped_cols, merged_col_count=merged_cols,
+        merged_rows=tuple(merged_rows), y_ops=y_ops, link=link,
     )
 
 

@@ -38,3 +38,28 @@ fn original_limit_is_checked_before_creation() -> Result<()> {
     assert!(!dir.path().join("two").exists());
     Ok(())
 }
+
+#[test]
+fn stage_cleans_up_corrupt_file_on_sha_mismatch() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Files {
+        root: dir.path().to_owned(),
+        counter: None,
+        reads: Arc::default(),
+    };
+    let cmd: HostCommand = serde_json::from_value(serde_json::json!({"v":1,"delivery_key":"bad",
+        "external":{"kind":"document","object_key":"0042","version_key":"99","occurrence":"direct"},
+        "version_no":1,"origin":[],"acl":"acl","bytes":4,"sha":hash("expected")}))?;
+    let err = store
+        .stage_bounded("bad", &mut &b"evil"[..], &cmd, 1024)
+        .unwrap_err();
+    assert_eq!(
+        unidock_model::Error::from_anyhow(&err),
+        Some(unidock_model::Error::Corrupt)
+    );
+    assert!(
+        !dir.path().join("bad").exists(),
+        "corrupt staged file must be removed after SHA-256 verification failure"
+    );
+    Ok(())
+}

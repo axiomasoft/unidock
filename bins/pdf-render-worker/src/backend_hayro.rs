@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+const MAX_NATIVE_TEXT_BYTES: usize = 512 * 1024;
+
 pub struct HayroBackend;
 
 impl Default for HayroBackend {
@@ -82,20 +84,29 @@ fn compute_ink_check(rgba: &[u8], width: u32, height: u32) -> InkCheckStats {
     let mut min_y = u32::MAX;
     let mut max_x = 0u32;
     let mut max_y = 0u32;
-    for y in 0..height {
-        let row_off = (y as usize) * (width as usize) * 4;
-        for x in 0..width {
-            let i = row_off + (x as usize) * 4;
-            let r = u32::from(rgba[i]);
-            let g = u32::from(rgba[i + 1]);
-            let b = u32::from(rgba[i + 2]);
-            let lum = (r * 299 + g * 587 + b * 114) / 1000;
+    let row_bytes = (width as usize).saturating_mul(4);
+    for (y, row) in rgba
+        .chunks_exact(row_bytes)
+        .take(height as usize)
+        .enumerate()
+    {
+        let y_u32 = y as u32;
+        for (x, px) in row
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .take(width as usize)
+            .enumerate()
+        {
+            let lum =
+                (u32::from(px[0]) * 299 + u32::from(px[1]) * 587 + u32::from(px[2]) * 114) / 1000;
             if lum < 245 {
+                let x_u32 = x as u32;
                 dark += 1;
-                min_x = min_x.min(x);
-                min_y = min_y.min(y);
-                max_x = max_x.max(x);
-                max_y = max_y.max(y);
+                min_x = min_x.min(x_u32);
+                min_y = min_y.min(y_u32);
+                max_x = max_x.max(x_u32);
+                max_y = max_y.max(y_u32);
             }
         }
     }
@@ -171,16 +182,16 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
 
     let mut consume_str = |s: &PdfString<'_>, tr_val: i64, font: &[u8]| {
         let bytes = s.as_bytes();
-        let text = if bytes.starts_with(&[0xFE, 0xFF]) {
+        let text: Cow<'_, str> = if bytes.starts_with(&[0xFE, 0xFF]) {
             let u16s: Vec<u16> = bytes[2..]
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|c| u16::from_be_bytes([c[0], c[1]]))
                 .collect();
-            String::from_utf16_lossy(&u16s)
+            Cow::Owned(String::from_utf16_lossy(&u16s))
         } else {
-            String::from_utf8_lossy(bytes).into_owned()
+            String::from_utf8_lossy(bytes)
         };
         let n = text.chars().count();
         glyph_count += n;
@@ -198,16 +209,28 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
                 bad_unicode_count += 1;
             }
         }
+        let append_bounded = |dst: &mut String, piece: &str| {
+            if dst.len() >= MAX_NATIVE_TEXT_BYTES || piece.is_empty() {
+                return;
+            }
+            if !dst.is_empty() && dst.len() < MAX_NATIVE_TEXT_BYTES {
+                dst.push(' ');
+            }
+            let avail = MAX_NATIVE_TEXT_BYTES.saturating_sub(dst.len());
+            if piece.len() <= avail {
+                dst.push_str(piece);
+            } else {
+                let mut end = avail;
+                while end > 0 && !piece.is_char_boundary(end) {
+                    end -= 1;
+                }
+                dst.push_str(&piece[..end]);
+            }
+        };
         if tr_val == 3 {
-            if !hidden.is_empty() {
-                hidden.push(' ');
-            }
-            hidden.push_str(&text);
+            append_bounded(&mut hidden, &text);
         } else {
-            if !visible.is_empty() {
-                visible.push(' ');
-            }
-            visible.push_str(&text);
+            append_bounded(&mut visible, &text);
         }
     };
 
@@ -258,11 +281,13 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
 }
 
 fn encode_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity((width as usize).saturating_mul(height as usize));
     {
         let mut encoder = png::Encoder::new(&mut out, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        encoder.set_filter(png::Filter::Sub);
         let mut writer = encoder.write_header()?;
         writer.write_image_data(rgba)?;
     }
@@ -304,7 +329,11 @@ impl RenderBackend for HayroBackend {
     }
 
     fn inventory(&self, pdf_bytes: &[u8]) -> Result<InventoryResult> {
-        let pdf = Pdf::new(pdf_bytes.to_vec()).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
+        self.inventory_owned(pdf_bytes.to_vec())
+    }
+
+    fn inventory_owned(&self, pdf_bytes: Vec<u8>) -> Result<InventoryResult> {
+        let pdf = Pdf::new(pdf_bytes).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
         let pages = pdf.pages();
         let first_geo = pages
             .first()
@@ -317,7 +346,13 @@ impl RenderBackend for HayroBackend {
     }
 
     fn render(&self, pdf_bytes: &[u8], opts: &RenderOptions) -> Result<PageRenderResult> {
-        let pdf = Pdf::new(pdf_bytes.to_vec()).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
+        ensure!(opts.page >= 1, "page_out_of_range:{}", opts.page);
+        self.render_owned(pdf_bytes.to_vec(), opts)
+    }
+
+    fn render_owned(&self, pdf_bytes: Vec<u8>, opts: &RenderOptions) -> Result<PageRenderResult> {
+        ensure!(opts.page >= 1, "page_out_of_range:{}", opts.page);
+        let pdf = Pdf::new(pdf_bytes).map_err(|e| anyhow::anyhow!("pdf_load:{e:?}"))?;
         let page = pdf
             .pages()
             .get(opts.page - 1)
@@ -384,5 +419,25 @@ impl RenderBackend for HayroBackend {
             native,
             stripped_sig_annots,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_rejects_page_zero_without_underflow_panic() {
+        let backend = HayroBackend::new();
+        let opts = RenderOptions {
+            page: 0,
+            dpi: 72,
+            tile: None,
+            ink_check: false,
+            extract_native: false,
+            strip_annotations: false,
+        };
+        let err = backend.render(b"%PDF-1.4\n", &opts).unwrap_err();
+        assert!(err.to_string().contains("page_out_of_range:0"));
     }
 }

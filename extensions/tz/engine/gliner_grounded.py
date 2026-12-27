@@ -3,24 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from adapters.extensions.base import DomainBlock
-
-from extensions.tz.engine.aho_dfa import AhoCorasickMatcher, UnicodeTableDfa
+from adapters.extensions.grounding import ExtractedSpan, GroundedVerifier
+from adapters.extensions.lexers import AhoCorasickMatcher, UnicodeTableDfa
 
 MAX_GLINER_LABELS_PER_PASS = 12
 
-
-@dataclass(frozen=True)
-class ExtractedSpan:
-    label: str
-    text: str
-    start: int
-    end: int
-    confidence: float
-    backend: str
+__all__ = [
+    "ExtractedSpan",
+    "Gliner2Extractor",
+    "GroundedVerifier",
+    "MAX_GLINER_LABELS_PER_PASS",
+    "classify_gost_stamp",
+]
 
 
 class Gliner2Extractor:
@@ -56,6 +53,10 @@ class Gliner2Extractor:
                 self._gliner = None
 
     @property
+    def is_model_loaded(self) -> bool:
+        return self._gliner is not None
+
+    @property
     def backend(self) -> str:
         return f"gliner2_{self.runtime}" if self._gliner is not None else "offline_aho_unicode_dfa"
 
@@ -68,30 +69,36 @@ class Gliner2Extractor:
                     f"gliner_label_limit_exceeded:{len(group)}>{MAX_GLINER_LABELS_PER_PASS}"
                 )
         if self._gliner is not None:
-            spans: list[ExtractedSpan] = []
-            for group in label_groups:
-                preds = self._gliner.predict_entities(text, list(group))
-                for p in preds:
-                    s, e = int(p["start"]), int(p["end"])
-                    if 0 <= s < e <= len(text):
-                        spans.append(
-                            ExtractedSpan(
-                                label=str(p["label"]),
-                                text=text[s:e],
-                                start=s,
-                                end=e,
-                                confidence=float(p.get("score", 0.5)),
-                                backend=self.backend,
-                            )
-                        )
-            return spans
+            return self._extract_native(text, label_groups)
+        return self._extract_offline(text, label_groups)
 
-        # Deterministic offline fallback using Aho-Corasick + Unicode-DFA with exact slicing.
+    def _extract_native(self, text: str, label_groups: Sequence[Sequence[str]]) -> list[ExtractedSpan]:
+        assert self._gliner is not None
+        spans: list[ExtractedSpan] = []
+        for group in label_groups:
+            for pred in self._gliner.predict_entities(text, list(group)):
+                start, end = int(pred["start"]), int(pred["end"])
+                if 0 <= start < end <= len(text):
+                    spans.append(
+                        ExtractedSpan(
+                            label=str(pred["label"]),
+                            text=text[start:end],
+                            start=start,
+                            end=end,
+                            confidence=float(pred.get("score", 0.5)),
+                            backend=self.backend,
+                        )
+                    )
+        return spans
+
+    def _extract_offline(self, text: str, label_groups: Sequence[Sequence[str]]) -> list[ExtractedSpan]:
         active_labels = {lbl for grp in label_groups for lbl in grp}
         out: list[ExtractedSpan] = []
         if "equipment" in active_labels:
-            for m in self._equipment_matcher.find_all(text):
-                out.append(ExtractedSpan("equipment", text[m.start : m.end], m.start, m.end, 0.85, self.backend))
+            for match in self._equipment_matcher.find_all(text):
+                out.append(
+                    ExtractedSpan("equipment", text[match.start : match.end], match.start, match.end, 0.85, self.backend)
+                )
         if "protection_rating" in active_labels:
             for tok in self._dfa.scan(text):
                 if tok.kind == "rating_token" and tok.text.casefold().startswith(self._rating_prefixes):
@@ -108,47 +115,6 @@ class Gliner2Extractor:
         return out
 
 
-class GroundedVerifier:
-    """Fail-closed quote verifier requiring exact `(verbatim_quote, occurrence_index, block_ref)`."""
-
-    @staticmethod
-    def verify_quote(
-        claim: Mapping[str, Any],
-        block_texts: Mapping[str, str],
-    ) -> dict[str, Any]:
-        quote = claim.get("verbatim_quote")
-        block_ref = claim.get("block_ref")
-        occ_idx = claim.get("occurrence_index", 0)
-        if not isinstance(quote, str) or not quote or not isinstance(block_ref, str):
-            return {"ok": False, "reason": "ungrounded_llm_reject", "detail": "missing_quote_or_block_ref"}
-        if not isinstance(occ_idx, int) or occ_idx < 0:
-            return {"ok": False, "reason": "ungrounded_llm_reject", "detail": "invalid_occurrence_index"}
-        source = block_texts.get(block_ref)
-        if source is None:
-            return {"ok": False, "reason": "ungrounded_llm_reject", "detail": "unknown_block_ref"}
-
-        matches: list[int] = []
-        pos = 0
-        while True:
-            found = source.find(quote, pos)
-            if found == -1:
-                break
-            matches.append(found)
-            pos = found + 1
-        if occ_idx >= len(matches):
-            return {"ok": False, "reason": "ungrounded_llm_reject", "detail": "quote_not_found_at_occurrence"}
-        start = matches[occ_idx]
-        end = start + len(quote)
-        return {
-            "ok": True,
-            "block_ref": block_ref,
-            "occurrence_index": occ_idx,
-            "start": start,
-            "end": end,
-            "verified_text": source[start:end],
-        }
-
-
 def classify_gost_stamp(
     blocks: Sequence[DomainBlock],
     lexicon: Mapping[str, Any],
@@ -156,12 +122,12 @@ def classify_gost_stamp(
     """Classifies GOST R 21.101-2026 (SPDS) and GOST 2.104-2023 (ESKD) title-block stamps."""
     stamp_defs: Mapping[str, Mapping[str, Any]] = lexicon.get("gost_stamps") or {}
     results: list[dict[str, Any]] = []
-    for b in blocks:
-        if b.visibility in ("hidden", "ocg_off"):
+    for block in blocks:
+        if block.visibility in ("hidden", "ocg_off"):
             continue
-        hay = b.text.casefold()
-        if b.table:
-            cell_texts = [str(c.get("text", "")).casefold() for c in (b.table.get("cells") or ())]
+        hay = block.text.casefold()
+        if block.table:
+            cell_texts = [str(c.get("text", "")).casefold() for c in (block.table.get("cells") or ())]
             hay = hay + " " + " ".join(cell_texts)
         if not hay.strip():
             continue
@@ -175,19 +141,17 @@ def classify_gost_stamp(
             sig_hits = sum(1 for m in sig_markers if m in hay)
             score = hits + sig_hits * 2
             if hits >= 3 and sig_hits >= 1 and score > best_score:
-                best_id = stamp_id
-                best_score = score
-                best_sig_hits = sig_hits
+                best_id, best_score, best_sig_hits = stamp_id, score, sig_hits
         if best_id is not None:
             spec = stamp_defs[best_id]
             results.append({
                 "stamp_kind": best_id,
                 "standard": spec.get("standard"),
                 "family": spec.get("family"),
-                "page": b.page,
-                "block_id": b.block_id,
+                "page": block.page,
+                "block_id": block.block_id,
                 "score": best_score,
                 "signature_hits": best_sig_hits,
-                "source_address": b.address,
+                "source_address": block.address,
             })
     return results

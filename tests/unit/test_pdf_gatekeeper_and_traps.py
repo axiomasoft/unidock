@@ -10,14 +10,14 @@ from jsonschema import Draft202012Validator
 from PIL import Image
 
 from adapters.ocr.engines import worker
-from adapters.ocr.layout.tiling import (
+from adapters.ocr.geometry.tiling import (
     compute_smart_dpi,
     deduplicate_tile_words,
     obb_unrotate_crop,
     plan_smart_dpi_and_tiling,
     to_pdf_mpt,
 )
-from adapters.ocr.layout.trust import text_layer_trustworthy
+from adapters.ocr.verification.text_trust import text_layer_trustworthy
 from tools.security.audit import run_audit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -198,7 +198,7 @@ class PdfGatekeeperAndTrapsTests(unittest.TestCase):
         }
         validator.validate(sample)
 
-        audit = run_audit(None)
+        audit = run_audit(None, require_advisory_db=False, require_active_graph=False)
         self.assertTrue(audit["poppler_gpl_free"], audit["poppler_violations"])
         self.assertEqual(audit["poppler_violations"], [])
 

@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from extensions.estimates.verification.models import VerificationDiagnostic
+from adapters.extensions.verification_base import (
+    VerificationDiagnostic,
+    VerificationRule,
+    VerificationRuleRegistry,
+)
 
 
 @dataclass(frozen=True)
@@ -83,29 +87,11 @@ class VerificationContext:
 
 RuleFn = Callable[[VerificationContext], list[VerificationDiagnostic]]
 
-
-@dataclass(frozen=True)
-class VerificationRule:
-    rule_id: str
-    level: int
-    fn: RuleFn
-
-
-class VerificationRuleRegistry:
-    """Ordered registry of typed Decimal verification rules across Levels 1-4."""
-
-    def __init__(self, rules: tuple[VerificationRule, ...] = ()) -> None:
-        self._rules: list[VerificationRule] = list(rules)
-
-    def register(self, rule: VerificationRule) -> "VerificationRuleRegistry":
-        self._rules.append(rule)
-        return self
-
-    def list_rule_ids(self) -> tuple[str, ...]:
-        return tuple(r.rule_id for r in self._rules)
-
-    def run(self, ctx: VerificationContext) -> list[VerificationDiagnostic]:
-        out: list[VerificationDiagnostic] = []
-        for rule in self._rules:
-            out.extend(rule.fn(ctx))
-        return out
+__all__ = [
+    "RuleFn",
+    "VerificationContext",
+    "VerificationDiagnostic",
+    "VerificationPolicy",
+    "VerificationRule",
+    "VerificationRuleRegistry",
+]

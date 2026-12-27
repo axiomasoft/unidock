@@ -108,12 +108,30 @@ impl SnapshotStore for PgStore<'_> {
         &mut self,
         _lease: &PartLease,
         n: i32,
-        row: &Value,
-        span: &Value,
         codec: BlockCodec,
+        raw_len: usize,
+        raw_sha: &[u8],
+        packed: &[u8],
+        packed_sha: &[u8],
+        span: &Value,
+        addresses: &Value,
     ) -> Result<()> {
         let lease = self.active_lease.as_ref().context(Error::Corrupt)?;
-        put_with_codec(self.db, lease, n, row, span, codec, Cut::None).await?;
+        put_encoded_with_codec(
+            self.db,
+            lease,
+            n,
+            codec,
+            raw_len,
+            raw_sha,
+            packed,
+            packed_sha,
+            span,
+            span,
+            addresses,
+            Cut::None,
+        )
+        .await?;
         Ok(())
     }
     async fn finish_part(
@@ -141,16 +159,21 @@ impl SnapshotStore for PgStore<'_> {
 struct ZstdCompressor;
 
 impl BlockCompressor for ZstdCompressor {
-    fn packed_sha(&self, codec: BlockCodec, raw: &[u8]) -> Result<String> {
-        if codec == BlockCodec::Json1 {
-            Ok(hash(raw))
-        } else {
-            Ok(hash(encode_block(codec, raw)?))
-        }
+    fn encode(&self, codec: BlockCodec, raw: &[u8]) -> Result<Vec<u8>> {
+        encode_block(codec, raw)
     }
 }
 
-struct CellValidator(jsonschema::Validator);
+fn cell_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    VALIDATOR.get_or_init(|| {
+        let schema: Value = serde_json::from_str(include_str!("../../../schemas/v1/cell.json"))
+            .expect("cell schema");
+        jsonschema::validator_for(&schema).expect("cell validator")
+    })
+}
+
+struct CellValidator(&'static jsonschema::Validator);
 
 impl RecordValidator for CellValidator {
     fn validate_record(&self, row: &Value) -> Result<()> {
@@ -165,6 +188,14 @@ impl RecordValidator for CellValidator {
         }
         Ok(())
     }
+}
+
+/// Optional runtime synthesis overrides propagated from `Settings.synthesis`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OcrBuildPolicy {
+    pub enabled: Option<bool>,
+    pub max_pages: Option<usize>,
+    pub max_input_bytes: Option<u64>,
 }
 
 pub struct Runtime<'a> {
@@ -187,9 +218,23 @@ impl Runtime<'_> {
         partial: bool,
         codec: BlockCodec,
     ) -> Result<String> {
+        self.build_with_options(c, r, partial, codec, OcrBuildPolicy::default())
+            .await
+    }
+
+    pub async fn build_with_options(
+        &mut self,
+        c: &HostCommand,
+        r: &Accepted,
+        partial: bool,
+        codec: BlockCodec,
+        ocr_policy: OcrBuildPolicy,
+    ) -> Result<String> {
+        if let Some(max_bytes) = ocr_policy.max_input_bytes {
+            c.validate_bounded(max_bytes)?;
+        }
         let spec = reader_spec(self.worker)?;
-        let schema: Value = serde_json::from_str(include_str!("../../../schemas/v1/cell.json"))?;
-        let validator = CellValidator(jsonschema::validator_for(&schema)?);
+        let validator = CellValidator(cell_validator());
         let driver = WorkerDriver(self.worker);
         let mut store = PgStore {
             db: self.db,
@@ -211,12 +256,15 @@ impl Runtime<'_> {
             |_catalog, _locators| {
                 #[cfg(feature = "ocr-trial")]
                 {
-                    let max_pages = ocr::max_ocr_pages()?;
+                    let max_pages = ocr::max_ocr_pages_with_policy(ocr_policy)?;
                     planned_layers = ocr::layers_with_limit(_catalog, _locators, max_pages);
                     Ok(planned_layers.clone())
                 }
                 #[cfg(not(feature = "ocr-trial"))]
-                Ok(Vec::new())
+                {
+                    let _ = ocr_policy;
+                    Ok(Vec::new())
+                }
             },
         )
         .await?;

@@ -1,11 +1,14 @@
 name: setup-unidock
-description: Pinned Rust from rust-toolchain.toml, apt packages, Cargo source cache, one-time online fetch, Python deps, bwrap sandbox, and PG19 image
+description: Pinned Rust from rust-toolchain.toml, coalesced apt packages, Cargo + target/ build cache, one-time online fetch, Python deps, bwrap sandbox, and verified PG19 image
 inputs:
+  mode:
+    description: Action mode (setup | save-target)
+    default: "setup"
   rust:
-    description: Install Rust from rust-toolchain.toml and run cargo fetch
+    description: Install Rust from rust-toolchain.toml and run cargo fetch on cache miss
     default: "true"
   cache-key:
-    description: Optional cache key suffix (kept for caller compatibility)
+    description: Target build cache key suffix (restored in setup mode, saved on main in save-target mode)
     default: ""
   apt:
     description: Space-separated apt packages
@@ -17,23 +20,57 @@ inputs:
     description: Python version
     default: "3.12"
   sandbox:
-    description: Enable bwrap userns, install PGDG psql 19 + PG18 (no TCP cluster), and pull pinned postgres:19.0-trixie
+    description: Enable bwrap userns, install PGDG psql 19 + PG18 (no TCP cluster), and pull pinned PG19 image
     default: "false"
+  pg-image:
+    description: PostgreSQL 19 container image tag
+    default: "postgres:19.0-trixie"
+  pg-image-digest:
+    description: Pinned SHA-256 digest for PostgreSQL 19 container image
+    default: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
 runs:
   using: composite
   steps:
-    - name: System packages
-      if: inputs.apt != ''
+    - name: Configure PGDG apt repository (SHA-256 verified GPG key)
+      if: inputs.mode == 'setup' && inputs.sandbox == 'true'
+      shell: bash
+      env:
+        PGDG_KEY_SHA256: "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76"
+      run: |
+        sudo install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common/createcluster.d
+        curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/ACCC4CF8.asc" \
+          https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        echo "$PGDG_KEY_SHA256  $RUNNER_TEMP/ACCC4CF8.asc" | sha256sum --check --strict
+        sudo install -m 0644 "$RUNNER_TEMP/ACCC4CF8.asc" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+        . /etc/os-release
+        echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+          | sudo tee /etc/apt/sources.list.d/pgdg-unidock.list >/dev/null
+        echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/00-unidock.conf >/dev/null
+
+    - name: System packages (single apt-get pass)
+      if: inputs.mode == 'setup' && (inputs.apt != '' || inputs.sandbox == 'true')
       shell: bash
       env:
         APT_PACKAGES: ${{ inputs.apt }}
+        SANDBOX: ${{ inputs.sandbox }}
       run: |
+        pkgs=()
+        if [[ -n "$APT_PACKAGES" ]]; then
+          read -r -a extra <<< "$APT_PACKAGES"
+          pkgs+=("${extra[@]}")
+        fi
+        if [[ "$SANDBOX" == "true" ]]; then
+          pkgs+=(postgresql-client-19 postgresql-18)
+        fi
         sudo apt-get update -qq
-        # shellcheck disable=SC2086
-        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $APT_PACKAGES
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
+        if [[ "$SANDBOX" == "true" ]]; then
+          psql --version
+          test -x /usr/lib/postgresql/18/bin/initdb
+        fi
 
     - name: Rust from rust-toolchain.toml
-      if: inputs.rust == 'true'
+      if: inputs.mode == 'setup' && inputs.rust == 'true'
       shell: bash
       run: |
         want=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
@@ -43,8 +80,8 @@ runs:
         rustc -V && cargo -V
 
     - id: cargo-cache
-      if: inputs.rust == 'true'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: inputs.mode == 'setup' && inputs.rust == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cargo/registry/index/
@@ -53,15 +90,15 @@ runs:
         key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
         restore-keys: ${{ runner.os }}-cargo-
 
-    - name: One-time online cargo fetch (everything after runs --offline --locked)
-      if: inputs.rust == 'true'
+    - name: One-time online cargo fetch (skipped on cache hit; all later steps run --offline --locked)
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         CARGO_NET_OFFLINE: "false"
       run: python3 -B ops/scratch.py run cargo fetch --locked
 
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: inputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       with:
         path: |
           ~/.cargo/registry/index/
@@ -69,20 +106,37 @@ runs:
           ~/.cargo/git/db/
         key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+    - id: target-cache
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && inputs.cache-key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: ${{ runner.os }}-target-${{ inputs.cache-key }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+        restore-keys: |
+          ${{ runner.os }}-target-${{ inputs.cache-key }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+          ${{ runner.os }}-target-${{ inputs.cache-key }}-
+
+    - name: Save target/ build cache (main only)
+      if: inputs.mode == 'save-target' && inputs.cache-key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: ${{ runner.os }}-target-${{ inputs.cache-key }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      if: inputs.python-deps == 'true'
+      if: inputs.mode == 'setup' && inputs.python-deps == 'true'
       with:
         python-version: ${{ inputs.python-version }}
         cache: pip
         cache-dependency-path: tests/requirements.txt
 
     - name: Pinned Python test dependencies
-      if: inputs.python-deps == 'true'
+      if: inputs.mode == 'setup' && inputs.python-deps == 'true'
       shell: bash
       run: python3 -B ops/scratch.py run python3 -m pip install -r tests/requirements.txt
 
     - name: bwrap sandbox (AppArmor userns on Ubuntu 24.04)
-      if: inputs.sandbox == 'true'
+      if: inputs.mode == 'setup' && inputs.sandbox == 'true'
       shell: bash
       run: |
         if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
@@ -92,25 +146,13 @@ runs:
         bwrap --bind / / --dev /dev --proc /proc --size 4096 --tmpfs "$RUNNER_TEMP/bw" -- true
         bwrap --version
 
-    - name: PGDG psql 19 client and PG18 binary (no TCP cluster)
-      if: inputs.sandbox == 'true'
-      shell: bash
-      run: |
-        sudo install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common/createcluster.d
-        sudo curl -fsSLo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
-        . /etc/os-release
-        echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
-          | sudo tee /etc/apt/sources.list.d/pgdg-unidock.list >/dev/null
-        echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/00-unidock.conf >/dev/null
-        sudo apt-get update -qq
-        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-19 postgresql-18
-        psql --version
-        test -x /usr/lib/postgresql/18/bin/initdb
-
     - name: Pinned PostgreSQL 19 image (cluster.sh runs with --pull=never)
-      if: inputs.sandbox == 'true'
+      if: inputs.mode == 'setup' && inputs.sandbox == 'true'
       shell: bash
+      env:
+        PG_IMAGE_TAG: ${{ inputs.pg-image }}
+        PG_IMAGE_SHA: ${{ inputs.pg-image-digest }}
       run: |
-        docker pull "postgres@${PG_IMAGE_DIGEST}"
-        docker tag "postgres@${PG_IMAGE_DIGEST}" "${PG_IMAGE}"
-        docker run --rm --network none --entrypoint postgres "${PG_IMAGE}" -V | grep -E '^postgres \(PostgreSQL\) 19\.'
+        docker pull "postgres@${PG_IMAGE_SHA}"
+        docker tag "postgres@${PG_IMAGE_SHA}" "${PG_IMAGE_TAG}"
+        docker run --rm --network none --entrypoint postgres "${PG_IMAGE_TAG}" -V | grep -E '^postgres \(PostgreSQL\) 19\.'

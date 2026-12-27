@@ -204,7 +204,7 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
         gsfx_prod = (ROOT / "crates/readers/src/office/gsfx.rs").read_text(encoding="utf-8").split("#[cfg(test)]", 1)[0]
         for tok in ("PriceBase", "PriceCurr", "Tzr", "Tzm", "ItogRes", "Koefficients", "2B0470FD-477C-4359-9F34-EEBE36B7D340"):
             self.assertNotIn(tok, gsfx_prod, f"domain token {tok!r} in core gsfx.rs")
-        for ocr_rel in ("adapters/ocr/layout/ruled.py", "adapters/ocr/pipeline/document.py"):
+        for ocr_rel in ("adapters/ocr/detection/ruled.py", "adapters/ocr/pipeline/document.py"):
             ocr_text = (ROOT / ocr_rel).read_text(encoding="utf-8")
             for unit_tok in ("шт", "кг", "км"):
                 self.assertNotIn(unit_tok, ocr_text, f"hardcoded unit {unit_tok!r} in {ocr_rel}")

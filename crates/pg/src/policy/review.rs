@@ -6,6 +6,16 @@ use crate::{local::PixelGrant, search::Library};
 use anyhow::Context;
 use unidock_model::Error;
 
+fn feedback_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    VALIDATOR.get_or_init(|| {
+        let schema: Value =
+            serde_json::from_str(include_str!("../../../../schemas/host/v1/feedback.json"))
+                .expect("feedback schema json");
+        jsonschema::validator_for(&schema).expect("feedback validator")
+    })
+}
+
 pub struct Review<'a> {
     pub library: Library<'a>,
     pub actor: &'a str,
@@ -41,13 +51,7 @@ impl Review<'_> {
         grants: &[PixelGrant],
     ) -> Result<String> {
         ensure!(
-            cmd.to_string().len() <= 4096
-                && jsonschema::is_valid(
-                    &serde_json::from_str(include_str!(
-                        "../../../../schemas/host/v1/feedback.json"
-                    ))?,
-                    cmd
-                ),
+            json_encoded_len(cmd)? <= 4096 && feedback_validator().is_valid(cmd),
             Error::BadSchema
         );
         let p = self.library.permit;

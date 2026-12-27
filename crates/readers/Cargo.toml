@@ -30,6 +30,5 @@ xlsx = ["opc"]
 pdf = ["dep:hayro-syntax", "dep:flate2", "unidock-reader-api/pdf"]
 office = ["xlsx", "dep:cfb", "dep:calamine", "dep:encoding_rs"]
 
-[lints.rust.unexpected_cfgs]
-level = "warn"
-check-cfg = ['cfg(kani)']
+[lints]
+workspace = true

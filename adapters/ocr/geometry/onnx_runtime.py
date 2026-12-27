@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +13,7 @@ from adapters.common.onnx_factory import (
     deterministic_provider_options,
     verify_sha256sums_manifest,
 )
+from adapters.ocr.engines.manifest_onnx import ManifestOnnxRuntime
 from adapters.ocr.geometry.dag import DEWARP_CURVATURE_GATE, GridMesh, GridQuality
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -47,66 +46,26 @@ class GeometryOnnxRuntime:
         ort_module: Any | None = None,
         use_gpu: bool = False,
     ) -> None:
-        self.base_dir = base_dir
-        self.weights_dir = weights_dir
+        self._runtime = ManifestOnnxRuntime(
+            base_dir=base_dir,
+            weights_dir=weights_dir,
+            ort_module=ort_module,
+            use_gpu=use_gpu,
+            gap_prefix="geometry",
+        )
+        self.base_dir = self._runtime.base_dir
+        self.weights_dir = self._runtime.weights_dir
         self.ort_module = ort_module
         self.use_gpu = use_gpu
-        self.verified_manifests = verify_geometry_manifests(base_dir)
-        self.manifest = json.loads((base_dir / "manifest.json").read_text(encoding="utf-8"))
-        self._sessions: dict[str, Any] = {}
-        self._model_specs: dict[str, dict[str, Any]] = {}
-        for rel in self.manifest["models"]:
-            spec = json.loads((base_dir / rel).read_text(encoding="utf-8"))
-            self._model_specs[spec["model_id"]] = spec
+        self.verified_manifests = self._runtime.verified_manifests
+        self.manifest = self._runtime.manifest
 
     def list_models(self) -> tuple[str, ...]:
-        return tuple(sorted(self._model_specs.keys()))
-
-    def _resolve_ort(self) -> Any | None:
-        if self.ort_module is not None:
-            return self.ort_module
-        try:
-            import onnxruntime  # type: ignore[import-not-found]
-        except Exception:
-            return None
-        return onnxruntime
+        return self._runtime.list_models()
 
     def create_session(self, model_id: str) -> GeometryModelResult:
-        if model_id not in self._model_specs:
-            raise KeyError(f"unknown geometry model: {model_id}")
-        spec = self._model_specs[model_id]
-        ort = self._resolve_ort()
-        if ort is None:
-            return GeometryModelResult(
-                model_id=model_id,
-                status="ORT_UNAVAILABLE",
-                gap="geometry_ort_unavailable",
-            )
-        if self.weights_dir is None:
-            return GeometryModelResult(
-                model_id=model_id,
-                status="WEIGHTS_UNAVAILABLE",
-                gap="geometry_weights_unavailable",
-            )
-        weights_path = self.weights_dir / spec["weights"]["filename"]
-        if not weights_path.is_file():
-            return GeometryModelResult(
-                model_id=model_id,
-                status="WEIGHTS_UNAVAILABLE",
-                gap="geometry_weights_unavailable",
-            )
-        expected_sha = spec["weights"].get("sha256")
-        if expected_sha is not None:
-            actual_sha = hashlib.sha256(weights_path.read_bytes()).hexdigest()
-            if actual_sha != expected_sha:
-                return GeometryModelResult(
-                    model_id=model_id,
-                    status="WEIGHTS_HASH_MISMATCH",
-                    gap="geometry_weights_hash_mismatch",
-                )
-        if model_id not in self._sessions:
-            self._sessions[model_id] = create_deterministic_session(ort, weights_path, use_gpu=self.use_gpu)
-        return GeometryModelResult(model_id=model_id, status="OK", output=self._sessions[model_id])
+        status, session, gap = self._runtime.create_session(model_id)
+        return GeometryModelResult(model_id=model_id, status=status, output=session, gap=gap)
 
     def evaluate_uvdoc_mesh(
         self,
@@ -140,3 +99,16 @@ class GeometryOnnxRuntime:
             rolled_back=False,
             quality=quality,
         )
+
+
+__all__ = [
+    "DETERMINISTIC_ORT_CONFIG",
+    "GEOMETRY_ENGINES_DIR",
+    "GeometryModelResult",
+    "GeometryOnnxRuntime",
+    "ROOT",
+    "build_deterministic_session_options",
+    "create_deterministic_session",
+    "deterministic_provider_options",
+    "verify_geometry_manifests",
+]

@@ -1,6 +1,7 @@
 //! Reversible two-branch RGB scan geometry pipeline (`transform/2`).
 //!
 //! Strictly outside `unidock-reader-worker`.
+#![forbid(unsafe_code)]
 
 pub mod color;
 pub mod grid;

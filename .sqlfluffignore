@@ -1,0 +1,16 @@
+# Published append-only PostgreSQL 19 migrations 001..014 are immutable
+# (enforced by migrations/pg19/SHA256SUMS and CI append-only checks).
+migrations/pg19/001_lib.sql
+migrations/pg19/002_wrk.sql
+migrations/pg19/003_pol.sql
+migrations/pg19/004_hst.sql
+migrations/pg19/005_srch.sql
+migrations/pg19/006_rev.sql
+migrations/pg19/007_library_tx.sql
+migrations/pg19/008_analysis_tx.sql
+migrations/pg19/009_operations.sql
+migrations/pg19/010_pending_read.sql
+migrations/pg19/011_gate_advisory_pitr_rls.sql
+migrations/pg19/012_ir_overlays_graph_search.sql
+migrations/pg19/013_pol_calibration_cert.sql
+migrations/pg19/014_pol_derived_lineage.sql

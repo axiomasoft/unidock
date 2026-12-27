@@ -23,6 +23,82 @@ def _normalize_bbox(raw: Any, w_mpt: float, h_mpt: float) -> list[float]:
     return [0.0, 0.0, max(1.0, w_mpt), max(1.0, h_mpt)]
 
 
+def _pick_valid(val: Any, allowed: frozenset[str], default: str) -> str:
+    s = str(val or default)
+    return s if s in allowed else default
+
+
+def _project_block(
+    pid: str,
+    idx: int,
+    raw_b: Mapping[str, Any],
+    overlay_by_block: Mapping[str, Mapping[str, Any]],
+    w_mpt: float,
+    h_mpt: float,
+) -> dict[str, Any]:
+    bid = str(raw_b.get("block_id") or f"{pid}:b{idx}")
+    ov = overlay_by_block.get(bid, {})
+    bb = _normalize_bbox(raw_b.get("bbox") or raw_b.get("pdf_mpt"), w_mpt, h_mpt)
+    item: dict[str, Any] = {
+        "block_id": bid,
+        "role": _pick_valid(ov.get("role") or raw_b.get("role"), _VALID_ROLES, "paragraph"),
+        "bbox": bb,
+        "pdf_mpt": bb,
+        "text": str(ov.get("text") if "text" in ov else (raw_b.get("text") or "")),
+        "visibility": _pick_valid(ov.get("visibility") or raw_b.get("visibility"), _VALID_VIS, "visible"),
+        "criticality": _pick_valid(ov.get("criticality") or raw_b.get("criticality"), _VALID_CRIT, "normal"),
+        "address_ref": str(raw_b.get("address_ref") or f"{pid}:block:{idx}"),
+    }
+    vstate = ov.get("value_state") or raw_b.get("value_state")
+    if vstate in _VALID_STATE:
+        item["value_state"] = str(vstate)
+    if isinstance(raw_b.get("table"), Mapping):
+        item["table"] = dict(raw_b["table"])
+    return item
+
+
+def _project_page(
+    pno: int,
+    part: Mapping[str, Any],
+    raw_blocks: Sequence[Mapping[str, Any]],
+    part_gaps: Sequence[str],
+    overlay_by_block: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    pid = str(part.get("part") or part.get("part_id") or f"part{pno}")
+    w_mpt = float(part.get("width_mpt") or 595000.0)
+    h_mpt = float(part.get("height_mpt") or 842000.0)
+    rot = int(part.get("rotation") or 0) % 360
+    rot = rot if rot in (0, 90, 180, 270) else 0
+
+    page_blocks = [
+        _project_block(pid, idx, raw_b, overlay_by_block, w_mpt, h_mpt)
+        for idx, raw_b in enumerate(raw_blocks, 1)
+    ]
+    for g_idx, reason in enumerate(part_gaps, 1):
+        page_blocks.append(
+            {
+                "block_id": f"{pid}:gap{g_idx}",
+                "role": "unreadable",
+                "bbox": [0.0, 0.0, 100000.0, 20000.0],
+                "text": f"gap:{reason}",
+                "visibility": "visible",
+                "criticality": "normal",
+                "value_state": "gap",
+                "address_ref": pid,
+            }
+        )
+    page_obj: dict[str, Any] = {
+        "page": pno,
+        "width_mpt": w_mpt,
+        "height_mpt": h_mpt,
+        "rotation": rot,
+        "blocks": page_blocks,
+    }
+    if isinstance(part.get("global_modifiers"), list) and part["global_modifiers"]:
+        page_obj["global_modifiers"] = list(part["global_modifiers"])
+    return page_obj
+
+
 def db_rows_to_snapshot(
     meta: Mapping[str, Any],
     parts: Sequence[Mapping[str, Any]],
@@ -34,8 +110,7 @@ def db_rows_to_snapshot(
     """Project PostgreSQL 19 document rows into canonical reference-snapshot/1."""
     by_part: dict[str, list[Mapping[str, Any]]] = {}
     for blk in blocks:
-        pid = str(blk.get("part") or blk.get("part_id") or "")
-        by_part.setdefault(pid, []).append(blk)
+        by_part.setdefault(str(blk.get("part") or blk.get("part_id") or ""), []).append(blk)
 
     gap_by_part: dict[str, list[str]] = {}
     for fn in findings:
@@ -43,77 +118,17 @@ def db_rows_to_snapshot(
             pid = str(fn.get("part") or fn.get("part_id") or "")
             gap_by_part.setdefault(pid, []).append(str(fn.get("reason") or fn.get("detail") or "gap"))
 
-    overlay_by_block: dict[str, dict[str, Any]] = {
-        str(ov["block_id"]): dict(ov)
-        for ov in overlays
-        if ov.get("block_id")
-    }
-
-    pages: list[dict[str, Any]] = []
-    for pno, part in enumerate(parts, 1):
-        pid = str(part.get("part") or part.get("part_id") or f"part{pno}")
-        w_mpt = float(part.get("width_mpt") or 595000.0)
-        h_mpt = float(part.get("height_mpt") or 842000.0)
-        rot = int(part.get("rotation") or 0) % 360
-        if rot not in (0, 90, 180, 270):
-            rot = 0
-
-        page_blocks: list[dict[str, Any]] = []
-        for idx, raw_b in enumerate(by_part.get(pid, ()), 1):
-            bid = str(raw_b.get("block_id") or f"{pid}:b{idx}")
-            ov = overlay_by_block.get(bid, {})
-            role = str(ov.get("role") or raw_b.get("role") or "paragraph")
-            if role not in _VALID_ROLES:
-                role = "paragraph"
-            vis = str(ov.get("visibility") or raw_b.get("visibility") or "visible")
-            if vis not in _VALID_VIS:
-                vis = "visible"
-            crit = str(ov.get("criticality") or raw_b.get("criticality") or "normal")
-            if crit not in _VALID_CRIT:
-                crit = "normal"
-            bb = _normalize_bbox(raw_b.get("bbox") or raw_b.get("pdf_mpt"), w_mpt, h_mpt)
-            item: dict[str, Any] = {
-                "block_id": bid,
-                "role": role,
-                "bbox": bb,
-                "pdf_mpt": bb,
-                "text": str(ov.get("text") if "text" in ov else (raw_b.get("text") or "")),
-                "visibility": vis,
-                "criticality": crit,
-                "address_ref": str(raw_b.get("address_ref") or f"{pid}:block:{idx}"),
-            }
-            vstate = ov.get("value_state") or raw_b.get("value_state")
-            if vstate in _VALID_STATE:
-                item["value_state"] = str(vstate)
-            if isinstance(raw_b.get("table"), Mapping):
-                item["table"] = dict(raw_b["table"])
-            page_blocks.append(item)
-
-        for g_idx, reason in enumerate(gap_by_part.get(pid, ()), 1):
-            page_blocks.append(
-                {
-                    "block_id": f"{pid}:gap{g_idx}",
-                    "role": "unreadable",
-                    "bbox": [0.0, 0.0, 100000.0, 20000.0],
-                    "text": f"gap:{reason}",
-                    "visibility": "visible",
-                    "criticality": "normal",
-                    "value_state": "gap",
-                    "address_ref": pid,
-                }
-            )
-
-        page_obj: dict[str, Any] = {
-            "page": pno,
-            "width_mpt": w_mpt,
-            "height_mpt": h_mpt,
-            "rotation": rot,
-            "blocks": page_blocks,
-        }
-        if isinstance(part.get("global_modifiers"), list) and part["global_modifiers"]:
-            page_obj["global_modifiers"] = list(part["global_modifiers"])
-        pages.append(page_obj)
-
+    overlay_by_block = {str(ov["block_id"]): dict(ov) for ov in overlays if ov.get("block_id")}
+    pages = [
+        _project_page(
+            pno,
+            part,
+            by_part.get(str(part.get("part") or part.get("part_id") or f"part{pno}"), ()),
+            gap_by_part.get(str(part.get("part") or part.get("part_id") or f"part{pno}"), ()),
+            overlay_by_block,
+        )
+        for pno, part in enumerate(parts, 1)
+    ]
     if not pages:
         pages.append({"page": 1, "width_mpt": 595000.0, "height_mpt": 842000.0, "rotation": 0, "blocks": []})
 

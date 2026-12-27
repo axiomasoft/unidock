@@ -45,4 +45,5 @@ def default_driver_registry() -> DriverRegistry:
     reg.register_driver(HttpVlmDriver("openai_responses"))
     reg.register_driver(HttpVlmDriver("anthropic"))
     reg.register_driver(HttpVlmDriver("compatible_vllm"))
+    reg.register_driver(HttpVlmDriver("gemini"))
     return reg

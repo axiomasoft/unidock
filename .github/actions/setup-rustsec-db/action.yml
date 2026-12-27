@@ -1,0 +1,23 @@
+name: setup-rustsec-db
+description: Clone fresh RustSec advisory-db once and export ADVISORY_DB_PATH for tools/security/audit.py and cargo-deny
+outputs:
+  db-path:
+    description: Absolute path to cloned RustSec advisory-db directory
+    value: ${{ steps.clone.outputs.db-path }}
+runs:
+  using: composite
+  steps:
+    - id: clone
+      name: Clone fresh RustSec advisory-db
+      shell: bash
+      run: |
+        db="$HOME/.cargo/advisory-dbs/advisory-db-3157b0e258782691"
+        rm -rf "$db"
+        mkdir -p "$(dirname "$db")"
+        git clone --quiet --depth 1 https://github.com/rustsec/advisory-db "$db"
+        git -C "$db" log -1 --format='advisory-db %H %cI' | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "db-path=$db" >>"$GITHUB_OUTPUT"
+        {
+          echo "ADVISORY_DB_PATH=$db"
+          echo "UNIDOCK_ADVISORY_DB=$db"
+        } >>"$GITHUB_ENV"

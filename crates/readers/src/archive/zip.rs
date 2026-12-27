@@ -154,8 +154,8 @@ pub fn unpack<'a>(input: &[u8], mut scratch: &'a mut [u8]) -> Result<Package<'a>
             let name = String::from_utf8(name)?;
             ensure!(
                 names.insert(name.to_lowercase())
-                    && (name.is_ascii()
-                        || (had_non_ascii_utf8 && !name.chars().any(char::is_control)))
+                    && !name.chars().any(char::is_control)
+                    && (name.is_ascii() || had_non_ascii_utf8)
                     && !name.contains(['\\', '%'])
                     && !name
                         .trim_end_matches('/')
@@ -268,6 +268,14 @@ mod tests {
         );
         let flags = pkg.inventory[0]["flags"].as_u64().unwrap();
         assert_ne!(flags & 0x0800, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_ascii_control_characters_in_entry_names() -> Result<()> {
+        let evil = make_zip(&[("sheet\n1.xml", b"<x/>")])?;
+        let err = unpack(&evil, &mut vec![0u8; 4096]).err().unwrap();
+        assert_eq!(Error::from_anyhow(&err), Some(Error::Ambiguous));
         Ok(())
     }
 }

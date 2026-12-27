@@ -75,12 +75,21 @@ def extract_chromatic_seals(
     """Group chromatic mask pixels into candidate bounding boxes."""
     step = max(1, max(w, h) // 160)
     gw, gh = (w + step - 1) // step, (h + step - 1) // step
-    grid = [0] * (gw * gh)
-    for y in range(h):
-        row, gy = y * w, (y // step) * gw
-        for x in range(w):
-            if mask[row + x]:
-                grid[gy + x // step] += 1
+    try:
+        import numpy as np
+
+        arr = np.frombuffer(mask, dtype=np.uint8).reshape(h, w) != 0
+        pad_h, pad_w = gh * step - h, gw * step - w
+        if pad_h or pad_w:
+            arr = np.pad(arr, ((0, pad_h), (0, pad_w)), mode="constant", constant_values=False)
+        grid = arr.reshape(gh, step, gw, step).sum(axis=(1, 3)).ravel().tolist()
+    except Exception:
+        grid = [0] * (gw * gh)
+        for y in range(h):
+            row, gy = y * w, (y // step) * gw
+            for x in range(w):
+                if mask[row + x]:
+                    grid[gy + x // step] += 1
     min_cell_hits = max(2, (step * step) // 16) if step >= 4 else 1
     min_pixels = max(12, int(w * h * policy.min_pixels_ratio))
     min_side = max(8, int(min(w, h) * policy.min_side_ratio))

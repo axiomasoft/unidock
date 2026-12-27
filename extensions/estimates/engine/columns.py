@@ -1,12 +1,15 @@
-"""Header role mapping, structural/math column inference, and column definition builders."""
+"""Header role mapping (Aho-Corasick), structural/math column inference, and column builders."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from adapters.extensions.base import AgentResolver, DomainEscalationRequest
+from adapters.extensions.lexers import AhoCorasickMatcher, norm_text
+from adapters.extensions.linear_head import LinearMultiClassHead
 from adapters.extensions.structural import (
     column_type_signature,
     discover_arithmetic_triples,
@@ -21,14 +24,30 @@ from extensions.estimates.engine.cell_parsers import (
     split_quantity_and_unit,
     split_two_story_cell,
 )
-from extensions.estimates.engine.classify import norm_text
 from extensions.estimates.engine.header_tree import build_header_tree
-from extensions.estimates.training.classifiers import LinearMultiClassHead
 from extensions.estimates.verification import (
     VerificationDiagnostic,
     inspect_bim_rim_column_swap,
     inspect_mds_81_35_column_swap,
 )
+
+__all__ = [
+    "COST_BREAKDOWN_ROLES",
+    "KS3_ROLE_MAP",
+    "NR_SP_ROLE_MAP",
+    "ROLE_VALUE_META",
+    "build_column_definitions",
+    "map_by_structure_and_math",
+    "map_header_row",
+    "match_column_role",
+    "parseMultiplier",
+    "parse_multiplier",
+    "resolve_table",
+    "splitQuantityAndUnit",
+    "splitTwoStoryCell",
+    "split_quantity_and_unit",
+    "split_two_story_cell",
+]
 
 COST_BREAKDOWN_ROLES = (
     "ozp_base",
@@ -96,19 +115,52 @@ ROLE_VALUE_META: Mapping[str, tuple[str, str]] = {
 }
 
 
-def match_column_role(text: str, role_tokens: Mapping[str, Sequence[str]]) -> str | None:
-    low = norm_text(text)
-    if not low:
-        return None
-    best_role: str | None = None
-    best_len = 0
-    for role, tokens in role_tokens.items():
-        for tok in tokens:
-            nt = norm_text(tok)
-            if nt and nt in low and len(nt) > best_len:
+class _RoleTokenIndex:
+    """Aho-Corasick compiled role matcher replacing repeated inner-loop normalization."""
+
+    def __init__(self, pairs: tuple[tuple[str, tuple[str, ...]], ...]) -> None:
+        self._pat_to_role: dict[str, tuple[str, int]] = {}
+        order = 0
+        for role, toks in pairs:
+            for tok in toks:
+                nt = norm_text(tok)
+                if nt and nt not in self._pat_to_role:
+                    self._pat_to_role[nt] = (role, order)
+                order += 1
+        self._matcher = AhoCorasickMatcher(tuple(self._pat_to_role), casefold=False)
+
+    def match(self, text: str) -> str | None:
+        low = norm_text(text)
+        if not low:
+            return None
+        best_role: str | None = None
+        best_len = 0
+        best_order = 10**9
+        for span in self._matcher.find_all(low):
+            info = self._pat_to_role.get(span.text)
+            if info is None:
+                continue
+            role, order = info
+            tok_len = span.end - span.start
+            if tok_len > best_len or (tok_len == best_len and order < best_order):
                 best_role = role
-                best_len = len(nt)
-    return best_role
+                best_len = tok_len
+                best_order = order
+        return best_role
+
+
+@lru_cache(maxsize=32)
+def _compile_role_index(pairs: tuple[tuple[str, tuple[str, ...]], ...]) -> _RoleTokenIndex:
+    return _RoleTokenIndex(pairs)
+
+
+def _get_role_index(role_tokens: Mapping[str, Sequence[str]]) -> _RoleTokenIndex:
+    key = tuple((str(role), tuple(str(t) for t in toks)) for role, toks in role_tokens.items())
+    return _compile_role_index(key)
+
+
+def match_column_role(text: str, role_tokens: Mapping[str, Sequence[str]]) -> str | None:
+    return _get_role_index(role_tokens).match(text)
 
 
 def map_header_row(
@@ -117,17 +169,19 @@ def map_header_row(
     col_head: LinearMultiClassHead,
     conf_threshold: float,
 ) -> tuple[dict[int, str], int | None, dict[int, str], float]:
+    role_index = _get_role_index(role_tokens)
+    trained = col_head.is_trained()
     best: tuple[dict[int, str], int | None, dict[int, str], float] = ({}, None, {}, 0.0)
     for r, row in rows:
         mapped: dict[int, str] = {}
         used_roles: set[str] = set()
         for col, text in row.items():
-            role = match_column_role(text, role_tokens)
+            role = role_index.match(text)
             if role is not None and role not in used_roles:
                 mapped[col] = role
                 used_roles.add(role)
                 continue
-            if col_head.is_trained():
+            if trained:
                 pred, pconf = col_head.predict(text)
                 if pred is not None and pconf >= conf_threshold and pred not in used_roles:
                     mapped[col] = pred
@@ -193,6 +247,100 @@ def build_column_definitions(
     return defs, custom_keys
 
 
+def _map_header_from_tree(
+    table: Mapping[str, Any],
+    role_tokens: Mapping[str, Sequence[str]],
+) -> tuple[dict[int, str], int | None, dict[int, str], float]:
+    has_spans = any(
+        int(cell.get("colspan", 1)) > 1 or int(cell.get("rowspan", 1)) > 1
+        for cell in (table.get("cells") or ())
+    )
+    if not has_spans:
+        return {}, None, {}, 0.0
+    tree = build_header_tree(table)
+    tree_labels = tree.labels_by_col()
+    if not tree_labels:
+        return {}, None, {}, 0.0
+    role_index = _get_role_index(role_tokens)
+    used_roles: set[str] = set()
+    tree_map: dict[int, str] = {}
+    for col, composite in tree_labels.items():
+        role = role_index.match(composite)
+        if role is not None and role not in used_roles:
+            tree_map[col] = role
+            used_roles.add(role)
+    if len(tree_map) >= 3 and "name" in used_roles:
+        hdr_row = max(tree.header_row_indices) if tree.header_row_indices else None
+        return tree_map, hdr_row, tree_labels, min(1.0, len(tree_map) / 5.0)
+    return {}, None, {}, 0.0
+
+
+def _apply_column_disambiguation(
+    weights: Mapping[str, Any],
+    rows: Sequence[tuple[int, Mapping[int, str]]],
+    header_map: Mapping[int, str],
+    header_texts: Mapping[int, str],
+    header_row: int | None,
+) -> tuple[dict[int, str], str | None, list[VerificationDiagnostic]]:
+    verif_policy: Mapping[str, Any] = weights.get("verification_policy") or {}
+    line_tol = Decimal(str(verif_policy.get("line_rounding_tolerance_rub", "0.02")))
+    skip_rows = (header_row,) if header_row is not None else ()
+    resolved_map, detected_mode, swap_diags = inspect_bim_rim_column_swap(
+        rows, header_map, header_texts, weights.get("bim_rim_disambiguation") or {}, skip_rows=skip_rows, tolerance=line_tol
+    )
+    resolved_map, mds_swapped, mds_diags = inspect_mds_81_35_column_swap(
+        rows, resolved_map, header_texts, weights.get("mds_81_35_disambiguation") or {}, skip_rows=skip_rows, tolerance=line_tol
+    )
+    if mds_swapped or mds_diags:
+        swap_diags.extend(mds_diags)
+    return resolved_map, detected_mode, swap_diags
+
+
+def _resolve_via_agent_escalation(
+    block: Any,
+    logical_page: int,
+    rows: Sequence[tuple[int, Mapping[int, str]]],
+    body_sig: tuple[str, ...],
+    inferred_conf: float,
+    allowed_roles: frozenset[str],
+    agent_resolver: AgentResolver | None,
+    escalations: list[DomainEscalationRequest],
+    gaps: list[dict[str, Any]],
+) -> tuple[dict[int, str], float] | None:
+    esc = DomainEscalationRequest(
+        target_id=f"table:{logical_page}:{block.block_id}",
+        reason="low_confidence_table_mapping",
+        page=logical_page,
+        block_id=block.block_id,
+        confidence=inferred_conf,
+        payload={"signature": list(body_sig), "rows_preview": rows[:3]},
+        address=block.address,
+    )
+    escalations.append(esc)
+    resolved = agent_resolver(esc) if agent_resolver is not None else None
+    ncols = int(block.table.get("cols", 0))
+    narrowed_map: dict[int, str] = {}
+    if resolved and isinstance(resolved.get("column_map"), dict):
+        for k, v in resolved["column_map"].items():
+            ks, vs = str(k), str(v)
+            if ks.isdigit() and int(ks) < ncols and vs in allowed_roles:
+                narrowed_map[int(ks)] = vs
+    if not narrowed_map:
+        gaps.append({
+            "reason": "unresolved_table_header",
+            "page": logical_page,
+            "block_id": block.block_id,
+            "confidence": round(inferred_conf, 4),
+            "address": block.address,
+        })
+        return None
+    try:
+        raw_conf = float(resolved.get("confidence", 0.0)) if isinstance(resolved, dict) else 0.0
+    except (TypeError, ValueError):
+        raw_conf = 0.0
+    return narrowed_map, max(0.0, min(1.0, raw_conf))
+
+
 def resolve_table(
     weights: Mapping[str, Any],
     block: Any,
@@ -217,126 +365,34 @@ def resolve_table(
     conf_threshold = float(weights.get("confidence_threshold", 0.6))
     sig_threshold = float(weights.get("signature_similarity_threshold", 0.75))
     tolerance = Decimal(str(weights.get("arithmetic_tolerance", "0.01")))
-    disambig_cfg: Mapping[str, Sequence[str]] = weights.get("bim_rim_disambiguation") or {}
-    verif_policy: Mapping[str, Any] | None = weights.get("verification_policy")
-    allowed_roles = frozenset(weights["column_role_tokens"].keys())
+    role_tokens = weights["column_role_tokens"]
 
-    header_map, header_row, header_texts, conf = map_header_row(
-        rows, weights["column_role_tokens"], col_head, conf_threshold
-    )
-    if not header_map and any(
-        int(cell.get("colspan", 1)) > 1 or int(cell.get("rowspan", 1)) > 1
-        for cell in (block.table.get("cells") or ())
-    ):
-        tree = build_header_tree(block.table)
-        tree_labels = tree.labels_by_col()
-        if tree_labels:
-            used_roles: set[str] = set()
-            tree_map: dict[int, str] = {}
-            for col, composite in tree_labels.items():
-                role = match_column_role(composite, weights["column_role_tokens"])
-                if role is not None and role not in used_roles:
-                    tree_map[col] = role
-                    used_roles.add(role)
-            if len(tree_map) >= 3 and "name" in used_roles:
-                header_map = tree_map
-                header_row = max(tree.header_row_indices) if tree.header_row_indices else None
-                header_texts = tree_labels
-                conf = min(1.0, len(tree_map) / 5.0)
+    header_map, header_row, header_texts, conf = map_header_row(rows, role_tokens, col_head, conf_threshold)
+    if not header_map:
+        header_map, header_row, header_texts, conf = _map_header_from_tree(block.table, role_tokens)
+
     body_sig = column_type_signature(block.table, skip_rows=(header_row,) if header_row is not None else ())
-    linked_detached = False
-    swap_diags: list[VerificationDiagnostic] = []
-    detected_mode: str | None = None
-    custom_keys: dict[int, str] = {}
-    col_defs: list[dict[str, Any]] = []
+    table_id = f"p{logical_page}:{block.block_id}"
 
     if header_map:
-        header_map, detected_mode, swap_diags = inspect_bim_rim_column_swap(
-            rows,
-            header_map,
-            header_texts,
-            disambig_cfg,
-            skip_rows=(header_row,) if header_row is not None else (),
-            tolerance=Decimal(str((verif_policy or {}).get("line_rounding_tolerance_rub", "0.02"))),
-        )
-        header_map, mds_swapped, mds_diags = inspect_mds_81_35_column_swap(
-            rows,
-            header_map,
-            header_texts,
-            weights.get("mds_81_35_disambiguation") or {},
-            skip_rows=(header_row,) if header_row is not None else (),
-            tolerance=Decimal(str((verif_policy or {}).get("line_rounding_tolerance_rub", "0.02"))),
-        )
-        if mds_swapped or mds_diags:
-            swap_diags.extend(mds_diags)
-        col_defs, custom_keys = build_column_definitions(
-            block.table, header_map, header_texts, f"p{logical_page}:{block.block_id}"
-        )
-        active_header = (header_map, body_sig, custom_keys)
-    elif active_header is not None and signature_similarity(active_header[1], body_sig) >= sig_threshold:
-        header_map = active_header[0]
-        custom_keys = active_header[2]
-        conf = signature_similarity(active_header[1], body_sig)
-        linked_detached = True
-    else:
-        inferred, inferred_conf = map_by_structure_and_math(rows, body_sig, tolerance)
-        if inferred and inferred_conf >= conf_threshold:
-            header_map = inferred
-            conf = inferred_conf
-            col_defs, custom_keys = build_column_definitions(
-                block.table, header_map, {}, f"p{logical_page}:{block.block_id}"
-            )
-            active_header = (header_map, body_sig, custom_keys)
-        else:
-            esc = DomainEscalationRequest(
-                target_id=f"table:{logical_page}:{block.block_id}",
-                reason="low_confidence_table_mapping",
-                page=logical_page,
-                block_id=block.block_id,
-                confidence=inferred_conf,
-                payload={"signature": list(body_sig), "rows_preview": rows[:3]},
-                address=block.address,
-            )
-            resolved = agent_resolver(esc) if agent_resolver is not None else None
-            ncols = int(block.table.get("cols", 0))
-            narrowed_map: dict[int, str] = {}
-            if resolved and isinstance(resolved.get("column_map"), dict):
-                for k, v in resolved["column_map"].items():
-                    ks = str(k)
-                    vs = str(v)
-                    if ks.isdigit() and int(ks) < ncols and vs in allowed_roles:
-                        narrowed_map[int(ks)] = vs
-            if narrowed_map:
-                header_map = narrowed_map
-                try:
-                    raw_conf = float(resolved.get("confidence", 0.0)) if isinstance(resolved, dict) else 0.0
-                except (TypeError, ValueError):
-                    raw_conf = 0.0
-                conf = max(0.0, min(1.0, raw_conf))
-                col_defs, custom_keys = build_column_definitions(
-                    block.table, header_map, {}, f"p{logical_page}:{block.block_id}"
-                )
-                active_header = (header_map, body_sig, custom_keys)
-                escalations.append(esc)
-            else:
-                escalations.append(esc)
-                gaps.append({
-                    "reason": "unresolved_table_header",
-                    "page": logical_page,
-                    "block_id": block.block_id,
-                    "confidence": round(inferred_conf, 4),
-                    "address": block.address,
-                })
-                return None
+        header_map, detected_mode, swap_diags = _apply_column_disambiguation(weights, rows, header_map, header_texts, header_row)
+        col_defs, custom_keys = build_column_definitions(block.table, header_map, header_texts, table_id)
+        return header_map, header_row, custom_keys, col_defs, conf, False, swap_diags, detected_mode, (header_map, body_sig, custom_keys)
 
-    return (
-        header_map,
-        header_row,
-        custom_keys,
-        col_defs,
-        conf,
-        linked_detached,
-        swap_diags,
-        detected_mode,
-        active_header,
+    if active_header is not None and signature_similarity(active_header[1], body_sig) >= sig_threshold:
+        sim = signature_similarity(active_header[1], body_sig)
+        return active_header[0], None, active_header[2], [], sim, True, [], None, active_header
+
+    inferred, inferred_conf = map_by_structure_and_math(rows, body_sig, tolerance)
+    if inferred and inferred_conf >= conf_threshold:
+        col_defs, custom_keys = build_column_definitions(block.table, inferred, {}, table_id)
+        return inferred, None, custom_keys, col_defs, inferred_conf, False, [], None, (inferred, body_sig, custom_keys)
+
+    escalated = _resolve_via_agent_escalation(
+        block, logical_page, rows, body_sig, inferred_conf, frozenset(role_tokens.keys()), agent_resolver, escalations, gaps
     )
+    if escalated is None:
+        return None
+    header_map, conf = escalated
+    col_defs, custom_keys = build_column_definitions(block.table, header_map, {}, table_id)
+    return header_map, None, custom_keys, col_defs, conf, False, [], None, (header_map, body_sig, custom_keys)

@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 import math
+import threading
 import time
 from typing import Any, Protocol, runtime_checkable
 
@@ -211,21 +212,25 @@ class EslavLineRecognizer:
         self._weights_dir = weights_dir
         self._sessions = None
         self._init_attempted = False
+        self._lock = threading.Lock()
 
     def _get_sessions(self):
-        if not self._init_attempted:
-            self._init_attempted = True
-            try:
-                from adapters.ocr.engines.paddle_onnx import PaddleOnnxSessions, discover_paddle_weights
+        if self._init_attempted:
+            return self._sessions
+        with self._lock:
+            if not self._init_attempted:
+                self._init_attempted = True
+                try:
+                    from adapters.ocr.engines.paddle_onnx import PaddleOnnxSessions, discover_paddle_weights
 
-                layout = discover_paddle_weights(self._weights_dir)
-                if layout is not None and "eslav_pp_ocrv5_mobile_rec" in layout.available_recognizers():
-                    sess = PaddleOnnxSessions(layout)
-                    sess._get_rec("eslav_pp_ocrv5_mobile_rec")
-                    self._sessions = sess
-            except Exception:
-                self._sessions = None
-        return self._sessions
+                    layout = discover_paddle_weights(self._weights_dir)
+                    if layout is not None and "eslav_pp_ocrv5_mobile_rec" in layout.available_recognizers():
+                        sess = PaddleOnnxSessions(layout)
+                        sess._get_rec("eslav_pp_ocrv5_mobile_rec")
+                        self._sessions = sess
+                except Exception:
+                    self._sessions = None
+            return self._sessions
 
     def recognize_line(self, image) -> dict | None:
         if not self.spec.enabled:
@@ -359,6 +364,7 @@ def default_registry(
     paddleocr_vl_endpoint: str | None = None,
     eslav_enabled: bool = False,
     eslav_weights_dir=None,
+    model_bundle=None,
 ) -> EngineRegistry:
     from adapters.ocr.engines.vlm_gpu import VlmGpuEngine
 
@@ -366,8 +372,11 @@ def default_registry(
     registry.register(TesseractEngine())
     registry.register(PaddleEngine(runner=paddle_runner))
     registry.register(EslavLineRecognizer(weights_dir=eslav_weights_dir, enabled=eslav_enabled))
-    if critic_scorer is not None or critic_model is not None:
-        registry.register(MultiTaskCriticV2Engine(scorer=critic_scorer, model=critic_model))
+    eff_critic_model = critic_model
+    if eff_critic_model is None and model_bundle is not None:
+        eff_critic_model = getattr(model_bundle, "critic_v2", None)
+    if critic_scorer is not None or eff_critic_model is not None:
+        registry.register(MultiTaskCriticV2Engine(scorer=critic_scorer, model=eff_critic_model))
     registry.register(
         VlmGpuEngine(
             runner=paddleocr_vl_runner,

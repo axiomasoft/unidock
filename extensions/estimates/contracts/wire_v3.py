@@ -252,6 +252,52 @@ def hydrate_compact_v3(payload: Mapping[str, Any]) -> dict[str, Any]:
     return normalize_composite_index_values({"estimates": estimates})
 
 
+_COMPACT_ROW_SCALAR_PAIRS = (
+    ("p", "source_position_number"),
+    ("c", "code"),
+    ("u", "unit"),
+    ("q", "quantity"),
+    ("ub", "unit_price_base"),
+    ("cu", "unit_price_curr"),
+    ("ic", "index_code"),
+    ("iv", "index_value"),
+    ("tb", "total_price_base"),
+    ("ct", "total_price_curr"),
+    ("wt", "work_type_name"),
+    ("vf", "vor_formula"),
+    ("vl", "vor_project_link"),
+)
+
+
+def _compact_v3_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    rr: dict[str, Any] = {
+        "i": row["row_index"],
+        "t": ROW_TYPE_REV.get(row.get("row_type", "item"), "P"),
+        "n": row.get("name", ""),
+        "loc": row.get("source_location", ""),
+    }
+    for short, full in (*_COMPACT_ROW_SCALAR_PAIRS, *EXT_ROW_FIELDS):
+        if row.get(full) is not None:
+            rr[short] = row[full]
+    if row.get("is_deductible"):
+        rr["dd"] = True
+    if row.get("nr_table_item") is not None:
+        rr["nrt"] = row["nr_table_item"]
+    if row.get("equipment_costs"):
+        rr["eq"] = {k: row["equipment_costs"][v] for k, v in (("tc", "transport_cost"), ("zc", "zsr_cost")) if row["equipment_costs"].get(v) is not None}
+    if row.get("modifiers"):
+        rr["md"] = [[m.get("code"), m["value"], m.get("kind")] for m in row["modifiers"]]
+    if row.get("ks3_amounts"):
+        ks = row["ks3_amounts"]
+        rr["ks3"] = [ks.get("since_start"), ks.get("since_year_start"), ks.get("reporting_period")]
+    if row.get("resources"):
+        rr["rs"] = [
+            {k: v for k, v in (("rt", RES_TYPE_REV.get(rs.get("resource_type", "material"), "MT")), ("c", rs.get("code")), ("n", rs.get("name")), ("u", rs.get("unit")), ("q", rs.get("quantity")), ("dd", True if rs.get("is_deductible") else None), ("pb", rs.get("price_base")), ("pc", rs.get("price_curr")), ("ic", rs.get("index_code")), ("iv", rs.get("index_value")), ("tc", rs.get("transport_cost")), ("zc", rs.get("zsr_cost"))) if v is not None}
+            for rs in row["resources"]
+        ]
+    return rr
+
+
 def compact_v3_from_attached_v2(attached: Mapping[str, Any]) -> dict[str, Any]:
     """Encode Canonical Attached v2 into sparse Compact Wire v3 (omitting null/false/[])."""
     compact_ests: list[dict[str, Any]] = []
@@ -264,32 +310,7 @@ def compact_v3_from_attached_v2(attached: Mapping[str, Any]) -> dict[str, Any]:
             pp_out["us"] = 1000
         if pp_in.get("rows_expected") is not None:
             pp_out["re"] = pp_in["rows_expected"]
-        r_out: list[dict[str, Any]] = []
-        for row in est.get("rows") or ():
-            rr: dict[str, Any] = {"i": row["row_index"], "t": ROW_TYPE_REV.get(row.get("row_type", "item"), "P"), "n": row.get("name", ""), "loc": row.get("source_location", "")}
-            for short, full in (("p", "source_position_number"), ("c", "code"), ("u", "unit"), ("q", "quantity"), ("ub", "unit_price_base"), ("cu", "unit_price_curr"), ("ic", "index_code"), ("iv", "index_value"), ("tb", "total_price_base"), ("ct", "total_price_curr"), ("wt", "work_type_name"), ("vf", "vor_formula"), ("vl", "vor_project_link")):
-                if row.get(full) is not None:
-                    rr[short] = row[full]
-            if row.get("is_deductible"):
-                rr["dd"] = True
-            for short, full in EXT_ROW_FIELDS:
-                if row.get(full) is not None:
-                    rr[short] = row[full]
-            if row.get("nr_table_item") is not None:
-                rr["nrt"] = row["nr_table_item"]
-            if row.get("equipment_costs"):
-                rr["eq"] = {k: row["equipment_costs"][v] for k, v in (("tc", "transport_cost"), ("zc", "zsr_cost")) if row["equipment_costs"].get(v) is not None}
-            if row.get("modifiers"):
-                rr["md"] = [[m.get("code"), m["value"], m.get("kind")] for m in row["modifiers"]]
-            if row.get("ks3_amounts"):
-                ks = row["ks3_amounts"]
-                rr["ks3"] = [ks.get("since_start"), ks.get("since_year_start"), ks.get("reporting_period")]
-            if row.get("resources"):
-                rr["rs"] = [
-                    {k: v for k, v in (("rt", RES_TYPE_REV.get(rs.get("resource_type", "material"), "MT")), ("c", rs.get("code")), ("n", rs.get("name")), ("u", rs.get("unit")), ("q", rs.get("quantity")), ("dd", True if rs.get("is_deductible") else None), ("pb", rs.get("price_base")), ("pc", rs.get("price_curr")), ("ic", rs.get("index_code")), ("iv", rs.get("index_value")), ("tc", rs.get("transport_cost")), ("zc", rs.get("zsr_cost"))) if v is not None}
-                    for rs in row["resources"]
-                ]
-            r_out.append(rr)
+        r_out = [_compact_v3_row(row) for row in (est.get("rows") or ())]
         tt_out = [
             {k: v for k, v in (("id", t["node_id"]), ("pid", t.get("parent_id")), ("l", t.get("label", "")), ("k", TOTAL_KIND_REV.get(t.get("kind", ""), t.get("kind"))), ("rt", t.get("rate")), ("v", t.get("value")), ("ch", t.get("chapter_number")), ("loc", t.get("source_location"))) if v is not None}
             for t in est.get("totals") or ()

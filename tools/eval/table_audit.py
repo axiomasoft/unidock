@@ -22,10 +22,10 @@ from pathlib import Path
 import sys
 from typing import Callable
 
-ROOT = Path(__file__).resolve().parents[2]
-
 from adapters.common.numeric import parse_decimal_strict
 from tools.eval.blake3 import blake3_hex, verify_blake3_vectors
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # ---------------------------------------------------------------------------
 # 4-way table audit

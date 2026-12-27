@@ -22,6 +22,7 @@ from .policy import PolicyHook
 from .schemas import (
     _READ_VALIDATOR,
     _RESPONSE_VALIDATOR,
+    ValidatedReply,
     _sha256_hex,
     validate_address,
     validate_feedback,
@@ -54,19 +55,25 @@ class HostClient:
         self.default_pending_timeout_s = default_pending_timeout_s
 
     def _validate_ingest_reply(self, reply: Mapping[str, Any]) -> dict[str, Any]:
-        obj = json.loads(encode(dict(reply)))
-        errors = list(_RESPONSE_VALIDATOR.iter_errors(obj))
-        if errors:
-            raise SchemaError(errors[0].message, code="BadSchema")
+        if isinstance(reply, ValidatedReply) and reply.schema_kind == "response":
+            obj: dict[str, Any] = reply
+        else:
+            obj = json.loads(encode(dict(reply)))
+            errors = list(_RESPONSE_VALIDATOR.iter_errors(obj))
+            if errors:
+                raise SchemaError(errors[0].message, code="BadSchema")
         if obj["status"] == "error":
             raise_for_wire_error(obj["error"], retry=obj["retry"])
         return obj["data"]
 
     def _validate_read_reply(self, reply: Mapping[str, Any]) -> dict[str, Any]:
-        obj = json.loads(encode(dict(reply)))
-        errors = list(_READ_VALIDATOR.iter_errors(obj))
-        if errors:
-            raise SchemaError(errors[0].message, code="BadSchema")
+        if isinstance(reply, ValidatedReply) and reply.schema_kind == "read":
+            obj: dict[str, Any] = reply
+        else:
+            obj = json.loads(encode(dict(reply)))
+            errors = list(_READ_VALIDATOR.iter_errors(obj))
+            if errors:
+                raise SchemaError(errors[0].message, code="BadSchema")
         if obj["status"] == "error":
             raise_for_wire_error(obj["error"], retry=obj["retry"])
         return obj["data"]

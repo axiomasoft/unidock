@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Reusable root verification for dm-flakey error_writes durability of anchor.json.
 # Usage: sudo ./ops/verify_dm_flakey.sh
-# Strictly uses local tmp/dm-flakey-check inside the repository (never /tmp).
+# Strictly uses managed local tmp/fs-*/work via ops/scratch.py (never /tmp or unmanaged tmp/).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORK_DIR="${REPO_ROOT}/tmp/dm-flakey-check"
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "ERROR: root privileges are required for dm-flakey / losetup / mount." >&2
+  echo "Usage: sudo ./ops/verify_dm_flakey.sh" >&2
+  exit 1
+fi
+[[ ${TMPDIR:-} == "${REPO_ROOT}"/tmp/fs-*/work ]] || exec python3 -B "${REPO_ROOT}/ops/scratch.py" run bash "${REPO_ROOT}/ops/verify_dm_flakey.sh" "$@"
+
+WORK_DIR="${TMPDIR}/dm-flakey-check"
 IMG_PATH="${WORK_DIR}/disk.img"
 MNT_DIR="${WORK_DIR}/mnt"
 REPORT_DIR="${REPO_ROOT}/target/reports"
@@ -15,12 +22,6 @@ IMG_SIZE_MIB=64
 LOOP_DEV=""
 DM_CREATED=0
 MOUNTED=0
-
-if [[ "$(id -u)" -ne 0 ]]; then
-  echo "ERROR: root privileges are required for dm-flakey / losetup / mount." >&2
-  echo "Usage: sudo ./ops/verify_dm_flakey.sh" >&2
-  exit 1
-fi
 
 for tool in dmsetup losetup blockdev mkfs.ext4 e2fsck mount umount python3 modprobe truncate; do
   if ! command -v "${tool}" >/dev/null 2>&1; then

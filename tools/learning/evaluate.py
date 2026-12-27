@@ -15,6 +15,7 @@ from . import isolate
 from .amendments import FileJournal, catalog_to_versions, load_amendment_bundle, load_workspace_state
 from .offload import measure_cascade_offloading
 from .registry import Registry
+from .trainers.registry import TrainerRegistry, default_trainer_registry
 
 
 def evaluate_predictions(
@@ -115,15 +116,16 @@ def evaluate_predictions(
     return reports, correct_count, wrong_address, details
 
 
-def _write_critic_metadata(inputs_dir: Path, validation_items: list[dict[str, Any]]) -> None:
+def _write_eval_metadata(inputs_dir: Path, validation_items: list[dict[str, Any]]) -> None:
     meta_map = {
-        str(item["crop_sha"]): {
+        str(item.get("crop_sha") or item.get("id") or f"item_{idx}"): {
             "y1": str(item.get("y1") or ""),
             "y2": str(item.get("y2") or ""),
             "ctc_stats": item.get("ctc_stats"),
             "mixed_script": bool(item.get("mixed_script", False)),
+            "features": item.get("features"),
         }
-        for item in validation_items
+        for idx, item in enumerate(validation_items)
     }
     (inputs_dir / "metadata.json").write_text(
         json.dumps(meta_map, ensure_ascii=False), encoding="utf-8"
@@ -168,11 +170,15 @@ def cmd_evaluate(
     threshold: float = 0.85,
     env_dir: Path | None = None,
     tess_dir: Path | None = None,
+    allow_system_python: bool = False,
     journal: FileJournal | None = None,
     clock: Any = None,
+    trainer_registry: TrainerRegistry | None = None,
 ) -> dict[str, Any]:
-    """Run isolated inference for base vs tuned and measure Gradual Offloading via CascadeRouter."""
-    require(branch in isolate.PROCESSOR, "branch")
+    """Run isolated inference for base vs tuned and measure Gradual Offloading via plugin."""
+    treg = trainer_registry or default_trainer_registry()
+    plugin = treg.require(branch)
+    branch_id = plugin.spec.family_id
     kwargs: dict[str, Any] = {"journal": journal}
     if clock is not None:
         kwargs["clock"] = clock
@@ -183,40 +189,56 @@ def cmd_evaluate(
     state = load_workspace_state(workspace)
     datasets = {digest: Path(p) for digest, p in (state.get("datasets") or {}).items()}
     catalog = catalog_to_versions(state.get("catalog") or {})
-    reg = Registry(workspace / "models", auth, datasets)
-    b_key, t_key = base_key or f"{branch}-base", tuned_key or f"{branch}-tuned"
+    reg = Registry(workspace / "models", auth, datasets, state_path=workspace / "state.json")
+    b_key, t_key = base_key or f"{branch_id}-base", tuned_key or f"{branch_id}-tuned"
     require(b_key in catalog and t_key in catalog, "missing model versions")
     base_ver, tuned_ver = catalog[b_key], catalog[t_key]
     reg.resolve(base_ver)
     reg.resolve(tuned_ver)
-    op = "critic_v2" if branch == "critic_v2" else "pp_ocrv6_rec"
+    op = plugin.spec.infer_op
 
     with Scratch() as tmp:
         inputs_dir = Path(tmp) / "inputs"
         inputs_dir.mkdir(mode=0o700)
         for item in validation_items:
-            (inputs_dir / f"{item['crop_sha']}.png").write_bytes(resolve_crop(item))
-        _write_critic_metadata(inputs_dir, validation_items)
+            if item.get("crop_sha"):
+                (inputs_dir / f"{item['crop_sha']}.png").write_bytes(resolve_crop(item))
+        _write_eval_metadata(inputs_dir, validation_items)
         base_out, tuned_out = Path(tmp) / "base_infer", Path(tmp) / "tuned_infer"
-        isolate.infer(op, base_ver.path(reg.root), inputs_dir, base_out, env_dir=env_dir, tess_dir=tess_dir)
-        isolate.infer(op, tuned_ver.path(reg.root), inputs_dir, tuned_out, env_dir=env_dir, tess_dir=tess_dir)
+        infer_kw: dict[str, Any] = {"env_dir": env_dir, "tess_dir": tess_dir}
+        if allow_system_python:
+            infer_kw["allow_system_python"] = True
+        isolate.infer(op, base_ver.path(reg.root), inputs_dir, base_out, **infer_kw)
+        isolate.infer(op, tuned_ver.path(reg.root), inputs_dir, tuned_out, **infer_kw)
         base_preds = json.loads((base_out / "results.json").read_text(encoding="utf-8"))
         tuned_preds = json.loads((tuned_out / "results.json").read_text(encoding="utf-8"))
 
-    base_reps, base_ok, base_wa, base_det = evaluate_predictions(branch, validation_items, base_preds, threshold=threshold)
-    tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(branch, validation_items, tuned_preds, threshold=threshold)
-    offload = measure_cascade_offloading(
-        base_reps, tuned_reps,
-        baseline_correct=base_ok, tuned_correct=tuned_ok,
-        baseline_wrong_address=base_wa, tuned_wrong_address=tuned_wa,
-    )
+    if branch_id in ("critic_v2", "l1_lora"):
+        base_reps, base_ok, base_wa, base_det = evaluate_predictions(branch_id, validation_items, base_preds, threshold=threshold)
+        tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(branch_id, validation_items, tuned_preds, threshold=threshold)
+        offload = measure_cascade_offloading(
+            base_reps, tuned_reps,
+            baseline_correct=base_ok, tuned_correct=tuned_ok,
+            baseline_wrong_address=base_wa, tuned_wrong_address=tuned_wa,
+        )
+        return {
+            "action": "evaluate",
+            "branch": branch_id,
+            "validation_count": len(validation_items),
+            "threshold": threshold,
+            "offloading": offload,
+            **_compute_critic_aurocs(branch_id, validation_items, base_preds, tuned_preds),
+            "baseline_details": base_det,
+            "tuned_details": tuned_det,
+        }
+
+    eval_res = plugin.evaluate(validation_items, base_preds, tuned_preds, threshold=threshold)
     return {
         "action": "evaluate",
-        "branch": branch,
-        "validation_count": len(validation_items),
+        "branch": branch_id,
+        "validation_count": eval_res.validation_count,
         "threshold": threshold,
-        "offloading": offload,
-        **_compute_critic_aurocs(branch, validation_items, base_preds, tuned_preds),
-        "baseline_details": base_det,
-        "tuned_details": tuned_det,
+        "offloading": eval_res.offloading,
+        "metrics": eval_res.metrics,
+        "tuned_details": list(eval_res.details),
     }

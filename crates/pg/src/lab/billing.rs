@@ -67,8 +67,15 @@ impl Task {
                      "physical_calls":1,"quota_remaining":null},
             "cost_confirmed":true,"requested_model":"mock"
         });
-        let schema = serde_json::from_str(include_str!("../../../../schemas/v1/receipt.json"))?;
-        ensure!(jsonschema::is_valid(&schema, &receipt), "receipt schema");
+        static RECEIPT_SCHEMA: std::sync::OnceLock<jsonschema::Validator> =
+            std::sync::OnceLock::new();
+        let validator = RECEIPT_SCHEMA.get_or_init(|| {
+            let schema: Value =
+                serde_json::from_str(include_str!("../../../../schemas/v1/receipt.json"))
+                    .expect("receipt schema");
+            jsonschema::validator_for(&schema).expect("receipt validator")
+        });
+        ensure!(validator.is_valid(&receipt), "receipt schema");
         query("SELECT observe($1,$2,'received',$3,$4,$5,$6,$7)")
             .bind(self.attempt())
             .bind(&proof)

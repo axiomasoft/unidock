@@ -1,4 +1,4 @@
-"""Page observation pipeline preserving PageGeometryContext and rectified RGB for critics."""
+"""Page observation pipeline preserving PageGeometryContext and single-pass rectified RGB."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
+from adapters.ocr.arbitration.reading_arbiter import winning_word_confs
 from adapters.ocr.cascade.confidence import arithmetic_by_cell, cell_confidence, region_confidence
 from adapters.ocr.contracts import (
     ObservationWireCodec,
@@ -15,24 +16,23 @@ from adapters.ocr.contracts import (
     PageObservationResult,
 )
 from adapters.ocr.engines.registry import EngineRegistry, EslavLineRecognizer
+from adapters.ocr.geometry.affine import chain, corners, decimals, inverse, pt, transform
+from adapters.ocr.geometry.align import align
 from adapters.ocr.geometry.dag import GAP_TRANSFORM_INVALID
 from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
-from adapters.ocr.layout.align import align
-from adapters.ocr.layout.geometry import corners, decimals, transform
-from adapters.ocr.layout.page import (
+from adapters.ocr.service.local_table import fits, points, table
+from adapters.ocr.service.page_prep import (
     RenderFailedError,
     STATUS_EMPTY_RENDER,
     STATUS_NATIVE_ONLY,
     STATUS_OCR_EMPTY,
     STATUS_OK,
     STATUS_RENDER_FAILED,
-    chain,
-    inverse,
-    pt,
+    ocr_prepared_page,
+    prepare_page_raster,
     read,
     worker,
 )
-from adapters.ocr.service.local_table import fits, points, table
 
 
 def build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
@@ -108,8 +108,6 @@ def _score_page_cells(rows: list[dict[str, Any]], region: dict[str, Any]) -> Non
                 pass
     arith = arithmetic_by_cell(rows)
     cell_idx = 0
-    from adapters.ocr.arbitration.reading_arbiter import winning_word_confs
-
     for rec in rows:
         if rec.get("kind") == "cell":
             confs = winning_word_confs(rec, word_confs)
@@ -173,6 +171,96 @@ def _append_words_and_lines(page: dict[str, Any], mode: str, rows: list[dict[str
             gaps.append(mode + "_layers_unresolved")
 
 
+def _run_page_modes(
+    path: Path,
+    n: int,
+    preview: Any,
+    request: Mapping[str, Any],
+    region: dict[str, Any],
+    rows: list[dict[str, Any]],
+    readings: dict[str, list[Any]],
+    gaps: list[str],
+) -> tuple[dict[str, Any] | None, Any, Any, bool]:
+    """Prepare the raster once and run `prepared` + `ocr` profiles without duplicating Branch A/B."""
+    primary = primary_rectified = primary_rgb = shared_prep = None
+    saw_render_failed = False
+
+    for mode in ("prepared", "ocr"):
+        try:
+            if mode == "prepared":
+                shared_prep, early = prepare_page_raster(path, n, "prepared", preview)
+                page = early if early is not None else ocr_prepared_page(shared_prep, "prepared", paragraphs=True)
+            elif shared_prep is not None:
+                # Reuse single-pass rectified page directly (eliminates duplicate Branch A/B/skew/remap).
+                page = ocr_prepared_page(shared_prep, "ocr", paragraphs=True)
+            else:
+                if primary is not None and primary.get("correction_cw") is not None and isinstance(preview[0], dict) and "volume_consensus_cw" not in preview[0]:
+                    preview[0]["volume_consensus_cw"] = primary["correction_cw"]
+                page = read(path, n, "ocr", preview)
+        except RenderFailedError:
+            saw_render_failed = True
+            gaps.append(mode + "_render_failed")
+            continue
+        except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
+            gaps.append(mode + "_unavailable")
+            continue
+
+        g = page["geometry"]
+        worker.require(g["object"] == request["object"] and g["rotate"] == request["rotate"], "identity")
+        if primary is None:
+            primary_rectified = page.pop("_rectified_img", None)
+            primary_rgb = page.pop("_rectified_rgb", None)
+            primary = page
+            _append_primary_metadata(primary, preview, request, region, rows, gaps)
+        else:
+            page.pop("_rectified_img", None)
+            page.pop("_rectified_rgb", None)
+        if page["inverse"] is None:
+            break
+        if page["correction_cw"] is None:
+            gaps.append(GAP_ORIENTATION_AMBIGUOUS)
+        if isinstance(page.get("transform_dag"), dict) and (page["transform_dag"].get("roundtrip") or {}).get("valid") is False and GAP_TRANSFORM_INVALID not in gaps:
+            gaps.append(GAP_TRANSFORM_INVALID)
+        if mode == "prepared":
+            seal_inv = page.get("page_inverse") or page.get("inverse")
+            for seal in page.get("seal_candidates") or ():
+                if seal_inv is not None:
+                    rows.append(dict(kind="seal", pdf_mpt=points([pt(seal_inv, p) for p in corners(seal.bbox)]), chromatic_ratio=round(float(seal.chromatic_ratio), 6), confidence=round(float(seal.confidence), 4)))
+        _append_words_and_lines(page, mode, rows, readings, region, gaps)
+    return primary, primary_rectified, primary_rgb, saw_render_failed
+
+
+def _resolve_region_status(primary: dict[str, Any], readings: Mapping[str, list[Any]], gaps: list[str]) -> str:
+    p_status = primary.get("status", STATUS_OK)
+    if p_status == STATUS_EMPTY_RENDER:
+        gaps.append("empty_render")
+        return STATUS_EMPTY_RENDER
+    if p_status == STATUS_NATIVE_ONLY:
+        return STATUS_NATIVE_ONLY
+    if not any(readings.values()):
+        gaps.append("ocr_empty")
+        return STATUS_OCR_EMPTY
+    return STATUS_OK
+
+
+def _build_geometry_context(n: int, primary: dict[str, Any]) -> PageGeometryContext:
+    raw_sz = tuple(primary.get("raw_size") or (0, 0))
+    rect_sz = tuple(primary.get("rectified_size") or raw_sz)
+    dag = primary.get("transform_dag") or {}
+    return PageGeometryContext(
+        page_num=int(n),
+        raw_size=(int(raw_sz[0]), int(raw_sz[1])),
+        rectified_size=(int(rect_sz[0]), int(rect_sz[1])),
+        dpi=int(primary.get("dpi") or 300),
+        skew_deg=float(primary.get("skew_deg") or 0.0),
+        quadrant_cw=int(primary.get("correction_cw") or 0),
+        fused_matrix=_matrix_3x3(primary.get("fused_m")),
+        inverse_matrix=_matrix_3x3(primary.get("inverse")),
+        evidence_rgb_sha256=str((primary.get("branch_a") or {}).get("evidence_rgb_sha256") or ""),
+        transform_dag_sha=str(dag.get("sha256") or ""),
+    )
+
+
 def observe_page(
     path: Path,
     request: Mapping[str, Any],
@@ -201,57 +289,17 @@ def observe_page(
             preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
         if retain_rectified_rgb:
             preview[0]["retain_rectified_rgb"] = True
-    primary = primary_rectified = primary_rgb = None
-    saw_render_failed = False
-    for mode in ("prepared", "ocr"):
-        try:
-            if mode == "ocr" and primary is not None and primary.get("correction_cw") is not None and isinstance(preview[0], dict) and "volume_consensus_cw" not in preview[0]:
-                preview[0]["volume_consensus_cw"] = primary["correction_cw"]
-            page = read(path, n, mode, preview)
-        except RenderFailedError:
-            saw_render_failed = True
-            gaps.append(mode + "_render_failed")
-            continue
-        except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
-            gaps.append(mode + "_unavailable")
-            continue
-        g = page["geometry"]
-        worker.require(g["object"] == request["object"] and g["rotate"] == request["rotate"], "identity")
-        if primary is None:
-            primary_rectified = page.pop("_rectified_img", None)
-            primary_rgb = page.pop("_rectified_rgb", None)
-            primary = page
-            _append_primary_metadata(primary, preview, request, region, rows, gaps)
-        else:
-            page.pop("_rectified_img", None)
-            page.pop("_rectified_rgb", None)
-        if page["inverse"] is None:
-            break
-        if page["correction_cw"] is None:
-            gaps.append(GAP_ORIENTATION_AMBIGUOUS)
-        if isinstance(page.get("transform_dag"), dict) and (page["transform_dag"].get("roundtrip") or {}).get("valid") is False and GAP_TRANSFORM_INVALID not in gaps:
-            gaps.append(GAP_TRANSFORM_INVALID)
-        if mode == "prepared":
-            seal_inv = page.get("page_inverse") or page.get("inverse")
-            for seal in page.get("seal_candidates") or ():
-                if seal_inv is not None:
-                    rows.append(dict(kind="seal", pdf_mpt=points([pt(seal_inv, p) for p in corners(seal.bbox)]), chromatic_ratio=round(float(seal.chromatic_ratio), 6), confidence=round(float(seal.confidence), 4)))
-        _append_words_and_lines(page, mode, rows, readings, region, gaps)
+
+    primary, primary_rectified, primary_rgb, saw_render_failed = _run_page_modes(
+        path, n, preview, request, region, rows, readings, gaps
+    )
     if primary is None and saw_render_failed:
         gaps.append("render_failed")
         return PageObservationResult((minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED)
     worker.require(primary is not None, "no engine")
-    p_status = primary.get("status", STATUS_OK)
-    if p_status == STATUS_EMPTY_RENDER:
-        region["status"] = STATUS_EMPTY_RENDER
-        gaps.append("empty_render")
-    elif p_status == STATUS_NATIVE_ONLY:
-        region["status"] = STATUS_NATIVE_ONLY
-    elif not any(readings.values()):
-        region["status"] = STATUS_OCR_EMPTY
-        gaps.append("ocr_empty")
-    else:
-        region["status"] = STATUS_OK
+    assert primary is not None
+    region["status"] = _resolve_region_status(primary, readings, gaps)
+
     if "prepared" in readings and primary["correction_cw"] is not None:
         try:
             eslav_eng = _resolve_eslav_engine(registry)
@@ -266,23 +314,8 @@ def observe_page(
             gaps.append("table_unavailable")
     _score_page_cells(rows, region)
     encoded = ObservationWireCodec.encode_records(rows, version=wire_version)
-    raw_sz = tuple(primary.get("raw_size") or (0, 0))
-    rect_sz = tuple(primary.get("rectified_size") or raw_sz)
-    dag = primary.get("transform_dag") or {}
-    geom = PageGeometryContext(
-        page_num=int(n),
-        raw_size=(int(raw_sz[0]), int(raw_sz[1])),
-        rectified_size=(int(rect_sz[0]), int(rect_sz[1])),
-        dpi=int(primary.get("dpi") or 300),
-        skew_deg=float(primary.get("skew_deg") or 0.0),
-        quadrant_cw=int(primary.get("correction_cw") or 0),
-        fused_matrix=_matrix_3x3(primary.get("fused_m")),
-        inverse_matrix=_matrix_3x3(primary.get("inverse")),
-        evidence_rgb_sha256=str((primary.get("branch_a") or {}).get("evidence_rgb_sha256") or ""),
-        transform_dag_sha=str(dag.get("sha256") or ""),
-    )
-    seals = tuple(primary.get("seal_candidates") or ())
-    return PageObservationResult(tuple(encoded), geometry=geom, rectified_rgb=primary_rgb, seals=seals, status=region["status"])
+    geom = _build_geometry_context(n, primary)
+    return PageObservationResult(tuple(encoded), geometry=geom, rectified_rgb=primary_rgb, seals=tuple(primary.get("seal_candidates") or ()), status=region["status"])
 
 
 __all__ = ["build_pdf_requests", "crop_dims_mpt", "minimal_region", "observe_page"]

@@ -34,15 +34,30 @@ services:
       FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
       FS_TOOL_PHYSICAL_DELETION_ENABLED: ${FS_TOOL_PHYSICAL_DELETION_ENABLED:-false}
   gpu-vlm:
+    # Shares `app`'s air-gapped `network_mode: none` namespace (loopback-only, zero external egress)
+    # so `app` reaches the local vLLM sidecar on http://127.0.0.1:8091 without any external network.
     profiles: [gpu]
     image: unidock/vlm-gpu:${FS_GPU_IMAGE_TAG:-current}
     pull_policy: never
-    network_mode: none
+    network_mode: "service:app"
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    user: "10001:10001"
+    pids_limit: ${FS_GPU_PIDS_LIMIT:-64}
+    mem_limit: ${FS_GPU_MEM_LIMIT:-16g}
+    cpus: ${FS_GPU_CPUS:-4}
+    stop_grace_period: 60s
+    tmpfs: ["/tmp:size=${FS_GPU_TMP_SIZE:-512m},uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev"]
+    depends_on:
+      app: {condition: service_started}
     environment:
       FS_GPU_ENGINE: ${FS_GPU_ENGINE:-vlm_gpu}
+    healthcheck:
+      test: ["CMD", "python3", "-B", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     deploy:
       resources:
         reservations:

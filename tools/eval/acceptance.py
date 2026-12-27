@@ -192,6 +192,70 @@ def cmd_promote_archive(
     }
 
 
+def _evaluate_iaa_stops(
+    ratings_payload: Any,
+    *,
+    level: str,
+    seed: int,
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[str]]:
+    stops: list[str] = []
+    if isinstance(ratings_payload, dict) and "channels" in ratings_payload:
+        four_channel_res = evaluate_four_channel_iaa(ratings_payload["channels"], n_boot=2000, seed=seed)
+        alpha_res = four_channel_res["channels"]["alpha_role"]
+        if not four_channel_res["passes_all"]:
+            for ch in four_channel_res["failed_channels"]:
+                stops.append(f"iaa_channel_failed:{ch}")
+        return alpha_res, four_channel_res, stops
+    matrix = ratings_payload["matrix"] if isinstance(ratings_payload, dict) else ratings_payload
+    alpha_res = krippendorff_alpha_ci(matrix, level=level, n_boot=2000, seed=seed)
+    if not alpha_res["passes_gate"]:
+        stops.append("krippendorff_alpha_below_0_800")
+    return alpha_res, None, stops
+
+
+def _evaluate_record_stops(
+    records: list[dict[str, Any]],
+    expected_strata: dict[str, int],
+    protocol: dict[str, Any],
+    seed: int,
+) -> tuple[Counter[str], int, int, int, dict[str, Any], list[str]]:
+    stops: list[str] = []
+    strata_counts = Counter(str(r.get("stratum", "")) for r in records)
+    if dict(strata_counts) != expected_strata:
+        stops.append("strata_quota_mismatch")
+    bad_status = sum(1 for r in records if str(r.get("status", "pending")) in _STOP_STATUSES)
+    if bad_status:
+        stops.append(f"open_or_invalid_slots:{bad_status}")
+    unverified = sum(1 for r in records if not r.get("identity_verified", False))
+    if unverified:
+        stops.append(f"unverified_identity:{unverified}")
+    crit_false = sum(int(r.get("critical_false_confirmations", 0)) for r in records)
+    if crit_false > 0:
+        stops.append(f"critical_false_confirmations:{crit_false}")
+    boot_res = cluster_bootstrap_by_family(
+        records,
+        lambda rs: sum(float(r.get("diff", 0.0)) for r in rs) / len(rs),
+        n_boot=int(protocol["bootstrap"]),
+        seed=seed,
+        alpha_sig=float(protocol["alpha"]),
+    )
+    if boot_res["n_families"] != sum(expected_strata.values()):
+        stops.append(f"family_count_mismatch:{boot_res['n_families']}")
+    if not boot_res["passes_zero_exclusion"] or boot_res["ci_low"] <= 0.0:
+        stops.append("bootstrap_ci_includes_zero_or_negative")
+    return strata_counts, bad_status, unverified, crit_false, boot_res, stops
+
+
+def _compute_diagnostic_nw_f1(records: list[dict[str, Any]]) -> float | None:
+    nw_scores: list[float] = []
+    for r in records:
+        if "gold_seq" in r and "pred_seq" in r:
+            nw = needleman_wunsch_aligned_f1(r["gold_seq"], r["pred_seq"])
+            if nw["f1"] is not None:
+                nw_scores.append(float(nw["f1"]))
+    return round(sum(nw_scores) / len(nw_scores), 6) if nw_scores else None
+
+
 def cmd_evaluate_gates(
     records_path: Path,
     ratings_path: Path,
@@ -207,71 +271,20 @@ def cmd_evaluate_gates(
     records: list[dict[str, Any]] = _read_json(records_path)
     ratings_payload = _read_json(ratings_path)
 
-    stops: list[str] = []
-    four_channel_res: dict[str, Any] | None = None
-    alpha_res: dict[str, Any]
-    if isinstance(ratings_payload, dict) and "channels" in ratings_payload:
-        four_channel_res = evaluate_four_channel_iaa(ratings_payload["channels"], n_boot=2000, seed=seed)
-        alpha_res = four_channel_res["channels"]["alpha_role"]
-        if not four_channel_res["passes_all"]:
-            for ch in four_channel_res["failed_channels"]:
-                stops.append(f"iaa_channel_failed:{ch}")
-    else:
-        matrix = ratings_payload["matrix"] if isinstance(ratings_payload, dict) else ratings_payload
-        alpha_res = krippendorff_alpha_ci(matrix, level=level, n_boot=2000, seed=seed)
-        if not alpha_res["passes_gate"]:
-            stops.append("krippendorff_alpha_below_0_800")
-
-    strata_counts = Counter(str(r.get("stratum", "")) for r in records)
-    if dict(strata_counts) != expected_strata:
-        stops.append("strata_quota_mismatch")
-
-    bad_status = sum(1 for r in records if str(r.get("status", "pending")) in _STOP_STATUSES)
-    if bad_status:
-        stops.append(f"open_or_invalid_slots:{bad_status}")
-
-    unverified = sum(1 for r in records if not r.get("identity_verified", False))
-    if unverified:
-        stops.append(f"unverified_identity:{unverified}")
-
-    crit_false = sum(int(r.get("critical_false_confirmations", 0)) for r in records)
-    if crit_false > 0:
-        stops.append(f"critical_false_confirmations:{crit_false}")
-
-    boot_res = cluster_bootstrap_by_family(
-        records,
-        lambda rs: sum(float(r.get("diff", 0.0)) for r in rs) / len(rs),
-        n_boot=int(protocol["bootstrap"]),
-        seed=seed,
-        alpha_sig=float(protocol["alpha"]),
+    alpha_res, four_channel_res, stops = _evaluate_iaa_stops(ratings_payload, level=level, seed=seed)
+    strata_counts, bad_status, unverified, crit_false, boot_res, rec_stops = _evaluate_record_stops(
+        records, expected_strata, protocol, seed
     )
-    if boot_res["n_families"] != sum(expected_strata.values()):
-        stops.append(f"family_count_mismatch:{boot_res['n_families']}")
-    if not boot_res["passes_zero_exclusion"] or boot_res["ci_low"] <= 0.0:
-        stops.append("bootstrap_ci_includes_zero_or_negative")
-
+    stops.extend(rec_stops)
     cp_crit = clopper_pearson_ci(min(crit_false, len(records)), len(records), alpha=float(protocol["alpha"]))
+    mean_nw_f1 = _compute_diagnostic_nw_f1(records)
 
-    # NW F1 is strictly diagnostic (removed from blocking stop-gates per E10/2).
-    nw_scores: list[float] = []
-    for r in records:
-        if "gold_seq" in r and "pred_seq" in r:
-            nw = needleman_wunsch_aligned_f1(r["gold_seq"], r["pred_seq"])
-            if nw["f1"] is not None:
-                nw_scores.append(float(nw["f1"]))
-    mean_nw_f1 = round(sum(nw_scores) / len(nw_scores), 6) if nw_scores else None
-
-    mut_res: dict[str, Any] | None = None
-    if run_mutations:
-        mut_res = run_mutation_suite()
-        if not mut_res["passed"]:
-            stops.append(f"mutation_gate_failed:{mut_res['score_label']}")
-
-    meta_res: dict[str, Any] | None = None
-    if run_meta_eval:
-        meta_res = run_comparator_meta_eval()
-        if not meta_res["passed"]:
-            stops.append("comparator_meta_eval_failed")
+    mut_res: dict[str, Any] | None = run_mutation_suite() if run_mutations else None
+    if mut_res is not None and not mut_res["passed"]:
+        stops.append(f"mutation_gate_failed:{mut_res['score_label']}")
+    meta_res: dict[str, Any] | None = run_comparator_meta_eval() if run_meta_eval else None
+    if meta_res is not None and not meta_res["passed"]:
+        stops.append("comparator_meta_eval_failed")
 
     verdict: dict[str, Any] = {
         "schema": "d15-acceptance-verdict/1",
@@ -282,10 +295,7 @@ def cmd_evaluate_gates(
         "cluster_bootstrap": boot_res,
         "clopper_pearson_critical": cp_crit,
         "mean_needleman_wunsch_f1": mean_nw_f1,
-        "diagnostics": {
-            "nw_f1_blocking": False,
-            "mean_needleman_wunsch_f1": mean_nw_f1,
-        },
+        "diagnostics": {"nw_f1_blocking": False, "mean_needleman_wunsch_f1": mean_nw_f1},
         "strata": dict(strata_counts),
         "bad_status_count": bad_status,
         "unverified_identity_count": unverified,

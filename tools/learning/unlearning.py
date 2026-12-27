@@ -67,11 +67,25 @@ class SisaUnlearnPlan:
             "num_slices": self.num_slices,
             "shard_id": self.shard_id,
             "affected_slice": self.affected_slice,
+            "affected_slices": [self.affected_slice],
             "retrain_slices": self.retrain_slices,
             "total_slices": self.total_slices,
             "retrain_fraction": self.retrain_fraction,
             "surviving_rows": self.surviving_rows,
         }
+
+
+def _extract_plan_slices(plan: Mapping[str, Any]) -> list[int]:
+    """Extract affected slice indices from either plural `affected_slices` or singular `affected_slice`."""
+    plural = plan.get("affected_slices")
+    if isinstance(plural, (list, tuple, set)):
+        out = [int(x) for x in plural]
+        if out:
+            return out
+    singular = plan.get("affected_slice")
+    if singular is not None:
+        return [int(singular)]
+    return []
 
 
 class SisaPartitioner:
@@ -136,6 +150,43 @@ class SisaPartitioner:
             retrain_fraction=round(retrain_slices / total_slices, 6),
             surviving_rows=surviving,
         )
+
+    def plan_multi_unlearning(self, family_ids: Sequence[str]) -> dict[str, Any]:
+        """Compute merged exact SISA retraining plan across multiple revoked families."""
+        uniq = tuple(sorted({str(f) for f in family_ids if str(f)}))
+        if not uniq:
+            raise ValueError("empty_family_ids")
+        plans = [self.plan_unlearning(fam).to_dict() for fam in uniq]
+        if len(plans) == 1:
+            return plans[0]
+        merged_slices = sorted({s for p in plans for s in _extract_plan_slices(p)})
+        earliest_by_shard: dict[int, int] = {}
+        for p in plans:
+            sid = int(p["shard_id"])
+            for sl in _extract_plan_slices(p):
+                earliest_by_shard[sid] = min(earliest_by_shard.get(sid, sl), sl)
+        total_slices = self.num_shards * self.num_slices
+        retrain_total = sum(self.num_slices - min_sl for min_sl in earliest_by_shard.values())
+        revoked_set = set(uniq)
+        surviving = sum(
+            1
+            for s in range(self.num_shards)
+            for r in range(self.num_slices)
+            for row in self._shards[s][r]
+            if str(row.get("family_id") or row.get("family") or "") not in revoked_set
+        )
+        return {
+            **plans[0],
+            "affected_slices": merged_slices,
+            "affected_shards": sorted(earliest_by_shard),
+            "shard_retrain_starts": {str(k): v for k, v in sorted(earliest_by_shard.items())},
+            "retrain_slices": retrain_total,
+            "total_slices": total_slices,
+            "retrain_fraction": round(retrain_total / total_slices, 6),
+            "surviving_rows": surviving,
+            "revoked_families": list(uniq),
+            "per_family_plans": plans,
+        }
 
     def expected_retrain_fraction(self) -> float:
         """Average fraction of slices retrained per random unlearning request: `(R + 1) / (2 * S * R)`."""
@@ -267,16 +318,19 @@ class ExactUnlearningExecutor:
         # 6. Optional SISA slice retraining plan for large corpora (N >= 20 000).
         sisa_plan_dict: dict[str, Any] | None = None
         if strategy == "sisa" and self.sisa_partitioner is not None:
-            plans = [self.sisa_partitioner.plan_unlearning(fam).to_dict() for fam in families]
-            if len(plans) == 1:
-                sisa_plan_dict = plans[0]
+            if hasattr(self.sisa_partitioner, "plan_multi_unlearning"):
+                sisa_plan_dict = self.sisa_partitioner.plan_multi_unlearning(families)
             else:
-                merged_slices = sorted({s for p in plans for s in p.get("affected_slices", [])})
-                sisa_plan_dict = {
-                    **plans[0],
-                    "affected_slices": merged_slices,
-                    "revoked_families": list(families),
-                }
+                plans = [self.sisa_partitioner.plan_unlearning(fam).to_dict() for fam in families]
+                if len(plans) == 1:
+                    sisa_plan_dict = plans[0]
+                else:
+                    merged_slices = sorted({s for p in plans for s in _extract_plan_slices(p)})
+                    sisa_plan_dict = {
+                        **plans[0],
+                        "affected_slices": merged_slices,
+                        "revoked_families": list(families),
+                    }
 
         elapsed = round(time.monotonic() - start, 6)
         return ExactUnlearningReport(

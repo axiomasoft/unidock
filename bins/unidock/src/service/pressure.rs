@@ -56,24 +56,35 @@ pub async fn sample_pressure(db: &mut PgConnection) -> Result<Pressure> {
 }
 
 pub fn persist_shedder(path: &Path, snap: &ShedderSnapshot) {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     let Some(parent) = path.parent() else {
         return;
     };
     let Ok(payload) = serde_json::to_vec(snap) else {
         return;
     };
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = parent.join(format!(
-        ".{}.tmp.{}",
+        ".{}.tmp.{}.{seq}",
         path.file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("shedder"),
         std::process::id()
     ));
     let write_res = (|| -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
         f.write_all(&payload)?;
         f.sync_all()?;
+        drop(f);
         fs::rename(&tmp, path)?;
+        let _ = fs::File::open(parent).and_then(|d| d.sync_all());
         Ok(())
     })();
     if write_res.is_err() {
@@ -88,4 +99,35 @@ pub fn load_shedder(path: &Path) -> Option<ShedderSnapshot> {
 
 pub fn attach_shedder_metrics(out: &mut Value, snap: &ShedderSnapshot) {
     out["load_shedder"] = json!(snap);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use unidock_core::hardening::LoadShedder;
+
+    #[test]
+    fn persist_shedder_is_safe_under_concurrent_threads() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(format!("test-pressure-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = Arc::new(dir.join("load_shedder.json"));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let p = Arc::clone(&path);
+            handles.push(std::thread::spawn(move || {
+                let snap = LoadShedder::new().snapshot(Pressure::new(0.1, 0.1, 0.1));
+                for _ in 0..10 {
+                    persist_shedder(&p, &snap);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert!(load_shedder(&path).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

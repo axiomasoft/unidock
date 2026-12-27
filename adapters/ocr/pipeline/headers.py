@@ -199,24 +199,17 @@ def _flatten_header(rows: Sequence[Sequence[str]]) -> str:
     )
 
 
-def analyze_headers_and_epochs(
+def _collect_running_templates(
     summaries: Sequence[PageStructuralSummary],
     *,
-    snap: str,
-    window_size: int = 8,
-    misra_k: int = 64,
-    header_sim_threshold: float = 0.85,
-) -> HeaderAnalysisResult:
-    """Two-step O(N) streaming detection of running headers/footers, repeats, and schema_epoch shifts."""
-    top_win = LinWindowTracker(window_size)
-    bot_win = LinWindowTracker(window_size)
-    top_mg = MisraGriesCounter(misra_k)
-    bot_mg = MisraGriesCounter(misra_k)
-
+    window_size: int,
+    misra_k: int,
+) -> tuple[frozenset[str], frozenset[str], dict[int, str]]:
+    top_win, bot_win = LinWindowTracker(window_size), LinWindowTracker(window_size)
+    top_mg, bot_mg = MisraGriesCounter(misra_k), MisraGriesCounter(misra_k)
     running_headers: set[str] = set()
     running_footers: set[str] = set()
     page_header_templates: dict[int, str] = {}
-
     for s in summaries:
         t_slots = [tokenize_num_slots(ln) for ln in s.top_lines if ln.strip()]
         b_slots = [tokenize_num_slots(ln) for ln in s.bottom_lines if ln.strip()]
@@ -228,11 +221,18 @@ def analyze_headers_and_epochs(
             bot_mg.update(sl)
         if t_slots:
             page_header_templates[s.page_no] = t_slots[0]
-
     min_mg_count = max(3, len(summaries) // 20) if len(summaries) >= 20 else 3
     running_headers.update(top_mg.frequent(min_mg_count))
     running_footers.update(bot_mg.frequent(min_mg_count))
+    return frozenset(running_headers), frozenset(running_footers), page_header_templates
 
+
+def _track_header_epochs(
+    summaries: Sequence[PageStructuralSummary],
+    *,
+    snap: str,
+    header_sim_threshold: float,
+) -> tuple[dict[int, int], tuple[SchemaMutation, ...], tuple[GraphLink, ...]]:
     epoch = 0
     active_hdr_text = ""
     active_hdr_anchor: str | None = None
@@ -248,66 +248,58 @@ def analyze_headers_and_epochs(
         hdr_text = _flatten_header(s.table_header_rows)
         has_num_prog = any(is_column_number_progression(r) for r in s.table_header_rows)
         if not active_hdr_text:
-            active_hdr_text = hdr_text
-            active_hdr_anchor = s.anchor_ref
-            active_col_types = s.table_col_types
+            active_hdr_text, active_hdr_anchor, active_col_types = hdr_text, s.anchor_ref, s.table_col_types
             page_epochs[s.page_no] = epoch
             continue
-
         sim = text_similarity(active_hdr_text, hdr_text)
-        col_count_same = (not active_col_types or not s.table_col_types or len(active_col_types) == len(s.table_col_types))
+        col_count_same = not active_col_types or not s.table_col_types or len(active_col_types) == len(s.table_col_types)
         if sim >= header_sim_threshold or (has_num_prog and col_count_same):
             if active_hdr_anchor is not None and active_hdr_anchor != s.anchor_ref:
-                links.append(
-                    GraphLink(
-                        src=snap,
-                        a=s.anchor_ref,
-                        dst=snap,
-                        b=active_hdr_anchor,
-                        relation="repeats_header_of",
-                        method=_METHOD_HEADERS,
-                        certainty=max(sim, 0.85 if has_num_prog else sim),
-                    )
-                )
-            page_epochs[s.page_no] = epoch
+                links.append(GraphLink(
+                    src=snap, a=s.anchor_ref, dst=snap, b=active_hdr_anchor,
+                    relation="repeats_header_of", method=_METHOD_HEADERS,
+                    certainty=max(sim, 0.85 if has_num_prog else sim),
+                ))
         else:
             prev_epoch = epoch
             epoch += 1
-            reason = "header_column_shift" if not col_count_same else "header_text_mutation"
-            mutations.append(
-                SchemaMutation(
-                    page_no=s.page_no,
-                    anchor_ref=s.anchor_ref,
-                    previous_epoch=prev_epoch,
-                    new_epoch=epoch,
-                    reason=reason,
-                    similarity=round(sim, 4),
-                )
-            )
+            mutations.append(SchemaMutation(
+                page_no=s.page_no, anchor_ref=s.anchor_ref, previous_epoch=prev_epoch,
+                new_epoch=epoch, reason="header_column_shift" if not col_count_same else "header_text_mutation",
+                similarity=round(sim, 4),
+            ))
             if active_hdr_anchor is not None and active_hdr_anchor != s.anchor_ref:
-                links.append(
-                    GraphLink(
-                        src=snap,
-                        a=s.anchor_ref,
-                        dst=snap,
-                        b=active_hdr_anchor,
-                        relation="schema_mutation_at",
-                        method=_METHOD_HEADERS,
-                        certainty=round(1.0 - sim, 6),
-                    )
-                )
-            active_hdr_text = hdr_text
-            active_hdr_anchor = s.anchor_ref
-            active_col_types = s.table_col_types
-            page_epochs[s.page_no] = epoch
+                links.append(GraphLink(
+                    src=snap, a=s.anchor_ref, dst=snap, b=active_hdr_anchor,
+                    relation="schema_mutation_at", method=_METHOD_HEADERS, certainty=round(1.0 - sim, 6),
+                ))
+            active_hdr_text, active_hdr_anchor, active_col_types = hdr_text, s.anchor_ref, s.table_col_types
+        page_epochs[s.page_no] = epoch
+    return page_epochs, tuple(mutations), tuple(links)
 
+
+def analyze_headers_and_epochs(
+    summaries: Sequence[PageStructuralSummary],
+    *,
+    snap: str,
+    window_size: int = 8,
+    misra_k: int = 64,
+    header_sim_threshold: float = 0.85,
+) -> HeaderAnalysisResult:
+    """Two-step O(N) streaming detection of running headers/footers, repeats, and schema_epoch shifts."""
+    running_headers, running_footers, page_header_templates = _collect_running_templates(
+        summaries, window_size=window_size, misra_k=misra_k
+    )
+    page_epochs, mutations, links = _track_header_epochs(
+        summaries, snap=snap, header_sim_threshold=header_sim_threshold
+    )
     return HeaderAnalysisResult(
-        running_headers=frozenset(running_headers),
-        running_footers=frozenset(running_footers),
+        running_headers=running_headers,
+        running_footers=running_footers,
         page_header_templates=page_header_templates,
         page_epochs=page_epochs,
-        mutations=tuple(mutations),
-        links=tuple(links),
+        mutations=mutations,
+        links=links,
     )
 
 

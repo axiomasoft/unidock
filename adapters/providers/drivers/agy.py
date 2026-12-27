@@ -1,4 +1,4 @@
-"""Isolated Antigravity CLI (AGY) driver with --model and --effort support."""
+"""Isolated Antigravity CLI (AGY) driver with isolated HOME staging and non-argv prompt passing."""
 
 from __future__ import annotations
 
@@ -7,33 +7,38 @@ import json
 from pathlib import Path
 from typing import Any
 
-from adapters.providers.drivers.base import CliDriverBase, minimal_env, validate_driver_output
+from adapters.providers.drivers.base import (
+    CliDriverBase,
+    minimal_env,
+    stage_auth_files,
+    unwrap_scalar_json,
+    validate_driver_output,
+)
 from adapters.providers.models import AgentProfile
 from adapters.providers.tasks import TaskSpec
 
-
-def _unwrap_scalar_json(val: Any) -> Any:
-    if isinstance(val, str):
-        s = val.strip()
-        if s.startswith("{") and s.endswith("}"):
-            try:
-                inner = json.loads(s)
-                if isinstance(inner, dict) and "value" in inner and len(inner) == 1:
-                    return inner["value"]
-            except ValueError:
-                pass
-    return val
+_AGY_AUTH_RELPATHS: tuple[str, ...] = (
+    ".gemini/oauth_creds.json",
+    ".gemini/google_accounts.json",
+    ".gemini/settings.json",
+    ".config/agy/auth.json",
+    ".config/agy/config.json",
+    ".agy/auth.json",
+    ".agy/config.json",
+)
 
 
 class AgyDriver(CliDriverBase):
-    """Unified Antigravity CLI driver (sandbox, plan mode, no-server, max_retries=0)."""
+    """Unified Antigravity CLI driver (isolated HOME, scratch prompt file/stdin, max_retries=0)."""
 
     driver_id = "agy"
 
     def _prepare_env(self, cwd: Path, binary: str, profile: AgentProfile) -> dict[str, str]:
         extra = str(Path(binary).parent)
-        home = Path(profile.auth_home) if profile.auth_home else cwd
-        return minimal_env(home, extra_path=extra)
+        env = minimal_env(cwd, extra_path=extra)
+        if profile.auth_home:
+            stage_auth_files(Path(profile.auth_home), cwd, _AGY_AUTH_RELPATHS)
+        return env
 
     def _build_command(
         self,
@@ -53,13 +58,18 @@ class AgyDriver(CliDriverBase):
         del out_path, work_dir
         timeout_arg = f"{max(1, int(profile.timeout_s))}s"
         media_refs = [str(p) for p in (*image_paths, *([pdf_path] if pdf_path is not None else []))]
-        if media_refs:
-            header = f"Inspect file(s) {', '.join(media_refs)}. "
-        else:
-            header = ""
+        header = f"Inspect file(s) {', '.join(media_refs)}. " if media_refs else ""
         field_hint = f" Target field(s): {', '.join(targets)}." if response_mode != "json_schema" else ""
-        prompt = f"{header}{rendered_prompt}{field_hint} Return JSON strictly conforming to {schema_path}."
-        argv = [binary, "-p", prompt]
+        full_prompt = f"{header}{rendered_prompt}{field_hint} Return JSON strictly conforming to {schema_path}."
+        prompt_path = task_path.parent / "prompt.txt"
+        prompt_path.write_text(full_prompt, encoding="utf-8")
+        prompt_path.chmod(0o600)
+
+        static_directive = (
+            f"Read the assigned instructions strictly from {prompt_path} and {task_path} "
+            f"(visible pixels only). Return JSON strictly conforming to {schema_path}."
+        )
+        argv = [binary, "-p", static_directive]
         if profile.model and profile.model != "default":
             argv.extend(["--model", profile.model])
         if profile.effort:
@@ -80,7 +90,7 @@ class AgyDriver(CliDriverBase):
             str(task_path.parent),
             *profile.extra_args,
         ])
-        return argv, b""
+        return argv, full_prompt.encode("utf-8")
 
     def _parse_output(
         self,
@@ -103,7 +113,7 @@ class AgyDriver(CliDriverBase):
             if isinstance(resp, str) and resp.strip():
                 raw_struct = json.loads(resp)
         if task_spec.response_mode == "targets" and isinstance(raw_struct, dict):
-            raw_struct = {k: _unwrap_scalar_json(v) for k, v in raw_struct.items()}
+            raw_struct = {k: unwrap_scalar_json(v) for k, v in raw_struct.items()}
         parsed = validate_driver_output(raw_struct, task_spec, schema_doc, targets)
         usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
         raw_model = event.get("model") or event.get("model_id") or usage.get("model")

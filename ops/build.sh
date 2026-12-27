@@ -4,7 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ ${TMPDIR:-} == "$PWD"/tmp/fs-*/work ]] || exec python3 -B ops/scratch.py run bash ops/build.sh "$@"
 [[ $(rustc -V) == "rustc 1.99.1 "* && $(uname -m) == x86_64 ]]
+PG_IMAGE_DIGEST="${PG_IMAGE_DIGEST:-sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e}"
 docker image inspect postgres:19.0-trixie >/dev/null
+if [[ ${FS_VERIFY_PG_DIGEST:-1} != 0 ]]; then
+    pg_digests=$(docker image inspect postgres:19.0-trixie --format '{{range .RepoDigests}}{{.}}{{"\n"}}{{end}}')
+    grep -Fq "@${PG_IMAGE_DIGEST}" <<<"$pg_digests" || {
+        echo "postgres:19.0-trixie RepoDigests mismatch (expected @${PG_IMAGE_DIGEST})" >&2
+        exit 1
+    }
+fi
 sha256sum --quiet -c schemas/SHA256SUMS
 features=()
 case ${FS_PDF_STRUCTURE:-0} in

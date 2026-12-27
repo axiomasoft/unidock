@@ -76,6 +76,7 @@ def _ver_ok(actual: str | None, expected: str) -> bool:
 
 
 def _verify_sums(base_dir: Path) -> bool:
+    base_resolved = base_dir.resolve()
     sums_path = base_dir / "SHA256SUMS"
     if not sums_path.is_file() or sums_path.is_symlink():
         return False
@@ -83,9 +84,16 @@ def _verify_sums(base_dir: Path) -> bool:
     if not lines:
         return False
     for line in lines:
+        if "  " not in line:
+            return False
         expected, rel = line.split("  ", 1)
-        target = base_dir / rel
+        rel_path = Path(rel)
+        if not rel or rel_path.is_absolute() or "\\" in rel or ".." in rel_path.parts:
+            return False
+        target = base_dir / rel_path
         if not target.is_file() or target.is_symlink():
+            return False
+        if not target.resolve().is_relative_to(base_resolved):
             return False
         if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
             return False

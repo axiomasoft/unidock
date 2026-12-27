@@ -12,16 +12,15 @@ from PIL import Image, ImageDraw
 from adapters.ocr.geometry.color import _extract_seal_boxes
 from adapters.ocr.geometry.mono_seal import detect_monochrome_circular_seals
 from adapters.ocr.geometry.skew import estimate_skew
-from adapters.ocr.layout import cv_lsd
-from adapters.ocr.layout import cell_clean
-from adapters.ocr.layout import cv_probes
-from adapters.ocr.layout import page as ocr_page
-from adapters.ocr.layout import ruled
-from adapters.ocr.layout import ruled_filters
-from adapters.ocr.layout.ink_assign import Token, glue_unary_signs
-from adapters.ocr.layout.milp_tiling import score_grid_edges, solve_rectangular_tiling
-from adapters.ocr.layout.ruled_components import passes_table_quality_gate
-from adapters.ocr.layout.tiling import deduplicate_tile_words
+from adapters.ocr.detection import filters as ruled_filters
+from adapters.ocr.detection import ruled
+from adapters.ocr.detection.channels import cv_line_probes as cv_probes, cv_lines as cv_lsd
+from adapters.ocr.detection.filters import passes_table_quality_gate
+from adapters.ocr.detection.ink_assign import Token, glue_unary_signs
+from adapters.ocr.detection.milp.milp_tiling import score_grid_edges, solve_rectangular_tiling
+from adapters.ocr.geometry.tiling import deduplicate_tile_words
+from adapters.ocr.service import page_prep as ocr_page
+from adapters.ocr.verification import cell_clean
 from benchmarks.corpus.snapshot_visual import _is_non_document_photo
 from benchmarks.corpus.snapshot_visual_blocks import (
     assemble_pdf_page_blocks,

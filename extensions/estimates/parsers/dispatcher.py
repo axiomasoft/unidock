@@ -53,6 +53,20 @@ class RawParserEntry:
     ]
 
 
+@dataclass(frozen=True)
+class ParsedRowSpec:
+    pos: str | None
+    code: str | None
+    name: str
+    unit: str | None
+    qty_raw: Any
+    price_raw: Any
+    total_raw: Any
+    src_loc: str
+    address: dict[str, Any] | None
+    resources: Sequence[dict[str, Any]] = ()
+
+
 def _extract_raw_payload(block: DomainBlock) -> bytes | str | None:
     meta = block.metadata if isinstance(block.metadata, Mapping) else {}
     if isinstance(meta.get("raw_bytes"), (bytes, bytearray)):
@@ -95,63 +109,28 @@ def _four_state_pair(val: Any) -> tuple[str | None, str]:
 def _make_item_record(
     *,
     row_index: int,
-    pos: str | None,
-    code: str | None,
-    name: str,
-    unit: str | None,
-    qty_raw: Any,
-    price_raw: Any,
-    total_raw: Any,
+    spec: ParsedRowSpec,
     unit_aliases: Mapping[str, Sequence[str]] | None,
     page: int,
-    src_loc: str,
     sheet_name: str | None,
-    address: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    q_val, q_st = _four_state_pair(qty_raw)
-    p_val, p_st = _four_state_pair(price_raw)
-    t_val, t_st = _four_state_pair(total_raw)
-    u_base, u_mult, _ = normalize_unit(unit, unit_aliases)
-    cell_states = {
-        "pos": "present" if pos else "absent",
-        "code": "present" if code else "absent",
-        "name": "present" if name else "empty",
-        "unit": "present" if unit else "absent",
-        "qty": q_st,
-        "price_base": "absent",
-        "price": p_st,
-        "total_base": "absent",
-        "total": t_st,
-    }
+    q_val, q_st = _four_state_pair(spec.qty_raw)
+    p_val, p_st = _four_state_pair(spec.price_raw)
+    t_val, t_st = _four_state_pair(spec.total_raw)
+    u_base, u_mult, _ = normalize_unit(spec.unit, unit_aliases)
     return {
-        "row_index": row_index,
-        "row_type": "item",
-        "section_id": None,
-        "section_title": None,
-        "heading_path": [],
-        "source_position_number": pos,
-        "code": code,
-        "name": name,
-        "unit": unit,
-        "unit_base": u_base,
-        "unit_multiplier": str(u_mult),
-        "quantity": q_val,
-        "unit_price_base": None,
-        "unit_price_curr": p_val,
-        "total_price_base": None,
-        "total_price_curr": t_val,
-        "index_code": None,
-        "index_value": None,
-        "work_type_name": None,
-        "is_deductible": False,
-        "resources": [],
-        "cell_states": cell_states,
-        "quality": None,
-        "page": page,
-        "row": row_index,
-        "source_location": src_loc,
-        "source_sheet_name": sheet_name,
-        "address": address,
+        "row_index": row_index, "row_type": "item", "section_id": None, "section_title": None, "heading_path": [],
+        "source_position_number": spec.pos, "code": spec.code, "name": spec.name, "unit": spec.unit,
+        "unit_base": u_base, "unit_multiplier": str(u_mult), "quantity": q_val, "unit_price_base": None,
+        "unit_price_curr": p_val, "total_price_base": None, "total_price_curr": t_val, "index_code": None,
+        "index_value": None, "work_type_name": None, "is_deductible": False, "resources": list(spec.resources),
+        "cell_states": {
+            "pos": "present" if spec.pos else "absent", "code": "present" if spec.code else "absent",
+            "name": "present" if spec.name else "empty", "unit": "present" if spec.unit else "absent",
+            "qty": q_st, "price_base": "absent", "price": p_st, "total_base": "absent", "total": t_st,
+        },
+        "quality": None, "page": page, "row": row_index, "source_location": spec.src_loc,
+        "source_sheet_name": sheet_name, "address": spec.address,
     }
 
 
@@ -159,6 +138,44 @@ def _sheet_name(block: DomainBlock) -> str | None:
     if isinstance(block.metadata, Mapping) and block.metadata.get("sheet_name"):
         return str(block.metadata["sheet_name"])
     return None
+
+
+def _build_parsed_estimate_from_rows(
+    *,
+    parser_id: str,
+    block: DomainBlock,
+    weights: Mapping[str, Any],
+    unit_aliases: Mapping[str, Sequence[str]] | None,
+    ordinal: int,
+    title: str,
+    passport_updates: Mapping[str, Any],
+    row_specs: Sequence[ParsedRowSpec],
+    gaps: Sequence[Mapping[str, Any]],
+    attributes: Mapping[str, Any],
+    sections: Sequence[Mapping[str, Any]] = (),
+    totals: Sequence[Mapping[str, Any]] = (),
+    top_updates: Mapping[str, Any] | None = None,
+) -> RawDispatchResult:
+    sheet = _sheet_name(block)
+    est = new_estimate(weights, ordinal, title, block.page, block.address, 1.0, source_sheet_name=sheet)
+    if top_updates:
+        est.update(top_updates)
+    est["passport"].update(passport_updates)
+    est["passport"]["analysis_track"] = "track1_native"
+    gap_dicts = tuple(dict(g) for g in gaps)
+    est["gaps"].extend(gap_dicts)
+    for idx, spec in enumerate(row_specs):
+        rec = _make_item_record(row_index=idx, spec=spec, unit_aliases=unit_aliases, page=block.page, sheet_name=sheet)
+        est["rows"].append(rec)
+        est["items"].append(rec)
+    if sections:
+        est["sections"] = list(sections)
+    if totals:
+        est["totals"] = list(totals)
+    est["rows_extracted"] = len(est["items"])
+    est["rows_expected"] = len(est["items"])
+    est["attributes"] = {"raw_parser": parser_id, **dict(attributes)}
+    return RawDispatchResult(parser_id, (est,), gap_dicts)
 
 
 def _matches_gsfx(block: DomainBlock) -> bool:
@@ -208,17 +225,9 @@ def _parse_gge(
         return RawDispatchResult("gge", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},))
     fmt, fname = _meta_format_hints(block)
     parsed = parse_gge_xml(payload, part=block.block_id, is_mge=(fmt == "mge" or fname.endswith(".mge")))
-    sheet = _sheet_name(block)
-    est = new_estimate(weights, ordinal, parsed.doc_kind, block.page, block.address, 1.0, source_sheet_name=sheet)
-    est["passport"]["source_format"] = "gge_xml"
-    est["passport"]["schema_profile"] = parsed.profile
-    est["passport"]["schema_version"] = parsed.schema_version
-    est["passport"]["estimate_type"] = parsed.doc_kind
-    est["passport"]["analysis_track"] = "track1_native"
-    est["gaps"].extend(dict(g) for g in parsed.gaps)
-    for idx, item in enumerate(parsed.items):
-        rec = _make_item_record(
-            row_index=idx,
+    extras = parsed.to_dict()
+    specs = [
+        ParsedRowSpec(
             pos=str(item.get("index") or idx + 1),
             code=item.get("code"),
             name=str(item.get("name") or ""),
@@ -226,29 +235,37 @@ def _parse_gge(
             qty_raw=item.get("quantity"),
             price_raw=item.get("price"),
             total_raw=item.get("total"),
-            unit_aliases=unit_aliases,
-            page=block.page,
             src_loc=f"gge:{block.block_id}:row:{idx + 1}",
-            sheet_name=sheet,
             address=item.get("address") or block.address,
         )
-        est["rows"].append(rec)
-        est["items"].append(rec)
-    extras = parsed.to_dict()
-    if extras.get("sections"):
-        est["sections"] = list(extras["sections"])
-    if isinstance(extras.get("summary_tree"), Mapping) and extras["summary_tree"].get("totals"):
-        est["totals"] = list(extras["summary_tree"]["totals"])
-    est["rows_extracted"] = len(est["items"])
-    est["rows_expected"] = len(est["items"])
-    est["attributes"] = {
-        "raw_parser": "gge",
-        "schema_family": extras.get("schema_family"),
-        "encoding": extras.get("encoding"),
-        "summary_tree": extras.get("summary_tree"),
-        "homoglyphs_normalized": extras.get("homoglyphs_normalized", []),
-    }
-    return RawDispatchResult("gge", (est,), parsed.gaps)
+        for idx, item in enumerate(parsed.items)
+    ]
+    summary_tree = extras.get("summary_tree")
+    totals = summary_tree["totals"] if isinstance(summary_tree, Mapping) and summary_tree.get("totals") else ()
+    return _build_parsed_estimate_from_rows(
+        parser_id="gge",
+        block=block,
+        weights=weights,
+        unit_aliases=unit_aliases,
+        ordinal=ordinal,
+        title=parsed.doc_kind,
+        passport_updates={
+            "source_format": "gge_xml",
+            "schema_profile": parsed.profile,
+            "schema_version": parsed.schema_version,
+            "estimate_type": parsed.doc_kind,
+        },
+        row_specs=specs,
+        gaps=parsed.gaps,
+        sections=extras.get("sections") or (),
+        totals=totals,
+        attributes={
+            "schema_family": extras.get("schema_family"),
+            "encoding": extras.get("encoding"),
+            "summary_tree": summary_tree,
+            "homoglyphs_normalized": extras.get("homoglyphs_normalized", []),
+        },
+    )
 
 
 def _parse_gsfx(
@@ -261,47 +278,44 @@ def _parse_gsfx(
     if not isinstance(payload, bytes):
         return RawDispatchResult("gsfx", (), ({"reason": "gsfx_bytes_required", "page": block.page, "block_id": block.block_id},))
     parsed = parse_gsfx_bytes(payload, part=block.block_id)
-    sheet = _sheet_name(block)
-    est = new_estimate(weights, ordinal, parsed.properties.get("Title") or "GSFX", block.page, block.address, 1.0, source_sheet_name=sheet)
-    est["passport"]["source_format"] = "gsfx"
-    est["passport"]["analysis_track"] = "track1_native"
-    est["gaps"].extend(dict(g) for g in parsed.gaps)
+    extras = parsed.to_dict()
+    specs = []
     for idx, pos in enumerate(parsed.positions):
         attrs = pos.get("attributes") or {}
         q_val = (pos.get("quantities") or [{}])[0].get("value") if pos.get("quantities") else None
-        rec = _make_item_record(
-            row_index=idx,
-            pos=str(pos.get("position_number") or pos.get("row") or idx + 1),
-            code=pos.get("code") or attrs.get("Code"),
-            name=str(pos.get("name") or attrs.get("Caption") or ""),
-            unit=pos.get("unit") or attrs.get("Unit"),
-            qty_raw=q_val,
-            price_raw=None,
-            total_raw=pos.get("itog", {}).get("total_curr") if isinstance(pos.get("itog"), Mapping) else None,
-            unit_aliases=unit_aliases,
-            page=block.page,
-            src_loc=f"gsfx:{block.block_id}:row:{idx + 1}",
-            sheet_name=sheet,
-            address=pos.get("address") or block.address,
+        itog = pos.get("itog")
+        specs.append(
+            ParsedRowSpec(
+                pos=str(pos.get("position_number") or pos.get("row") or idx + 1),
+                code=pos.get("code") or attrs.get("Code"),
+                name=str(pos.get("name") or attrs.get("Caption") or ""),
+                unit=pos.get("unit") or attrs.get("Unit"),
+                qty_raw=q_val,
+                price_raw=None,
+                total_raw=itog.get("total_curr") if isinstance(itog, Mapping) else None,
+                src_loc=f"gsfx:{block.block_id}:row:{idx + 1}",
+                address=pos.get("address") or block.address,
+                resources=pos.get("resources") or (),
+            )
         )
-        if pos.get("resources"):
-            rec["resources"] = list(pos["resources"])
-        est["rows"].append(rec)
-        est["items"].append(rec)
-    extras = parsed.to_dict()
-    if extras.get("chapters"):
-        est["sections"] = list(extras["chapters"])
-    if extras.get("totals"):
-        est["totals"] = list(extras["totals"])
-    est["rows_extracted"] = len(est["items"])
-    est["rows_expected"] = len(est["items"])
-    est["attributes"] = {
-        "raw_parser": "gsfx",
-        "properties": parsed.properties,
-        "catalog": list(parsed.catalog),
-        "attachments": extras.get("attachments", []),
-    }
-    return RawDispatchResult("gsfx", (est,), parsed.gaps)
+    return _build_parsed_estimate_from_rows(
+        parser_id="gsfx",
+        block=block,
+        weights=weights,
+        unit_aliases=unit_aliases,
+        ordinal=ordinal,
+        title=parsed.properties.get("Title") or "GSFX",
+        passport_updates={"source_format": "gsfx"},
+        row_specs=specs,
+        gaps=parsed.gaps,
+        sections=extras.get("chapters") or (),
+        totals=extras.get("totals") or (),
+        attributes={
+            "properties": parsed.properties,
+            "catalog": list(parsed.catalog),
+            "attachments": extras.get("attachments", []),
+        },
+    )
 
 
 def _parse_fns(
@@ -314,18 +328,8 @@ def _parse_fns(
     if payload is None:
         return RawDispatchResult("fns", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},))
     parsed = parse_fns_xml(payload, part=block.block_id)
-    sheet = _sheet_name(block)
-    est = new_estimate(weights, ordinal, parsed.profile, block.page, block.address, 1.0, source_sheet_name=sheet)
-    est["document_number"] = parsed.document_number
-    est["document_date"] = parsed.document_date
-    est["passport"]["source_format"] = "fns_xml"
-    est["passport"]["schema_profile"] = parsed.profile
-    est["passport"]["knd"] = parsed.knd
-    est["passport"]["analysis_track"] = "track1_native"
-    est["gaps"].extend(dict(g) for g in parsed.gaps)
-    for idx, row in enumerate(parsed.rows):
-        rec = _make_item_record(
-            row_index=idx,
+    specs = [
+        ParsedRowSpec(
             pos=str(row.get("row") or idx + 1),
             code=None,
             name=str(row.get("name") or ""),
@@ -333,18 +337,24 @@ def _parse_fns(
             qty_raw=row.get("quantity"),
             price_raw=row.get("price"),
             total_raw=row.get("total"),
-            unit_aliases=unit_aliases,
-            page=block.page,
             src_loc=f"fns:{block.block_id}:row:{idx + 1}",
-            sheet_name=sheet,
             address=row.get("address") or block.address,
         )
-        est["rows"].append(rec)
-        est["items"].append(rec)
-    est["rows_extracted"] = len(est["items"])
-    est["rows_expected"] = len(est["items"])
-    est["attributes"] = {"raw_parser": "fns", "form_version": parsed.form_version}
-    return RawDispatchResult("fns", (est,), parsed.gaps)
+        for idx, row in enumerate(parsed.rows)
+    ]
+    return _build_parsed_estimate_from_rows(
+        parser_id="fns",
+        block=block,
+        weights=weights,
+        unit_aliases=unit_aliases,
+        ordinal=ordinal,
+        title=parsed.profile,
+        top_updates={"document_number": parsed.document_number, "document_date": parsed.document_date},
+        passport_updates={"source_format": "fns_xml", "schema_profile": parsed.profile, "knd": parsed.knd},
+        row_specs=specs,
+        gaps=parsed.gaps,
+        attributes={"form_version": parsed.form_version},
+    )
 
 
 def _parse_arps(
@@ -357,15 +367,8 @@ def _parse_arps(
     if payload is None:
         return RawDispatchResult("arps", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},))
     parsed = parse_arps_1_10(payload, part=block.block_id)
-    sheet = _sheet_name(block)
-    est = new_estimate(weights, ordinal, "ARPS 1.10", block.page, block.address, 1.0, source_sheet_name=sheet)
-    est["passport"]["source_format"] = "arps_1_10"
-    est["passport"]["encoding"] = parsed.encoding
-    est["passport"]["analysis_track"] = "track1_native"
-    est["gaps"].extend(dict(d) for d in parsed.diagnostics)
-    for idx, row in enumerate(parsed.rows):
-        rec = _make_item_record(
-            row_index=idx,
+    specs = [
+        ParsedRowSpec(
             pos=row.get("position"),
             code=row.get("code"),
             name=str(row.get("name") or ""),
@@ -373,18 +376,23 @@ def _parse_arps(
             qty_raw=row.get("quantity"),
             price_raw=row.get("price"),
             total_raw=row.get("total"),
-            unit_aliases=unit_aliases,
-            page=block.page,
             src_loc=f"arps:{block.block_id}:line:{row.get('line', idx + 1)}",
-            sheet_name=sheet,
             address=row.get("address") or block.address,
         )
-        est["rows"].append(rec)
-        est["items"].append(rec)
-    est["rows_extracted"] = len(est["items"])
-    est["rows_expected"] = len(est["items"])
-    est["attributes"] = {"raw_parser": "arps", "signature_ok": parsed.signature_ok, "encoding": parsed.encoding}
-    return RawDispatchResult("arps", (est,), parsed.diagnostics)
+        for idx, row in enumerate(parsed.rows)
+    ]
+    return _build_parsed_estimate_from_rows(
+        parser_id="arps",
+        block=block,
+        weights=weights,
+        unit_aliases=unit_aliases,
+        ordinal=ordinal,
+        title="ARPS 1.10",
+        passport_updates={"source_format": "arps_1_10", "encoding": parsed.encoding},
+        row_specs=specs,
+        gaps=parsed.diagnostics,
+        attributes={"signature_ok": parsed.signature_ok, "encoding": parsed.encoding},
+    )
 
 
 class RawEstimateDispatcher:
@@ -423,12 +431,18 @@ class RawEstimateDispatcher:
         return None
 
 
+_DEFAULT_RAW_DISPATCHER: RawEstimateDispatcher | None = None
+
+
 def default_raw_dispatcher() -> RawEstimateDispatcher:
-    return RawEstimateDispatcher(
-        entries=(
-            RawParserEntry("gsfx", _matches_gsfx, _parse_gsfx),
-            RawParserEntry("gge", _matches_gge, _parse_gge),
-            RawParserEntry("fns", _matches_fns, _parse_fns),
-            RawParserEntry("arps", _matches_arps, _parse_arps),
+    global _DEFAULT_RAW_DISPATCHER
+    if _DEFAULT_RAW_DISPATCHER is None:
+        _DEFAULT_RAW_DISPATCHER = RawEstimateDispatcher(
+            entries=(
+                RawParserEntry("gsfx", _matches_gsfx, _parse_gsfx),
+                RawParserEntry("gge", _matches_gge, _parse_gge),
+                RawParserEntry("fns", _matches_fns, _parse_fns),
+                RawParserEntry("arps", _matches_arps, _parse_arps),
+            )
         )
-    )
+    return _DEFAULT_RAW_DISPATCHER

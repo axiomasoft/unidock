@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 
 from adapters.extensions import DomainBlock, DomainDocument
 from adapters.ocr.assembly.stitching.column_align import align_columns_vertical
-from adapters.ocr.layout.grid import continuation
+from adapters.ocr.detection.grid import continuation
 from adapters.ocr.assembly.stitching.horizontal_stitch import stitch_horizontal_pair, stitch_wide_table_pages
 from adapters.ocr.pipeline.dedup import deduplicate_pages, verify_decimal_duplicate
 from adapters.ocr.pipeline.document import track_schema_epoch_drift

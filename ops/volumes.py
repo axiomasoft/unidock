@@ -75,7 +75,8 @@ def utility(project: str, name: str, executable: str, *args: str, write: bool = 
     docker("volume", "inspect", volume, stdout=subprocess.DEVNULL)
     return docker(
         "run", "--rm", "-i", "--network", "none", "--pull=never", "--read-only",
-        "--cap-drop=ALL", "--user", OWNERS[name],
+        "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
+        "--pids-limit=32", "--memory=256m", "--user", OWNERS[name],
         "-v", f"{volume}:/store:{'rw' if write else 'ro'}",
         "--entrypoint", executable, IMAGES[1], *args, **kwargs,
     )
@@ -111,6 +112,8 @@ def _verify_standalone_witness(
     project: str,
     manifest: dict,
     witness_file: Path | None,
+    *,
+    allow_missing_witness: bool = False,
 ) -> None:
     actual = _volume_witness(project)
     if witness_file is not None:
@@ -128,6 +131,8 @@ def _verify_standalone_witness(
         if actual != expected:
             raise ValueError("stale backup")
         return
+    if not allow_missing_witness:
+        raise ValueError("missing_witness_verification")
     auth_denials = _extract_denials_sha(actual["authority"])
     jour_denials = _extract_denials_sha(actual["journal"])
     if not auth_denials or auth_denials != jour_denials:
@@ -181,6 +186,7 @@ def restore(
     env_file: Path | str | None = None,
     standalone: bool = False,
     witness_file: Path | None = None,
+    allow_missing_witness: bool = False,
 ) -> None:
     fresh(project, overlays=overlays, env_file=env_file)
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
@@ -201,7 +207,12 @@ def restore(
                 "-xpf", "-", write=True, stdin=stream,
             )
     if standalone:
-        _verify_standalone_witness(project, manifest, witness_file)
+        _verify_standalone_witness(
+            project,
+            manifest,
+            witness_file,
+            allow_missing_witness=allow_missing_witness,
+        )
     else:
         if _volume_witness(manifest["source"]) != _volume_witness(project):
             raise ValueError("stale backup")
@@ -222,10 +233,15 @@ if __name__ == "__main__":
     parser.add_argument("--env-file", default=None, type=Path, help="Compose env file.")
     parser.add_argument("--standalone", action="store_true", help="Cold restore without live source project.")
     parser.add_argument("--witness-file", default=None, type=Path, help="Out-of-band witness JSON for standalone restore.")
+    parser.add_argument(
+        "--allow-missing-witness",
+        action="store_true",
+        help="Explicitly allow standalone restore without external/manifest witness verification.",
+    )
     args = parser.parse_args()
     if args.action == "save":
-        if args.standalone or args.witness_file is not None:
-            parser.error("--standalone/--witness-file are valid only with restore")
+        if args.standalone or args.witness_file is not None or args.allow_missing_witness:
+            parser.error("--standalone/--witness-file/--allow-missing-witness are valid only with restore")
         save(args.project, args.directory, overlays=args.overlay, env_file=args.env_file)
     else:
         restore(
@@ -235,4 +251,5 @@ if __name__ == "__main__":
             env_file=args.env_file,
             standalone=args.standalone,
             witness_file=args.witness_file,
+            allow_missing_witness=args.allow_missing_witness,
         )

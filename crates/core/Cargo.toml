@@ -17,6 +17,5 @@ ring.workspace = true
 [features]
 failpoints = []
 
-[lints.rust.unexpected_cfgs]
-level = "warn"
-check-cfg = ['cfg(kani)']
+[lints]
+workspace = true

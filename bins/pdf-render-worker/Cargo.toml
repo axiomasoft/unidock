@@ -28,3 +28,6 @@ lopdf = { version = "=0.48.0", default-features = false }
 [features]
 default = []
 pdfium-static = []
+
+[lints]
+workspace = true

@@ -1,11 +1,16 @@
-"""Self-contained offline Side-by-Side visual document review studio HTML (served on GET /)."""
+"""Self-contained XSS-hardened offline Side-by-Side visual document review studio HTML."""
 
-REVIEW_UI_HTML = r"""<!DOCTYPE html>
+from __future__ import annotations
+
+import html
+
+_REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="unidock-token" content="__AUTH_TOKEN__">
 <title>unidock — Проверка эталонных слепков</title>
-<style>
+<style__CSP_NONCE_ATTR__>
   :root { --bg:#0f172a; --panel:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --acc:#38bdf8; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
@@ -15,6 +20,12 @@ REVIEW_UI_HTML = r"""<!DOCTYPE html>
   .pill.gold_verified { border-color:var(--ok); color:#86efac; }
   .pill.silver { border-color:var(--warn); color:#fcd34d; }
   .pill.disputed { border-color:var(--err); color:#fca5a5; }
+  .hdr-spacer { margin-left:auto; font-size:12px; color:#94a3b8; }
+  .toolbar-actions { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .muted-note { color:#64748b; font-size:13px; }
+  .muted-model { color:#94a3b8; }
+  .flt-status { flex:1; }
+  .flt-fmt { width:86px; }
   main { flex:1; display:flex; min-height:0; }
   aside { width:290px; border-right:1px solid var(--border); display:flex; flex-direction:column; background:#0b1220; }
   aside .filters { padding:8px; display:flex; gap:6px; border-bottom:1px solid var(--border); }
@@ -56,7 +67,7 @@ REVIEW_UI_HTML = r"""<!DOCTYPE html>
   table.grid td.st-zero { color:#7dd3fc; }
   table.grid td.st-gap { background:#450a0a; color:#fca5a5; }
   table.grid td[contenteditable="true"]:focus { outline:2px solid var(--acc); background:#0f172a; }
-  .badge { font-size:10px; padding:1px 5px; border-radius:4px; background:#334155; color:#cbd5e1; }
+  .badge { font-size:10px; padding:1px 5px; border-radius:4px; background:#334155; color:#cbd5e1; margin-right:4px; }
   .badge.gap { background:#7f1d1d; color:#fecaca; }
   .badge.hidden { background:#4c1d95; color:#ddd6fe; }
   .badge.zero { background:#0c4a6e; color:#bae6fd; }
@@ -70,20 +81,20 @@ REVIEW_UI_HTML = r"""<!DOCTYPE html>
 <header>
   <h1>unidock Review Studio</h1>
   <span id="progress" class="pill">0 / 0 gold_verified</span>
-  <span style="margin-left:auto;font-size:12px;color:#94a3b8">Ревьюер:</span>
+  <span class="hdr-spacer">Ревьюер:</span>
   <input id="reviewer" placeholder="Имя ревьюера" value="">
   <span id="statusMsg" class="msg"></span>
 </header>
 <main>
   <aside>
     <div class="filters">
-      <select id="filterStatus" style="flex:1">
+      <select id="filterStatus" class="flt-status">
         <option value="">Все статусы</option>
         <option value="silver">silver</option>
         <option value="gold_verified">gold_verified</option>
         <option value="disputed">disputed</option>
       </select>
-      <select id="filterFmt" style="width:86px">
+      <select id="filterFmt" class="flt-fmt">
         <option value="">Формат</option>
         <option value="pdf">pdf</option>
         <option value="jpg">jpg</option>
@@ -99,12 +110,12 @@ REVIEW_UI_HTML = r"""<!DOCTYPE html>
     <div class="toolbar">
       <strong id="curTitle">Выберите документ слева</strong>
       <span id="curStatus" class="pill"></span>
-      <span id="curModel" style="color:#94a3b8"></span>
-      <span style="margin-left:auto;display:flex;gap:6px;align-items:center">
+      <span id="curModel" class="muted-model"></span>
+      <span class="toolbar-actions">
         <button id="btnPrevPage">&larr;</button>
         <span id="pageLabel">Стр. - / -</span>
         <button id="btnNextPage">&rarr;</button>
-        <a id="btnDownload" href="#" style="text-decoration:none"><button type="button">Скачать оригинал</button></a>
+        <button id="btnDownload" type="button">Скачать оригинал</button>
         <button id="btnToggleJson">JSON</button>
         <button id="btnSave" class="primary">Сохранить правки</button>
         <button id="btnApprove" class="approve">Подтвердить эталон</button>
@@ -112,17 +123,22 @@ REVIEW_UI_HTML = r"""<!DOCTYPE html>
       </span>
     </div>
     <div class="split">
-      <div class="pane-left" id="paneLeft"><div style="color:#64748b;font-size:13px">Оригинал появится здесь.</div></div>
-      <div class="pane-right" id="paneRight"><div style="color:#64748b;font-size:13px">Спарсенные блоки и таблицы появятся здесь.</div></div>
+      <div class="pane-left" id="paneLeft"><div class="muted-note">Оригинал появится здесь.</div></div>
+      <div class="pane-right" id="paneRight"><div class="muted-note">Спарсенные блоки и таблицы появятся здесь.</div></div>
     </div>
   </section>
 </main>
-<script>
-const state = { docs: [], cur: null, pageIdx: 0, selectedBlock: null, edits: [], showJson: false };
+<script__CSP_NONCE_ATTR__>
+const state = { docs: [], cur: null, pageIdx: 0, selectedBlock: null, edits: [], showJson: false, objUrl: null };
 const $ = id => document.getElementById(id);
-function msg(text, isErr=false){ const el=$('statusMsg'); el.textContent=text; el.className='msg'+(isErr?' err':''); }
+const AUTH_TOKEN = (document.querySelector('meta[name="unidock-token"]')?.getAttribute('content') || '');
+const SAFE_CLASS_RE = /^[a-z0-9_-]{1,32}$/i;
+function safeClass(v){ const s = String(v || ''); return SAFE_CLASS_RE.test(s) ? s : ''; }
+function escHtml(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function authHeaders(extra={}){ const h = {...extra}; if(AUTH_TOKEN) h['X-Unidock-Token'] = AUTH_TOKEN; return h; }
+function msg(text, isErr=false){ const el=$('statusMsg'); el.textContent=String(text||''); el.className='msg'+(isErr?' err':''); }
 async function api(url, opts={}){
-  const r = await fetch(url, opts);
+  const r = await fetch(url, {...opts, headers: authHeaders(opts.headers || {})});
   const d = await r.json();
   if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
   return d;
@@ -134,12 +150,20 @@ async function loadList(){
   const data = await api('/v1/review/documents?'+qs.toString());
   state.docs = data.documents;
   $('progress').textContent = `${data.approved} / ${data.total} gold_verified`;
-  const box = $('docList'); box.innerHTML = '';
+  const box = $('docList'); box.replaceChildren();
   for(const d of data.documents){
     const el = document.createElement('div');
     el.className = 'doc-item' + (state.cur && state.cur.doc_id===d.doc_id ? ' active':'');
-    el.innerHTML = `<div class="top"><strong>${d.doc_id}</strong><span class="pill ${d.status}">${d.status}</span></div>
-      <div class="meta">${d.format} · стр:${d.pages} · блоков:${d.blocks} · gap:${d.gaps}${d.discrepancies?` · расх:${d.discrepancies}`:''}</div>`;
+    const top = document.createElement('div'); top.className = 'top';
+    const strong = document.createElement('strong'); strong.textContent = String(d.doc_id || '');
+    const pill = document.createElement('span');
+    pill.className = 'pill ' + safeClass(d.status);
+    pill.textContent = String(d.status || '');
+    top.append(strong, pill);
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const discTxt = d.discrepancies ? ` · расх:${d.discrepancies}` : '';
+    meta.textContent = `${String(d.format||'')} · стр:${d.pages} · блоков:${d.blocks} · gap:${d.gaps}${discTxt}`;
+    el.append(top, meta);
     el.onclick = () => openDoc(d.doc_id);
     box.appendChild(el);
   }
@@ -148,7 +172,7 @@ async function openDoc(docId){
   try {
     state.cur = await api('/v1/review/documents/'+encodeURIComponent(docId));
     state.pageIdx = 0; state.edits = []; state.selectedBlock = null;
-    renderDoc(); loadList(); msg('');
+    await renderDoc(); loadList(); msg('');
   } catch(e){ msg(e.message, true); }
 }
 function selectBlock(bid){
@@ -164,30 +188,39 @@ function recordEdit(edit){
   state.edits.push(edit);
   msg(`Несохранённых правок: ${state.edits.length}`);
 }
-function renderDoc(){
+async function loadVisualImg(img, url){
+  if(!AUTH_TOKEN){ img.src = url; return; }
+  const r = await fetch(url, {headers: authHeaders()});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const blob = await r.blob();
+  if(state.objUrl) URL.revokeObjectURL(state.objUrl);
+  state.objUrl = URL.createObjectURL(blob);
+  img.src = state.objUrl;
+}
+async function renderDoc(){
   const cur = state.cur; if(!cur) return;
   const snap = cur.snapshot; const pages = snap.pages || [];
   const pg = pages[state.pageIdx] || {page:1, width_mpt:595000, height_mpt:842000, blocks:[]};
-  $('curTitle').textContent = `${cur.doc_id} (${cur.format})`;
-  $('curStatus').textContent = snap.status;
-  $('curStatus').className = 'pill '+snap.status;
+  $('curTitle').textContent = `${String(cur.doc_id||'')} (${String(cur.format||'')})`;
+  $('curStatus').textContent = String(snap.status||'');
+  $('curStatus').className = 'pill ' + safeClass(snap.status);
   const prov = snap.provenance || {};
   $('curModel').textContent = `${prov.generator||''} · ${prov.model||''}${prov.reviewer?' · rev:'+prov.reviewer:''}`;
   $('pageLabel').textContent = `Стр. ${pg.page} / ${pages.length}`;
-  $('btnDownload').href = '/v1/review/documents/'+encodeURIComponent(cur.doc_id)+'/original';
 
-  const left = $('paneLeft'); left.innerHTML = '';
+  const left = $('paneLeft'); left.replaceChildren();
   if(cur.is_visual){
     const stage = document.createElement('div'); stage.className = 'page-stage';
     const img = document.createElement('img');
-    img.src = `/v1/review/documents/${encodeURIComponent(cur.doc_id)}/pages/${pg.page}/render?dpi=150`;
+    const renderUrl = `/v1/review/documents/${encodeURIComponent(cur.doc_id)}/pages/${pg.page}/render?dpi=150`;
+    loadVisualImg(img, renderUrl).catch(e=>msg(e.message, true));
     stage.appendChild(img);
     const w = pg.width_mpt || 1, h = pg.height_mpt || 1;
     for(const b of (pg.blocks||[])){
       const bb = b.bbox || [0,0,0,0];
       const div = document.createElement('div');
-      div.className = `bbox ${b.role}`; div.dataset.bid = b.block_id;
-      div.title = `${b.role}: ${(b.text||'').slice(0,80)}`;
+      div.className = 'bbox ' + safeClass(b.role); div.dataset.bid = String(b.block_id||'');
+      div.title = `${String(b.role||'')}: ${String(b.text||'').slice(0,80)}`;
       div.style.left = (bb[0]/w*100)+'%'; div.style.top = (bb[1]/h*100)+'%';
       div.style.width = Math.max(0.5,(bb[2]-bb[0])/w*100)+'%';
       div.style.height = Math.max(0.5,(bb[3]-bb[1])/h*100)+'%';
@@ -196,10 +229,14 @@ function renderDoc(){
     }
     left.appendChild(stage);
   } else {
-    left.innerHTML = `<div class="banner">Формат <strong>${cur.format}</strong>: нажмите «Скачать оригинал», чтобы открыть рядом в Excel/LibreOffice.<br>Показана часть/лист <strong>${pg.page}</strong> из ${pages.length}.</div>`;
+    const bn = document.createElement('div'); bn.className = 'banner';
+    const fStrong = document.createElement('strong'); fStrong.textContent = String(cur.format||'');
+    const pStrong = document.createElement('strong'); pStrong.textContent = String(pg.page);
+    bn.append('Формат ', fStrong, ': нажмите «Скачать оригинал», чтобы открыть рядом в Excel/LibreOffice.', document.createElement('br'), 'Показана часть/лист ', pStrong, ` из ${pages.length}.`);
+    left.appendChild(bn);
   }
 
-  const right = $('paneRight'); right.innerHTML = '';
+  const right = $('paneRight'); right.replaceChildren();
   if((pg.global_modifiers||[]).length){
     const bn = document.createElement('div'); bn.className='banner';
     bn.textContent = 'Модификаторы: ' + pg.global_modifiers.map(m=>`${m.kind}=${m.factor} (${m.scope})`).join(' · ');
@@ -213,11 +250,21 @@ function renderDoc(){
   }
   for(const b of (pg.blocks||[])){
     const card = document.createElement('div');
-    card.className = 'block-card'; card.dataset.bid = b.block_id;
+    card.className = 'block-card'; card.dataset.bid = String(b.block_id||'');
     const hdr = document.createElement('div'); hdr.className = 'block-hdr';
-    const badges = [b.role, b.criticality, b.visibility!=='visible'?b.visibility:'', b.value_state||''].filter(Boolean)
-      .map(t=>`<span class="badge ${t}">${t}</span>`).join(' ');
-    hdr.innerHTML = `<span>${badges} <code>${b.address_ref||b.block_id}</code></span><span>${b.block_id}</span>`;
+    const leftSpan = document.createElement('span');
+    for(const t of [b.role, b.criticality, b.visibility!=='visible'?b.visibility:'', b.value_state||''].filter(Boolean)){
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + safeClass(t);
+      badge.textContent = String(t);
+      leftSpan.appendChild(badge);
+    }
+    const addrCode = document.createElement('code');
+    addrCode.textContent = String(b.address_ref || b.block_id || '');
+    leftSpan.appendChild(addrCode);
+    const rightSpan = document.createElement('span');
+    rightSpan.textContent = String(b.block_id || '');
+    hdr.append(leftSpan, rightSpan);
     hdr.onclick = ()=>selectBlock(b.block_id);
     card.appendChild(hdr);
     if(b.table && Array.isArray(b.table.cells)){
@@ -234,7 +281,7 @@ function renderDoc(){
           if(cell.rowspan>1) td.rowSpan = cell.rowspan;
           if(cell.colspan>1) td.colSpan = cell.colspan;
           if(cell.critical) td.classList.add('crit');
-          if(cell.value_state) td.classList.add('st-'+cell.value_state);
+          if(cell.value_state){ const sc = safeClass(cell.value_state); if(sc) td.classList.add('st-'+sc); }
           td.textContent = cell.text || '';
           td.contentEditable = 'true';
           td.title = `${cell.address_ref||''} ${cell.value_state||''}`;
@@ -267,6 +314,21 @@ $('filterFmt').onchange = loadList;
 $('btnPrevPage').onclick = ()=>{ if(state.cur && state.pageIdx>0){ state.pageIdx--; renderDoc(); } };
 $('btnNextPage').onclick = ()=>{ if(state.cur && state.pageIdx<state.cur.snapshot.pages.length-1){ state.pageIdx++; renderDoc(); } };
 $('btnToggleJson').onclick = ()=>{ state.showJson = !state.showJson; renderDoc(); };
+$('btnDownload').onclick = async ()=>{
+  if(!state.cur) return;
+  const url = '/v1/review/documents/'+encodeURIComponent(state.cur.doc_id)+'/original';
+  if(!AUTH_TOKEN){ window.location.assign(url); return; }
+  try {
+    const r = await fetch(url, {headers: authHeaders()});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = String(state.cur.doc_id || 'original');
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  } catch(e){ msg(e.message, true); }
+};
 $('btnSave').onclick = async ()=>{
   if(!state.cur || !state.edits.length) return msg('Нет правок');
   const rev = $('reviewer').value.trim(); if(!rev) return msg('Укажите имя ревьюера', true);
@@ -296,3 +358,15 @@ loadList();
 </body>
 </html>
 """
+
+
+def render_review_ui_html(*, auth_token: str | None = None, csp_nonce: str | None = None) -> str:
+    """Render XSS-safe Review Studio HTML with optional escaped auth token and CSP nonce."""
+    safe_token = html.escape(auth_token or "", quote=True)
+    nonce_attr = f' nonce="{html.escape(csp_nonce, quote=True)}"' if csp_nonce else ""
+    return _REVIEW_UI_TEMPLATE.replace("__AUTH_TOKEN__", safe_token).replace("__CSP_NONCE_ATTR__", nonce_attr)
+
+
+REVIEW_UI_HTML: str = render_review_ui_html()
+
+__all__ = ["REVIEW_UI_HTML", "render_review_ui_html"]

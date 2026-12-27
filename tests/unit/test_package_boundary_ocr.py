@@ -13,44 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 # Shrink-only allowlist of legacy functions exceeding 100 lines or 15 `if` branches.
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "adapters/host/review/projector.py:db_rows_to_snapshot",
-        "adapters/host/review/server.py:_make_handler",
-        "adapters/ocr/assembly/stitching/horizontal_stitch.py:stitch_horizontal_pair",
-        "adapters/ocr/cascade/critic.py:_compile_table_math_graph",
-        "adapters/ocr/detection/milp/milp_solvers.py:_solve_dcel_fallback",
-        "adapters/ocr/engines/tools_config_env.py:load_tools_config_from_env",
-        "adapters/ocr/geometry/skew.py:glyph_nn_anisotropy_probs",
-        "adapters/ocr/layout/page.py:read",
-        "adapters/ocr/layout/ruled.py:recognize_table_grid",
-        "adapters/ocr/layout/trust.py:text_layer_trustworthy",
-        "adapters/ocr/layout/verify_grid.py:verify_tsr_grid",
-        "adapters/ocr/pipeline/dedup.py:deduplicate_pages",
-        "adapters/ocr/pipeline/headers.py:analyze_headers_and_epochs",
-        "adapters/ocr/pipeline/pss.py:segment_page_stream",
-        "adapters/ocr/service/local_table.py:table",
-        "adapters/ocr/service/page_pipeline.py:observe_page",
-        "adapters/ocr/verifier/hc4.py:eval_factor_consistent",
-        "adapters/ocr/verifier/hc4.py:_tighten_factor",
-        "adapters/ocr/verifier/hc4.py:run_hc4",
-        "adapters/ocr/verifier/pipeline.py:verify_math_graph",
-        "adapters/ocr/verifier/prefilter.py:run_prefilter",
-        "adapters/ocr/verifier/solver_worker.py:_solve_single_variable",
-        "adapters/ocr/verifier/solver_worker.py:solve_component",
-        "adapters/providers/attempt.py:execute",
-        "adapters/providers/drivers/base.py:execute",
-        "adapters/providers/drivers/codex.py:_parse_output",
-        "adapters/providers/transports/cli_base.py:run_bundle",
-        "tools/chaos_gen/emitters_pdf.py:emit_pdf_bytes",
-        "tools/chaos_gen/generator.py:build_doc_ir",
-        "tools/eval/acceptance.py:cmd_evaluate_gates",
-        "tools/eval/comparator.py:compare",
-        "tools/eval/emit_passport.py:build_passport_payload",
-        "tools/learning/__main__.py:main",
-        "tools/learning/calibrate.py:fit_and_certify_calibrator",
-        "tools/learning/dev_cohort.py:export_dev_bundle",
-        "tools/learning/dev_cohort_intake.py:inspect_dev_cohort",
-        "tools/learning/train.py:train_critic_v2_contour_a",
-        "tools/security/audit.py:_match_atom",
         "benchmarks/corpus/core.py:scan",
         "benchmarks/corpus/snapshot_native.py:read_native_document",
         "benchmarks/corpus/snapshot_native_builders.py:build_sheet_blocks",
@@ -101,9 +63,20 @@ class OcrArchitectureGatesMixin:
             tree = ast.parse(cur.read_bytes(), filename=str(cur))
             for node in ast.walk(tree):
                 mods: list[str] = []
-                if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 and node.module.startswith(("adapters.", "ops.")):
-                    mods.append(node.module)
-                    mods.extend(f"{node.module}.{alias.name}" for alias in node.names)
+                if isinstance(node, ast.ImportFrom):
+                    if node.level == 0 and node.module and node.module.startswith(("adapters.", "ops.")):
+                        mods.append(node.module)
+                        mods.extend(f"{node.module}.{alias.name}" for alias in node.names)
+                    elif node.level > 0:
+                        rel_parts = list(cur.relative_to(ROOT).with_suffix("").parts)
+                        if cur.name == "__init__.py":
+                            rel_parts = rel_parts[:-1]
+                        pkg_parts = rel_parts[: len(rel_parts) - node.level] if node.level <= len(rel_parts) else []
+                        if pkg_parts:
+                            base_mod = ".".join(pkg_parts + ([node.module] if node.module else []))
+                            if base_mod.startswith(("adapters.", "ops.")):
+                                mods.append(base_mod)
+                                mods.extend(f"{base_mod}.{alias.name}" for alias in node.names)
                 elif isinstance(node, ast.Import):
                     mods.extend(alias.name for alias in node.names if alias.name.startswith(("adapters.", "ops.")))
                 for mod in mods:
@@ -138,9 +111,11 @@ class OcrArchitectureGatesMixin:
 
         self.assertEqual(sorted(graph.get("contracts", ())), [])  # type: ignore[attr-defined]
         self.assertLessEqual(graph.get("engines", set()), {"contracts"})  # type: ignore[attr-defined]
-        # Layers 0..8 must never import back into legacy layout/.
-        for lower in ("contracts", "engines", "geometry", "detection", "verification", "verifier", "arbitration", "pipeline", "assembly", "cascade"):
-            self.assertNotIn("layout", graph.get(lower, set()), f"{lower} must not import layout")  # type: ignore[attr-defined]
+        # Legacy adapters/ocr/layout/ is permanently retired.
+        self.assertFalse(
+            (ROOT / "adapters/ocr/layout").exists(),
+            "legacy adapters/ocr/layout/ must remain retired",
+        )  # type: ignore[attr-defined]
 
         cycles: list[list[str]] = []
 
@@ -221,7 +196,7 @@ class OcrArchitectureGatesMixin:
                 for needle in banned_paths:
                     if needle in txt:
                         path_hits.append(f"{rel}:{needle}")
-                if top == "benchmarks" or rel == "adapters/ocr/layout/trust.py":
+                if top == "benchmarks":
                     continue
                 tree = ast.parse(txt, filename=str(path))
                 for node in ast.walk(tree):
@@ -251,7 +226,8 @@ class OcrArchitectureGatesMixin:
 
     def test_function_complexity_ratchet(self) -> None:
         unexpected: list[str] = []
-        for top in ("adapters", "tools", "benchmarks", "ops"):
+        exceeded: set[str] = set()
+        for top in ("adapters", "tools", "benchmarks", "ops", "extensions"):
             base = ROOT / top
             if not base.is_dir():
                 continue
@@ -263,9 +239,17 @@ class OcrArchitectureGatesMixin:
                         flen = (node.end_lineno or node.lineno) - node.lineno + 1
                         ifs = sum(1 for x in ast.walk(node) if isinstance(x, ast.If))
                         key = f"{rel}:{node.name}"
-                        if (flen > 100 or ifs > 15) and key not in COMPLEXITY_ALLOWLIST:
-                            unexpected.append(f"{key} ({flen}L/{ifs}if)")
+                        if flen > 100 or ifs > 15:
+                            exceeded.add(key)
+                            if key not in COMPLEXITY_ALLOWLIST:
+                                unexpected.append(f"{key} ({flen}L/{ifs}if)")
         self.assertEqual(unexpected, [], f"new/expanded complex functions exceed ratchet: {unexpected}")  # type: ignore[attr-defined]
+        stale = sorted(COMPLEXITY_ALLOWLIST - exceeded)
+        self.assertEqual(
+            stale,
+            [],
+            f"COMPLEXITY_ALLOWLIST is self-shrinking; remove resolved/missing entries: {stale}",
+        )  # type: ignore[attr-defined]
 
 
 __all__ = ["COMPLEXITY_ALLOWLIST", "OcrArchitectureGatesMixin"]

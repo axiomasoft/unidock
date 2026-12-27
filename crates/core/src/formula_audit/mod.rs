@@ -4,6 +4,7 @@ pub mod ast;
 pub mod decimal;
 pub mod eval;
 pub mod graph;
+mod lexer;
 pub mod oracle;
 
 pub use decimal::{DECIMAL_PREC, Decimal256, DecimalError};

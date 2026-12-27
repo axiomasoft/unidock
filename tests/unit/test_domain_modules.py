@@ -75,7 +75,9 @@ class DomainExtensionsTests(unittest.TestCase):
 
         # Dynamically verify standard D12 contract for every extension directory.
         ext_dirs = sorted(
-            p for p in (ROOT / "extensions").iterdir() if p.is_dir() and not p.name.startswith("__")
+            p
+            for p in (ROOT / "extensions").iterdir()
+            if p.is_dir() and not p.name.startswith(("__", "."))
         )
         self.assertGreaterEqual(len(ext_dirs), 3)
         for ext_dir in ext_dirs:

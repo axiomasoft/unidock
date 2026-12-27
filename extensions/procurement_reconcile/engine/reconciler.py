@@ -8,50 +8,55 @@ from pathlib import Path
 from typing import Any
 
 from adapters.extensions.base import (
-    AgentResolver,
-    DomainAnalysisResult,
+    DomainBlock,
     DomainDocument,
     DomainModelArtifact,
-    DomainModule,
     DomainModuleDescriptor,
-    guard_domain_training_cohort,
-    with_training_lineage,
 )
-from adapters.extensions.coverage import CoverageAccountant
-from adapters.extensions.provenance import ProvDagBuilder
+from adapters.extensions.module_base import BaseDomainModule, TuneOptions, WorkContext
 from adapters.extensions.structural import parse_decimal_exact
 
 from extensions.procurement_reconcile.engine.matcher import (
     DOC_FAMILIES,
+    CandidateMatch,
     ReconcileItem,
     TwoStageMatcher,
 )
 
-_DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "model.json"
+_EXT_ROOT = Path(__file__).resolve().parents[1]
+
+_RECONCILE_DESCRIPTOR = DomainModuleDescriptor(
+    family="procurement_reconcile",
+    version="2",
+    rules_version="reconcile_v2",
+    result_schema="procurement_reconcile_v2",
+    narrowing_only=True,
+    contract_version="domain-module/2",
+    allow_corpus_scan=False,
+    max_input_scope="explicit_rev_list_only",
+    rss_limit_mib=256,
+)
 
 
-class ProcurementReconcileExtension(DomainModule):
+class ProcurementReconcileExtension(BaseDomainModule):
     """Reconciles VOR <-> LSR <-> TZ <-> KS-2 <-> KS-3 <-> KP with fail-closed lineage."""
 
     def __init__(self, model: DomainModelArtifact | None = None, *, model_path: Path | str | None = None) -> None:
-        self.descriptor = DomainModuleDescriptor(
-            family="procurement_reconcile",
-            version="2",
-            rules_version="reconcile_v2",
-            result_schema="procurement_reconcile_v2",
-            narrowing_only=True,
-            contract_version="domain-module/2",
-            allow_corpus_scan=False,
-            max_input_scope="explicit_rev_list_only",
-            rss_limit_mib=256,
+        super().__init__(
+            _RECONCILE_DESCRIPTOR,
+            model=model,
+            model_path=model_path,
+            package_dir=_EXT_ROOT,
         )
-        if model is not None:
-            self.model = model
-        else:
-            self.model = DomainModelArtifact.from_json_file(model_path or _DEFAULT_MODEL_PATH)
         self.matcher = TwoStageMatcher(self.model.weights)
 
-    def _parse_block_item(self, doc: DomainDocument, block: Any, bkey: str) -> ReconcileItem | None:
+    def _on_model_updated(self) -> None:
+        self.matcher = TwoStageMatcher(self.model.weights)
+
+    def _invalidated_stats(self) -> dict[str, Any]:
+        return {"matches_found": 0}
+
+    def _parse_block_item(self, doc: DomainDocument, block: DomainBlock, bkey: str) -> ReconcileItem | None:
         meta = block.metadata or {}
         doc_type = str(meta.get("doc_type") or "").upper()
         if doc_type not in DOC_FAMILIES:
@@ -79,81 +84,98 @@ class ProcurementReconcileExtension(DomainModule):
             numeric_values=nums,
         )
 
-    def analyze(
+    def _collect_items(
         self,
         document: DomainDocument,
-        *,
-        agent_resolver: AgentResolver | None = None,
-        revoked_revs: frozenset[str] | set[str] = frozenset(),
-        gate_epoch: int = 1,
-        expected_epoch: int | None = None,
-    ) -> DomainAnalysisResult:
-        _ = agent_resolver
-        source_keys = [f"p{b.page}:{b.block_id}" for b in document.blocks]
-        accountant = CoverageAccountant(source_keys)
-        dag = ProvDagBuilder(gate_epoch=gate_epoch, agent="procurement_reconcile")
-
+        work: WorkContext,
+    ) -> tuple[dict[str, list[ReconcileItem]], set[str]]:
         items_by_type: dict[str, list[ReconcileItem]] = {}
         all_revs: set[str] = set()
-        for b, bkey in zip(document.blocks, source_keys):
-            if b.visibility in ("hidden", "ocg_off"):
-                accountant.ignore(bkey, "hidden_layer")
-                continue
-            if b.role == "unreadable":
-                accountant.gap(bkey)
-                continue
-            item = self._parse_block_item(document, b, bkey)
+        for block, bkey in work.iter_visible_blocks():
+            item = self._parse_block_item(document, block, bkey)
             if item is None:
-                accountant.ignore(bkey, "non_reconcile_block")
+                work.ignore_block(bkey, "non_reconcile_block")
                 continue
             items_by_type.setdefault(item.doc_type, []).append(item)
             all_revs.add(item.source_rev)
+        return items_by_type, all_revs
 
-        # Fail-closed transitive revocation check: if ANY input rev is revoked or epoch stale,
-        # invalidate the ENTIRE composite summary with zero partial rows emitted.
-        revoked_hits = sorted(all_revs & set(revoked_revs))
-        epoch_stale = expected_epoch is not None and gate_epoch != expected_epoch
-        if revoked_hits or epoch_stale:
-            summary_id = f"reconcile:{document.doc_id}:summary"
-            dag.add_entity(summary_id, kind="composite_summary", address={"doc_id": document.doc_id})
-            for rev in revoked_hits:
-                dag.add_invalidation(summary_id, "rev_revoked", epoch=gate_epoch, source_rev=rev)
-            if epoch_stale:
-                dag.add_invalidation(summary_id, "gate_epoch_mismatch", epoch=gate_epoch)
-            for b, bkey in zip(document.blocks, source_keys):
-                if not accountant.has_seen(bkey):
-                    accountant.gap(bkey)
-            return DomainAnalysisResult(
-                module=self.descriptor,
-                model_sha=self.model.sha256,
-                doc_id=document.doc_id,
-                entities=(),
-                conflicts=(),
-                gaps=({
-                    "reason": "transitive_lineage_revoked" if revoked_hits else "gate_epoch_stale",
-                    "revoked_revs": revoked_hits,
-                    "gate_epoch": gate_epoch,
-                },),
-                provenance_dag=dag.build(),
-                coverage_accounting=accountant.finalize(compress=True),
-                invalidated=True,
-                stats={
-                    "matches_found": 0,
-                    "revoked_revs": revoked_hits,
-                    "invalidated": True,
-                },
-            )
-
-        pairs: list[tuple[str, str]] = [
-            (str(p[0]).upper(), str(p[1]).upper())
-            for p in (self.model.weights.get("doc_pair_priority") or ())
-            if len(p) == 2
+    def _record_match(
+        self,
+        work: WorkContext,
+        left_t: str,
+        right_t: str,
+        best: CandidateMatch,
+        matched_keys: set[str],
+    ) -> int:
+        left = best.left
+        match_id = f"rec:{left_t}:{left.item_id}:{right_t}:{best.right.item_id}"
+        edges: list[dict[str, Any]] = [
+            {
+                "source_id": left.block_key,
+                "target_id": match_id,
+                "role": "reconciliation_input",
+                "source_rev": left.source_rev,
+                "address": left.address,
+            },
+            {
+                "source_id": best.right.block_key,
+                "target_id": match_id,
+                "role": "reconciliation_input",
+                "source_rev": best.right.source_rev,
+                "address": best.right.address,
+            },
         ]
-        matches: list[dict[str, Any]] = []
-        conflicts: list[dict[str, Any]] = []
-        matched_keys: set[str] = set()
-        lineage_rows: list[dict[str, Any]] = []
+        work.dag.add_entity(match_id, kind="reconciliation_match", address=left.address)
+        for edge in edges:
+            work.dag.add_derivation(
+                edge["source_id"],
+                edge["target_id"],
+                edge["role"],
+                edge["address"],
+                source_rev=edge["source_rev"],
+            )
+        matched_keys.add(left.block_key)
+        matched_keys.add(best.right.block_key)
+        work.entities.append({
+            "match_id": match_id,
+            "left_doc_type": left_t,
+            "right_doc_type": right_t,
+            "left_item_id": left.item_id,
+            "right_item_id": best.right.item_id,
+            "left_name": left.text,
+            "right_name": best.right.text,
+            "stage1_score": best.stage1_score,
+            "comem_score": best.comem_score,
+            "observed_decimal": best.discrepancy["observed_decimal"],
+            "recomputed_decimal": best.discrepancy["recomputed_decimal"],
+            "discrepancy_class": best.discrepancy["discrepancy_class"],
+            "unit_matched": best.unit_matched,
+            "source_revs": sorted({left.source_rev, best.right.source_rev}),
+            "lineage_edges": edges,
+            "left_address": left.address,
+            "right_address": best.right.address,
+        })
+        if best.discrepancy["discrepancy_class"] != "none":
+            work.conflicts.append({
+                "kind": "reconciliation_discrepancy",
+                "match_id": match_id,
+                "discrepancy_class": best.discrepancy["discrepancy_class"],
+                "observed_decimal": best.discrepancy["observed_decimal"],
+                "recomputed_decimal": best.discrepancy["recomputed_decimal"],
+                "address": left.address,
+            })
+        return len(edges)
 
+    def extract(self, document: DomainDocument, work: WorkContext) -> None:
+        items_by_type, all_revs = self._collect_items(document, work)
+        pairs = [
+            (str(pair[0]).upper(), str(pair[1]).upper())
+            for pair in (self.model.weights.get("doc_pair_priority") or ())
+            if len(pair) == 2
+        ]
+        matched_keys: set[str] = set()
+        lineage_edges_count = 0
         for left_t, right_t in pairs:
             left_items = items_by_type.get(left_t) or ()
             right_items = items_by_type.get(right_t) or ()
@@ -162,94 +184,31 @@ class ProcurementReconcileExtension(DomainModule):
             for left in left_items:
                 cands = self.matcher.stage1_candidates(left, right_items)
                 best = self.matcher.comem_rerank(left, cands)
-                if best is None:
-                    continue
-                match_id = f"rec:{left_t}:{left.item_id}:{right_t}:{best.right.item_id}"
-                edges = [
-                    {
-                        "source_id": left.block_key,
-                        "target_id": match_id,
-                        "role": "reconciliation_input",
-                        "source_rev": left.source_rev,
-                        "address": left.address,
-                    },
-                    {
-                        "source_id": best.right.block_key,
-                        "target_id": match_id,
-                        "role": "reconciliation_input",
-                        "source_rev": best.right.source_rev,
-                        "address": best.right.address,
-                    },
-                ]
-                dag.add_entity(match_id, kind="reconciliation_match", address=left.address)
-                for edge in edges:
-                    dag.add_derivation(
-                        edge["source_id"],
-                        edge["target_id"],
-                        edge["role"],
-                        edge["address"],
-                        source_rev=edge["source_rev"],
-                    )
-                    lineage_rows.append(edge)
-                matched_keys.add(left.block_key)
-                matched_keys.add(best.right.block_key)
-                matches.append({
-                    "match_id": match_id,
-                    "left_doc_type": left_t,
-                    "right_doc_type": right_t,
-                    "left_item_id": left.item_id,
-                    "right_item_id": best.right.item_id,
-                    "left_name": left.text,
-                    "right_name": best.right.text,
-                    "stage1_score": best.stage1_score,
-                    "comem_score": best.comem_score,
-                    "observed_decimal": best.discrepancy["observed_decimal"],
-                    "recomputed_decimal": best.discrepancy["recomputed_decimal"],
-                    "discrepancy_class": best.discrepancy["discrepancy_class"],
-                    "unit_matched": best.unit_matched,
-                    "source_revs": sorted({left.source_rev, best.right.source_rev}),
-                    "lineage_edges": edges,
-                    "left_address": left.address,
-                    "right_address": best.right.address,
-                })
-                if best.discrepancy["discrepancy_class"] != "none":
-                    conflicts.append({
-                        "kind": "reconciliation_discrepancy",
-                        "match_id": match_id,
-                        "discrepancy_class": best.discrepancy["discrepancy_class"],
-                        "observed_decimal": best.discrepancy["observed_decimal"],
-                        "recomputed_decimal": best.discrepancy["recomputed_decimal"],
-                        "address": left.address,
-                    })
+                if best is not None:
+                    lineage_edges_count += self._record_match(work, left_t, right_t, best, matched_keys)
 
-        for b, bkey in zip(document.blocks, source_keys):
-            if accountant.has_seen(bkey):
+        for bkey in work.source_keys:
+            if work.accountant.has_seen(bkey):
                 continue
             if bkey in matched_keys:
-                accountant.accept(bkey)
+                work.accept_block(bkey)
             else:
-                accountant.ignore(bkey, "unmatched_candidate")
+                work.ignore_block(bkey, "unmatched_candidate")
 
-        return DomainAnalysisResult(
-            module=self.descriptor,
-            model_sha=self.model.sha256,
-            doc_id=document.doc_id,
-            entities=tuple(matches),
-            conflicts=tuple(conflicts),
-            provenance_dag=dag.build(),
-            coverage_accounting=accountant.finalize(compress=True),
-            stats={
-                "matches_found": len(matches),
-                "conflicts": len(conflicts),
-                "source_revs": sorted(all_revs),
-                "lineage_edges": len(lineage_rows),
-                "invalidated": False,
-            },
-        )
+        work.stats.update({
+            "matches_found": len(work.entities),
+            "conflicts": len(work.conflicts),
+            "source_revs": sorted(all_revs),
+            "lineage_edges": lineage_edges_count,
+            "invalidated": False,
+        })
 
-    def tune(self, examples: Sequence[Mapping[str, Any]], *, new_version: str) -> DomainModelArtifact:
-        """Updates stage thresholds/weights strictly under D15 cohort isolation."""
-        guard_domain_training_cohort(examples)
+    def _fit_weights(
+        self,
+        examples: Sequence[Mapping[str, Any]],
+        options: TuneOptions,
+    ) -> Mapping[str, Any]:
+        _ = options
         min_s1 = float(self.model.weights.get("min_stage1_score", 0.15))
         min_cm = float(self.model.weights.get("min_comem_score", 0.25))
         for ex in examples:
@@ -257,19 +216,8 @@ class ProcurementReconcileExtension(DomainModule):
                 min_s1 = max(0.0, min(1.0, float(ex["min_stage1_score"])))
             if "min_comem_score" in ex:
                 min_cm = max(0.0, min(1.0, float(ex["min_comem_score"])))
-        new_weights = with_training_lineage(
-            {
-                **self.model.weights,
-                "min_stage1_score": min_s1,
-                "min_comem_score": min_cm,
-            },
-            examples,
-        )
-        self.model = DomainModelArtifact.create(
-            self.descriptor.family,
-            new_version,
-            new_weights,
-            weights_dir=self.model.weights_dir,
-        )
-        self.matcher = TwoStageMatcher(self.model.weights)
-        return self.model
+        return {
+            **self.model.weights,
+            "min_stage1_score": min_s1,
+            "min_comem_score": min_cm,
+        }

@@ -70,6 +70,81 @@ def _find_dup1(
     return None
 
 
+def _check_cf_bf_pairs(cf_bf_pairs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    mismatches: list[dict[str, Any]] = []
+    for pair in cf_bf_pairs:
+        cf = _d(pair.get("carry_forward"))
+        bf = _d(pair.get("brought_forward"))
+        if cf is not None and bf is not None and cf != bf:
+            mismatches.append({
+                "left_page": pair.get("left_page"),
+                "right_page": pair.get("right_page"),
+                "carry_forward": str(_q2(cf)),
+                "brought_forward": str(_q2(bf)),
+                "delta": str(_q2(bf - cf)),
+            })
+    return mismatches
+
+
+def _index_item_amounts(
+    items: Sequence[Mapping[str, Any]],
+) -> tuple[list[tuple[Decimal, dict[str, Any]]], dict[str, list[tuple[Decimal, dict[str, Any]]]], Decimal]:
+    included_all: list[tuple[Decimal, dict[str, Any]]] = []
+    by_section: dict[str, list[tuple[Decimal, dict[str, Any]]]] = {}
+    total_computed = Decimal("0")
+    for it in items:
+        amt = _d(it.get("total_price_curr"))
+        if amt is None:
+            continue
+        ref = {
+            "row_index": it.get("row_index"),
+            "page": it.get("page"),
+            "code": it.get("code"),
+            "name": it.get("name"),
+            "address": it.get("address"),
+        }
+        included_all.append((amt, ref))
+        sec_id = it.get("section_id")
+        if sec_id:
+            by_section.setdefault(str(sec_id), []).append((amt, ref))
+        total_computed += amt
+    return included_all, by_section, total_computed
+
+
+def _diagnose_scope(
+    scope: str,
+    decl: Decimal,
+    comp: Decimal,
+    omit_pool: Sequence[tuple[Decimal, dict[str, Any]]],
+    dup_pool: Sequence[tuple[Decimal, dict[str, Any]]],
+    tolerance: Decimal,
+) -> tuple[GateDiagnostic, bool]:
+    delta = decl - comp
+    if abs(delta) <= tolerance:
+        return GateDiagnostic(scope, str(_q2(decl)), str(_q2(comp)), str(_q2(delta)), "EXACT"), False
+    diag_kind = "UNEXPLAINED_MISMATCH"
+    cand = None
+    if delta > 0:
+        cand = _find_omit1(delta, omit_pool, tolerance)
+        if cand is not None:
+            diag_kind = "Omit1"
+    elif delta < 0:
+        cand = _find_dup1(-delta, dup_pool, tolerance)
+        if cand is not None:
+            diag_kind = "Dup1"
+    return GateDiagnostic(scope, str(_q2(decl)), str(_q2(comp)), str(_q2(delta)), diag_kind, cand), True
+
+
+def _select_target_total(totals: Sequence[Mapping[str, Any]]) -> tuple[str, Decimal] | None:
+    for kind in ("subtotal_no_vat", "grand_total"):
+        for tot in totals:
+            if tot.get("kind") == kind:
+                val = _d(tot.get("amount"))
+                if val is not None:
+                    return kind, val
+    return None
+
+
 def evaluate_tablevision_gate(
     est: Mapping[str, Any],
     *,
@@ -87,65 +162,25 @@ def evaluate_tablevision_gate(
         items = [r for r in (est.get("items") or ()) if isinstance(r, Mapping)]
         sections = [s for s in (est.get("sections") or ()) if isinstance(s, Mapping)]
         totals = [t for t in (est.get("totals") or ()) if isinstance(t, Mapping)]
-
-        # Cross-check carry-forward == brought-forward pairs exactly.
-        cf_bf_mismatches: list[dict[str, Any]] = []
-        for pair in cf_bf_pairs:
-            cf = _d(pair.get("carry_forward"))
-            bf = _d(pair.get("brought_forward"))
-            if cf is not None and bf is not None and cf != bf:
-                cf_bf_mismatches.append(
-                    {
-                        "left_page": pair.get("left_page"),
-                        "right_page": pair.get("right_page"),
-                        "carry_forward": str(_q2(cf)),
-                        "brought_forward": str(_q2(bf)),
-                        "delta": str(_q2(bf - cf)),
-                    }
-                )
-
-        # Build included item amounts and omitted/orphan candidate pool.
-        included_all: list[tuple[Decimal, dict[str, Any]]] = []
-        by_section: dict[str, list[tuple[Decimal, dict[str, Any]]]] = {}
-        total_computed = Decimal("0")
-        for it in items:
-            amt = _d(it.get("total_price_curr"))
-            if amt is None:
-                continue
-            ref = {
-                "row_index": it.get("row_index"),
-                "page": it.get("page"),
-                "code": it.get("code"),
-                "name": it.get("name"),
-                "address": it.get("address"),
-            }
-            included_all.append((amt, ref))
-            sec_id = it.get("section_id")
-            if sec_id:
-                by_section.setdefault(str(sec_id), []).append((amt, ref))
-            total_computed += amt
-
-        omit_pool: list[tuple[Decimal, dict[str, Any]]] = []
-        for exc in excluded_candidates:
-            val = _d(exc.get("total_price_curr"))
-            if val is not None:
-                omit_pool.append(
-                    (
-                        val,
-                        {
-                            "reason": exc.get("reason", "excluded_candidate"),
-                            "page": exc.get("page"),
-                            "row_index": exc.get("row_index"),
-                            "address": exc.get("address"),
-                        },
-                    )
-                )
+        cf_bf_mismatches = _check_cf_bf_pairs(cf_bf_pairs)
+        included_all, by_section, total_computed = _index_item_amounts(items)
+        omit_pool = [
+            (
+                val,
+                {
+                    "reason": exc.get("reason", "excluded_candidate"),
+                    "page": exc.get("page"),
+                    "row_index": exc.get("row_index"),
+                    "address": exc.get("address"),
+                },
+            )
+            for exc in excluded_candidates
+            if (val := _d(exc.get("total_price_curr"))) is not None
+        ]
 
         diagnostics: list[GateDiagnostic] = []
         checked = 0
         discrepancies = 0
-
-        # 1. Section-level checks.
         for sec in sections:
             decl = _d(sec.get("declared_subtotal"))
             if decl is None:
@@ -154,57 +189,19 @@ def evaluate_tablevision_gate(
             sec_id = str(sec.get("section_id"))
             sec_items = by_section.get(sec_id, ())
             comp = sum((v for v, _ in sec_items), Decimal("0"))
-            delta = decl - comp
-            if abs(delta) <= tolerance:
-                diagnostics.append(GateDiagnostic(f"section:{sec_id}", str(_q2(decl)), str(_q2(comp)), str(_q2(delta)), "EXACT"))
-            else:
-                discrepancies += 1
-                diag_kind = "UNEXPLAINED_MISMATCH"
-                cand = None
-                if delta > 0:
-                    cand = _find_omit1(delta, omit_pool, tolerance)
-                    if cand is not None:
-                        diag_kind = "Omit1"
-                elif delta < 0:
-                    cand = _find_dup1(-delta, sec_items, tolerance)
-                    if cand is not None:
-                        diag_kind = "Dup1"
-                diagnostics.append(GateDiagnostic(f"section:{sec_id}", str(_q2(decl)), str(_q2(comp)), str(_q2(delta)), diag_kind, cand))
+            diag, is_disc = _diagnose_scope(f"section:{sec_id}", decl, comp, omit_pool, sec_items, tolerance)
+            diagnostics.append(diag)
+            discrepancies += int(is_disc)
 
-        # 2. Estimate-level subtotal_no_vat / grand_total check (ignoring returnable_informational).
-        target_total: tuple[str, Decimal] | None = None
-        for kind in ("subtotal_no_vat", "grand_total"):
-            for tot in totals:
-                if tot.get("kind") == kind:
-                    val = _d(tot.get("amount"))
-                    if val is not None:
-                        target_total = (kind, val)
-                        break
-            if target_total is not None:
-                break
-
+        target_total = _select_target_total(totals)
         if target_total is not None:
             t_kind, decl = target_total
             checked += 1
-            delta = decl - total_computed
-            if abs(delta) <= tolerance:
-                diagnostics.append(GateDiagnostic(f"total:{t_kind}", str(_q2(decl)), str(_q2(total_computed)), str(_q2(delta)), "EXACT"))
-            else:
-                discrepancies += 1
-                diag_kind = "UNEXPLAINED_MISMATCH"
-                cand = None
-                if delta > 0:
-                    cand = _find_omit1(delta, omit_pool, tolerance)
-                    if cand is not None:
-                        diag_kind = "Omit1"
-                elif delta < 0:
-                    cand = _find_dup1(-delta, included_all, tolerance)
-                    if cand is not None:
-                        diag_kind = "Dup1"
-                diagnostics.append(GateDiagnostic(f"total:{t_kind}", str(_q2(decl)), str(_q2(total_computed)), str(_q2(delta)), diag_kind, cand))
+            diag, is_disc = _diagnose_scope(f"total:{t_kind}", decl, total_computed, omit_pool, included_all, tolerance)
+            diagnostics.append(diag)
+            discrepancies += int(is_disc)
 
-        has_withhold = bool(missing_page_gaps) or bool(orphan_gaps) or bool(cf_bf_mismatches)
-        if has_withhold:
+        if bool(missing_page_gaps) or bool(orphan_gaps) or bool(cf_bf_mismatches):
             status = "WITHHELD"
         elif discrepancies > 0:
             status = "SOURCE_DISCREPANCY"

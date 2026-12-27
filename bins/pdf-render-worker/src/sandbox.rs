@@ -1,6 +1,10 @@
 //! Hardened sandbox for `pdf-render-worker`: close_range, deny-all Landlock, and cBPF seccomp.
 use anyhow::{Result, ensure};
-use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, sock_filter};
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule, sock_filter,
+};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::os::fd::FromRawFd;
 
@@ -65,6 +69,38 @@ pub fn allowed_syscalls() -> Vec<i64> {
     ]
 }
 
+pub fn close_stray_fds_fallback(min_fd: u32) -> Result<()> {
+    let min_i32 = i32::try_from(min_fd).unwrap_or(i32::MAX);
+    if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+        let mut fds = Vec::new();
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string()
+                && let Ok(fd) = name.parse::<i32>()
+                && fd >= min_i32
+            {
+                fds.push(fd);
+            }
+        }
+        for fd in fds {
+            unsafe { libc::close(fd) };
+        }
+        return Ok(());
+    }
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    let max_fd = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } == 0 {
+        lim.rlim_cur.min(65_536) as i32
+    } else {
+        4_096
+    };
+    for fd in min_i32..max_fd {
+        unsafe { libc::close(fd) };
+    }
+    Ok(())
+}
+
 pub fn close_stray_fds(min_fd: u32) -> Result<()> {
     let rc = unsafe { libc::syscall(libc::SYS_close_range, min_fd, u32::MAX, 0u32) };
     if rc == 0 {
@@ -72,24 +108,13 @@ pub fn close_stray_fds(min_fd: u32) -> Result<()> {
     }
     let err = std::io::Error::last_os_error();
     if err.raw_os_error() == Some(libc::ENOSYS) {
-        let rc2 = unsafe {
-            libc::syscall(
-                libc::SYS_close_range,
-                min_fd,
-                u32::MAX,
-                libc::CLOSE_RANGE_CLOEXEC,
-            )
-        };
-        if rc2 == 0 {
-            return Ok(());
-        }
-        return Err(std::io::Error::last_os_error().into());
+        return close_stray_fds_fallback(min_fd);
     }
     Err(err.into())
 }
 
 pub fn landlock_abi_version() -> Option<i64> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(target_os = "linux")]
     {
         let ver = unsafe {
             libc::syscall(
@@ -101,7 +126,7 @@ pub fn landlock_abi_version() -> Option<i64> {
         };
         if ver >= 1 { Some(ver as i64) } else { None }
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(target_os = "linux"))]
     {
         None
     }
@@ -162,11 +187,22 @@ pub fn apply_landlock() -> Result<LandlockStatus> {
 }
 
 pub fn build_seccomp_program() -> Result<BpfProgram> {
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+    for nr in allowed_syscalls() {
+        if nr == libc::SYS_mmap || nr == libc::SYS_mprotect {
+            let no_exec = SeccompRule::new(vec![SeccompCondition::new(
+                2,
+                SeccompCmpArgLen::Qword,
+                SeccompCmpOp::MaskedEq(libc::PROT_EXEC as u64),
+                0,
+            )?])?;
+            rules.insert(nr, vec![no_exec]);
+        } else {
+            rules.insert(nr, vec![]);
+        }
+    }
     let base: BpfProgram = SeccompFilter::new(
-        allowed_syscalls()
-            .into_iter()
-            .map(|n| (n, vec![]))
-            .collect(),
+        rules,
         SeccompAction::KillProcess,
         SeccompAction::Allow,
         std::env::consts::ARCH.try_into()?,

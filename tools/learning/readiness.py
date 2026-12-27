@@ -9,9 +9,13 @@ import hashlib
 import random
 from typing import Any
 
-from adapters.extensions.base import guard_family_cohorts
+from tools.learning.cohort_guard import (
+    ALLOWED_TRAINING_COHORTS,
+    extract_family_id as _family_id,
+    guard_training_rows,
+)
 
-ALLOWED_COHORTS = frozenset({"synthetic", "development"})
+ALLOWED_COHORTS = ALLOWED_TRAINING_COHORTS
 DEFAULT_SEED = 20261224
 DEFAULT_M_MAX = 20
 DEFAULT_MIN_N_EFF = 30.0
@@ -20,9 +24,23 @@ DEFAULT_CANARY_MAX_DEG_PP = 0.2
 
 TIER_MINIMUMS: dict[str, dict[str, int]] = {
     "critic_v2": {"min_real": 150, "min_families": 15, "min_synthetic": 5000, "min_n_eff": 30},
+    "tsr_edges": {"min_real": 50, "min_families": 10, "min_synthetic": 1000, "min_n_eff": 10},
+    "calibration": {"min_real": 150, "min_families": 15, "min_synthetic": 0, "min_n_eff": 15},
     "l1_lora": {"min_real": 300, "min_families": 25, "min_synthetic": 0, "min_n_eff": 30},
     "vlm_lora": {"min_real": 1000, "min_families": 50, "min_synthetic": 0, "min_n_eff": 30},
 }
+
+
+def resolve_tier_minimums(tier: str) -> dict[str, int]:
+    """Resolve readiness minimums from static tiers or registered `TrainerRegistry` plugins."""
+    if tier in TIER_MINIMUMS:
+        return TIER_MINIMUMS[tier]
+    from tools.learning.trainers.registry import default_trainer_registry
+
+    dyn = default_trainer_registry().readiness_tiers()
+    if tier in dyn:
+        return dyn[tier]
+    raise ValueError(f"unsupported_tier:{tier}")
 
 
 @dataclass(frozen=True)
@@ -65,24 +83,11 @@ def compute_kish_deff(family_counts: Mapping[str, int], *, m_max: int = DEFAULT_
     )
 
 
-def _family_id(row: Mapping[str, Any]) -> str:
-    fam = str(row.get("family_id") or row.get("family") or "").strip()
-    if not fam:
-        raise ValueError("missing_family_id")
-    return fam
-
-
 def _check_cohorts(rows: Sequence[Mapping[str, Any]]) -> None:
-    if not rows:
-        return
-    normalized = [
-        {"family": _family_id(r), "cohort": str(r.get("cohort") or "").strip().lower()}
-        for r in rows
-    ]
-    guard_family_cohorts(
-        normalized,
-        family_key="family",
-        allowed=ALLOWED_COHORTS,
+    guard_training_rows(
+        rows,
+        allowed_cohorts=ALLOWED_COHORTS,
+        require_family_id=True,
         error_prefix="cohort_leak",
         conflict_prefix="family_cohort_conflict",
     )
@@ -123,12 +128,10 @@ def evaluate_readiness(
     min_n_eff: float | None = None,
 ) -> ReadinessResult:
     """Enforce Readiness Gate minimums and Kish `n_eff >= 30` before launching training."""
-    if tier not in TIER_MINIMUMS:
-        raise ValueError(f"unsupported_tier:{tier}")
+    spec = resolve_tier_minimums(tier)
     if synthetic_count < 0:
         raise ValueError("negative_synthetic_count")
     _check_cohorts(real_rows)
-    spec = TIER_MINIMUMS[tier]
     eff_floor = float(spec["min_n_eff"] if min_n_eff is None else min_n_eff)
     counts = Counter(_family_id(r) for r in real_rows)
     kish = compute_kish_deff(counts, m_max=m_max)

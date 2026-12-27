@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 mod error;
 mod extensible;
 mod host_read;
@@ -21,6 +22,77 @@ pub fn sha(b: impl AsRef<[u8]>) -> Vec<u8> {
 pub fn hash(b: impl AsRef<[u8]>) -> String {
     hex::encode(sha(b))
 }
+/// Streams `r` in 64 KiB chunks into SHA-256 without buffering the entire payload in memory.
+pub fn hash_reader(mut r: impl std::io::Read) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Incremental SHA-256 hasher for single-pass streaming I/O without buffering twice.
+pub struct StreamingSha256(Sha256);
+
+impl Default for StreamingSha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StreamingSha256 {
+    pub fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn finalize_hex(self) -> String {
+        hex::encode(self.0.finalize())
+    }
+}
+
+/// Streams `v` directly into a SHA-256 hasher without allocating an intermediate JSON buffer.
+pub fn hash_json(v: &Value) -> Result<String> {
+    struct ShaWriter(Sha256);
+    impl std::io::Write for ShaWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.update(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut w = ShaWriter(Sha256::new());
+    serde_json::to_writer(&mut w, v)?;
+    Ok(hex::encode(w.0.finalize()))
+}
+
+/// Counts exact compact JSON byte length of `v` without heap allocation.
+pub fn json_encoded_len(v: &Value) -> Result<usize> {
+    struct LenWriter(usize);
+    impl std::io::Write for LenWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(buf.len());
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut w = LenWriter(0);
+    serde_json::to_writer(&mut w, v)?;
+    Ok(w.0)
+}
+
 pub fn digest(v: &Value) -> Vec<u8> {
     sha(v.to_string())
 }
@@ -240,7 +312,6 @@ impl Denial {
 pub fn checkpoint(entries: &[Denial]) -> (i64, String) {
     let mark = match entries {
         [] => "w1".into(),
-        [one] if one.0 == "document/17/51" => "w2".into(),
         _ => hash(
             entries
                 .iter()

@@ -13,8 +13,8 @@ pub mod schema_cache;
 
 pub use biscuit::{
     AttenuationBlock, AttenuationCheck, BiscuitAuthorityClaims, BiscuitAuthorizer, BiscuitKeyPair,
-    BiscuitToken, MAX_BISCUIT_TTL_SECS, MIN_BISCUIT_TTL_SECS, PgSessionScope,
-    redact_biscuit_tokens,
+    BiscuitToken, MAX_ATTENUATION_BLOCKS, MAX_BISCUIT_TTL_SECS, MAX_WIRE_BYTES,
+    MIN_BISCUIT_TTL_SECS, PgSessionScope, redact_biscuit_tokens,
 };
 pub use gate::{
     CoverageAccounting, DiscrepancyClass, DiscrepancyRecord, DomainModuleV2Output, IgnoredInterval,

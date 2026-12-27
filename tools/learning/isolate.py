@@ -9,16 +9,15 @@ import time
 from typing import Any
 
 from adapters.wire import require
+from tools.learning.trainers.registry import default_trainer_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/learning"
 HERE = ROOT / "tools/learning"
-PROCESSOR = {
-    "critic_v2": "multitask-critic-v2",
-    "l1_lora": "pp-ocrv6-lora",
-    "tsr_edges": "tsr-edge-classifier",
-    "calibration": "confidence-calibration",
-}
+DEFAULT_TMPFS_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_AS_BYTES = 2 * 1024 * 1024 * 1024
+DEFAULT_MAX_FSIZE_BYTES = 256 * 1024 * 1024
+PROCESSOR: dict[str, str] = default_trainer_registry().processor_map()
 
 
 def resolve_runtime_paths(
@@ -26,21 +25,86 @@ def resolve_runtime_paths(
     env_dir: Path | str | None = None,
     tess_dir: Path | str | None = None,
     require_existing: bool = True,
+    allow_system_python: bool = False,
 ) -> dict[str, Path]:
-    """Resolve learning python environment (fallback to system python3 if pinned venv absent)."""
+    """Resolve pinned learning python environment (fail closed unless allow_system_python=True)."""
     if env_dir is not None:
         resolved_env = Path(env_dir)
+        if resolved_env == Path("/usr") and not allow_system_python:
+            raise ValueError("system_python_forbidden_without_explicit_opt_in")
         if require_existing and not resolved_env.exists():
-            raise FileNotFoundError(f"missing learning python env: {resolved_env}")
+            raise FileNotFoundError(f"missing_pinned_learning_env:{resolved_env}")
     else:
         cand = WORK / "env"
-        resolved_env = cand if cand.exists() else Path("/usr")
+        if cand.exists():
+            resolved_env = cand
+        elif allow_system_python:
+            resolved_env = Path("/usr")
+        else:
+            raise FileNotFoundError(
+                f"missing_pinned_learning_env:{cand} (build venv via engines/learning/setup_cpu_env.sh or pass allow_system_python=True)"
+            )
 
     resolved_tess = Path(tess_dir) if tess_dir is not None else ROOT / "target/tesseract/tess/usr"
     return {
         "env_dir": resolved_env,
         "tess_dir": resolved_tess,
     }
+
+
+def _build_bwrap_cmd(
+    *,
+    module: str,
+    args: list[str] | tuple[str, ...],
+    out: Path,
+    mounts: list[tuple[Path, str]],
+    resolved_env: Path,
+    timeout: int,
+    tmpfs_size_bytes: int,
+    max_as_bytes: int | None,
+    max_fsize_bytes: int | None,
+) -> list[str]:
+    use_system_py = resolved_env == Path("/usr")
+    py_bin = "/usr/bin/python3" if use_system_py else "/env/bin/python"
+    cmd = [
+        "bwrap", "--unshare-all", "--cap-drop", "ALL", "--hostname", "sandbox",
+        "--die-with-parent", "--new-session",
+        "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin",
+        "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib64", "/lib64",
+        "--dev", "/dev", "--proc", "/proc",
+    ]
+    if tmpfs_size_bytes > 0:
+        cmd.extend(["--size", str(int(tmpfs_size_bytes)), "--tmpfs", "/tmp"])
+    else:
+        cmd.extend(["--tmpfs", "/tmp"])
+    cmd.extend([
+        "--ro-bind", str(ROOT / "adapters"), "/app/adapters",
+        "--ro-bind", str(ROOT / "schemas"), "/app/schemas",
+        "--ro-bind", str(ROOT / "tools"), "/app/tools",
+        "--ro-bind", str(ROOT / "engines"), "/app/engines",
+        "--bind", str(out), "/out",
+        "--chdir", "/app",
+    ])
+    if not use_system_py:
+        cmd.extend(["--ro-bind", str(resolved_env), "/env"])
+    for src, dst in mounts:
+        cmd.extend(["--ro-bind", str(src), dst])
+
+    exec_args: list[str] = [py_bin, "-B", "-m", module, *args]
+    if Path("/usr/bin/prlimit").is_file() and (max_as_bytes or max_fsize_bytes or timeout > 0):
+        prlimit_cmd = ["/usr/bin/prlimit"]
+        if max_as_bytes:
+            prlimit_cmd.append(f"--as={int(max_as_bytes)}")
+        if max_fsize_bytes:
+            prlimit_cmd.append(f"--fsize={int(max_fsize_bytes)}")
+        if timeout > 0:
+            prlimit_cmd.append(f"--cpu={int(timeout)}")
+        prlimit_cmd.append("--")
+        exec_args = [*prlimit_cmd, *exec_args]
+    cmd.extend(["/usr/bin/time", "-o", "/out/resources", "-f", "%e %U %S %M", *exec_args])
+    return cmd
 
 
 def run_module(
@@ -51,38 +115,36 @@ def run_module(
     timeout: int = 120,
     *,
     env_dir: Path | None = None,
+    allow_system_python: bool = False,
+    tmpfs_size_bytes: int = DEFAULT_TMPFS_BYTES,
+    max_as_bytes: int | None = DEFAULT_MAX_AS_BYTES,
+    max_fsize_bytes: int | None = DEFAULT_MAX_FSIZE_BYTES,
 ) -> dict[str, Any]:
-    """Execute `python3 -B -m <module> *args` strictly on CPU inside `bwrap` with RO repo mounts."""
+    """Execute `python3 -B -m <module> *args` strictly on CPU inside `bwrap` with bounded caps."""
     out.mkdir(parents=True, mode=0o700, exist_ok=True)
-    resolved_env = Path(env_dir) if env_dir is not None else resolve_runtime_paths(require_existing=False)["env_dir"]
-    use_system_py = resolved_env == Path("/usr")
-    py_bin = "/usr/bin/python3" if use_system_py else "/env/bin/python"
-    cmd = [
-        "bwrap", "--unshare-all", "--cap-drop", "ALL", "--hostname", "sandbox",
-        "--die-with-parent", "--new-session",
-        "--ro-bind", "/usr", "/usr",
-        "--symlink", "usr/bin", "/bin",
-        "--symlink", "usr/lib", "/lib",
-        "--symlink", "usr/lib64", "/lib64",
-        "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
-        "--ro-bind", str(ROOT / "adapters"), "/app/adapters",
-        "--ro-bind", str(ROOT / "schemas"), "/app/schemas",
-        "--ro-bind", str(ROOT / "tools"), "/app/tools",
-        "--ro-bind", str(ROOT / "engines"), "/app/engines",
-        "--bind", str(out), "/out",
-        "--chdir", "/app",
-    ]
-    if not use_system_py:
-        cmd.extend(["--ro-bind", str(resolved_env), "/env"])
-    for src, dst in mounts:
-        cmd.extend(["--ro-bind", str(src), dst])
+    paths = resolve_runtime_paths(
+        env_dir=env_dir,
+        require_existing=True,
+        allow_system_python=allow_system_python,
+    )
+    resolved_env = paths["env_dir"]
+    cmd = _build_bwrap_cmd(
+        module=module,
+        args=args,
+        out=out,
+        mounts=mounts,
+        resolved_env=resolved_env,
+        timeout=timeout,
+        tmpfs_size_bytes=tmpfs_size_bytes,
+        max_as_bytes=max_as_bytes,
+        max_fsize_bytes=max_fsize_bytes,
+    )
     env = {
         "PATH": "/tess/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp",
         "PYTHONPATH": "/app", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1", "OMP_THREAD_LIMIT": "1", "CUDA_VISIBLE_DEVICES": "-1",
         "PYTHONHASHSEED": "20261224",
     }
-    cmd.extend(["/usr/bin/time", "-o", "/out/resources", "-f", "%e %U %S %M", py_bin, "-B", "-m", module, *args])
     start = time.monotonic()
     with (out / "log").open("wb") as log:
         proc = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=False)
@@ -105,10 +167,19 @@ def isolated(
     timeout: int = 120,
     *,
     env_dir: Path | None = None,
+    allow_system_python: bool = False,
 ) -> dict[str, Any]:
     """Execute a tools.learning module strictly on CPU inside `bwrap` (no root .py mounts)."""
     module = f"tools.learning.{Path(script).stem}"
-    return run_module(module, [mode], out, mounts, timeout=timeout, env_dir=env_dir)
+    return run_module(
+        module,
+        [mode],
+        out,
+        mounts,
+        timeout=timeout,
+        env_dir=env_dir,
+        allow_system_python=allow_system_python,
+    )
 
 
 def train(
@@ -120,12 +191,15 @@ def train(
     authority: Any,
     env_dir: Path | None = None,
     tess_dir: Path | None = None,
+    allow_system_python: bool = False,
+    processor_override: str | None = None,
 ) -> dict[str, Any]:
     """Run Contour A CPU `bwrap` training after re-checking authority & cohort scope."""
     del tess_dir
-    require(branch in PROCESSOR, "branch")
+    expected_processor = processor_override or PROCESSOR.get(branch)
+    require(bool(expected_processor), "branch")
     manifest = authority.open(dataset)
-    require(manifest["processor"] == PROCESSOR[branch], "scope")
+    require(manifest["processor"] == expected_processor, "scope")
     require(any(r["split"] == "train" for r in manifest["rows"]), "empty train")
     mounts = [(dataset, "/data")]
     if base is not None:
@@ -133,8 +207,15 @@ def train(
         base_dir = base_path if base_path.is_dir() else base_path.parent
         if base_dir.is_dir():
             mounts.append((base_dir, "/base"))
-    paths = resolve_runtime_paths(env_dir=env_dir, require_existing=False)
-    return isolated("train.py", branch, out, mounts, timeout=360, env_dir=paths["env_dir"])
+    return isolated(
+        "train.py",
+        branch,
+        out,
+        mounts,
+        timeout=360,
+        env_dir=env_dir,
+        allow_system_python=allow_system_python,
+    )
 
 
 def verify_bit_exact_contour_a(
@@ -145,12 +226,13 @@ def verify_bit_exact_contour_a(
     authority: Any,
     artifact_name: str = "critic_v2.weights.bin",
     env_dir: Path | None = None,
+    allow_system_python: bool = False,
 ) -> dict[str, Any]:
     """Run Contour A twice and verify bit-identical SHA-256 of the produced artifact."""
     out1 = work_dir / "run1"
     out2 = work_dir / "run2"
-    r1 = train(branch, dataset, out1, authority=authority, env_dir=env_dir)
-    r2 = train(branch, dataset, out2, authority=authority, env_dir=env_dir)
+    r1 = train(branch, dataset, out1, authority=authority, env_dir=env_dir, allow_system_python=allow_system_python)
+    r2 = train(branch, dataset, out2, authority=authority, env_dir=env_dir, allow_system_python=allow_system_python)
     h1 = hashlib.sha256((out1 / artifact_name).read_bytes()).hexdigest()
     h2 = hashlib.sha256((out2 / artifact_name).read_bytes()).hexdigest()
     require(h1 == h2, "contour_a_non_deterministic")
@@ -207,6 +289,8 @@ def build_contour_b_gpu_command(
         "--rank",
         str(rank),
         "--rslora",
+        "--ctc-backward",
+        ctc_backward_device,
     ]
 
 
@@ -220,10 +304,24 @@ def infer(
     timeout: int = 120,
     env_dir: Path | None = None,
     tess_dir: Path | None = None,
+    allow_system_python: bool = False,
 ) -> dict[str, Any]:
-    paths = resolve_runtime_paths(env_dir=env_dir, tess_dir=tess_dir, require_existing=False)
+    paths = resolve_runtime_paths(
+        env_dir=env_dir,
+        tess_dir=tess_dir,
+        require_existing=True,
+        allow_system_python=allow_system_python,
+    )
     mounts = [(model_dir, "/model"), (inputs, "/inputs")]
     if tess:
         tess_usr = paths["tess_dir"]
         mounts.extend([(tess_usr / "bin", "/tess/bin"), (tess_usr / "lib", "/tess/lib")])
-    return isolated("infer.py", op, out, mounts, timeout=timeout, env_dir=paths["env_dir"])
+    return isolated(
+        "infer.py",
+        op,
+        out,
+        mounts,
+        timeout=timeout,
+        env_dir=paths["env_dir"],
+        allow_system_python=allow_system_python,
+    )

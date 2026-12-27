@@ -17,8 +17,17 @@ impl Policy {
         Self("/authority".into(), Some(source.into()))
     }
     pub fn probe(&self, action: &str, command: Option<&HostCommand>) -> Result<String> {
+        self.probe_with_epoch(action, command, self.barrier()?.0)
+    }
+
+    fn probe_with_epoch(
+        &self,
+        action: &str,
+        command: Option<&HostCommand>,
+        epoch: i64,
+    ) -> Result<String> {
         let source = self.1.as_deref().unwrap_or("lab");
-        let req = json!([source, action, command, self.barrier()?.0, crate::nonce()?]);
+        let req = json!([source, action, command, epoch, crate::nonce()?]);
         let proof = hash(req.to_string());
         if self.1.is_some() {
             let mut socket = std::os::unix::net::UnixStream::connect("/policy/grant.sock")?;
@@ -81,11 +90,15 @@ impl Policy {
     fn acquire(&self, command: Option<&HostCommand>, action: &str) -> Result<Permit> {
         let lock = std::fs::File::open(self.0.join("denials"))?;
         lock.lock_shared()?;
-        let (epoch, watermark) = self.barrier()?;
+        let entries = self.entries()?;
+        let (epoch, watermark) = checkpoint(&entries);
+        let source = self.1.as_deref().unwrap_or("lab");
         if let Some(c) = command {
-            self.check_path(self.1.as_deref().unwrap_or("lab"), c)?;
+            for entry in &entries {
+                entry.check(source, c)?;
+            }
         }
-        let proof = self.probe(action, command)?;
+        let proof = self.probe_with_epoch(action, command, epoch)?;
         let denied_anchors = match std::fs::read_to_string(self.0.join("restricted")) {
             Ok(data) => data.lines().map(str::to_owned).collect(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],

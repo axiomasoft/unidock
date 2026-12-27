@@ -7,17 +7,19 @@ use unidock_model::Error;
 /// Applies transaction-local PostgreSQL RLS GUCs strictly from a verified Biscuit `PgSessionScope`.
 pub async fn apply_biscuit_rls_scope(db: &mut PgConnection, scope: &PgSessionScope) -> Result<()> {
     ensure!(
-        !scope.allowed_revs.is_empty() && id(&scope.tenant_id),
+        !scope.allowed_revs().is_empty()
+            && id(scope.tenant_id())
+            && scope.allowed_revs().iter().all(|rev| id(rev)),
         Error::Denied
     );
     let revs_csv = scope
-        .allowed_revs
+        .allowed_revs()
         .iter()
         .cloned()
         .collect::<Vec<_>>()
         .join(",");
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(&scope.tenant_id)
+        .bind(scope.tenant_id())
         .execute(&mut *db)
         .await?;
     sqlx::query("SELECT set_config('app.allowed_revs', $1, true)")
@@ -45,10 +47,10 @@ pub async fn persist_derived_artifact(
     ensure!(
         coverage_balanced
             && dag_merkle_sha256.len() == 32
-            && id(&scope.tenant_id)
-            && id(&scope.module_family)
+            && id(scope.tenant_id())
+            && id(scope.module_family())
             && id(module_version)
-            && id(&scope.task_id)
+            && id(scope.task_id())
             && payload.is_object(),
         Error::BadSchema
     );
@@ -59,7 +61,7 @@ pub async fn persist_derived_artifact(
     for edge in lineage_edges {
         let rev = edge.source_rev.as_deref().unwrap_or("");
         ensure!(
-            !rev.is_empty() && scope.allowed_revs.contains(rev),
+            !rev.is_empty() && scope.allowed_revs().contains(rev),
             Error::Denied
         );
     }
@@ -69,11 +71,11 @@ pub async fn persist_derived_artifact(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING artifact_id::text",
     )
-    .bind(&scope.tenant_id)
-    .bind(&scope.module_family)
+    .bind(scope.tenant_id())
+    .bind(scope.module_family())
     .bind(module_version)
-    .bind(&scope.task_id)
-    .bind(scope.gate_epoch)
+    .bind(scope.task_id())
+    .bind(scope.gate_epoch())
     .bind(dag_merkle_sha256)
     .bind(coverage_balanced)
     .bind(payload)
@@ -88,11 +90,11 @@ pub async fn persist_derived_artifact(
                  VALUES ($1::uuid, $2, $3, $4, $5, $6)",
             )
             .bind(&artifact_id)
-            .bind(&scope.tenant_id)
+            .bind(scope.tenant_id())
             .bind(rev)
             .bind(&edge.role)
             .bind(&edge.address)
-            .bind(scope.gate_epoch)
+            .bind(scope.gate_epoch())
             .execute(&mut *db)
             .await?;
         }
@@ -104,9 +106,9 @@ pub async fn persist_derived_artifact(
              VALUES ($1::uuid, $2, $3::uuid, 'reconciliation_input', '{}'::jsonb, $4)",
         )
         .bind(&artifact_id)
-        .bind(&scope.tenant_id)
+        .bind(scope.tenant_id())
         .bind(parent_id)
-        .bind(scope.gate_epoch)
+        .bind(scope.gate_epoch())
         .execute(&mut *db)
         .await?;
     }

@@ -133,6 +133,14 @@ impl Settings {
         Ok(config)
     }
 
+    pub fn ocr_policy(&self) -> unidock_cli::OcrBuildPolicy {
+        unidock_cli::OcrBuildPolicy {
+            enabled: Some(self.synthesis.pdf_ocr_enabled),
+            max_pages: Some(usize::from(self.synthesis.ocr_max_pages)),
+            max_input_bytes: Some(self.synthesis.max_input_bytes),
+        }
+    }
+
     pub fn pools(&self) -> Result<[pg::storage::Pool; 2]> {
         let [local, host] = peer::peers()?;
         Ok([
@@ -148,8 +156,13 @@ impl Settings {
     }
 
     pub async fn connection(&self, user: &str) -> Result<PgConnection> {
+        self.connection_at(&peer::ServicePaths::default().pg_socket_dir, user)
+            .await
+    }
+
+    pub async fn connection_at(&self, pg_dir: &Path, user: &str) -> Result<PgConnection> {
         self.postgres
-            .connect(Path::new("/pg"), "fs", user)
+            .connect(pg_dir, "fs", user)
             .await
             .context(Error::Database)
     }

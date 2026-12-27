@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from adapters.extensions.base import DomainModelArtifact, guard_domain_training_cohort
+from adapters.extensions.linear_head import LinearMultiClassHead, evaluate_linear_head
 from extensions.estimates.contracts.wire_v3 import hydrate_compact_v3
-from extensions.estimates.training.classifiers import LinearMultiClassHead, train_estimate_classifiers
+from extensions.estimates.training.classifiers import train_estimate_classifiers
 from extensions.estimates.training.weights import save_classifier_weights
 
 _DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "model.json"
+_evaluate_head = evaluate_linear_head
 
 
 def _row_features(row: Mapping[str, Any]) -> dict[str, float]:
@@ -69,39 +70,6 @@ def attached_v2_to_training_example(
         "column_examples": column_examples,
         "row_examples": row_examples,
         "total_examples": total_examples,
-    }
-
-
-def _evaluate_head(
-    head: LinearMultiClassHead,
-    samples: Sequence[tuple[str, dict[str, float], str]],
-) -> dict[str, Any]:
-    if not samples:
-        return {"count": 0, "accuracy": 0.0, "macro_f1": 0.0}
-    correct = 0
-    tp: Counter[str] = Counter()
-    fp: Counter[str] = Counter()
-    fn: Counter[str] = Counter()
-    labels: set[str] = set()
-    for text, feats, gold in samples:
-        labels.add(gold)
-        pred, _ = head.predict(text, feats)
-        if pred == gold:
-            correct += 1
-            tp[gold] += 1
-        else:
-            fn[gold] += 1
-            if pred is not None:
-                fp[pred] += 1
-                labels.add(pred)
-    f1s: list[float] = []
-    for lbl in sorted(labels):
-        denom = 2 * tp[lbl] + fp[lbl] + fn[lbl]
-        f1s.append((2 * tp[lbl] / denom) if denom > 0 else 0.0)
-    return {
-        "count": len(samples),
-        "accuracy": round(correct / len(samples), 4),
-        "macro_f1": round(sum(f1s) / len(f1s), 4) if f1s else 0.0,
     }
 
 

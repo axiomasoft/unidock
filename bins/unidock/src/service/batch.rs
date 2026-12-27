@@ -4,19 +4,18 @@ use super::*;
 use std::{io::Read, os::unix::net::UnixStream};
 
 fn deliver(command: &HostCommand, bytes: &[u8]) -> Result<Value> {
+    let paths = ServicePaths::default();
     let [local, _] = peer::peers()?;
-    let schema = serde_json::from_str(include_str!(
-        "../../../../schemas/host/v1/host-response.json"
-    ))?;
+    let validator = peer::host_response_validator();
     let exchange = |body| -> Result<Value> {
         let reply = host::exchange(
-            UnixStream::connect(SOCKET)?,
+            UnixStream::connect(&paths.ipc_socket)?,
             &local.source,
             command,
             body,
             false,
         )?;
-        ensure!(jsonschema::is_valid(&schema, &reply), Error::BadSchema);
+        ensure!(validator.is_valid(&reply), Error::BadSchema);
         Ok(reply)
     };
     // Never retry a possibly committed write without looking it up.
@@ -61,10 +60,11 @@ pub fn run(key: &str) -> Result<Value> {
     println!("{header}");
     let mut after = Value::Null;
     let start = Instant::now();
+    let paths = ServicePaths::default();
     loop {
         let raw = serde_json::to_vec(&json!({"v":1,"id":"batch","op":"host.read",
             "payload":{"receipt":header["receipt"],"query":{"page":{"limit":128,"after":after}}}}))?;
-        let reply = host::read::exchange(UnixStream::connect(SOCKET)?, &raw, false)?;
+        let reply = host::read::exchange(UnixStream::connect(&paths.ipc_socket)?, &raw, false)?;
         if reply["status"] == "error" {
             return Ok(json!({"stage":"read","error":reply["error"]}));
         }

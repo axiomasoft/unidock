@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from adapters.ocr.engines import worker
-from adapters.ocr.layout.page import read as read_page
+from adapters.ocr.service.page_prep import read as read_page
 from benchmarks import corpus
 
 
