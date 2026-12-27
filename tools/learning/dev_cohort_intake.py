@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
-import hashlib
+from collections.abc import Mapping
 import json
-import os
 from pathlib import Path
 import time
 from typing import Any
 
 from tools.eval.snapshots import load_archive, reserved_families
 from tools.learning.gold_dataset import evaluate_gold_training_readiness
+from tools.learning.io_utils import atomic_write_json as _atomic_write_json, sha256_file as _file_sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 INTAKE_MANIFEST = "intake-manifest.json"
@@ -69,30 +68,6 @@ HARD_CASE_TAXONOMY: dict[str, dict[str, Any]] = {
         "signals": ["scan creases/folds", "uneven lighting", "rotated non-tabular covers and footers"],
     },
 }
-
-
-def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    raw = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with tmp.open("wb") as fh:
-            fh.write(raw)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        if tmp.exists():
-            tmp.unlink()
-        raise
-
-
-def _file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _load_validation_sets(validation_snapshots_dir: Path) -> tuple[set[str], set[str]]:
@@ -166,58 +141,38 @@ def register_dev_document(
     return record
 
 
-def inspect_dev_cohort(
-    dev_cohort_dir: Path,
-    *,
-    validation_snapshots_dir: Path = ROOT / "corpus/snapshots",
-    synthetic_dir: Path | None = ROOT / "target/learning/synthetic",
-) -> dict[str, Any]:
-    """Audit dev-cohort contents against the 66 validation families and emit hard-case gap report."""
-    cohort_root = Path(dev_cohort_dir)
+def _collect_dev_cohort_artifacts(
+    cohort_root: Path,
+) -> tuple[list[Path], dict[str, str], list[dict[str, Any]], list[dict[str, Any]]]:
     unpacked_dir = cohort_root / "unpacked"
     snaps_dir = cohort_root / "snapshots"
-    reserved_fams, reserved_shas = _load_validation_sets(validation_snapshots_dir)
-
     unpacked_files: list[Path] = []
     if unpacked_dir.is_dir():
         unpacked_files = sorted(
             p for p in unpacked_dir.rglob("*")
             if p.is_file() and not p.is_symlink() and p.suffix.lower() in SUPPORTED_EXTENSIONS
         )
-    file_shas: dict[str, str] = {}
-    for p in unpacked_files:
-        file_shas[str(p.relative_to(unpacked_dir))] = _file_sha256(p)
-
+    file_shas = {str(p.relative_to(unpacked_dir)): _file_sha256(p) for p in unpacked_files}
     manifest_entries = _load_intake_manifest(cohort_root)
-    manifest_fams = {str(e["family_id"]).strip() for e in manifest_entries if e.get("family_id")}
-    manifest_shas = {str(e["sha256"]).strip().lower() for e in manifest_entries if e.get("sha256")}
-
     dev_snaps: list[dict[str, Any]] = []
     if snaps_dir.is_dir() and (snaps_dir / "SHA256SUMS").is_file():
         sums_lines = [ln.strip() for ln in (snaps_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()]
         if sums_lines:
             dev_snaps = load_archive(snaps_dir, recursive=True)
-    snap_fams = {str(s["family_id"]).strip() for s in dev_snaps if s.get("family_id")}
-    snap_shas = {str(s.get("source_sha") or "").strip().lower() for s in dev_snaps if s.get("source_sha")}
+    return unpacked_files, file_shas, manifest_entries, dev_snaps
 
-    all_dev_fams = manifest_fams | snap_fams
-    all_dev_shas = set(file_shas.values()) | manifest_shas | snap_shas
-    family_overlaps = sorted(all_dev_fams & reserved_fams)
-    sha_overlaps = sorted(all_dev_shas & reserved_shas)
-    cohort_isolation_ok = (not family_overlaps and not sha_overlaps)
 
+def _build_taxonomy_buckets(manifest_entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     cat_families: dict[str, set[str]] = {k: set() for k in HARD_CASE_TAXONOMY}
     for e in manifest_entries:
         cat = str(e.get("category") or "")
         fam = str(e.get("family_id") or "").strip()
         if cat in cat_families and fam:
             cat_families[cat].add(fam)
-
     buckets: list[dict[str, Any]] = []
     for cat, spec in HARD_CASE_TAXONOMY.items():
         have = len(cat_families[cat])
-        min_f = int(spec["min_families"])
-        rec_f = int(spec["recommended_families"])
+        min_f, rec_f = int(spec["min_families"]), int(spec["recommended_families"])
         buckets.append({
             "category": cat,
             "title": spec["title"],
@@ -228,7 +183,32 @@ def inspect_dev_cohort(
             "missing_for_min": max(0, min_f - have),
             "missing_for_recommended": max(0, rec_f - have),
         })
+    return buckets
 
+
+def inspect_dev_cohort(
+    dev_cohort_dir: Path,
+    *,
+    validation_snapshots_dir: Path = ROOT / "corpus/snapshots",
+    synthetic_dir: Path | None = ROOT / "target/learning/synthetic",
+) -> dict[str, Any]:
+    """Audit dev-cohort contents against the 66 validation families and emit hard-case gap report."""
+    cohort_root = Path(dev_cohort_dir)
+    unpacked_dir, snaps_dir = cohort_root / "unpacked", cohort_root / "snapshots"
+    reserved_fams, reserved_shas = _load_validation_sets(validation_snapshots_dir)
+    unpacked_files, file_shas, manifest_entries, dev_snaps = _collect_dev_cohort_artifacts(cohort_root)
+
+    manifest_fams = {str(e["family_id"]).strip() for e in manifest_entries if e.get("family_id")}
+    manifest_shas = {str(e["sha256"]).strip().lower() for e in manifest_entries if e.get("sha256")}
+    snap_fams = {str(s["family_id"]).strip() for s in dev_snaps if s.get("family_id")}
+    snap_shas = {str(s.get("source_sha") or "").strip().lower() for s in dev_snaps if s.get("source_sha")}
+    all_dev_fams = manifest_fams | snap_fams
+    all_dev_shas = set(file_shas.values()) | manifest_shas | snap_shas
+    family_overlaps = sorted(all_dev_fams & reserved_fams)
+    sha_overlaps = sorted(all_dev_shas & reserved_shas)
+    cohort_isolation_ok = (not family_overlaps and not sha_overlaps)
+
+    buckets = _build_taxonomy_buckets(manifest_entries)
     syn_arg = synthetic_dir if (synthetic_dir is not None and Path(synthetic_dir).is_dir()) else None
     readiness = evaluate_gold_training_readiness(
         validation_snapshots_dir,

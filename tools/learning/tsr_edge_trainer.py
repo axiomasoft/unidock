@@ -12,35 +12,22 @@ import sys
 from typing import Any
 
 from adapters.ocr.detection.channels.cv_lines import EDGE_FEATURE_NAMES
+from tools.learning.cohort_guard import ALLOWED_TRAINING_COHORTS, guard_training_rows
+from tools.learning.io_utils import sigmoid as _sigmoid
 
-ALLOWED_COHORTS = frozenset({"synthetic", "development"})
+ALLOWED_COHORTS = ALLOWED_TRAINING_COHORTS
 DEFAULT_SEED = 20261224
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 35.0:
-        return 1.0
-    if z <= -35.0:
-        return 0.0
-    return 1.0 / (1.0 + math.exp(-z))
 
 
 def _check_cohorts(rows: Sequence[dict[str, Any]]) -> dict[str, int]:
     """Enforce D15 cohort isolation (only `synthetic` and `development` permitted, zero family overlap)."""
-    counts: dict[str, int] = {}
-    family_cohorts: dict[str, set[str]] = {}
-    for row in rows:
-        cohort = str(row.get("cohort") or "").strip().lower()
-        if cohort not in ALLOWED_COHORTS:
-            raise ValueError(f"cohort_leak:{cohort or 'missing'}")
-        fid = str(row.get("family_id") or "").strip()
-        if fid:
-            seen = family_cohorts.setdefault(fid, set())
-            seen.add(cohort)
-            if len(seen) > 1:
-                raise ValueError(f"family_cohort_overlap:{fid}:{sorted(seen)}")
-        counts[cohort] = counts.get(cohort, 0) + 1
-    return counts
+    return guard_training_rows(
+        rows,
+        allowed_cohorts=ALLOWED_COHORTS,
+        require_family_id=False,
+        error_prefix="cohort_leak",
+        conflict_prefix="family_cohort_overlap",
+    )
 
 
 def _fingerprint_params(weights: Sequence[float], bias: float) -> str:
@@ -253,6 +240,8 @@ def train_tsr_weights_in_bwrap(
     *,
     python_bin: str = "/usr/bin/python3",
     timeout: int = 60,
+    env_dir: Path | None = None,
+    allow_system_python: bool = False,
 ) -> dict[str, Any]:
     """Execute CPU-only 14-feature edge classifier & fusion weight training inside `bwrap`."""
     ds_path = Path(dataset_dir).resolve()
@@ -273,6 +262,8 @@ def train_tsr_weights_in_bwrap(
         out_path,
         [(ds_path, "/data")],
         timeout=timeout,
+        env_dir=env_dir,
+        allow_system_python=allow_system_python,
     )
     del python_bin
     model_doc = json.loads((out_path / "tsr_edge_model.json").read_text(encoding="utf-8"))

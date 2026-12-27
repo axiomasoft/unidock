@@ -88,6 +88,137 @@ class SingleSourceChaosGenerator:
         self.master_seed = master_seed
         self.profile = profile or ContentProfile()
 
+    def _build_table_block(
+        self,
+        *,
+        pno: int,
+        doc_key: str,
+        seed_int: int,
+        rng: random.Random,
+        axis_vec: AxisVector,
+        warp_params: WarpParams,
+        scale_factor: Decimal,
+    ) -> BlockIR:
+        tbl_bbox, tbl_poly = warp_rect_to_polygon_mpt((40000, 95000, 555000, 320000), warp_params)
+        cells: list[CellIR] = [
+            CellIR(
+                row=0, col=c_idx, colspan=1, text=hname, critical=False,
+                address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r0c{c_idx}",
+            )
+            for c_idx, hname in enumerate(self.profile.headers)
+        ]
+        n_data_rows = 4 if axis_vec.tetrad_density != "none" else 3
+        numeric_checks: list[dict[str, Any]] = []
+        tetrad_cycle = ("zero", "empty", "absent", "gap")
+        total_sum = Decimal("0")
+        for r_idx in range(1, n_data_rows + 1):
+            qty = Decimal(str(rng.randint(2, 12)))
+            rate = Decimal(f"{rng.randint(15, 250)}.{rng.randint(0, 99):02d}")
+            if axis_vec.numeric_scale_precision == "negative_signed" and r_idx == 2:
+                rate = -rate
+            unit = self.profile.units[(r_idx + seed_int) % len(self.profile.units)]
+            expected_tot = (qty * rate).quantize(Decimal("0.01"))
+            is_auth_err = (
+                (axis_vec.author_error_rate == "single_product_error" and r_idx == 1)
+                or (axis_vec.author_error_rate == "multi_row_error" and r_idx in (1, 2))
+            )
+            shown_tot = expected_tot + Decimal("1.00") if is_auth_err else expected_tot
+            total_sum += shown_tot
+
+            state = "present"
+            cell_text = _format_num(shown_tot, axis_vec.numeric_scale_precision)
+            val_dec: Decimal | None = shown_tot
+            if axis_vec.tetrad_density == "dense_all_four":
+                state = tetrad_cycle[(r_idx - 1) % 4]
+            elif axis_vec.tetrad_density == "sparse" and r_idx == n_data_rows:
+                state = tetrad_cycle[seed_int % 4]
+            if state == "zero":
+                val_dec, cell_text = Decimal("0"), "0"
+            elif state in ("empty", "absent", "gap"):
+                val_dec, cell_text = None, ""
+
+            pref = f"address/1:{doc_key[:12]}:p{pno}:t0:r{r_idx}"
+            cells.extend([
+                CellIR(row=r_idx, col=0, text=f"{self.profile.item_prefix}-{pno}-{r_idx}", critical=False, address_ref=f"{pref}c0"),
+                CellIR(row=r_idx, col=1, text=_format_num(qty, "plain"), critical=True, value_decimal=qty, scale_factor=scale_factor, address_ref=f"{pref}c1"),
+                CellIR(row=r_idx, col=2, text=unit, critical=False, address_ref=f"{pref}c2"),
+                CellIR(row=r_idx, col=3, text=_format_num(rate, axis_vec.numeric_scale_precision), critical=True, value_decimal=rate, scale_factor=scale_factor, address_ref=f"{pref}c3"),
+                CellIR(
+                    row=r_idx, col=4, text=cell_text, critical=True, value_decimal=val_dec, value_state=state,
+                    scale_factor=scale_factor, author_error_in_source=is_auth_err,
+                    author_expected_value=expected_tot if is_auth_err else None, address_ref=f"{pref}c4",
+                ),
+            ])
+            if state == "present":
+                numeric_checks.append({
+                    "kind": "product", "a": format(qty, "f"), "b": format(rate, "f"),
+                    "total": format(shown_tot, "f"), "author_error_in_source": is_auth_err,
+                })
+        return BlockIR(
+            block_id=f"p{pno}_tbl", role="table", bbox_mpt=tbl_bbox, polygon_mpt=tbl_poly,
+            text=_format_num(total_sum, axis_vec.numeric_scale_precision), criticality="critical",
+            scale_factor=scale_factor, table=TableIR(rows=n_data_rows + 1, cols=5, cells=tuple(cells)),
+            numeric_checks=tuple(numeric_checks), address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0",
+        )
+
+    def _build_page_ir(
+        self,
+        *,
+        pno: int,
+        n_pages: int,
+        doc_key: str,
+        seed_int: int,
+        rng: random.Random,
+        axis_vec: AxisVector,
+        warp_params: WarpParams,
+        scale_factor: Decimal,
+        global_mods: list[GlobalModifier],
+        width_pt: float,
+        height_pt: float,
+    ) -> PageIR:
+        blocks: list[BlockIR] = []
+        edges: list[tuple[str, str]] = []
+        hdr_bbox, hdr_poly = warp_rect_to_polygon_mpt((40000, 30000, 555000, 62000), warp_params)
+        blocks.append(BlockIR(
+            block_id=f"p{pno}_hdr", role="header", bbox_mpt=hdr_bbox, polygon_mpt=hdr_poly,
+            text=f"{self.profile.doc_title} {pno}/{n_pages}", criticality="normal",
+            address_ref=f"address/1:{doc_key[:12]}:p{pno}:hdr",
+        ))
+        if pno == 1 or n_pages <= 8:
+            blocks.append(self._build_table_block(
+                pno=pno, doc_key=doc_key, seed_int=seed_int, rng=rng,
+                axis_vec=axis_vec, warp_params=warp_params, scale_factor=scale_factor,
+            ))
+            edges.append((f"p{pno}_hdr", f"p{pno}_tbl"))
+            if axis_vec.layout_topology in ("sidebar_stamp", "two_column"):
+                sb_bbox, sb_poly = warp_rect_to_polygon_mpt((5000, 140000, 34000, 320000), warp_params)
+                vis = "ocg_off" if axis_vec.pdf_adversarial_traps in ("ocg_ocmd", "all_traps") else "visible"
+                blocks.append(BlockIR(
+                    block_id=f"p{pno}_sidebar", role="sidebar", bbox_mpt=sb_bbox, polygon_mpt=sb_poly,
+                    text=self.profile.sidebar_label, visibility=vis, criticality="context",
+                    address_ref=f"address/1:{doc_key[:12]}:p{pno}:sidebar",
+                ))
+            if axis_vec.layout_topology == "sidebar_stamp":
+                st_bbox, st_poly = warp_rect_to_polygon_mpt((400000, 620000, 540000, 740000), warp_params)
+                blocks.append(BlockIR(
+                    block_id=f"p{pno}_stamp", role="stamp", bbox_mpt=st_bbox, polygon_mpt=st_poly,
+                    text=self.profile.stamp_label, criticality="context",
+                    address_ref=f"address/1:{doc_key[:12]}:p{pno}:stamp",
+                ))
+            if pno == 1 and global_mods:
+                fn_bbox, fn_poly = warp_rect_to_polygon_mpt((40000, 760000, 420000, 790000), warp_params)
+                blocks.append(BlockIR(
+                    block_id="p1_fn_scale", role="footnote", bbox_mpt=fn_bbox, polygon_mpt=fn_poly,
+                    text=global_mods[0].text, criticality="critical", scale_factor=scale_factor,
+                    address_ref=f"address/1:{doc_key[:12]}:p1:fn_scale",
+                ))
+                edges.append((f"p{pno}_tbl", "p1_fn_scale"))
+        return PageIR(
+            page=pno, width_mpt=width_pt * 1000.0, height_mpt=height_pt * 1000.0,
+            blocks=tuple(blocks), strict_order_edges=tuple(edges),
+            global_modifiers=tuple(global_mods) if pno == 1 else (),
+        )
+
     def build_doc_ir(
         self,
         family_idx: int,
@@ -102,240 +233,30 @@ class SingleSourceChaosGenerator:
 
         width_pt, height_pt = 595.0, 842.0
         warp_params = warp_params_for_severity(
-            axis_vec.geometric_warp_severity,
-            seed_int,
-            width_pt=width_pt,
-            height_pt=height_pt,
+            axis_vec.geometric_warp_severity, seed_int, width_pt=width_pt, height_pt=height_pt
         )
-        warp_check = verify_inverse_warp_error(warp_params)
-        max_warp_err = float(warp_check["max_error_pt"])
-
+        max_warp_err = float(verify_inverse_warp_error(warp_params)["max_error_pt"])
         scale_factor = _scale_for_mode(axis_vec.numeric_scale_precision)
         global_mods: list[GlobalModifier] = []
         if scale_factor != Decimal("1"):
-            global_mods.append(
-                GlobalModifier(
-                    kind="scale_multiplier",
-                    factor=scale_factor,
-                    scope="document",
-                    footnote_ref="fn_scale_1",
-                    text=self.profile.footnote_scale_tpl.format(factor=format(scale_factor, "f")),
-                    block_id="p1_fn_scale",
-                )
-            )
-
+            global_mods.append(GlobalModifier(
+                kind="scale_multiplier", factor=scale_factor, scope="document",
+                footnote_ref="fn_scale_1",
+                text=self.profile.footnote_scale_tpl.format(factor=format(scale_factor, "f")),
+                block_id="p1_fn_scale",
+            ))
         n_pages = max(1, int(axis_vec.page_count_tier))
-        pages: list[PageIR] = []
-        for pno in range(1, n_pages + 1):
-            blocks: list[BlockIR] = []
-            edges: list[tuple[str, str]] = []
-
-            hdr_bbox, hdr_poly = warp_rect_to_polygon_mpt((40000, 30000, 555000, 62000), warp_params)
-            blocks.append(
-                BlockIR(
-                    block_id=f"p{pno}_hdr",
-                    role="header",
-                    bbox_mpt=hdr_bbox,
-                    polygon_mpt=hdr_poly,
-                    text=f"{self.profile.doc_title} {pno}/{n_pages}",
-                    criticality="normal",
-                    address_ref=f"address/1:{doc_key[:12]}:p{pno}:hdr",
-                )
+        pages = tuple(
+            self._build_page_ir(
+                pno=pno, n_pages=n_pages, doc_key=doc_key, seed_int=seed_int, rng=rng,
+                axis_vec=axis_vec, warp_params=warp_params, scale_factor=scale_factor,
+                global_mods=global_mods, width_pt=width_pt, height_pt=height_pt,
             )
-
-            # Build full table/sidebar/stamp detail on page 1 (and compact rows on bulk pages).
-            if pno == 1 or n_pages <= 8:
-                tbl_bbox, tbl_poly = warp_rect_to_polygon_mpt((40000, 95000, 555000, 320000), warp_params)
-                cells: list[CellIR] = []
-                for c_idx, hname in enumerate(self.profile.headers):
-                    c_span = 1
-                    cells.append(
-                        CellIR(
-                            row=0,
-                            col=c_idx,
-                            colspan=c_span,
-                            text=hname,
-                            critical=False,
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r0c{c_idx}",
-                        )
-                    )
-                n_data_rows = 4 if axis_vec.tetrad_density != "none" else 3
-                numeric_checks: list[dict[str, Any]] = []
-                tetrad_cycle = ("zero", "empty", "absent", "gap")
-                total_sum = Decimal("0")
-                for r_idx in range(1, n_data_rows + 1):
-                    qty = Decimal(str(rng.randint(2, 12)))
-                    rate = Decimal(f"{rng.randint(15, 250)}.{rng.randint(0, 99):02d}")
-                    if axis_vec.numeric_scale_precision == "negative_signed" and r_idx == 2:
-                        rate = -rate
-                    unit = self.profile.units[(r_idx + seed_int) % len(self.profile.units)]
-                    expected_tot = (qty * rate).quantize(Decimal("0.01"))
-                    is_auth_err = (
-                        (axis_vec.author_error_rate == "single_product_error" and r_idx == 1)
-                        or (axis_vec.author_error_rate == "multi_row_error" and r_idx in (1, 2))
-                    )
-                    shown_tot = expected_tot + Decimal("1.00") if is_auth_err else expected_tot
-                    total_sum += shown_tot
-
-                    # Inject strict 4-state tetrad on designated row when active.
-                    state = "present"
-                    cell_text = _format_num(shown_tot, axis_vec.numeric_scale_precision)
-                    val_dec: Decimal | None = shown_tot
-                    if axis_vec.tetrad_density == "dense_all_four":
-                        state = tetrad_cycle[(r_idx - 1) % 4]
-                    elif axis_vec.tetrad_density == "sparse" and r_idx == n_data_rows:
-                        state = tetrad_cycle[seed_int % 4]
-                    if state == "zero":
-                        val_dec = Decimal("0")
-                        cell_text = "0"
-                    elif state == "empty":
-                        val_dec = None
-                        cell_text = ""
-                    elif state in ("absent", "gap"):
-                        val_dec = None
-                        cell_text = ""
-
-                    cells.append(
-                        CellIR(
-                            row=r_idx,
-                            col=0,
-                            text=f"{self.profile.item_prefix}-{pno}-{r_idx}",
-                            critical=False,
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r{r_idx}c0",
-                        )
-                    )
-                    cells.append(
-                        CellIR(
-                            row=r_idx,
-                            col=1,
-                            text=_format_num(qty, "plain"),
-                            critical=True,
-                            value_decimal=qty,
-                            scale_factor=scale_factor,
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r{r_idx}c1",
-                        )
-                    )
-                    cells.append(
-                        CellIR(
-                            row=r_idx,
-                            col=2,
-                            text=unit,
-                            critical=False,
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r{r_idx}c2",
-                        )
-                    )
-                    cells.append(
-                        CellIR(
-                            row=r_idx,
-                            col=3,
-                            text=_format_num(rate, axis_vec.numeric_scale_precision),
-                            critical=True,
-                            value_decimal=rate,
-                            scale_factor=scale_factor,
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r{r_idx}c3",
-                        )
-                    )
-                    cells.append(
-                        CellIR(
-                            row=r_idx,
-                            col=4,
-                            text=cell_text,
-                            critical=True,
-                            value_decimal=val_dec,
-                            value_state=state,
-                            scale_factor=scale_factor,
-                            author_error_in_source=is_auth_err,
-                            author_expected_value=expected_tot if is_auth_err else None,
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0:r{r_idx}c4",
-                        )
-                    )
-                    if state == "present":
-                        numeric_checks.append(
-                            {
-                                "kind": "product",
-                                "a": format(qty, "f"),
-                                "b": format(rate, "f"),
-                                "total": format(shown_tot, "f"),
-                                "author_error_in_source": is_auth_err,
-                            }
-                        )
-                blocks.append(
-                    BlockIR(
-                        block_id=f"p{pno}_tbl",
-                        role="table",
-                        bbox_mpt=tbl_bbox,
-                        polygon_mpt=tbl_poly,
-                        text=_format_num(total_sum, axis_vec.numeric_scale_precision),
-                        criticality="critical",
-                        scale_factor=scale_factor,
-                        table=TableIR(rows=n_data_rows + 1, cols=5, cells=tuple(cells)),
-                        numeric_checks=tuple(numeric_checks),
-                        address_ref=f"address/1:{doc_key[:12]}:p{pno}:t0",
-                    )
-                )
-                edges.append((f"p{pno}_hdr", f"p{pno}_tbl"))
-
-                if axis_vec.layout_topology in ("sidebar_stamp", "two_column"):
-                    sb_bbox, sb_poly = warp_rect_to_polygon_mpt((5000, 140000, 34000, 320000), warp_params)
-                    blocks.append(
-                        BlockIR(
-                            block_id=f"p{pno}_sidebar",
-                            role="sidebar",
-                            bbox_mpt=sb_bbox,
-                            polygon_mpt=sb_poly,
-                            text=self.profile.sidebar_label,
-                            visibility="ocg_off" if axis_vec.pdf_adversarial_traps in ("ocg_ocmd", "all_traps") else "visible",
-                            criticality="context",
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:sidebar",
-                        )
-                    )
-                if axis_vec.layout_topology == "sidebar_stamp":
-                    st_bbox, st_poly = warp_rect_to_polygon_mpt((400000, 620000, 540000, 740000), warp_params)
-                    blocks.append(
-                        BlockIR(
-                            block_id=f"p{pno}_stamp",
-                            role="stamp",
-                            bbox_mpt=st_bbox,
-                            polygon_mpt=st_poly,
-                            text=self.profile.stamp_label,
-                            criticality="context",
-                            address_ref=f"address/1:{doc_key[:12]}:p{pno}:stamp",
-                        )
-                    )
-                if pno == 1 and global_mods:
-                    fn_bbox, fn_poly = warp_rect_to_polygon_mpt((40000, 760000, 420000, 790000), warp_params)
-                    blocks.append(
-                        BlockIR(
-                            block_id="p1_fn_scale",
-                            role="footnote",
-                            bbox_mpt=fn_bbox,
-                            polygon_mpt=fn_poly,
-                            text=global_mods[0].text,
-                            criticality="critical",
-                            scale_factor=scale_factor,
-                            address_ref=f"address/1:{doc_key[:12]}:p1:fn_scale",
-                        )
-                    )
-                    edges.append((f"p{pno}_tbl", "p1_fn_scale"))
-
-            pages.append(
-                PageIR(
-                    page=pno,
-                    width_mpt=width_pt * 1000.0,
-                    height_mpt=height_pt * 1000.0,
-                    blocks=tuple(blocks),
-                    strict_order_edges=tuple(edges),
-                    global_modifiers=tuple(global_mods) if pno == 1 else (),
-                )
-            )
-
+            for pno in range(1, n_pages + 1)
+        )
         doc_ir = DocIR(
-            snapshot_id=snapshot_id,
-            doc_key=doc_key,
-            family_id=family_id,
-            pages=tuple(pages),
-            global_modifiers=tuple(global_mods),
-            axis_summary=axis_vec.to_dict(),
+            snapshot_id=snapshot_id, doc_key=doc_key, family_id=family_id,
+            pages=pages, global_modifiers=tuple(global_mods), axis_summary=axis_vec.to_dict(),
         )
         return doc_ir, warp_params, max_warp_err
 

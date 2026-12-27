@@ -28,6 +28,7 @@ from tools.eval.calibration_metrics import (
     smooth_ece,
     weighted_nll,
 )
+from tools.learning.cohort_guard import guard_training_rows
 from tools.learning.gbdt_trainer import train_meta_scorer
 
 BASE = Path("/data")
@@ -63,21 +64,76 @@ def _assert_row_cohorts(
     evaluation_family_ids: Iterable[str] = (),
     krippendorff_alpha: float | Decimal | None = None,
 ) -> None:
-    eval_fams = {str(f) for f in evaluation_family_ids}
-    family_cohorts: dict[str, set[str]] = {}
-    for r in rows:
-        cohort = str(r.get("cohort", "unknown"))
-        if cohort in FORBIDDEN_CALIBRATION_COHORTS or cohort not in ALLOWED_CALIBRATION_COHORTS:
-            raise ValueError(f"cohort_leak:{cohort}")
-        fid = str(r["family_id"])
-        if fid in eval_fams:
-            raise ValueError(f"evaluation_family_overlap:{fid}")
-        seen = family_cohorts.setdefault(fid, set())
-        seen.add(cohort)
-        if len(seen) > 1:
-            raise ValueError(f"family_cohort_overlap:{fid}:{sorted(seen)}")
+    guard_training_rows(
+        rows,
+        allowed_cohorts=frozenset(ALLOWED_CALIBRATION_COHORTS) - frozenset(FORBIDDEN_CALIBRATION_COHORTS),
+        reserved_family_ids=evaluation_family_ids,
+        require_family_id=True,
+        error_prefix="cohort_leak",
+        conflict_prefix="family_cohort_overlap",
+        reserved_prefix="evaluation_family_overlap",
+    )
     if krippendorff_alpha is not None and to_decimal(krippendorff_alpha) < Decimal("0.800"):
         raise ValueError(f"krippendorff_below_0_800:{krippendorff_alpha}")
+
+
+def _compute_oof_scores(
+    rows: Sequence[Mapping[str, Any]],
+    feature_rows: Sequence[dict[str, Any]],
+    labels: Sequence[int],
+    weights: Sequence[float],
+    *,
+    n_splits: int,
+    max_depth: int,
+    min_child_samples: int,
+    n_estimators: int,
+) -> list[float]:
+    oof_raw = [0.5] * len(rows)
+    for tr_idx, val_idx in group_kfold_by_family(rows, n_splits=n_splits):
+        fold_scorer = train_meta_scorer(
+            [feature_rows[i] for i in tr_idx],
+            [labels[i] for i in tr_idx],
+            META_FEATURE_NAMES,
+            weights=[weights[i] for i in tr_idx],
+            max_depth=max_depth,
+            min_child_samples=min_child_samples,
+            n_estimators=n_estimators,
+        )
+        for i in val_idx:
+            oof_raw[i] = fold_scorer.predict_proba(feature_rows[i])
+    return oof_raw
+
+
+def _fit_post_calibrator(
+    oof_raw: Sequence[float],
+    labels: Sequence[int],
+    weights: Sequence[float],
+    *,
+    n_families: int,
+) -> tuple[BetaCalibrator | InductiveVennAbers, str]:
+    if n_families < 500:
+        return BetaCalibrator.fit(oof_raw, labels, weights=weights), "beta"
+    return InductiveVennAbers.fit(oof_raw, labels, weights=weights), "ivap"
+
+
+def _compute_calibration_metrics(
+    oof_cal: Sequence[float],
+    labels: Sequence[int],
+    family_ids: Sequence[str],
+    *,
+    n_families: int,
+    strata_count: int,
+) -> dict[str, Any]:
+    return {
+        "n_rows": len(labels),
+        "n_families": n_families,
+        "sm_ece": smooth_ece(oof_cal, labels, family_ids=family_ids),
+        "ace": adaptive_calibration_error(oof_cal, labels, family_ids=family_ids),
+        "mce_tail": mce_at_tail(oof_cal, labels, family_ids=family_ids),
+        "brier": brier_decomposition(oof_cal, labels, family_ids=family_ids),
+        "nll": weighted_nll(oof_cal, labels, family_ids=family_ids),
+        "power_check": pre_calibration_power_check(n_families, strata_count=max(1, strata_count)),
+    }
 
 
 def fit_and_certify_calibrator(
@@ -100,53 +156,23 @@ def fit_and_certify_calibrator(
     """Train Layer-2 meta-scorer, Layer-3 Beta/IVAP, and Contour-2 Mondrian Cluster-LTT."""
     if not rows:
         raise ValueError("empty_calibration_rows")
-    _assert_row_cohorts(
-        rows,
-        evaluation_family_ids=evaluation_family_ids,
-        krippendorff_alpha=krippendorff_alpha,
-    )
+    _assert_row_cohorts(rows, evaluation_family_ids=evaluation_family_ids, krippendorff_alpha=krippendorff_alpha)
     feature_rows = [dict(r["features"]) for r in rows]
     labels = [1 if int(r["is_correct"]) else 0 for r in rows]
     family_ids = [str(r["family_id"]) for r in rows]
     unique_fams = sorted(set(family_ids))
     weights = cluster_family_weights(family_ids)
 
-    # Out-of-fold predictions strictly grouped by whole family_id.
-    oof_raw = [0.5] * len(rows)
-    for tr_idx, val_idx in group_kfold_by_family(rows, n_splits=n_splits):
-        fold_scorer = train_meta_scorer(
-            [feature_rows[i] for i in tr_idx],
-            [labels[i] for i in tr_idx],
-            META_FEATURE_NAMES,
-            weights=[weights[i] for i in tr_idx],
-            max_depth=max_depth,
-            min_child_samples=min_child_samples,
-            n_estimators=n_estimators,
-        )
-        for i in val_idx:
-            oof_raw[i] = fold_scorer.predict_proba(feature_rows[i])
-
-    # Layer 3 post-calibrator: Beta (< 500 families) -> IVAP LUT (>= 500 families, conservative p0).
-    if len(unique_fams) < 500:
-        post_cal: BetaCalibrator | InductiveVennAbers = BetaCalibrator.fit(oof_raw, labels, weights=weights)
-        cal_kind = "beta"
-    else:
-        post_cal = InductiveVennAbers.fit(oof_raw, labels, weights=weights)
-        cal_kind = "ivap"
-    oof_cal = [post_cal.predict(s) for s in oof_raw]
-
-    # Final full Layer-2 meta-scorer (weights stored strictly outside adapters/ by model_sha).
-    final_scorer = train_meta_scorer(
-        feature_rows,
-        labels,
-        META_FEATURE_NAMES,
-        weights=weights,
-        max_depth=max_depth,
-        min_child_samples=min_child_samples,
-        n_estimators=n_estimators,
+    oof_raw = _compute_oof_scores(
+        rows, feature_rows, labels, weights,
+        n_splits=n_splits, max_depth=max_depth, min_child_samples=min_child_samples, n_estimators=n_estimators,
     )
-
-    # Contour-2 Mondrian Cluster-LTT certificates using calibrated out-of-fold scores.
+    post_cal, cal_kind = _fit_post_calibrator(oof_raw, labels, weights, n_families=len(unique_fams))
+    oof_cal = [post_cal.predict(s) for s in oof_raw]
+    final_scorer = train_meta_scorer(
+        feature_rows, labels, META_FEATURE_NAMES,
+        weights=weights, max_depth=max_depth, min_child_samples=min_child_samples, n_estimators=n_estimators,
+    )
     obs = [
         CalibrationObservation(
             family_id=str(r["family_id"]),
@@ -173,16 +199,9 @@ def fit_and_certify_calibrator(
         calibrator_kind=cal_kind,
     )
     cert_dicts = [c.to_dict() for c in mondrian.certificates.values()]
-    metrics = {
-        "n_rows": len(rows),
-        "n_families": len(unique_fams),
-        "sm_ece": smooth_ece(oof_cal, labels, family_ids=family_ids),
-        "ace": adaptive_calibration_error(oof_cal, labels, family_ids=family_ids),
-        "mce_tail": mce_at_tail(oof_cal, labels, family_ids=family_ids),
-        "brier": brier_decomposition(oof_cal, labels, family_ids=family_ids),
-        "nll": weighted_nll(oof_cal, labels, family_ids=family_ids),
-        "power_check": pre_calibration_power_check(len(unique_fams), strata_count=max(1, len(cert_dicts))),
-    }
+    metrics = _compute_calibration_metrics(
+        oof_cal, labels, family_ids, n_families=len(unique_fams), strata_count=len(cert_dicts)
+    )
     return {
         "schema": "confidence-calibration-bundle/1",
         "model_sha": final_scorer.model_sha,

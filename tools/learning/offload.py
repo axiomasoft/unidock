@@ -8,12 +8,13 @@ import hashlib
 import math
 from typing import Any
 
-from adapters.extensions.base import guard_family_cohorts
-
+from .cohort_guard import (
+    ALLOWED_TRAINING_COHORTS as ALLOWED_TRAINING_COHORTS,
+    PROTECTED_COHORTS as PROTECTED_COHORTS,
+    guard_training_rows,
+)
 from .readiness import compute_kish_deff
 
-ALLOWED_TRAINING_COHORTS = frozenset({"synthetic", "development"})
-PROTECTED_COHORTS = frozenset({"regression", "evaluation", "unknown"})
 PROTECTED_ERROR_CLASSES: tuple[str, ...] = ("comma", "minus", "zero", "unit", "wrong_address")
 DEFAULT_FWER_ALPHA = 0.05
 DEFAULT_MIN_CLASS_N_EFF = 200.0
@@ -21,10 +22,10 @@ DEFAULT_MIN_CLASS_N_EFF = 200.0
 
 def validate_training_cohort(origins: Sequence[Mapping]) -> dict[str, int]:
     """Fail closed if any family overlaps regression, evaluation or unknown cohorts."""
-    return guard_family_cohorts(
+    return guard_training_rows(
         origins,
-        family_key="family",
-        allowed=ALLOWED_TRAINING_COHORTS,
+        allowed_cohorts=ALLOWED_TRAINING_COHORTS,
+        require_family_id=True,
         error_prefix="cohort_leak",
         conflict_prefix="family_cohort_conflict",
     )

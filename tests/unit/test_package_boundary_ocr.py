@@ -13,16 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 # Shrink-only allowlist of legacy functions exceeding 100 lines or 15 `if` branches.
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "tools/chaos_gen/emitters_pdf.py:emit_pdf_bytes",
-        "tools/chaos_gen/generator.py:build_doc_ir",
-        "tools/eval/acceptance.py:cmd_evaluate_gates",
-        "tools/eval/comparator.py:compare",
-        "tools/eval/emit_passport.py:build_passport_payload",
-        "tools/learning/__main__.py:main",
-        "tools/learning/calibrate.py:fit_and_certify_calibrator",
-        "tools/learning/dev_cohort.py:export_dev_bundle",
-        "tools/learning/dev_cohort_intake.py:inspect_dev_cohort",
-        "tools/learning/train.py:train_critic_v2_contour_a",
         "tools/security/audit.py:_match_atom",
         "benchmarks/corpus/core.py:scan",
         "benchmarks/corpus/snapshot_native.py:read_native_document",

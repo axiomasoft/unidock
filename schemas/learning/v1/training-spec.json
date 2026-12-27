@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/training-spec.json",
+  "title": "unidock Learning TrainingSpec v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "experiment_id", "model_family", "dataset"],
+  "properties": {
+    "schema": {
+      "const": "training-spec/1"
+    },
+    "experiment_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$"
+    },
+    "model_family": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1,
+      "default": "general"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 20261224
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bundle_dir": {
+          "type": ["string", "null"]
+        },
+        "dataset_sha": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dataset_dir": {
+          "type": ["string", "null"]
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "default": "general"
+        },
+        "cohorts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["synthetic", "development", "train"]
+          }
+        },
+        "allow_model_verified_silver": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "anyOf": [
+        {"required": ["bundle_dir"]},
+        {"required": ["dataset_dir"]}
+      ]
+    },
+    "base_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base_file": {
+          "type": ["string", "null"]
+        },
+        "base_version_key": {
+          "type": ["string", "null"]
+        },
+        "parent_lineage": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "hyperparams": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contour": {
+          "type": "string",
+          "enum": ["A", "B"],
+          "default": "A"
+        },
+        "env_dir": {
+          "type": ["string", "null"]
+        },
+        "tess_dir": {
+          "type": ["string", "null"]
+        },
+        "allow_system_python": {
+          "type": "boolean",
+          "default": false
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "default": 360
+        },
+        "isolated": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_repro": {
+          "type": "boolean",
+          "default": true
+        },
+        "require_readiness": {
+          "type": "boolean",
+          "default": false
+        },
+        "require_domain_gap": {
+          "type": "boolean",
+          "default": false
+        },
+        "require_canary": {
+          "type": "boolean",
+          "default": false
+        },
+        "require_offload": {
+          "type": "boolean",
+          "default": true
+        },
+        "threshold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "default": 0.85
+        },
+        "fwer_alpha": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "exclusiveMaximum": 1.0,
+          "default": 0.05
+        },
+        "min_n_eff": {
+          "type": "number",
+          "minimum": 1.0,
+          "default": 200.0
+        },
+        "advance_rollout": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "signing_key_path": {
+          "type": ["string", "null"]
+        },
+        "key_id": {
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

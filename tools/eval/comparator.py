@@ -289,130 +289,117 @@ class TwoLevelComparator:
         grits_top = matched_top / len(exp_map) if exp_map else 1.0
         return topo_diffs, crit_diffs, gray_diffs, grits_top
 
-    def compare(self, expected: Mapping[str, Any], actual: Mapping[str, Any]) -> ComparisonReport:
-        veto: dict[str, list[dict[str, Any]]] = {k: [] for k in _VETO_KEYS}
-        doc_exp_mods = list(expected.get("global_modifiers", []))
-        doc_act_mods = list(actual.get("global_modifiers", []))
-        veto["global_modifier_recall"].extend(
-            check_global_modifiers(doc_exp_mods, doc_act_mods, scope_label="document")
-        )
-
-        exp_pages = {int(p["page"]): p for p in expected.get("pages", [])}
-        act_pages = {int(p["page"]): p for p in actual.get("pages", [])}
-
-        matched = 0
-        critical_mismatches: list[dict[str, Any]] = []
-        missing: list[dict[str, Any]] = []
-        extra: list[dict[str, Any]] = []
-        gray_zone: list[dict[str, Any]] = []
-        topology_diffs: list[dict[str, Any]] = []
-        reading_order_violations: list[dict[str, Any]] = []
-        layout_eq: list[dict[str, Any]] = []
-        diag_grits_top: list[float] = []
-        diag_grits_loc: list[float] = []
-        diag_isdr: list[float] = []
-        diag_gsdr: list[float] = []
-        diag_siou: list[float] = []
-        diag_dag_reorders: list[dict[str, Any]] = []
-
-        for page_no in sorted(set(exp_pages) | set(act_pages)):
-            ep = exp_pages.get(page_no, {})
-            ap = act_pages.get(page_no, {})
-            e_mods = doc_exp_mods + list(ep.get("global_modifiers", []))
-            a_mods = doc_act_mods + list(ap.get("global_modifiers", []))
-            veto["global_modifier_recall"].extend(
-                check_global_modifiers(
-                    list(ep.get("global_modifiers", [])),
-                    list(ap.get("global_modifiers", [])),
-                    scope_label=f"page_{page_no}",
-                )
-            )
-            e_blocks = list(ep.get("blocks", []))
-            a_blocks = list(ap.get("blocks", []))
-
-            pairs: list[tuple[float, float, int, int]] = []
-            for ei, eb in enumerate(e_blocks):
-                e_box = tuple(float(v) for v in eb["bbox"])
-                for ai, ab in enumerate(a_blocks):
-                    a_box = tuple(float(v) for v in ab["bbox"])
-                    score = box_iou(e_box, a_box)
-                    if score >= self.min_iou:
-                        role_bonus = 0.01 if eb["role"] == ab["role"] else 0.0
-                        pairs.append((score + role_bonus, score, ei, ai))
-            pairs.sort(key=lambda t: (-t[0], t[2], t[3]))
-            used_e: set[int] = set()
-            used_a: set[int] = set()
-            matched_e_to_a: dict[str, int] = {}
-            for _, raw_iou, ei, ai in pairs:
-                if ei in used_e or ai in used_a:
-                    continue
-                used_e.add(ei)
-                used_a.add(ai)
-                eb, ab = e_blocks[ei], a_blocks[ai]
-                matched_e_to_a[str(eb["block_id"])] = ai
-                diag_grits_loc.append(raw_iou)
-
-                t_diffs, c_diffs, g_diffs, g_top = self._compare_table(
-                    page_no, eb["block_id"], eb.get("table"), ab.get("table"), e_mods, a_mods, veto
-                )
-                topology_diffs.extend(t_diffs)
-                critical_mismatches.extend(c_diffs)
-                gray_zone.extend(g_diffs)
-                if eb.get("table") or ab.get("table"):
-                    diag_grits_top.append(g_top)
-
-                is_crit = eb.get("criticality") == "critical" or bool(eb.get("author_error_in_source", False))
-                loc = {"page": page_no, "block_id": eb["block_id"], "role": eb["role"]}
-                if is_crit:
-                    if not self._check_numeric_veto(eb, ab, e_mods, a_mods, location=loc, veto=veto):
-                        matched += 1
-                    else:
-                        critical_mismatches.append({**loc, "expected": eb["text"], "actual": ab["text"]})
-                else:
-                    t_err = check_state_tetrad(eb, ab, location=loc)
-                    if t_err is not None:
-                        veto["state_tetrad_exact_match"].append(t_err)
-                        critical_mismatches.append({**loc, "expected": eb["text"], "actual": ab["text"]})
-                    elif _texts_equal(eb["text"], ab["text"], critical=False):
-                        matched += 1
-                    else:
-                        gray_zone.append(
-                            {
-                                "page": page_no,
-                                "block_id": eb["block_id"],
-                                "expected_role": eb["role"],
-                                "actual_role": ab["role"],
-                                "expected_text": eb["text"],
-                                "actual_text": ab["text"],
-                            }
-                        )
-
-            for ei, eb in enumerate(e_blocks):
-                if ei not in used_e:
-                    missing.append({"page": page_no, "block_id": eb["block_id"], "role": eb["role"]})
+    def _match_blocks(
+        self,
+        e_blocks: list[Mapping[str, Any]],
+        a_blocks: list[Mapping[str, Any]],
+    ) -> tuple[list[tuple[float, int, int]], set[int], set[int]]:
+        pairs: list[tuple[float, float, int, int]] = []
+        for ei, eb in enumerate(e_blocks):
+            e_box = tuple(float(v) for v in eb["bbox"])
             for ai, ab in enumerate(a_blocks):
-                if ai not in used_a:
-                    extra.append({"page": page_no, "block_id": ab["block_id"], "role": ab["role"]})
+                a_box = tuple(float(v) for v in ab["bbox"])
+                score = box_iou(e_box, a_box)
+                if score >= self.min_iou:
+                    role_bonus = 0.01 if eb["role"] == ab["role"] else 0.0
+                    pairs.append((score + role_bonus, score, ei, ai))
+        pairs.sort(key=lambda t: (-t[0], t[2], t[3]))
+        used_e: set[int] = set()
+        used_a: set[int] = set()
+        matched_pairs: list[tuple[float, int, int]] = []
+        for _, raw_iou, ei, ai in pairs:
+            if ei in used_e or ai in used_a:
+                continue
+            used_e.add(ei)
+            used_a.add(ai)
+            matched_pairs.append((raw_iou, ei, ai))
+        return matched_pairs, used_e, used_a
 
-            ro_violations, ro_diag = evaluate_reading_order_dag(page_no, ep, a_blocks, matched_e_to_a)
-            reading_order_violations.extend(ro_violations)
-            diag_isdr.append(ro_diag["isdr"])
-            diag_gsdr.append(ro_diag["gsdr"])
-            diag_siou.append(ro_diag["page_set_iou"])
-            if ro_diag["dag_independent_reorders_allowed"] and matched_e_to_a:
-                # Independent block reordering resolved deterministically at Level 1.
-                e_ids = [str(b["block_id"]) for b in e_blocks if str(b["block_id"]) in matched_e_to_a]
-                a_order = [b_id for b_id, _ in sorted(matched_e_to_a.items(), key=lambda kv: kv[1])]
-                if e_ids != a_order:
-                    diag_dag_reorders.append({"page": page_no, "kind": "dag_independent_reorder", "set_iou": ro_diag["page_set_iou"]})
+    def _compare_page(
+        self,
+        page_no: int,
+        ep: Mapping[str, Any],
+        ap: Mapping[str, Any],
+        doc_exp_mods: list[Mapping[str, Any]],
+        doc_act_mods: list[Mapping[str, Any]],
+        veto: dict[str, list[dict[str, Any]]],
+        acc: dict[str, Any],
+    ) -> None:
+        e_mods = doc_exp_mods + list(ep.get("global_modifiers", []))
+        a_mods = doc_act_mods + list(ap.get("global_modifiers", []))
+        veto["global_modifier_recall"].extend(
+            check_global_modifiers(
+                list(ep.get("global_modifiers", [])),
+                list(ap.get("global_modifiers", [])),
+                scope_label=f"page_{page_no}",
+            )
+        )
+        e_blocks = list(ep.get("blocks", []))
+        a_blocks = list(ap.get("blocks", []))
+        matched_pairs, used_e, used_a = self._match_blocks(e_blocks, a_blocks)
+        matched_e_to_a: dict[str, int] = {}
 
-        # Level 2: invoke arbiter ONLY on residual gray_zone with mandatory swap-A/B.
+        for raw_iou, ei, ai in matched_pairs:
+            eb, ab = e_blocks[ei], a_blocks[ai]
+            matched_e_to_a[str(eb["block_id"])] = ai
+            acc["grits_loc"].append(raw_iou)
+            t_diffs, c_diffs, g_diffs, g_top = self._compare_table(
+                page_no, eb["block_id"], eb.get("table"), ab.get("table"), e_mods, a_mods, veto
+            )
+            acc["topology"].extend(t_diffs)
+            acc["critical"].extend(c_diffs)
+            acc["gray"].extend(g_diffs)
+            if eb.get("table") or ab.get("table"):
+                acc["grits_top"].append(g_top)
+
+            is_crit = eb.get("criticality") == "critical" or bool(eb.get("author_error_in_source", False))
+            loc = {"page": page_no, "block_id": eb["block_id"], "role": eb["role"]}
+            if is_crit:
+                if not self._check_numeric_veto(eb, ab, e_mods, a_mods, location=loc, veto=veto):
+                    acc["matched"] += 1
+                else:
+                    acc["critical"].append({**loc, "expected": eb["text"], "actual": ab["text"]})
+            else:
+                t_err = check_state_tetrad(eb, ab, location=loc)
+                if t_err is not None:
+                    veto["state_tetrad_exact_match"].append(t_err)
+                    acc["critical"].append({**loc, "expected": eb["text"], "actual": ab["text"]})
+                elif _texts_equal(eb["text"], ab["text"], critical=False):
+                    acc["matched"] += 1
+                else:
+                    acc["gray"].append({
+                        "page": page_no, "block_id": eb["block_id"],
+                        "expected_role": eb["role"], "actual_role": ab["role"],
+                        "expected_text": eb["text"], "actual_text": ab["text"],
+                    })
+
+        for ei, eb in enumerate(e_blocks):
+            if ei not in used_e:
+                acc["missing"].append({"page": page_no, "block_id": eb["block_id"], "role": eb["role"]})
+        for ai, ab in enumerate(a_blocks):
+            if ai not in used_a:
+                acc["extra"].append({"page": page_no, "block_id": ab["block_id"], "role": ab["role"]})
+
+        ro_violations, ro_diag = evaluate_reading_order_dag(page_no, ep, a_blocks, matched_e_to_a)
+        acc["ro"].extend(ro_violations)
+        acc["isdr"].append(ro_diag["isdr"])
+        acc["gsdr"].append(ro_diag["gsdr"])
+        acc["siou"].append(ro_diag["page_set_iou"])
+        if ro_diag["dag_independent_reorders_allowed"] and matched_e_to_a:
+            e_ids = [str(b["block_id"]) for b in e_blocks if str(b["block_id"]) in matched_e_to_a]
+            a_order = [b_id for b_id, _ in sorted(matched_e_to_a.items(), key=lambda kv: kv[1])]
+            if e_ids != a_order:
+                acc["dag_reorders"].append({"page": page_no, "kind": "dag_independent_reorder", "set_iou": ro_diag["page_set_iou"]})
+
+    def _adjudicate_gray_zone(
+        self,
+        gray_zone: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], int, int, int]:
+        layout_eq: list[dict[str, Any]] = []
         semantic_loss: list[dict[str, Any]] = []
         unresolved: list[dict[str, Any]] = []
         escalations: list[dict[str, Any]] = []
-        arbiter_calls = 0
-        raw_invocations = 0
-        swap_checks = 0
+        arbiter_calls = raw_invocations = swap_checks = 0
         for item in gray_zone:
             if self.arbiter is None:
                 unresolved.append(item)
@@ -431,36 +418,46 @@ class TwoLevelComparator:
                 semantic_loss.append(item)
             else:
                 unresolved.append({**item, "verdict": verdict})
+        return layout_eq, semantic_loss, unresolved, escalations, arbiter_calls, raw_invocations, swap_checks
 
-        def _avg(vals: list[float], default: float = 1.0) -> float:
-            return round(sum(vals) / len(vals), 6) if vals else default
-
-        diagnostics = {
-            "grits_top": _avg(diag_grits_top),
-            "grits_loc": _avg(diag_grits_loc),
-            "teds_struct": round(1.0 if not topology_diffs else max(0.0, 1.0 - 0.25 * len(topology_diffs)), 6),
-            "cdm": round(matched / max(1, matched + len(critical_mismatches) + len(missing)), 6),
-            "isdr": _avg(diag_isdr),
-            "gsdr": _avg(diag_gsdr),
-            "page_set_iou": _avg(diag_siou),
-            "dag_independent_reorders": diag_dag_reorders,
-            "gray_zone_count": len(gray_zone),
+    def compare(self, expected: Mapping[str, Any], actual: Mapping[str, Any]) -> ComparisonReport:
+        veto: dict[str, list[dict[str, Any]]] = {k: [] for k in _VETO_KEYS}
+        doc_exp_mods = list(expected.get("global_modifiers", []))
+        doc_act_mods = list(actual.get("global_modifiers", []))
+        veto["global_modifier_recall"].extend(
+            check_global_modifiers(doc_exp_mods, doc_act_mods, scope_label="document")
+        )
+        exp_pages = {int(p["page"]): p for p in expected.get("pages", [])}
+        act_pages = {int(p["page"]): p for p in actual.get("pages", [])}
+        acc: dict[str, Any] = {
+            "matched": 0, "critical": [], "missing": [], "extra": [], "gray": [],
+            "topology": [], "ro": [], "grits_top": [], "grits_loc": [],
+            "isdr": [], "gsdr": [], "siou": [], "dag_reorders": [],
         }
+        for page_no in sorted(set(exp_pages) | set(act_pages)):
+            self._compare_page(
+                page_no, exp_pages.get(page_no, {}), act_pages.get(page_no, {}),
+                doc_exp_mods, doc_act_mods, veto, acc,
+            )
 
+        layout_eq, semantic_loss, unresolved, escalations, arbiter_calls, raw_invocations, swap_checks = (
+            self._adjudicate_gray_zone(acc["gray"])
+        )
+        avg = lambda vals: round(sum(vals) / len(vals), 6) if vals else 1.0  # noqa: E731
+        matched, crit, missing, topo = acc["matched"], acc["critical"], acc["missing"], acc["topology"]
+        diagnostics = {
+            "grits_top": avg(acc["grits_top"]), "grits_loc": avg(acc["grits_loc"]),
+            "teds_struct": round(1.0 if not topo else max(0.0, 1.0 - 0.25 * len(topo)), 6),
+            "cdm": round(matched / max(1, matched + len(crit) + len(missing)), 6),
+            "isdr": avg(acc["isdr"]), "gsdr": avg(acc["gsdr"]), "page_set_iou": avg(acc["siou"]),
+            "dag_independent_reorders": acc["dag_reorders"], "gray_zone_count": len(acc["gray"]),
+        }
         return ComparisonReport(
-            matched=matched,
-            critical_mismatches=tuple(critical_mismatches),
-            missing_blocks=tuple(missing),
-            extra_blocks=tuple(extra),
-            layout_equivalent=tuple(layout_eq),
-            semantic_losses=tuple(semantic_loss),
-            unresolved_gray_zone=tuple(unresolved),
-            human_escalations=tuple(escalations),
-            reading_order_violations=tuple(reading_order_violations),
-            arbiter_calls=arbiter_calls,
-            arbiter_raw_invocations=raw_invocations,
-            swap_ab_checks=swap_checks,
-            topology_diffs=tuple(topology_diffs),
-            veto_vector=veto,
-            diagnostics=diagnostics,
+            matched=matched, critical_mismatches=tuple(crit), missing_blocks=tuple(missing),
+            extra_blocks=tuple(acc["extra"]), layout_equivalent=tuple(layout_eq),
+            semantic_losses=tuple(semantic_loss), unresolved_gray_zone=tuple(unresolved),
+            human_escalations=tuple(escalations), reading_order_violations=tuple(acc["ro"]),
+            arbiter_calls=arbiter_calls, arbiter_raw_invocations=raw_invocations,
+            swap_ab_checks=swap_checks, topology_diffs=tuple(topo),
+            veto_vector=veto, diagnostics=diagnostics,
         )

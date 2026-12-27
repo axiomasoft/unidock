@@ -408,7 +408,7 @@ class HybridTsrSuiteTests(unittest.TestCase):
                 json.dumps({"samples_file": "samples.json", "samples_sha256": hashlib.sha256(raw).hexdigest(), "epochs": 80}),
                 encoding="utf-8",
             )
-            model = train_tsr_weights_in_bwrap(ds_dir, out_dir)
+            model = train_tsr_weights_in_bwrap(ds_dir, out_dir, allow_system_python=True)
         self.assertEqual(model["sandbox"]["backend"], "bwrap")
         self.assertTrue(model["sandbox"]["cpu_only"])
         self.assertEqual(len(model["classifier"]["weights"]), 14)

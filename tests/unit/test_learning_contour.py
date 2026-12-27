@@ -205,20 +205,26 @@ class LearningContourTests(unittest.TestCase):
                 return fake_proc
 
             with patch.object(isolate.subprocess, "run", side_effect=_fake_run) as mock_run:
-                isolate.train("critic_v2", ds_dir, root / "out_ok", authority=auth)
+                # Without pinned env_dir and without allow_system_python=True, isolate.train fails closed.
+                with self.assertRaisesRegex(FileNotFoundError, "missing_pinned_learning_env"):
+                    isolate.train("critic_v2", ds_dir, root / "out_no_env", authority=auth)
+                mock_run.assert_not_called()
+
+                isolate.train("critic_v2", ds_dir, root / "out_ok", authority=auth, allow_system_python=True)
                 cmd = mock_run.call_args[0][0]
                 self.assertIn("--unshare-all", cmd)
                 self.assertIn("--cap-drop", cmd)
                 self.assertIn("ALL", cmd)
+                self.assertIn("--size", cmd)
                 self.assertNotIn("--share-net", cmd)
 
                 with self.assertRaisesRegex(ValueError, "scope"):
-                    isolate.train("l1_lora", ds_dir, root / "out_scope", authority=auth)
+                    isolate.train("l1_lora", ds_dir, root / "out_scope", authority=auth, allow_system_python=True)
 
                 journal.revoke(grant_key)
                 mock_run.reset_mock()
                 with self.assertRaisesRegex(ValueError, "expired or revoked"):
-                    isolate.train("critic_v2", ds_dir, root / "out_revoked", authority=auth)
+                    isolate.train("critic_v2", ds_dir, root / "out_revoked", authority=auth, allow_system_python=True)
                 mock_run.assert_not_called()
 
     def test_synthetic_clock_does_not_depend_on_wall_time(self) -> None:

@@ -59,6 +59,44 @@ def generate_ed25519_keypair() -> tuple[str, str]:
     return priv_pem, pub_pem
 
 
+def _build_attestation_envelope(
+    verdict: Mapping[str, Any],
+    *,
+    verdict_digest: str,
+    protocol_version: str,
+    admitted: bool,
+) -> dict[str, Any]:
+    return {
+        "_type": "https://in-toto.io/Statement/v1",
+        "predicateType": "https://slsa.dev/provenance/v1.2",
+        "subject": [{"name": "unidock-release-evaluation", "digest": {"sha256": verdict_digest}}],
+        "predicate": {
+            "buildType": "urn:unidock:eval-acceptance:v2",
+            "protocolVersion": protocol_version,
+            "admitted": admitted,
+            "stops": list(verdict.get("stops", [])),
+        },
+    }
+
+
+def _build_ml_bom(protocol_version: str) -> dict[str, Any]:
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "croissant_metadata": {
+            "@context": "https://mlcommons.org/croissant/1.0",
+            "name": "unidock-eval-benchmark",
+            "version": protocol_version,
+            "license": "internal-non-pii",
+        },
+        "components": [
+            {"type": "data", "name": "reference-snapshot-protocol", "version": "1"},
+            {"type": "application", "name": "tools.chaos_gen", "version": "1"},
+            {"type": "application", "name": "tools.eval.comparator", "version": "2"},
+        ],
+    }
+
+
 def build_passport_payload(
     verdict: Mapping[str, Any],
     *,
@@ -79,26 +117,11 @@ def build_passport_payload(
     mut_block = dict(mutation_report) if mutation_report is not None else dict(verdict.get("mutation_gate", {}))
     meta_block = dict(meta_eval_report) if meta_eval_report is not None else dict(verdict.get("comparator_meta_eval", {}))
     chaos_block = dict(chaos_report) if chaos_report is not None else {}
-
     iaa_block = (
         dict(verdict["four_channel_iaa"])
         if "four_channel_iaa" in verdict
         else {"legacy_krippendorff": verdict.get("krippendorff_alpha", {})}
     )
-    cohort_block = {
-        "family_overlap_count": int(verdict.get("family_overlap_count", 0)),
-        "dev_eval_leak_count": int(verdict.get("dev_eval_leak_count", 0)),
-        "strata": dict(verdict.get("strata", {})),
-        "unverified_identity_count": int(verdict.get("unverified_identity_count", 0)),
-    }
-    metrics_block = {
-        "cluster_bootstrap": verdict.get("cluster_bootstrap", {}),
-        "clopper_pearson_critical": verdict.get("clopper_pearson_critical", {}),
-        "diagnostics": verdict.get("diagnostics", {}),
-        "ppi": verdict.get("ppi", {}),
-        "eprocess": verdict.get("eprocess", {}),
-        "gatekeeping": verdict.get("gatekeeping", {}),
-    }
     blind_spots_block = (
         dict(known_blind_spots)
         if known_blind_spots is not None
@@ -110,61 +133,38 @@ def build_passport_payload(
             "offline_external_backends_absent": True,
         }
     )
-    provenance_block = {
-        "protocol_version": protocol_version,
-        "verdict_schema": verdict.get("schema", "d15-acceptance-verdict/1"),
-        "verdict_sha256": verdict_digest,
-        "generated_at": ts,
-    }
-
-    attestation = {
-        "_type": "https://in-toto.io/Statement/v1",
-        "predicateType": "https://slsa.dev/provenance/v1.2",
-        "subject": [
-            {
-                "name": "unidock-release-evaluation",
-                "digest": {"sha256": verdict_digest},
-            }
-        ],
-        "predicate": {
-            "buildType": "urn:unidock:eval-acceptance:v2",
-            "protocolVersion": protocol_version,
-            "admitted": admitted,
-            "stops": list(verdict.get("stops", [])),
-        },
-    }
-    ml_bom = {
-        "bomFormat": "CycloneDX",
-        "specVersion": "1.6",
-        "croissant_metadata": {
-            "@context": "https://mlcommons.org/croissant/1.0",
-            "name": "unidock-eval-benchmark",
-            "version": protocol_version,
-            "license": "internal-non-pii",
-        },
-        "components": [
-            {"type": "data", "name": "reference-snapshot-protocol", "version": "1"},
-            {"type": "application", "name": "tools.chaos_gen", "version": "1"},
-            {"type": "application", "name": "tools.eval.comparator", "version": "2"},
-        ],
-    }
-
     return {
         "schema": "release-quality-passport/1",
         "passport_id": pid,
         "created_at": ts,
         "admitted": admitted,
-        "attestation": attestation,
-        "ml_bom": ml_bom,
-        "provenance": provenance_block,
-        "cohort_isolation_proof": cohort_block,
-        "chaos_and_mutation_gate": {
-            "chaos_batch": chaos_block,
-            "mutation_gate": mut_block,
+        "attestation": _build_attestation_envelope(
+            verdict, verdict_digest=verdict_digest, protocol_version=protocol_version, admitted=admitted
+        ),
+        "ml_bom": _build_ml_bom(protocol_version),
+        "provenance": {
+            "protocol_version": protocol_version,
+            "verdict_schema": verdict.get("schema", "d15-acceptance-verdict/1"),
+            "verdict_sha256": verdict_digest,
+            "generated_at": ts,
         },
+        "cohort_isolation_proof": {
+            "family_overlap_count": int(verdict.get("family_overlap_count", 0)),
+            "dev_eval_leak_count": int(verdict.get("dev_eval_leak_count", 0)),
+            "strata": dict(verdict.get("strata", {})),
+            "unverified_identity_count": int(verdict.get("unverified_identity_count", 0)),
+        },
+        "chaos_and_mutation_gate": {"chaos_batch": chaos_block, "mutation_gate": mut_block},
         "comparator_meta_eval": meta_block,
         "annotation_iaa_audit": iaa_block,
-        "disaggregated_metrics_and_ci": metrics_block,
+        "disaggregated_metrics_and_ci": {
+            "cluster_bootstrap": verdict.get("cluster_bootstrap", {}),
+            "clopper_pearson_critical": verdict.get("clopper_pearson_critical", {}),
+            "diagnostics": verdict.get("diagnostics", {}),
+            "ppi": verdict.get("ppi", {}),
+            "eprocess": verdict.get("eprocess", {}),
+            "gatekeeping": verdict.get("gatekeeping", {}),
+        },
         "known_blind_spots": blind_spots_block,
     }
 
@@ -217,6 +217,7 @@ def verify_passport(
     passport: Mapping[str, Any],
     *,
     public_key_pem: str | None = None,
+    allow_self_signed: bool = False,
 ) -> dict[str, Any]:
     """Validate schema, all 7 mandatory blocks, payload SHA-256, and Ed25519 signature."""
     errors = list(_VALIDATOR.iter_errors(dict(passport)))
@@ -229,9 +230,14 @@ def verify_passport(
     if sig["payload_sha256"] != expected_digest:
         return {"ok": False, "error": "payload_sha256_mismatch"}
 
-    pem_to_use = public_key_pem if public_key_pem is not None else sig["public_key_pem"]
-    if public_key_pem is not None and public_key_pem.strip() != str(sig["public_key_pem"]).strip():
-        return {"ok": False, "error": "public_key_pin_mismatch"}
+    if public_key_pem is None:
+        if not allow_self_signed:
+            return {"ok": False, "error": "unpinned_public_key"}
+        pem_to_use = str(sig["public_key_pem"])
+    else:
+        if public_key_pem.strip() != str(sig["public_key_pem"]).strip():
+            return {"ok": False, "error": "public_key_pin_mismatch"}
+        pem_to_use = public_key_pem
 
     try:
         pub = serialization.load_pem_public_key(pem_to_use.encode("ascii"))
@@ -261,12 +267,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--chaos-json", type=Path, default=None)
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--verify-file", type=Path, default=None)
+    parser.add_argument("--allow-self-signed", action="store_true")
     args = parser.parse_args(argv)
 
     if args.verify_file is not None:
         doc = json.loads(args.verify_file.read_text(encoding="utf-8"))
         pub_pem = args.public_key.read_text(encoding="utf-8") if args.public_key else None
-        res = verify_passport(doc, public_key_pem=pub_pem)
+        res = verify_passport(doc, public_key_pem=pub_pem, allow_self_signed=bool(args.allow_self_signed))
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res["ok"] else 2
 
@@ -289,7 +296,12 @@ def main(argv: list[str] | None = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(signed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if args.verify:
-        vres = verify_passport(signed)
+        expected_pub = (
+            args.public_key.read_text(encoding="utf-8")
+            if args.public_key
+            else str(signed["signature"]["public_key_pem"])
+        )
+        vres = verify_passport(signed, public_key_pem=expected_pub)
         print(json.dumps(vres, ensure_ascii=False))
         return 0 if vres["ok"] else 2
     print(json.dumps({"passport_id": signed["passport_id"], "admitted": signed["admitted"]}, ensure_ascii=False))
