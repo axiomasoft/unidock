@@ -1,4 +1,7 @@
 """Contract tests for GitHub Actions workflows, permissions, SHA pinning, and suite gates."""
+
+from __future__ import annotations
+
 from pathlib import Path
 import re
 import unittest
@@ -7,11 +10,15 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SHA_REF_RE = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+TEMPLATE_INJECTION_RE = re.compile(r"\$\{\{\s*(?:inputs|github\.event|matrix)\.")
+SOFT_BYPASS_RE = re.compile(r"UNIDOCK_[A-Z0-9_]*_ENFORCED")
 
 
 def _load(path: Path) -> dict:
-    # BaseLoader keeps keys such as "on" and values such as "false" literal.
-    return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    raw = path.read_text(encoding="utf-8")
+    # Ensure strict YAML validity as well as literal string preservation via BaseLoader.
+    yaml.safe_load(raw)
+    return yaml.load(raw, Loader=yaml.BaseLoader)
 
 
 def _iter_steps(steps_list: list, actions: dict):
@@ -26,14 +33,18 @@ def _iter_steps(steps_list: list, actions: dict):
 class WorkflowContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.workflows = {
-            path.stem: _load(path)
-            for path in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml"))
-        }
+        cls.workflow_paths = sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml"))
+        cls.action_paths = sorted((REPO_ROOT / ".github" / "actions").glob("*/action.y*ml"))
+        cls.workflows = {path.stem: _load(path) for path in cls.workflow_paths}
         cls.actions = {
-            str(path.parent.relative_to(REPO_ROOT)): _load(path)
-            for path in sorted((REPO_ROOT / ".github" / "actions").glob("*/action.yml"))
+            str(path.parent.relative_to(REPO_ROOT)): _load(path) for path in cls.action_paths
         }
+
+    def test_workflows_and_actions_parse_cleanly(self) -> None:
+        self.assertIn("ci", self.workflows)
+        self.assertIn("deep-checks", self.workflows)
+        self.assertIn(".github/actions/setup-unidock", self.actions)
+        self.assertIn(".github/actions/setup-rustsec-db", self.actions)
 
     def test_no_update_bots_or_scheduled_nightly(self) -> None:
         for pattern in (".github/dependabot.y*ml", ".github/renovate.json*", "renovate.json*"):
@@ -48,6 +59,11 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("deep-checks", self.workflows)
         triggers = self.workflows["deep-checks"]["on"]
         self.assertEqual(set(triggers.keys()), {"workflow_dispatch"})
+
+    def test_no_soft_warning_enforced_bypasses_in_ci(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        hits = SOFT_BYPASS_RE.findall(ci_text)
+        self.assertEqual(hits, [], f"soft-warning bypass variables forbidden in ci.yml: {hits}")
 
     def test_permissions_timeouts_and_no_continue_on_error(self) -> None:
         for name, wf in self.workflows.items():
@@ -73,6 +89,12 @@ class WorkflowContractTests(unittest.TestCase):
 
         for owner, step_list in all_step_lists:
             for step in step_list:
+                run_body = step.get("run", "")
+                if isinstance(run_body, str) and run_body:
+                    self.assertIsNone(
+                        TEMPLATE_INJECTION_RE.search(run_body),
+                        f"{owner}: untrusted expression interpolated directly in run: {run_body[:120]}",
+                    )
                 ref = step.get("uses")
                 if not ref or ref.startswith("./"):
                     continue
@@ -94,6 +116,8 @@ class WorkflowContractTests(unittest.TestCase):
         jobs = self.workflows["ci"]["jobs"]
         self.assertIn("ci-ok", jobs)
         self.assertIn("preflight", jobs)
+        for required_job in ("python-quality", "rust-client", "shell-and-containers", "supply-chain"):
+            self.assertIn(required_job, jobs, f"missing expected CI job: {required_job}")
         raw_needs = jobs["ci-ok"].get("needs", [])
         gated = {raw_needs} if isinstance(raw_needs, str) else set(raw_needs)
         expected = set(jobs.keys()) - {"ci-ok"}
