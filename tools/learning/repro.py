@@ -21,6 +21,8 @@ from . import isolate
 ROOT = Path(__file__).resolve().parents[2]
 LEARNING_ENGINES_DIR = ROOT / "engines/learning"
 DEFAULT_REQUIREMENTS = LEARNING_ENGINES_DIR / "requirements-cpu.txt"
+CONTOUR_A_REQUIREMENTS = LEARNING_ENGINES_DIR / "requirements-contour-a.txt"
+CONTOUR_B_REQUIREMENTS = LEARNING_ENGINES_DIR / "requirements-contour-b-gpu.txt"
 
 _DIST_QUERY_SCRIPT = (
     "import importlib.metadata as m, json; "
@@ -220,10 +222,18 @@ def verify_reproducibility(
     require_python_pins: bool = True,
 ) -> dict[str, Any]:
     """Aggregate reproducibility checks across manifests, python pins, and bwrap."""
-    paths = isolate.resolve_runtime_paths(env_dir=env_dir, require_existing=False)
+    try:
+        paths = isolate.resolve_runtime_paths(
+            env_dir=env_dir,
+            require_existing=False,
+            allow_system_python=not require_python_pins,
+        )
+        env_path = paths["env_dir"]
+    except (FileNotFoundError, ValueError):
+        env_path = Path(env_dir) if env_dir is not None else (isolate.WORK / "env")
     learn_sums = verify_learning_manifests()
     paddle_sums = verify_paddle_manifests()
-    python_res = check_python_env(paths["env_dir"], requirements_path=requirements_path)
+    python_res = check_python_env(env_path, requirements_path=requirements_path)
     bwrap_res = check_bwrap()
     ok = bool(learn_sums and paddle_sums and bwrap_res["ok"] and (python_res["ok"] or not require_python_pins))
     return {

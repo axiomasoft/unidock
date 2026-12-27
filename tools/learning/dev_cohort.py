@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import time
 from typing import Any
@@ -20,28 +19,14 @@ from tools.learning.gold_dataset import (
     evaluate_gold_training_readiness,
     load_approved_gold_for_training,
 )
+from tools.learning.io_utils import atomic_write_json as _atomic_write_json
 from tools.learning.isolate import PROCESSOR
 from tools.learning.synthetic import SyntheticCellGenerator
 
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC_MANIFEST = "manifest.json"
 COHORT_POLICY_FILE = "cohort-policy.json"
-
-
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    raw = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with tmp.open("wb") as fh:
-            fh.write(raw)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        if tmp.exists():
-            tmp.unlink()
-        raise
+_BRANCH_BY_PROCESSOR = {v: k for k, v in PROCESSOR.items()}
 
 
 def generate_synthetic_crops(
@@ -99,8 +84,13 @@ def generate_synthetic_crops(
     }
 
 
-def verify_synthetic_dir(synth_dir: Path, *, spot_check: int = 25) -> tuple[int, dict[str, Any]]:
-    """Validate synthetic manifest and spot-check PNG SHA-256 digests."""
+def verify_synthetic_dir(
+    synth_dir: Path,
+    *,
+    spot_check: int = 25,
+    full_verify: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Validate synthetic manifest and verify PNG SHA-256 digests (spot-check or full)."""
     base = Path(synth_dir)
     manifest_path = base / SYNTHETIC_MANIFEST
     if manifest_path.is_symlink() or not manifest_path.is_file():
@@ -112,25 +102,29 @@ def verify_synthetic_dir(synth_dir: Path, *, spot_check: int = 25) -> tuple[int,
     declared = int(data.get("count", len(entries)))
     if declared != len(entries):
         raise ValueError(f"synthetic_count_mismatch:{declared}!={len(entries)}")
+    base_resolved = base.resolve()
+    checked = 0
     if entries:
-        step = max(1, len(entries) // max(1, spot_check))
-        checked = 0
-        for idx in range(0, len(entries), step):
+        if full_verify:
+            indices: Iterable[int] = range(len(entries))
+        else:
+            step = max(1, len(entries) // max(1, spot_check))
+            indices = range(0, len(entries), step)
+        for idx in indices:
             entry = entries[idx]
             rel = str(entry["file"])
             path = base / rel
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(base_resolved):
                 raise ValueError(f"missing_synthetic_crop:{rel}")
             actual = hashlib.sha256(path.read_bytes()).hexdigest()
             if actual != str(entry["sha256"]):
                 raise ValueError(f"synthetic_crop_sha_mismatch:{rel}")
             checked += 1
-    else:
-        checked = 0
     return len(entries), {
         "available": True,
         "count": len(entries),
         "checked_files": checked,
+        "full_verify": bool(full_verify or checked == len(entries)),
         "seed": data.get("seed"),
         "manifest": str(manifest_path),
     }
@@ -307,6 +301,8 @@ def _build_bundle_entries(
         rec = {
             "purpose": purpose,
             "state": "fixed",
+            "status": str(snap.get("status") or ("gold_verified" if verifier_kind == "human" else "silver")),
+            "human_verified": bool(prov.get("human_verified") is True and verifier_kind == "human"),
             "author": "local-ocr/1",
             "reviewer": verifier_id,
             "verifier_kind": verifier_kind,
@@ -344,6 +340,14 @@ def _build_bundle_entries(
     return origins, records, permissions, validation_items, visa_breakdown, skipped_duplicates
 
 
+def _resolve_requested_branch(processor: str) -> tuple[str, str]:
+    if processor in PROCESSOR:
+        return processor, PROCESSOR[processor]
+    if processor in _BRANCH_BY_PROCESSOR:
+        return _BRANCH_BY_PROCESSOR[processor], processor
+    raise ValueError(f"unsupported_processor:{processor}")
+
+
 def export_dev_bundle(
     train_snapshots_dir: Path,
     synthetic_dir: Path,
@@ -355,19 +359,22 @@ def export_dev_bundle(
     processor: str = "critic_v2",
     expires_at: float | None = None,
     allow_model_verified_silver: bool = False,
+    full_verify: bool = False,
 ) -> dict[str, Any]:
     """Export eligible disjoint train snapshots into a D15-compliant bundle.json."""
-    eff_processor = PROCESSOR.get(processor, processor)
-    syn_count, syn_info = verify_synthetic_dir(synthetic_dir)
+    branch_id, eff_processor = _resolve_requested_branch(processor)
+    syn_count, syn_info = verify_synthetic_dir(synthetic_dir, full_verify=full_verify)
     readiness = evaluate_gold_training_readiness(
         validation_snapshots_dir,
         train_snapshots_dir=train_snapshots_dir,
         synthetic_count=syn_count,
         allow_model_verified_silver=allow_model_verified_silver,
     )
-    branch_rep = next(b for b in readiness["branches"] if b["branch"] == "critic_v2")
+    branch_rep = next((b for b in readiness["branches"] if b["branch"] == branch_id), None)
+    if branch_rep is None:
+        raise ValueError(f"unsupported_readiness_branch:{branch_id}")
     if not branch_rep["ready"]:
-        raise ValueError(f"critic_v2_readiness_blocked:{','.join(branch_rep['reasons'])}")
+        raise ValueError(f"{branch_id}_readiness_blocked:{','.join(branch_rep['reasons'])}")
 
     approved = load_approved_gold_for_training(
         train_snapshots_dir,

@@ -217,6 +217,7 @@ def verify_passport(
     passport: Mapping[str, Any],
     *,
     public_key_pem: str | None = None,
+    allow_self_signed: bool = False,
 ) -> dict[str, Any]:
     """Validate schema, all 7 mandatory blocks, payload SHA-256, and Ed25519 signature."""
     errors = list(_VALIDATOR.iter_errors(dict(passport)))
@@ -229,9 +230,14 @@ def verify_passport(
     if sig["payload_sha256"] != expected_digest:
         return {"ok": False, "error": "payload_sha256_mismatch"}
 
-    pem_to_use = public_key_pem if public_key_pem is not None else sig["public_key_pem"]
-    if public_key_pem is not None and public_key_pem.strip() != str(sig["public_key_pem"]).strip():
-        return {"ok": False, "error": "public_key_pin_mismatch"}
+    if public_key_pem is None:
+        if not allow_self_signed:
+            return {"ok": False, "error": "unpinned_public_key"}
+        pem_to_use = str(sig["public_key_pem"])
+    else:
+        if public_key_pem.strip() != str(sig["public_key_pem"]).strip():
+            return {"ok": False, "error": "public_key_pin_mismatch"}
+        pem_to_use = public_key_pem
 
     try:
         pub = serialization.load_pem_public_key(pem_to_use.encode("ascii"))
@@ -261,12 +267,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--chaos-json", type=Path, default=None)
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--verify-file", type=Path, default=None)
+    parser.add_argument("--allow-self-signed", action="store_true")
     args = parser.parse_args(argv)
 
     if args.verify_file is not None:
         doc = json.loads(args.verify_file.read_text(encoding="utf-8"))
         pub_pem = args.public_key.read_text(encoding="utf-8") if args.public_key else None
-        res = verify_passport(doc, public_key_pem=pub_pem)
+        res = verify_passport(doc, public_key_pem=pub_pem, allow_self_signed=bool(args.allow_self_signed))
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res["ok"] else 2
 
@@ -289,7 +296,12 @@ def main(argv: list[str] | None = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(signed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if args.verify:
-        vres = verify_passport(signed)
+        expected_pub = (
+            args.public_key.read_text(encoding="utf-8")
+            if args.public_key
+            else str(signed["signature"]["public_key_pem"])
+        )
+        vres = verify_passport(signed, public_key_pem=expected_pub)
         print(json.dumps(vres, ensure_ascii=False))
         return 0 if vres["ok"] else 2
     print(json.dumps({"passport_id": signed["passport_id"], "admitted": signed["admitted"]}, ensure_ascii=False))

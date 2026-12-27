@@ -76,7 +76,7 @@ def _build_registry(
     models_root = workspace / "models"
     datasets = {digest: Path(p) for digest, p in (state.get("datasets") or {}).items()}
     catalog = catalog_to_versions(state.get("catalog") or {})
-    return Registry(models_root, authority, datasets), catalog
+    return Registry(models_root, authority, datasets, state_path=workspace / "state.json"), catalog
 
 
 def cmd_export(
@@ -169,7 +169,8 @@ def cmd_train(
         base_ver = catalog[base_version_key]
         reg.resolve(base_ver)
     else:
-        require(base_file is not None and base_file.is_file(), "missing base model file")
+        if base_file is None or not base_file.is_file():
+            raise ValueError("missing base model file")
         base_ver = _register_base_model(reg, branch, base_file)
         catalog[f"{branch}-base"] = base_ver
 
@@ -264,15 +265,16 @@ def cmd_revoke_and_rollback(
         catalog_epoch=int(state.get("catalog_epoch", 1)),
         actor=actor,
     )
-    state["catalog_epoch"] = report.catalog_epoch
-    save_workspace_state(workspace, state)
-
     resolve_blocked = False
     try:
         reg.resolve(target)
     except ValueError:
         resolve_blocked = True
     rollback_ver = reg.rollback(target, catalog)
+    # Reload state after Registry.disable()/rollback() persisted tombstones and bump catalog_epoch.
+    persisted = load_workspace_state(workspace)
+    persisted["catalog_epoch"] = report.catalog_epoch
+    save_workspace_state(workspace, persisted)
     return {
         "action": "revoke",
         "grant": grant,

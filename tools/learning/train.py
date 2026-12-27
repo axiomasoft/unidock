@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -9,8 +10,9 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from tools.learning.cohort_guard import ALLOWED_MANIFEST_TRAINING_COHORTS, guard_training_rows
+from tools.learning.io_utils import sigmoid as _sigmoid
 from tools.learning.readiness import evaluate_canary_non_forgetting, l2_sp_penalty
-from adapters.extensions.base import guard_domain_training_cohort
 
 BASE = Path("/data")
 OUT = Path("/out")
@@ -18,14 +20,6 @@ SEED = 20261224
 MAX_DUAL_RUN_DELTA_CER = 0.001
 ALLOWED_LORA_RANKS = frozenset({8, 16})
 ALLOWED_CTC_BACKWARD = frozenset({"cpu", "ar_nrtr"})
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 35.0:
-        return 1.0
-    if z <= -35.0:
-        return 0.0
-    return 1.0 / (1.0 + math.exp(-z))
 
 
 def _load_manifest_rows(base_dir: Path, processor: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -38,16 +32,18 @@ def _load_manifest_rows(base_dir: Path, processor: str) -> tuple[dict[str, Any],
         if hashlib.sha256(image_path.read_bytes()).hexdigest() != row["target"]["crop_sha"]:
             raise ValueError("integrity")
         rows.append(dict(row))
-    guard_examples = [
-        {
-            "family_id": r.get("family_id") or r.get("family") or "",
-            "cohort": r.get("cohort") or (manifest.get("cohorts") or [""])[0],
-        }
-        for r in rows
-        if r.get("cohort") or manifest.get("cohorts")
-    ]
-    if guard_examples and any(e["family_id"] for e in guard_examples):
-        guard_domain_training_cohort([e for e in guard_examples if e["family_id"]])
+    if not rows:
+        raise ValueError("empty_rows")
+    manifest_cohorts = [str(c).strip().lower() for c in (manifest.get("cohorts") or ()) if str(c).strip()]
+    default_cohort = manifest_cohorts[0] if len(manifest_cohorts) == 1 else None
+    guard_training_rows(
+        rows,
+        allowed_cohorts=ALLOWED_MANIFEST_TRAINING_COHORTS,
+        default_cohort=default_cohort,
+        require_family_id=True,
+        error_prefix="domain_cohort_leak",
+        conflict_prefix="domain_family_conflict",
+    )
     return manifest, rows
 
 
@@ -319,6 +315,9 @@ def train_l1_lora_contour_b(
     provenance = {
         "schema": "l1-lora-provenance/1",
         "contour": "B",
+        "contract_stub": True,
+        "implementation_status": "contour_b_stub",
+        "stub_notice": "Deterministic contract stub digest; real LoRA weights require Contour B GPU trainer",
         "base_v0_sha": base_v0_sha,
         "parent_lineage": parent_lineage,
         "rank": rank,
@@ -336,23 +335,61 @@ def train_l1_lora_contour_b(
     return provenance
 
 
-def tsr_edges() -> None:
+def tsr_edges(base_dir: Path = BASE, out_dir: Path = OUT) -> dict[str, Any]:
     from tools.learning.tsr_edge_trainer import run_cli_from_dataset
 
-    run_cli_from_dataset(BASE, OUT)
+    return run_cli_from_dataset(base_dir, out_dir)
+
+
+def _parse_train_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="tools.learning.train")
+    parser.add_argument("mode", nargs="?", default=None)
+    parser.add_argument("--branch", default=None)
+    parser.add_argument("--base-dir", type=Path, default=BASE)
+    parser.add_argument("--out-dir", type=Path, default=OUT)
+    parser.add_argument("--base-model-dir", type=Path, default=Path("/base"))
+    parser.add_argument("--rank", type=int, default=8)
+    parser.add_argument("--rslora", action="store_true", default=True)
+    parser.add_argument("--no-rslora", dest="rslora", action="store_false")
+    parser.add_argument("--ctc-backward", default="cpu")
+    parser.add_argument("--parent-lineage", default="pp-ocrv6-v0")
+    parser.add_argument("--base-v0-sha", default="0" * 64)
+    parser.add_argument("--seed", type=int, default=SEED)
+    args = parser.parse_args(argv)
+    args.branch = args.branch or args.mode
+    if not args.branch:
+        parser.error("branch or positional mode is required")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_train_args(argv)
+    branch = str(args.branch)
+    if branch == "critic_v2":
+        train_critic_v2_contour_a(args.base_dir, args.out_dir, base_model_dir=args.base_model_dir, seed=args.seed)
+        return 0
+    if branch == "l1_lora":
+        train_l1_lora_contour_b(
+            args.base_dir,
+            args.out_dir,
+            base_v0_sha=args.base_v0_sha,
+            parent_lineage=args.parent_lineage,
+            rank=args.rank,
+            use_rslora=bool(args.rslora),
+            ctc_backward_mode=args.ctc_backward,
+            seed=args.seed,
+        )
+        return 0
+    if branch == "tsr_edges":
+        tsr_edges(args.base_dir, args.out_dir)
+        return 0
+    if branch == "calibration":
+        from tools.learning.calibrate import train_confidence_calibrator_contour_a
+
+        train_confidence_calibrator_contour_a(args.base_dir, args.out_dir)
+        return 0
+    raise SystemExit(f"unsupported_branch:{branch}")
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1]
-    if mode == "critic_v2":
-        train_critic_v2_contour_a(BASE, OUT)
-    elif mode == "l1_lora":
-        train_l1_lora_contour_b(BASE, OUT)
-    elif mode == "tsr_edges":
-        tsr_edges()
-    elif mode == "calibration":
-        from tools.learning.calibrate import train_confidence_calibrator_contour_a
-
-        train_confidence_calibrator_contour_a(BASE, OUT)
-    else:
-        raise SystemExit(f"unsupported_branch:{mode}")
+    sys.exit(main())

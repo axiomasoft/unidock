@@ -11,25 +11,10 @@ from typing import Any
 
 from adapters.wire import require, sha
 
+from .io_utils import atomic_write_json as _atomic_write_json
 from .offload import ALLOWED_TRAINING_COHORTS, validate_training_cohort
 from .registry import Version
 from .selection import Authority, partition
-
-
-def _atomic_write_json(path: Path, data: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    raw = (json.dumps(dict(data), ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with tmp.open("wb") as fh:
-            fh.write(raw)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        if tmp.exists():
-            tmp.unlink()
-        raise
 
 
 class FileJournal:
@@ -171,7 +156,15 @@ def load_amendment_bundle(
 def load_workspace_state(workspace: Path | str) -> dict[str, Any]:
     state_path = Path(workspace) / "state.json"
     if not state_path.exists():
-        return {"v": 1, "catalog_epoch": 1, "datasets": {}, "catalog": {}}
+        return {
+            "v": 1,
+            "catalog_epoch": 1,
+            "datasets": {},
+            "catalog": {},
+            "disabled_versions": [],
+            "revoked_versions": [],
+            "rollouts": {},
+        }
     data = json.loads(state_path.read_text(encoding="utf-8"))
     require(data.get("v") == 1, "unsupported state version")
     return {
@@ -179,6 +172,9 @@ def load_workspace_state(workspace: Path | str) -> dict[str, Any]:
         "catalog_epoch": int(data.get("catalog_epoch", 1)),
         "datasets": dict(data.get("datasets") or {}),
         "catalog": dict(data.get("catalog") or {}),
+        "disabled_versions": list(data.get("disabled_versions") or []),
+        "revoked_versions": list(data.get("revoked_versions") or []),
+        "rollouts": dict(data.get("rollouts") or {}),
     }
 
 
@@ -199,8 +195,24 @@ def catalog_to_versions(catalog_raw: Mapping[str, Mapping[str, Any]]) -> dict[st
     }
 
 
-def versions_to_catalog(catalog: Mapping[str, Version]) -> dict[str, dict[str, str]]:
-    return {
-        name: {"engine": v.engine, "task": v.task, "version": v.version}
-        for name, v in sorted(catalog.items())
-    }
+def versions_to_catalog(
+    catalog: Mapping[str, Version],
+    *,
+    existing_raw: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    prev = existing_raw or {}
+    for name, v in sorted(catalog.items()):
+        entry: dict[str, Any] = {"engine": v.engine, "task": v.task, "version": v.version}
+        old = prev.get(name)
+        if (
+            isinstance(old, Mapping)
+            and old.get("engine") == v.engine
+            and old.get("task") == v.task
+            and old.get("version") == v.version
+        ):
+            for meta_key in ("status", "revoked", "disabled", "rolled_back_to"):
+                if meta_key in old:
+                    entry[meta_key] = old[meta_key]
+        out[name] = entry
+    return out

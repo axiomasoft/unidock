@@ -430,8 +430,8 @@ class CalibrationMetricsAndBwrapTests(unittest.TestCase):
                 json.dumps({"processor": "confidence-calibration", "krippendorff_alpha": "0.900", "rows": rows, "min_child_samples": 4}),
                 encoding="utf-8",
             )
-            r1 = isolate.isolated("train.py", "calibration", root / "out1", [(ds, "/data")], timeout=120)
-            r2 = isolate.isolated("train.py", "calibration", root / "out2", [(ds, "/data")], timeout=120)
+            r1 = isolate.isolated("train.py", "calibration", root / "out1", [(ds, "/data")], timeout=120, allow_system_python=True)
+            r2 = isolate.isolated("train.py", "calibration", root / "out2", [(ds, "/data")], timeout=120, allow_system_python=True)
             self.assertLessEqual(r1["peak_kib"], 256 * 1024)
             sha1 = (root / "out1/artifact.sha256").read_text(encoding="utf-8").strip()
             sha2 = (root / "out2/artifact.sha256").read_text(encoding="utf-8").strip()
