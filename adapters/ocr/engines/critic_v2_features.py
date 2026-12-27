@@ -102,10 +102,11 @@ def extract_meta_features(
     *,
     ctc_stats: dict[str, Any] | None = None,
     mixed_script: bool = False,
+    resized_rgb: Image.Image | None = None,
 ) -> tuple[float, ...]:
     """Extract the exact 16 meta-features consumed by the FiLM conditioning layer."""
     stats = ctc_stats or {}
-    resized, _ = preprocess_rgb_crop(image)
+    resized = resized_rgb if resized_rgb is not None else preprocess_rgb_crop(image)[0]
     ink_d, chroma_r, border_r, sharp = _compute_image_signals(resized)
     w, h = image.size
     t1, t2 = y1 or "", y2 or ""

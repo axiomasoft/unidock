@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import math
 import os
 from pathlib import Path
+import threading
 from typing import Any
 
 from adapters.common.onnx_factory import create_deterministic_session
@@ -333,26 +334,35 @@ class PaddleOnnxSessions:
 
     def __init__(self, layout: PaddleWeightsLayout) -> None:
         self.layout = layout
+        self._lock = threading.Lock()
         self._det_sess: Any = None
         self._rec_sessions: dict[str, tuple[Any, tuple[str, ...]]] = {}
 
     def _get_det(self) -> Any:
         if self.layout.det_path is None:
             raise FileNotFoundError("paddle_det_weights_missing")
-        if self._det_sess is None:
-            self._det_sess = _ort_cpu_session(self.layout.det_path)
-        return self._det_sess
+        if self._det_sess is not None:
+            return self._det_sess
+        with self._lock:
+            if self._det_sess is None:
+                self._det_sess = _ort_cpu_session(self.layout.det_path)
+            return self._det_sess
 
     def _get_rec(self, model_id: str) -> tuple[Any, tuple[str, ...]]:
-        if model_id in self._rec_sessions:
-            return self._rec_sessions[model_id]
-        onnx_p, yml_p = self.layout.rec_for_id(model_id)
-        if onnx_p is None or yml_p is None:
-            raise FileNotFoundError(f"paddle_rec_weights_missing:{model_id}")
-        vocab = load_yml_character_dict(yml_p)
-        sess = _ort_cpu_session(onnx_p)
-        self._rec_sessions[model_id] = (sess, vocab)
-        return sess, vocab
+        cached = self._rec_sessions.get(model_id)
+        if cached is not None:
+            return cached
+        with self._lock:
+            cached = self._rec_sessions.get(model_id)
+            if cached is not None:
+                return cached
+            onnx_p, yml_p = self.layout.rec_for_id(model_id)
+            if onnx_p is None or yml_p is None:
+                raise FileNotFoundError(f"paddle_rec_weights_missing:{model_id}")
+            vocab = load_yml_character_dict(yml_p)
+            sess = _ort_cpu_session(onnx_p)
+            self._rec_sessions[model_id] = (sess, vocab)
+            return sess, vocab
 
     def detect_boxes(self, image: Any, *, max_side: int = DB_MAX_SIDE) -> list[tuple[int, int, int, int]]:
         """Run DBNet text detection and return reading-order `(x0, y0, x1, y1)` pixel boxes."""

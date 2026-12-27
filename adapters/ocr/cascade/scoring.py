@@ -390,9 +390,28 @@ def region_confidence(
     )
 
 
+def load_scoring_artifacts(
+    bundle: Any,
+) -> tuple[TreeEnsembleMetaScorer | None, BetaCalibrator | InductiveVennAbers | None]:
+    """Materialize verified meta-scorer and post-calibrator instances from a VerifiedModelBundle."""
+    meta_raw = getattr(bundle, "meta_scorer", None)
+    cal_raw = getattr(bundle, "post_calibrator", None)
+    meta_scorer = TreeEnsembleMetaScorer.from_dict(meta_raw) if isinstance(meta_raw, Mapping) else None
+    calibrator: BetaCalibrator | InductiveVennAbers | None = None
+    if isinstance(cal_raw, Mapping):
+        kind = str(cal_raw.get("kind") or "").lower()
+        if kind == "beta":
+            calibrator = BetaCalibrator.from_dict(cal_raw)
+        elif kind == "ivap":
+            calibrator = InductiveVennAbers.from_dict(cal_raw)
+        else:
+            raise ValueError(f"unsupported_post_calibrator_kind:{kind}")
+    return meta_scorer, calibrator
+
+
 __all__ = [
     "BetaCalibrator", "ConfidenceScore", "ConflictCard", "InductiveVennAbers",
     "META_FEATURE_NAMES", "TreeEnsembleMetaScorer", "_arithmetic_by_cell",
     "apply_hard_veto", "arithmetic_by_cell", "cell_confidence", "classify_zone",
-    "extract_cell_features", "infer_cell_stratum", "region_confidence",
+    "extract_cell_features", "infer_cell_stratum", "load_scoring_artifacts", "region_confidence",
 ]
