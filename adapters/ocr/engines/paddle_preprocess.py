@@ -21,6 +21,25 @@ class MultilineCropPolicy:
     max_lines: int = 12
 
 
+@dataclass(frozen=True)
+class CropLocalizationPolicy:
+    """Typed policy for DBNet crop localization, vertical orientation probes, and right-padding."""
+
+    border_pad_px: int = 16
+    upscale_min_side: int = 96
+    upscale_factor: float = 2.0
+    min_box_height_ratio: float = 0.35
+    min_box_width_px: int = 8
+    min_box_height_px: int = 8
+    box_expand_px: int = 2
+    min_box_conf: float = 0.45
+    vertical_aspect_ratio: float = 2.0
+    vertical_max_width_px: int = 80
+    row_cluster_factor: float = 0.65
+    rec_min_width_px: int = 48
+    use_dbnet: bool = True
+
+
 def _to_rgb_pil(image: Any) -> Any:
     from PIL import Image
 
@@ -131,11 +150,79 @@ def split_multiline_crop_strips(image: Any, policy: MultilineCropPolicy | None =
     return strips
 
 
+def prepare_rec_tensor(
+    image: Any,
+    *,
+    rec_height: int = 48,
+    rec_max_width: int = 1600,
+    rec_min_width: int = 48,
+) -> Any:
+    """Resize preserving aspect ratio and right-pad narrow crops with normalized white (`+1.0`)."""
+    import cv2
+    import numpy as np
+
+    bgr = _to_bgr_array(image)
+    h, w = bgr.shape[:2]
+    if h < 1 or w < 1:
+        raise ValueError("empty_crop")
+    target_w = max(8, min(rec_max_width, int(round(w * (rec_height / float(h))))))
+    resized = cv2.resize(bgr, (target_w, rec_height), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    norm = ((resized / 255.0) - 0.5) / 0.5
+    if target_w < rec_min_width:
+        canvas = np.ones((rec_height, rec_min_width, 3), dtype=np.float32)
+        canvas[:, :target_w, :] = norm
+        norm = canvas
+    return norm.transpose(2, 0, 1)[None, ...]
+
+
+def candidate_orientations(rgb: Any, policy: CropLocalizationPolicy) -> list[tuple[int, Any]]:
+    """Return `(rotation_ccw_deg, image)` probes, checking 90/270 deg for tall narrow strips."""
+    w, h = rgb.size
+    if h >= w * policy.vertical_aspect_ratio and w <= policy.vertical_max_width_px:
+        return [
+            (90, rgb.rotate(90, expand=True)),
+            (270, rgb.rotate(270, expand=True)),
+            (0, rgb),
+        ]
+    return [(0, rgb)]
+
+
+def filter_and_order_det_boxes(
+    boxes: list[tuple[int, int, int, int]],
+    img_w: int,
+    img_h: int,
+    policy: CropLocalizationPolicy,
+) -> list[tuple[int, int, int, int]]:
+    """Filter tiny DBNet noise boxes and order surviving boxes top-to-bottom, left-to-right."""
+    if not boxes:
+        return []
+    max_h = max(b[3] - b[1] for b in boxes)
+    min_h = max(policy.min_box_height_px, int(max_h * policy.min_box_height_ratio))
+    kept = [
+        b for b in boxes
+        if (b[3] - b[1]) >= min_h and (b[2] - b[0]) >= policy.min_box_width_px
+    ]
+    if not kept:
+        return []
+    avg_h = max(8.0, sum(b[3] - b[1] for b in kept) / float(len(kept)))
+    row_step = max(1.0, avg_h * policy.row_cluster_factor)
+    kept.sort(key=lambda bx: (int(((bx[1] + bx[3]) / 2.0) / row_step), bx[0]))
+    pad = max(0, policy.box_expand_px)
+    return [
+        (max(0, bx[0] - pad), max(0, bx[1] - pad), min(img_w, bx[2] + pad), min(img_h, bx[3] + pad))
+        for bx in kept
+    ]
+
+
 __all__ = [
+    "CropLocalizationPolicy",
     "MultilineCropPolicy",
     "_detect_line_bands",
     "_to_bgr_array",
     "_to_rgb_pil",
     "_trim_outer_rules_and_pad",
+    "candidate_orientations",
+    "filter_and_order_det_boxes",
+    "prepare_rec_tensor",
     "split_multiline_crop_strips",
 ]

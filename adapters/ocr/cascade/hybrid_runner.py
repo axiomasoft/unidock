@@ -164,14 +164,26 @@ class HybridCascadeExecutor:
         wallet: USD8Wallet | None = None,
         identity_monitor: RouteIdentityMonitor | None = None,
         threshold: float = 0.85,
+        model_bundle: Any = None,
+        registry_root: Any = None,
+        model_load_policy: Any = None,
+        catalog_keys: Any = None,
     ) -> tuple["HybridCascadeExecutor", EngineRegistry, CascadePolicy]:
         """Build executor, registry, and policy from ToolsConfig via AgentFacade (zero cli_live)."""
+        eff_bundle = model_bundle
+        if eff_bundle is None and registry_root is not None:
+            from adapters.ocr.engines.model_loader import ModelBundleLoader
+
+            eff_bundle = ModelBundleLoader(registry_root, policy=model_load_policy).load_bundle(
+                catalog_keys=catalog_keys
+            )
         registry = config.build_registry(
             gpu_available=gpu_available,
             gpu_runner=gpu_runner,
             critic_scorer=critic_scorer,
             critic_model=critic_model,
             paddle_runner=paddle_runner,
+            model_bundle=eff_bundle,
         )
         policy = config.build_cascade_policy(gpu_available=gpu_available, threshold=threshold)
         doc_wallet = wallet

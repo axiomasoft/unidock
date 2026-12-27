@@ -269,9 +269,12 @@ fn fuzz_all_eleven_surfaces_under_cap_allocator() {
             if let Ok(s) = std::str::from_utf8(data) {
                 let _ = unidock_model::coordinate(s);
                 let _ = unidock_model::id(s);
-                let mut local = unidock_readers::SstArena::in_memory(4096);
-                let _ = local.push(s);
-                let _ = local.get_cow(0);
+                #[cfg(feature = "xlsx")]
+                {
+                    let mut local = unidock_readers::SstArena::in_memory(4096);
+                    let _ = local.push(s);
+                    let _ = local.get_cow(0);
+                }
             }
         },
     );

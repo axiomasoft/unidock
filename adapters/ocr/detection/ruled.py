@@ -10,6 +10,7 @@ from typing import Any
 
 from PIL import Image
 
+from adapters.common.bbox import group_boxes_into_lines
 from adapters.common.numeric import normalize_numeric_whitespace, parse_decimal_strict
 from adapters.ocr.detection.channels.cv_lines import CV_MAX_COLS, CV_MAX_ROWS, extract_cv_lines
 from adapters.ocr.detection.filters import is_outer_drawing_frame as _is_outer_drawing_frame
@@ -121,17 +122,7 @@ def detect_multi(image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 3
 
 
 def ordered(hits):
-    lines = []
-    for item in sorted(hits, key=lambda h: h[1][1] + h[1][3]):
-        _, (_, top, _, bottom), _ = item
-        if lines:
-            _, (_, y, _, b), _ = lines[-1][0]
-            if min(b, bottom) - max(y, top) >= 0.5 * min(b - y, bottom - top):
-                lines[-1].append(item)
-                continue
-        lines.append([item])
-    for line in lines:
-        line.sort(key=lambda h: h[1][0])
+    lines = group_boxes_into_lines(hits, lambda h: h[1])
     return dict(words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines))
 
 

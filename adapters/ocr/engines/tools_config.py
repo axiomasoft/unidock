@@ -280,17 +280,21 @@ class ToolsConfig:
         critic_model=None,
         paddle_runner=None,
         eslav_enabled: bool = False,
+        model_bundle=None,
     ) -> EngineRegistry:
         registry = EngineRegistry()
         registry.register(TesseractEngine(enabled=self.tesseract.enabled))
         registry.register(PaddleEngine(runner=paddle_runner, enabled=self.paddle.enabled))
         registry.register(EslavLineRecognizer(enabled=eslav_enabled))
-        if critic_scorer is not None or critic_model is not None or self.multitask_critic_v2.enabled:
+        eff_critic_model = critic_model
+        if eff_critic_model is None and model_bundle is not None:
+            eff_critic_model = getattr(model_bundle, "critic_v2", None)
+        if critic_scorer is not None or eff_critic_model is not None or self.multitask_critic_v2.enabled:
             registry.register(
                 MultiTaskCriticV2Engine(
                     scorer=critic_scorer,
-                    model=critic_model,
-                    enabled=(critic_model is not None or self.multitask_critic_v2.enabled),
+                    model=eff_critic_model,
+                    enabled=(eff_critic_model is not None or self.multitask_critic_v2.enabled),
                 )
             )
         registry.register(

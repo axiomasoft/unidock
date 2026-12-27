@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import math
 import time
@@ -37,6 +37,29 @@ class FusionWeights:
     gamma_cont: float = DEFAULT_GAMMA_CONT
     edge_weights: tuple[float, ...] | None = None
     edge_bias: float = 0.0
+
+    @classmethod
+    def from_tsr_edge_model(
+        cls,
+        tsr_edge_model: Mapping[str, Any],
+        *,
+        expected_dim: int = 14,
+    ) -> "FusionWeights":
+        """Construct validated FusionWeights from a flat or nested `tsr_edge_model.json` payload."""
+        if not isinstance(tsr_edge_model, Mapping):
+            raise ValueError("tsr_edge_model_must_be_mapping")
+        clf = tsr_edge_model.get("classifier")
+        src = clf if isinstance(clf, Mapping) and "weights" in clf else tsr_edge_model
+        raw_w = src.get("weights")
+        if not isinstance(raw_w, Sequence) or isinstance(raw_w, (str, bytes)) or len(raw_w) != expected_dim:
+            raise ValueError(f"tsr_edge_weights_dim_mismatch:expected_{expected_dim}")
+        weights = tuple(float(v) for v in raw_w)
+        if not all(math.isfinite(v) for v in weights):
+            raise ValueError("tsr_edge_weights_non_finite")
+        bias = float(src.get("bias", 0.0))
+        if not math.isfinite(bias):
+            raise ValueError("tsr_edge_bias_non_finite")
+        return cls(edge_weights=weights, edge_bias=bias)
 
 
 @dataclass(frozen=True)

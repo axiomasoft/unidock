@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import re
 from typing import Any
 
-from adapters.common.bbox import horiz_overlap_ratio as _horiz_overlap_ratio, poly_bbox_mpt, union_bbox
+from adapters.common.bbox import group_boxes_into_lines, horiz_overlap_ratio as _horiz_overlap_ratio, poly_bbox_mpt, union_bbox
 from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, classify_value_state
 from adapters.ocr.geometry.affine import device, pt
 
@@ -131,17 +131,8 @@ def _group_ocr_lines(
 
 
 def _join_block_lines(line_items: Sequence[tuple[str, list[float]]]) -> str:
-    rows: list[list[tuple[str, list[float]]]] = []
-    for txt, bb in sorted(line_items, key=lambda it: (0.5 * (it[1][1] + it[1][3]), it[1][0])):
-        if rows:
-            ref = rows[-1][0][1]
-            v_ov = min(ref[3], bb[3]) - max(ref[1], bb[1])
-            min_h = max(1.0, min(ref[3] - ref[1], bb[3] - bb[1]))
-            if v_ov >= 0.5 * min_h:
-                rows[-1].append((txt, bb))
-                continue
-        rows.append([(txt, bb)])
-    return "\n".join(" ".join(t for t, _ in sorted(row, key=lambda it: it[1][0])) for row in rows).strip()
+    rows = group_boxes_into_lines(line_items, lambda it: it[1])
+    return "\n".join(" ".join(t for t, _ in row) for row in rows).strip()
 
 
 def _has_numeric_value(text: str) -> bool:

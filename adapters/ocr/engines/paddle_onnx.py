@@ -2,27 +2,37 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 import threading
 from typing import Any
 
+from adapters.common.numeric import parse_decimal_strict
 from adapters.common.onnx_factory import create_deterministic_session
 from adapters.common.text import detect_mixed_script as _detect_mixed_script
 from adapters.ocr.engines.paddle_preprocess import (
+    CropLocalizationPolicy,
     MultilineCropPolicy,
     _detect_line_bands,
     _to_bgr_array,
     _to_rgb_pil,
     _trim_outer_rules_and_pad,
+    candidate_orientations,
+    filter_and_order_det_boxes,
+    prepare_rec_tensor,
     split_multiline_crop_strips,
 )
 from adapters.ocr.engines.paddle_vocab import (
     DEFAULT_WEIGHTS_ROOT,
     LOG_EPS,
     ROOT,
+    CtcScriptPolicy,
     PaddleWeightsLayout,
+    VocabScriptProfile,
     decode_probs_fast,
     discover_paddle_weights,
+    inspect_vocab_scripts,
     load_yml_character_dict,
     probs_to_log_probs,
 )
@@ -35,6 +45,72 @@ REC_HEIGHT = 48
 REC_MAX_WIDTH = 1600
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+@dataclass(frozen=True)
+class DualVoiceConsensusPolicy:
+    """Typed policy certifying strict agreement between Tesseract and a Paddle ONNX voice."""
+
+    min_paddle_confidence: float = 0.80
+    min_paddle_margin: float = 0.05
+    allow_decimal_equivalence: bool = True
+    reject_mixed_script: bool = True
+
+
+@dataclass(frozen=True)
+class DualVoiceConsensusResult:
+    """Result of comparing two independent local OCR readings."""
+
+    agreed: bool
+    match_kind: str  # "exact" | "decimal" | "disagree" | "rejected"
+    reason: str
+    value: str = ""
+
+
+def _norm_ws(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def _compact_digit_spaces(text: str) -> str:
+    """Remove whitespace strictly between adjacent digits for semantic Decimal comparison."""
+    s = _norm_ws(text)
+    out: list[str] = []
+    n = len(s)
+    for i, ch in enumerate(s):
+        if ch == " " and 0 < i < n - 1 and s[i - 1].isascii() and s[i - 1].isdigit() and s[i + 1].isascii() and s[i + 1].isdigit():
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def evaluate_dual_voice_consensus(
+    y_tess: str,
+    paddle_res: Mapping[str, Any],
+    policy: DualVoiceConsensusPolicy = DualVoiceConsensusPolicy(),
+) -> DualVoiceConsensusResult:
+    """Accept dual-voice consensus only on exact match or exact Decimal equality with strong margin."""
+    t_norm = _norm_ws(y_tess)
+    p_norm = _norm_ws(str(paddle_res.get("text") or ""))
+    if not t_norm or not p_norm:
+        return DualVoiceConsensusResult(False, "rejected", "empty_candidate")
+    if policy.reject_mixed_script and bool(paddle_res.get("mixed_script")):
+        return DualVoiceConsensusResult(False, "rejected", "mixed_script")
+    conf = float(paddle_res.get("confidence", 0.0))
+    margin = float(paddle_res.get("min_margin", 0.0))
+    if conf < policy.min_paddle_confidence or margin < policy.min_paddle_margin:
+        if t_norm == p_norm:
+            return DualVoiceConsensusResult(False, "rejected", "low_paddle_confidence", t_norm)
+        return DualVoiceConsensusResult(False, "rejected", "low_paddle_confidence")
+    if policy.allow_decimal_equivalence:
+        d1 = parse_decimal_strict(_compact_digit_spaces(t_norm), reject_ambiguous_three_digit=False)
+        d2 = parse_decimal_strict(_compact_digit_spaces(p_norm), reject_ambiguous_three_digit=False)
+        if d1 is not None and d2 is not None and d1 == d2:
+            kind = "exact" if t_norm == p_norm else "decimal"
+            reason = "exact_text_match" if kind == "exact" else "exact_decimal_match"
+            return DualVoiceConsensusResult(True, kind, reason, str(d1))
+    if t_norm == p_norm:
+        return DualVoiceConsensusResult(True, "exact", "exact_text_match", t_norm)
+    return DualVoiceConsensusResult(False, "disagree", "text_mismatch")
 
 
 def _ort_cpu_session(onnx_path: Path) -> Any:
@@ -118,47 +194,47 @@ class PaddleOnnxSessions:
         boxes.sort(key=lambda b: (b[1] // 16, b[0]))
         return boxes
 
-    def _run_rec_probs(self, image: Any, model_id: str) -> tuple[Any, tuple[str, ...]]:
-        import cv2
-        import numpy as np
+    def vocab_profile(self, model_id: str) -> VocabScriptProfile:
+        """Inspect Unicode script coverage for the selected recognizer vocabulary."""
+        _sess, vocab = self._get_rec(model_id)
+        return inspect_vocab_scripts(vocab)
 
-        bgr = _to_bgr_array(image)
-        h, w = bgr.shape[:2]
-        if h < 1 or w < 1:
-            raise ValueError("empty_crop")
-        target_w = max(REC_HEIGHT, min(REC_MAX_WIDTH, int(round(w * (REC_HEIGHT / float(h))))))
-        resized = cv2.resize(bgr, (target_w, REC_HEIGHT), interpolation=cv2.INTER_LINEAR).astype(np.float32)
-        norm = ((resized / 255.0) - 0.5) / 0.5
-        tensor = norm.transpose(2, 0, 1)[None, ...]
+    def supports_cyrillic(self, model_id: str) -> bool:
+        """Return True when the recognizer vocabulary contains Cyrillic letters."""
+        return self.vocab_profile(model_id).has_cyrillic
+
+    def _run_rec_probs(self, image: Any, model_id: str) -> tuple[Any, tuple[str, ...]]:
+        tensor = prepare_rec_tensor(image, rec_height=REC_HEIGHT, rec_max_width=REC_MAX_WIDTH)
         sess, vocab = self._get_rec(model_id)
         inp_name = sess.get_inputs()[0].name
         probs = sess.run(None, {inp_name: tensor})[0][0]
         return probs, vocab
 
-    def recognize_crop_fast(self, image: Any, *, model_id: str = "eslav_pp_ocrv5_mobile_rec") -> dict[str, Any]:
-        """Recognize one single-line crop returning decoded text and vectorized CTC stats."""
-        probs, vocab = self._run_rec_probs(image, model_id)
-        out = decode_probs_fast(probs, vocab)
-        out["model_id"] = model_id
-        return out
-
-    def recognize_crop_multiline(
+    def recognize_crop_fast(
         self,
         image: Any,
         *,
         model_id: str = "eslav_pp_ocrv5_mobile_rec",
-        policy: MultilineCropPolicy | None = None,
+        script_policy: CtcScriptPolicy | None = None,
     ) -> dict[str, Any]:
-        """Preserve native aspect ratio and split multi-line cell crops before CTC recognition."""
-        strips = split_multiline_crop_strips(image, policy or MultilineCropPolicy())
-        if len(strips) == 1:
-            out = self.recognize_crop_fast(strips[0], model_id=model_id)
-            out["line_count"] = 1
-            return out
-        results = [self.recognize_crop_fast(s, model_id=model_id) for s in strips]
+        """Recognize one single-line crop returning decoded text and vectorized CTC stats."""
+        probs, vocab = self._run_rec_probs(image, model_id)
+        out = decode_probs_fast(probs, vocab, script_policy=script_policy)
+        out["model_id"] = model_id
+        return out
+
+    def _aggregate_strip_results(
+        self,
+        results: list[dict[str, Any]],
+        *,
+        model_id: str,
+        line_count: int,
+        orientation_deg: int = 0,
+        localized_boxes: int = 0,
+    ) -> dict[str, Any]:
         kept = [r for r in results if str(r.get("text") or "").strip()] or results
         joined = " ".join(str(r.get("text") or "").strip() for r in kept if str(r.get("text") or "").strip())
-        n = float(len(kept))
+        n = float(max(1, len(kept)))
         return {
             "text": joined,
             "confidence": sum(float(r.get("confidence", 0.0)) for r in kept) / n,
@@ -169,8 +245,84 @@ class PaddleOnnxSessions:
             "timesteps": sum(int(r.get("timesteps", 0)) for r in results),
             "vocab_size": int(kept[0].get("vocab_size", 0)),
             "model_id": model_id,
-            "line_count": len(strips),
+            "line_count": line_count,
+            "orientation_deg": orientation_deg,
+            "localized_boxes": localized_boxes,
         }
+
+    def _recognize_with_dbnet(
+        self,
+        cand_rgb: Any,
+        *,
+        model_id: str,
+        loc_policy: CropLocalizationPolicy,
+        script_policy: CtcScriptPolicy | None,
+    ) -> tuple[dict[str, Any], int]:
+        from PIL import Image, ImageOps
+
+        padded = ImageOps.expand(cand_rgb, border=loc_policy.border_pad_px, fill=(255, 255, 255))
+        pw, ph = padded.size
+        if min(pw, ph) < loc_policy.upscale_min_side:
+            sf = loc_policy.upscale_factor
+            det_im = padded.resize((max(1, int(pw * sf)), max(1, int(ph * sf))), Image.Resampling.BICUBIC)
+        else:
+            det_im = padded
+        raw_boxes = self.detect_boxes(det_im)
+        boxes = filter_and_order_det_boxes(raw_boxes, det_im.width, det_im.height, loc_policy)
+        if not boxes:
+            return self.recognize_crop_fast(cand_rgb, model_id=model_id, script_policy=script_policy), 0
+        results: list[dict[str, Any]] = []
+        for bx in boxes:
+            out = self.recognize_crop_fast(det_im.crop(bx), model_id=model_id, script_policy=script_policy)
+            if str(out.get("text") or "").strip() and (
+                float(out.get("confidence", 0.0)) >= loc_policy.min_box_conf or len(boxes) == 1
+            ):
+                results.append(out)
+        if not results:
+            return self.recognize_crop_fast(cand_rgb, model_id=model_id, script_policy=script_policy), 0
+        agg = self._aggregate_strip_results(
+            results, model_id=model_id, line_count=len(boxes), localized_boxes=len(boxes)
+        )
+        return agg, len(boxes)
+
+    def recognize_crop_multiline(
+        self,
+        image: Any,
+        *,
+        model_id: str = "eslav_pp_ocrv5_mobile_rec",
+        policy: MultilineCropPolicy | None = None,
+        localization_policy: CropLocalizationPolicy | None = None,
+        script_policy: CtcScriptPolicy | None = None,
+    ) -> dict[str, Any]:
+        """Localize text lines (DBNet + orientation probe + fallback strips) and decode via CTC."""
+        loc_pol = localization_policy or CropLocalizationPolicy()
+        eff_script = script_policy if script_policy is not None else CtcScriptPolicy()
+        if loc_pol.use_dbnet and self.layout.det_path is not None:
+            rgb = _to_rgb_pil(image)
+            best_score = -1.0
+            best_out: dict[str, Any] | None = None
+            for deg, cand in candidate_orientations(rgb, loc_pol):
+                out, n_boxes = self._recognize_with_dbnet(
+                    cand, model_id=model_id, loc_policy=loc_pol, script_policy=eff_script
+                )
+                out["orientation_deg"] = deg
+                out["localized_boxes"] = n_boxes
+                text_ok = 1.0 if str(out.get("text") or "").strip() else 0.0
+                score = float(out.get("confidence", 0.0)) * text_ok
+                if best_out is None or score > best_score:
+                    best_score = score
+                    best_out = out
+            if best_out is not None and str(best_out.get("text") or "").strip():
+                return best_out
+        strips = split_multiline_crop_strips(image, policy or MultilineCropPolicy())
+        if len(strips) == 1:
+            out = self.recognize_crop_fast(strips[0], model_id=model_id, script_policy=eff_script)
+            out["line_count"] = 1
+            out["orientation_deg"] = 0
+            out["localized_boxes"] = 0
+            return out
+        results = [self.recognize_crop_fast(s, model_id=model_id, script_policy=eff_script) for s in strips]
+        return self._aggregate_strip_results(results, model_id=model_id, line_count=len(strips))
 
     def recognize_crop_logits(self, image: Any, *, model_id: str = "eslav_pp_ocrv5_mobile_rec") -> list[list[float]]:
         """Recognize one crop returning finite log-probs `(T, V)` compatible with `decode_ctc_logits`."""
@@ -221,9 +373,14 @@ __all__ = [
     "REC_HEIGHT",
     "REC_MAX_WIDTH",
     "ROOT",
+    "CropLocalizationPolicy",
+    "CtcScriptPolicy",
+    "DualVoiceConsensusPolicy",
+    "DualVoiceConsensusResult",
     "MultilineCropPolicy",
     "PaddleOnnxSessions",
     "PaddleWeightsLayout",
+    "VocabScriptProfile",
     "_detect_line_bands",
     "_to_bgr_array",
     "_to_rgb_pil",
@@ -231,6 +388,8 @@ __all__ = [
     "build_live_paddle_runner",
     "decode_probs_fast",
     "discover_paddle_weights",
+    "evaluate_dual_voice_consensus",
+    "inspect_vocab_scripts",
     "load_yml_character_dict",
     "probs_to_log_probs",
     "split_multiline_crop_strips",

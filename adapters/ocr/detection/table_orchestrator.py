@@ -23,7 +23,7 @@ from adapters.ocr.detection.channels.registry import (
     default_channel_registry,
 )
 from adapters.ocr.detection.channels.vector_channel import vector_prob_grid
-from adapters.ocr.detection.config import CvLinePolicy
+from adapters.ocr.detection.config import CvLinePolicy, QualityGatePolicy
 from adapters.ocr.detection.filters import (
     GridFilterPipeline,
     is_outer_drawing_frame,
@@ -49,7 +49,12 @@ from adapters.ocr.verification.grid_verifier import build_cell_address, verify_t
 MAX_NESTED_DEPTH = 3
 
 
-def detect_borderless_band(tokens: Sequence[Any], region_box: tuple[float, float, float, float]):
+def detect_borderless_band(
+    tokens: Sequence[Any],
+    region_box: tuple[float, float, float, float],
+    *,
+    quality_policy: QualityGatePolicy | None = None,
+):
     """Detect borderless tables on tightly bounded vertical token bands (never full page)."""
     del region_box
     if len(tokens) < 6:
@@ -87,6 +92,15 @@ def detect_borderless_band(tokens: Sequence[Any], region_box: tuple[float, float
             continue
         populated_cols = {c0 for _r0, _r1, c0, _c1 in tiling.rectangles if any(xs[c0] <= 0.5 * (t.box[0] + t.box[2]) < xs[c0 + 1] for t in band)}
         if len(populated_cols) < 2:
+            continue
+        if not passes_table_quality_gate(
+            tiling.rectangles,
+            xs,
+            ys,
+            band,
+            v_probs=bl.v_probs,
+            policy=quality_policy or QualityGatePolicy(),
+        ):
             continue
         cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
         cand = (xs, ys, cells, dict(vertical=bl.v_probs, horizontal=bl.h_probs, recovered=[], solver=f"borderless_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b={}))
@@ -371,6 +385,25 @@ class TableDetectionOrchestrator:
     fusion_weights: FusionWeights = FusionWeights()
     channel_registry: ChannelDetectorRegistry = field(default_factory=default_channel_registry)
 
+    @classmethod
+    def from_model_bundle(
+        cls,
+        model_bundle: Any,
+        *,
+        cv_policy: CvLinePolicy = CvLinePolicy(),
+        filter_pipeline: GridFilterPipeline = GridFilterPipeline(),
+        channel_registry: ChannelDetectorRegistry | None = None,
+    ) -> "TableDetectionOrchestrator":
+        """Build an orchestrator using verified `tsr_edge_model` weights when present in `model_bundle`."""
+        tsr_model = getattr(model_bundle, "tsr_edge_model", None) if model_bundle is not None else None
+        fw = FusionWeights.from_tsr_edge_model(tsr_model) if tsr_model is not None else FusionWeights()
+        return cls(
+            cv_policy=cv_policy,
+            filter_pipeline=filter_pipeline,
+            fusion_weights=fw,
+            channel_registry=channel_registry or default_channel_registry(),
+        )
+
     def detect_multi(
         self,
         image: Image.Image,
@@ -405,7 +438,11 @@ class TableDetectionOrchestrator:
                 if passes_table_quality_gate(tiling.rectangles, axs, ays, tokens, v_probs=vv, policy=self.filter_pipeline.quality_policy):
                     cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[axs[c0], ays[r0], axs[c1], ays[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
                     return [(axs, ays, cells, dict(vertical=vv, horizontal=vh, recovered=[], solver=f"vec_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b=ev_full.branch_b_summary))]
-            b_xs, b_ys, b_cells, b_diag = detect_borderless_band(tokens, (0.0, 0.0, float(image.width), float(image.height)))
+            b_xs, b_ys, b_cells, b_diag = detect_borderless_band(
+                tokens,
+                (0.0, 0.0, float(image.width), float(image.height)),
+                quality_policy=self.filter_pipeline.quality_policy,
+            )
             return [(b_xs, b_ys, b_cells, b_diag)] if b_cells else []
 
         h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=ev_full.h_probs, cv_v_probs=ev_full.v_probs, tokens=tokens, weights=self.fusion_weights)

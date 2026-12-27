@@ -2,17 +2,95 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 import os
 from pathlib import Path
 from typing import Any
+import unicodedata
 
 from adapters.common.text import detect_mixed_script as _detect_mixed_script
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_WEIGHTS_ROOT = Path(os.environ.get("UNIDOCK_MODELS_DIR", str(ROOT / "target/models"))) / "paddle"
 LOG_EPS = 1e-9
+DEFAULT_EXCLUDED_NAME_PREFIXES: tuple[str, ...] = (
+    "GREEK",
+    "DINGBAT",
+    "CIRCLED",
+    "ROMAN",
+    "SMALL",
+    "MODIFIER",
+)
+
+
+@dataclass(frozen=True)
+class VocabScriptProfile:
+    """Summary of Unicode script coverage in a CTC recognizer vocabulary."""
+
+    vocab_size: int
+    has_cyrillic: bool
+    has_latin: bool
+    has_cjk: bool
+    has_digits: bool
+    script_counts: dict[str, int]
+
+
+@dataclass(frozen=True)
+class CtcScriptPolicy:
+    """Typed policy controlling Unicode-category CTC vocabulary masking and token coherence."""
+
+    exclude_name_prefixes: tuple[str, ...] = DEFAULT_EXCLUDED_NAME_PREFIXES
+    allow_latin: bool = True
+    token_script_coherence: bool = True
+    latin_margin_advantage: float = 0.08
+
+
+def _char_script(ch: str) -> str:
+    if not ch:
+        return "BLANK"
+    if ch.isspace():
+        return "SPACE"
+    if ch.isascii() and ch.isdigit():
+        return "DIGIT"
+    nm = unicodedata.name(ch, "")
+    if not nm:
+        return "UNKNOWN"
+    return nm.split()[0]
+
+
+def inspect_vocab_scripts(vocab: Sequence[str]) -> VocabScriptProfile:
+    """Inspect Unicode script counts inside a recognizer vocabulary via `unicodedata.name`."""
+    counts: Counter[str] = Counter()
+    for ch in vocab:
+        counts[_char_script(ch)] += 1
+    return VocabScriptProfile(
+        vocab_size=len(vocab),
+        has_cyrillic=counts.get("CYRILLIC", 0) > 0,
+        has_latin=counts.get("LATIN", 0) > 0,
+        has_cjk=counts.get("CJK", 0) > 0,
+        has_digits=counts.get("DIGIT", 0) > 0,
+        script_counts=dict(counts.most_common(12)),
+    )
+
+
+def build_vocab_mask(vocab: Sequence[str], policy: CtcScriptPolicy) -> Any:
+    """Build a boolean numpy mask over `vocab` using Unicode names (no hardcoded glyph tables)."""
+    import numpy as np
+
+    mask = np.ones(len(vocab), dtype=bool)
+    excluded = tuple(p.upper() for p in policy.exclude_name_prefixes)
+    for idx, ch in enumerate(vocab):
+        if not ch or ch.isspace():
+            continue
+        nm = unicodedata.name(ch, "")
+        if excluded and nm.startswith(excluded):
+            mask[idx] = False
+        elif not policy.allow_latin and nm.startswith("LATIN"):
+            mask[idx] = False
+    return mask
 
 
 @dataclass(frozen=True)
@@ -162,7 +240,79 @@ def probs_to_log_probs(probs_2d: Any) -> list[list[float]]:
         return [[math.log(max(float(p), LOG_EPS)) for p in row] for row in probs_2d]
 
 
-def decode_probs_fast(probs_2d: Any, vocab: tuple[str, ...]) -> dict[str, Any]:
+def _greedy_collapse_steps(best_idx: Any, p1: Any, vocab: Sequence[str]) -> tuple[list[tuple[int, int, str, float]], str]:
+    chars: list[tuple[int, int, str, float]] = []
+    prev = -1
+    for t in range(len(best_idx)):
+        idx = int(best_idx[t])
+        if idx != 0 and idx != prev:
+            chars.append((t, idx, vocab[idx], float(p1[t])))
+        prev = idx
+    return chars, "".join(c[2] for c in chars)
+
+
+def _apply_token_script_coherence(
+    arr: Any,
+    chars: list[tuple[int, int, str, float]],
+    vocab: Sequence[str],
+    policy: CtcScriptPolicy,
+) -> list[tuple[int, int, str, float]]:
+    """Re-decode mixed Cyrillic/Latin whitespace-delimited tokens under their dominant script mask."""
+    import numpy as np
+
+    if not chars or not policy.token_script_coherence or not policy.allow_latin:
+        return chars
+    spans: list[list[tuple[int, int, str, float]]] = []
+    cur: list[tuple[int, int, str, float]] = []
+    for item in chars:
+        if item[2].isspace():
+            if cur:
+                spans.append(cur)
+                cur = []
+            spans.append([item])
+        else:
+            cur.append(item)
+    if cur:
+        spans.append(cur)
+
+    cyr_mask = build_vocab_mask(vocab, CtcScriptPolicy(exclude_name_prefixes=policy.exclude_name_prefixes, allow_latin=False, token_script_coherence=False))
+    lat_mask = np.ones(len(vocab), dtype=bool)
+    for i, ch in enumerate(vocab):
+        if ch and not ch.isspace() and unicodedata.name(ch, "").startswith(("CYRILLIC", *policy.exclude_name_prefixes)):
+            lat_mask[i] = False
+
+    out: list[tuple[int, int, str, float]] = []
+    for sp in spans:
+        if len(sp) == 1 and sp[0][2].isspace():
+            out.extend(sp)
+            continue
+        cyr_scores = [c[3] for c in sp if _char_script(c[2]) == "CYRILLIC"]
+        lat_scores = [c[3] for c in sp if _char_script(c[2]) == "LATIN"]
+        if not (cyr_scores and lat_scores):
+            out.extend(sp)
+            continue
+        dominant_is_lat = (sum(lat_scores) / len(lat_scores)) > (sum(cyr_scores) / len(cyr_scores)) + policy.latin_margin_advantage
+        dom_mask = lat_mask if dominant_is_lat else cyr_mask
+        target_script = "CYRILLIC" if dominant_is_lat else "LATIN"
+        for t, idx, ch, conf in sp:
+            if _char_script(ch) != target_script:
+                out.append((t, idx, ch, conf))
+                continue
+            row = arr[t] * dom_mask
+            alt_idx = int(np.argmax(row))
+            if alt_idx != 0 and float(row[alt_idx]) > 0.0:
+                out.append((t, alt_idx, vocab[alt_idx], float(row[alt_idx])))
+            else:
+                out.append((t, idx, ch, conf))
+    return out
+
+
+def decode_probs_fast(
+    probs_2d: Any,
+    vocab: tuple[str, ...],
+    *,
+    script_policy: CtcScriptPolicy | None = None,
+) -> dict[str, Any]:
     """Vectorized CTC greedy decoder over post-softmax `(T, V)` probabilities."""
     import numpy as np
 
@@ -177,23 +327,23 @@ def decode_probs_fast(probs_2d: Any, vocab: tuple[str, ...]) -> dict[str, Any]:
             "text": "", "confidence": 0.0, "min_margin": 0.0, "mean_margin": 0.0,
             "mean_entropy": 0.0, "mixed_script": False, "timesteps": 0, "vocab_size": v_size,
         }
-    best_idx = np.argmax(arr, axis=1)
-    top2 = np.partition(arr, -2, axis=1)[:, -2:] if v_size >= 2 else np.pad(arr, ((0, 0), (1, 0)))
+    masked = arr
+    if script_policy is not None:
+        mask = build_vocab_mask(vocab, script_policy)
+        masked = arr.copy()
+        masked[:, ~mask] = 0.0
+    best_idx = np.argmax(masked, axis=1)
+    top2 = np.partition(masked, -2, axis=1)[:, -2:] if v_size >= 2 else np.pad(masked, ((0, 0), (1, 0)))
     p1 = top2[:, 1]
     p2 = top2[:, 0]
     margins = p1 - p2
     clipped = np.clip(arr, 1e-12, 1.0)
     entropies = -np.sum(clipped * np.log(clipped), axis=1)
-    chars: list[str] = []
-    char_confs: list[float] = []
-    prev = -1
-    for t in range(t_steps):
-        idx = int(best_idx[t])
-        if idx != 0 and idx != prev:
-            chars.append(vocab[idx])
-            char_confs.append(float(p1[t]))
-        prev = idx
-    text = "".join(chars).strip()
+    chars, _ = _greedy_collapse_steps(best_idx, p1, vocab)
+    if script_policy is not None and script_policy.token_script_coherence:
+        chars = _apply_token_script_coherence(masked, chars, vocab, script_policy)
+    char_confs = [c[3] for c in chars]
+    text = "".join(c[2] for c in chars).strip()
     return {
         "text": text,
         "confidence": float(np.mean(char_confs)) if char_confs else float(np.mean(p1)),
@@ -207,12 +357,17 @@ def decode_probs_fast(probs_2d: Any, vocab: tuple[str, ...]) -> dict[str, Any]:
 
 
 __all__ = [
+    "DEFAULT_EXCLUDED_NAME_PREFIXES",
     "DEFAULT_WEIGHTS_ROOT",
     "LOG_EPS",
     "ROOT",
+    "CtcScriptPolicy",
     "PaddleWeightsLayout",
+    "VocabScriptProfile",
+    "build_vocab_mask",
     "decode_probs_fast",
     "discover_paddle_weights",
+    "inspect_vocab_scripts",
     "load_yml_character_dict",
     "probs_to_log_probs",
 ]

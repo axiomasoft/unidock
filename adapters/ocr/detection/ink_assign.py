@@ -10,6 +10,7 @@ from typing import Any
 
 from PIL import Image
 
+from adapters.common.bbox import group_boxes_into_lines
 from adapters.common.numeric import UNARY_SIGNS, format_decimal_plain, parse_decimal_strict
 from adapters.ocr.contracts.evidence import EvidenceBundle, crop_evidence_png
 
@@ -168,16 +169,7 @@ def _barrier_cost(
 def _cell_order_text(tokens: Sequence[Token]) -> str:
     if not tokens:
         return ""
-    lines: list[list[Token]] = []
-    for tok in sorted(tokens, key=lambda t: (t.box[1] + t.box[3], t.box[0])):
-        if lines:
-            ref = lines[-1][0].box
-            if (min(ref[3], tok.box[3]) - max(ref[1], tok.box[1])) >= 0.5 * min(ref[3] - ref[1], tok.box[3] - tok.box[1]):
-                lines[-1].append(tok)
-                continue
-        lines.append([tok])
-    for ln in lines:
-        ln.sort(key=lambda t: t.box[0])
+    lines = group_boxes_into_lines(tokens, lambda t: t.box)
     return "\n".join(" ".join(t.text for t in ln) for ln in lines)
 
 
