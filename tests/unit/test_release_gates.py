@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class SecurityAuditTests(unittest.TestCase):
     def test_repo_deny_and_lockfile_audit_pass(self) -> None:
-        report = sec_audit.run_audit(report_path=None)
+        report = sec_audit.run_audit(report_path=None, require_advisory_db=False, require_active_graph=False)
         self.assertTrue(report["deny_toml_ok"], report["deny_errors"])
         self.assertTrue(report["lockfile_ok"], report["lockfile_errors"])
         self.assertEqual(report["vulnerable_advisories_count"], 0, report["vulnerable_advisories"])

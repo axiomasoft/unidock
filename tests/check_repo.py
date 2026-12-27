@@ -25,6 +25,18 @@ CORE_SCHEMAS = (
     ),
 )
 
+# Shrink-only audited ceiling for production `unsafe` blocks/items in crates/*/src and bins/*/src.
+RUST_UNSAFE_BUDGET: dict[str, int] = {
+    "bins/pdf-render-worker": 11,
+    "bins/reader-worker": 20,
+    "bins/unidock": 6,
+    "crates/core": 10,
+    "crates/io": 4,
+    "crates/process": 3,
+    "crates/readers": 3,
+}
+_RUST_UNSAFE_RE = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
+
 
 def require(condition, detail):
     if not condition:
@@ -118,6 +130,39 @@ def check_apps():
                 require(leak not in prod, f"domain leak {leak!r} in {rs.relative_to(ROOT)}")
 
 
+def check_rust_ratchets():
+    checked_files = 0
+    total_unsafe = 0
+    seen_pkgs: set[str] = set()
+    for base_name in ("crates", "bins"):
+        base = ROOT / base_name
+        if not base.is_dir():
+            continue
+        for pkg in sorted(p for p in base.iterdir() if p.is_dir() and not p.is_symlink()):
+            src_dir = pkg / "src"
+            if not src_dir.is_dir():
+                continue
+            rel_pkg = f"{base_name}/{pkg.name}"
+            seen_pkgs.add(rel_pkg)
+            pkg_unsafe = 0
+            for rs in sorted(src_dir.rglob("*.rs")):
+                checked_files += 1
+                text = rs.read_text(encoding="utf-8")
+                lines = len(text.splitlines())
+                require(lines <= 500, f"{rs.relative_to(ROOT)} has {lines} lines (>500)")
+                prod = text.split("#[cfg(test)]", 1)[0]
+                pkg_unsafe += len(_RUST_UNSAFE_RE.findall(prod))
+            ceiling = RUST_UNSAFE_BUDGET.get(rel_pkg, 0)
+            require(
+                pkg_unsafe <= ceiling,
+                f"unsafe budget exceeded in {rel_pkg}: {pkg_unsafe} > {ceiling} (audit required)",
+            )
+            total_unsafe += pkg_unsafe
+    stale_keys = sorted(set(RUST_UNSAFE_BUDGET) - seen_pkgs)
+    require(not stale_keys, f"stale RUST_UNSAFE_BUDGET entries: {stale_keys}")
+    return checked_files, total_unsafe
+
+
 def check_hygiene():
     for forbidden_dir in (
         "reports",
@@ -196,10 +241,11 @@ def check_hygiene():
         f"corpus/snapshots/SHA256SUMS mismatch: {sorted(actual_snaps ^ listed_snaps)}",
     )
     engine_sums = 0
-    for eng_name in ("geometry", "tsr", "stitching", "paddle-ocr", "learning", "math-solver", "vlm-gpu"):
-        eng_dir = ROOT / "engines" / eng_name
-        if (eng_dir / "SHA256SUMS").is_file():
-            engine_sums += verify_sha256sums(eng_dir)
+    engines_root = ROOT / "engines"
+    if engines_root.is_dir():
+        for eng_dir in sorted(p for p in engines_root.iterdir() if p.is_dir() and not p.is_symlink()):
+            if (eng_dir / "SHA256SUMS").is_file():
+                engine_sums += verify_sha256sums(eng_dir)
     listed_schemas = {
         ln.split("  ", 1)[1]
         for ln in (SCHEMA_DIR / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
@@ -226,7 +272,11 @@ def check_hygiene():
         for apid, apcfg in (tc_data.get("agents") or {}).items():
             require(apcfg.get("enabled") is False, f"deploy/tools.example.json agent {apid} must be disabled")
     check_apps()
-    print(f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), snapshots: {n_snaps}, engine_sums: {engine_sums}")
+    rs_files, rs_unsafe = check_rust_ratchets()
+    print(
+        f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), "
+        f"snapshots: {n_snaps}, engine_sums: {engine_sums}, rust_src: {rs_files} (unsafe: {rs_unsafe})"
+    )
 
 
 def check_links():

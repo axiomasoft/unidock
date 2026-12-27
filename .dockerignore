@@ -1,13 +1,33 @@
 # The release context is assembled separately by ops/build.sh.
-corpus/
-datasets/
-models/
+# Secrets, keys, and local environment files
+.env
+.env.*
+*.pem
+*.key
+
+# Python caches and virtualenvs
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+
+# Build outputs, temp scratch, and git metadata
+target/
 **/target/
+tmp/
 .git/
 .checkpoints/
+node_modules/
+
+# Docs, corpora, datasets, models, and agent metadata
+docs/
+docs/.vitepress/
+corpus/
+corpus/runs/
+corpus/unpacked/
+datasets/
+models/
 materials/
 plan/
-tmp/
-node_modules/
-docs/.vitepress/
 .agents/

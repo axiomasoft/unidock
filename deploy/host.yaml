@@ -12,11 +12,18 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
-    mem_limit: 128m
-    pids_limit: 8
+    mem_limit: ${FS_SENDER_MEM_LIMIT:-128m}
+    pids_limit: ${FS_SENDER_PIDS_LIMIT:-8}
+    cpus: ${FS_SENDER_CPUS:-1}
+    stop_grace_period: 30s
     volumes:
       - ipc:/ipc:ro
       - ${FS_INPUT:-./empty}:/input:ro
+    healthcheck:
+      test: ["CMD", "/unidock", "live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 volumes:
   ipc:
     external: true

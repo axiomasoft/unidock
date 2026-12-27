@@ -1,26 +1,39 @@
 # Read-only Python D18 sidecar bridge for non-Python hosts (PHP, Go, JVM, Node, etc.).
 # Ships zero secrets, zero DB drivers, zero Docker CLI; mounts /ipc read-only.
 ARG PYTHON_BASE_IMAGE=python:3.12-slim
-FROM ${PYTHON_BASE_IMAGE}
+
+FROM ${PYTHON_BASE_IMAGE} AS builder
 
 ARG PIP_WHEEL_DIR=""
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN python3 -m venv /opt/venv
+RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
+        /opt/venv/bin/pip install --no-cache-dir --no-index --find-links="${PIP_WHEEL_DIR}" "jsonschema==4.26.0"; \
+    else \
+        /opt/venv/bin/pip install --no-cache-dir "jsonschema==4.26.0"; \
+    fi
+
+FROM ${PYTHON_BASE_IMAGE} AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:${PATH}"
 
 WORKDIR /opt/unidock
 
+COPY --from=builder /opt/venv /opt/venv
 COPY pyproject.toml /opt/unidock/pyproject.toml
 COPY adapters/ /opt/unidock/adapters/
 COPY schemas/ /opt/unidock/schemas/
 COPY ops/scratch.py /opt/unidock/ops/scratch.py
 COPY ops/volumes.py /opt/unidock/ops/volumes.py
-RUN printf '' > /opt/unidock/ops/__init__.py
-
-RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
-        pip install --no-cache-dir --no-index --find-links="${PIP_WHEEL_DIR}" "jsonschema==4.26.0"; \
-    else \
-        pip install --no-cache-dir "jsonschema==4.26.0"; \
-    fi
+RUN printf '' > /opt/unidock/ops/__init__.py && chmod -R a+rX /opt/unidock /opt/venv
 
 USER 11002:33
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["python3", "-B", "-c", "import adapters.host.sdk.bridge, jsonschema"]
 ENTRYPOINT ["python3", "-B", "-m", "adapters.host.sdk.bridge"]

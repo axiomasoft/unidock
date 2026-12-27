@@ -73,3 +73,6 @@ ocr-trial = []
 fault-injection = []
 failpoints = ["unidock-core/failpoints"]
 lab = ["unidock-pg/lab"]
+
+[lints]
+workspace = true

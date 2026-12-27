@@ -8,3 +8,6 @@ publish.workspace = true
 unidock-model.workspace = true
 libc.workspace = true
 anyhow.workspace = true
+
+[lints]
+workspace = true

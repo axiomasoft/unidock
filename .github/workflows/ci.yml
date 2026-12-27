@@ -31,6 +31,10 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   RUFF_VERSION: "0.14.0"
+  MYPY_VERSION: "2.5.0"
+  SQLFLUFF_VERSION: "4.6.1"
+  PIP_AUDIT_VERSION: "2.10.1"
+  COVERAGE_VERSION: "7.18.1"
   PG_IMAGE: postgres:19.0-trixie
   PG_IMAGE_DIGEST: sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
@@ -74,6 +78,10 @@ jobs:
       rust: ${{ steps.f.outputs.rust }}
       python: ${{ steps.f.outputs.python }}
       docs: ${{ steps.f.outputs.docs }}
+      client: ${{ steps.f.outputs.client }}
+      deploy: ${{ steps.f.outputs.deploy }}
+      shell: ${{ steps.f.outputs.shell }}
+      sql: ${{ steps.f.outputs.sql }}
       heavy: ${{ steps.f.outputs.heavy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +99,7 @@ jobs:
         run: |
           out() { echo "$1=$2" >>"$GITHUB_OUTPUT"; echo "$1=$2"; }
           if [[ $EVENT != pull_request ]]; then
-            for k in rust python docs; do out "$k" true; done
+            for k in rust python docs client deploy shell sql; do out "$k" true; done
             if [[ $EVENT == workflow_dispatch && $SCOPE == routine ]]; then
               out heavy false
             else
@@ -102,10 +110,14 @@ jobs:
           files=$(git diff --name-only "$BASE"...HEAD)
           has() { grep -Eq "$1" <<<"$files" && echo true || echo false; }
           ci='^\.github/'
-          out rust   "$(has "$ci|^(crates|bins|migrations|schemas|tests|corpus|benchmarks|engines)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml|lockfile\.toml)$")"
+          out rust   "$(has "$ci|^(crates|bins|migrations|schemas|specs|tests|corpus|benchmarks|engines)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml|lockfile\.toml)$")"
           out python "$(has "$ci|\.py$|^(schemas|corpus|migrations|engines|extensions|tests)/|^pyproject\.toml$")"
           out docs   "$(has "$ci|^docs/|^package(-lock)?\.json$|\.md$")"
-          core=$(has '^(crates|bins|migrations|schemas|deploy|ops|tests|corpus|extensions)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml)$')
+          out client "$(has "$ci|^apps/client/|^rust-toolchain\.toml$")"
+          out deploy "$(has "$ci|^deploy/|^ops/|^\.dockerignore$|^engines/.*/Dockerfile")"
+          out shell  "$(has "$ci|\.sh$")"
+          out sql    "$(has "$ci|\.sql$|^migrations/|^crates/pg/sql/")"
+          core=$(has '^(crates|bins|migrations|schemas|specs|deploy|ops|tests|corpus|extensions)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml)$')
           heavy=false
           if [[ $DRAFT != true ]] && { [[ $FULL_LABEL == true ]] || [[ $HEAVY_ON_PR == true && $core == true ]]; }; then
             heavy=true
@@ -113,29 +125,38 @@ jobs:
           out heavy "$heavy"
 
   hygiene:
-    name: hygiene · repo-standard, boundaries, SHA256SUMS, migrations
+    name: hygiene · repo-standard, boundaries, SHA256SUMS, migrations, sqlfluff
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure PyYAML is available
+        shell: bash
+        run: python3 -c 'import yaml' || sudo apt-get install -y --no-install-recommends python3-yaml
       - name: scratch status (start)
         shell: bash
         run: python3 -B ops/scratch.py status
-      - name: Repository standard (backlog, banned paths, docs, 19 schemas, links)
+      - name: Repository standard (backlog, banned paths, docs, schemas, Rust ratchets, links)
         run: python3 -B -m tests.check_repo
-      - name: Package boundaries, D18 v1, method.lock, domain leaks, scratch
-        run: python3 -B -m unittest -v tests.unit.test_package_boundary tests.unit.test_scratch tests.unit.test_security_audit tests.unit.test_spec_sync
+      - name: Package boundaries, D18 v1, method.lock, domain leaks, deploy security, scratch
+        run: >-
+          python3 -B -m unittest -v
+          tests.unit.test_package_boundary
+          tests.unit.test_scratch
+          tests.unit.test_security_audit
+          tests.unit.test_spec_sync
+          tests.unit.test_deploy_security
       - name: Formal spec synchronization (Quint/TLC/ITF vs migrations/pg19)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           python3 -B -m tools.security.check_spec_sync
           if [[ -n $BASE && ! $BASE =~ ^0+$ ]]; then
-            mig_changed=$(git diff --name-only "$BASE" HEAD -- migrations/pg19)
-            spec_changed=$(git diff --name-only "$BASE" HEAD -- specs/core_safety.qnt)
+            mig_changed=$(git diff --name-only "$BASE"...HEAD -- migrations/pg19)
+            spec_changed=$(git diff --name-only "$BASE"...HEAD -- specs/core_safety.qnt)
             if [[ -n $mig_changed && -z $spec_changed ]]; then
               echo "::error::migrations/pg19/ changed without updating specs/core_safety.qnt"
               exit 1
@@ -147,12 +168,34 @@ jobs:
           sha256sum --quiet -c engines/ocr/method.lock
           (cd migrations/pg19 && sha256sum --quiet -c SHA256SUMS)
           (cd benchmarks/baseline && sha256sum --quiet -c SHA256SUMS)
-      - name: Immutable pg19 migrations (append-only)
+      - name: Immutable pg19 migrations (append-only, sequential 001..N, table prefixes)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
+          python3 -B - <<'PY'
+          import re
+          from pathlib import Path
+          mig_dir = Path("migrations/pg19")
+          lines = [ln for ln in (mig_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()]
+          nums = []
+          for ln in lines:
+              _, name = ln.split("  ", 1)
+              m = re.match(r"^(\d{3})_[a-z0-9_]+\.sql$", name)
+              assert m, f"invalid migration filename: {name}"
+              nums.append(int(m.group(1)))
+              sql = (mig_dir / name).read_text(encoding="utf-8")
+              for tbl in re.findall(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_.%]+)", sql, re.I):
+                  if "%" in tbl:
+                      continue
+                  short = tbl.split(".", 1)[-1]
+                  assert short.startswith(("lib_", "wrk_", "pol_", "hst_", "srch_", "rev_")), (
+                      f"{name}: table {tbl!r} violates lib_/wrk_/pol_/hst_/srch_/rev_ prefix policy"
+                  )
+          assert nums == list(range(1, len(lines) + 1)), f"non-sequential migrations: {nums}"
+          print(f"migrations/pg19 sequential 001..{len(lines):03d} and table prefixes OK")
+          PY
           if [[ -z $BASE || $BASE =~ ^0+$ ]]; then echo "no base commit for diff"; exit 0; fi
-          changed=$(git diff --name-only --diff-filter=DMRTC "$BASE" HEAD -- migrations/pg19 ':(exclude)migrations/pg19/SHA256SUMS')
+          changed=$(git diff --name-only --diff-filter=DMRTC "$BASE"...HEAD -- migrations/pg19 ':(exclude)migrations/pg19/SHA256SUMS')
           if [[ -n $changed ]]; then
             while read -r f; do echo "::error file=$f::published migration modified or deleted"; done <<<"$changed"
             exit 1
@@ -160,6 +203,14 @@ jobs:
           old=$(git show "$BASE:migrations/pg19/SHA256SUMS")
           [[ "$(head -n "$(wc -l <<<"$old")" migrations/pg19/SHA256SUMS)" == "$old" ]] \
             || { echo "::error::migrations/pg19/SHA256SUMS is append-only"; exit 1; }
+      - name: SQL lint (sqlfluff postgres dialect)
+        run: >-
+          pipx run "sqlfluff==${SQLFLUFF_VERSION}" lint
+          --dialect postgres
+          migrations/pg19
+          migrations/install
+          migrations/consumer
+          crates/pg/sql
       - name: No tracked files matching .gitignore
         run: |
           bad=$(git ls-files -ci --exclude-standard)
@@ -169,8 +220,108 @@ jobs:
         shell: bash
         run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
 
+  python-quality:
+    name: python · ruff (lint + format + TID251) + mypy
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ruff TID251 ban on hidden regexes in extensions (enforced)
+        run: >-
+          pipx run "ruff==${RUFF_VERSION}" check
+          --config extensions/ruff.toml
+          --select TID251
+          --output-format=github
+          extensions adapters/extensions
+      - name: ruff lint check (enforced)
+        run: pipx run "ruff==${RUFF_VERSION}" check --output-format=github .
+      - name: ruff format check (enforced)
+        run: pipx run "ruff==${RUFF_VERSION}" format --check .
+      - name: mypy type check (enforced)
+        run: pipx run "mypy==${MYPY_VERSION}" --config-file pyproject.toml adapters ops tools extensions
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: rm -rf .ruff_cache .mypy_cache && python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  python:
+    name: python ${{ matrix.python }} · unit + coverage + chaos + ML smoke
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          rust: "false"
+          python-deps: "true"
+          python-version: ${{ matrix.python }}
+      - name: Install coverage runner
+        shell: bash
+        run: python3 -B ops/scratch.py run python3 -m pip install "coverage==${COVERAGE_VERSION}"
+      - name: D12, projections, OCR cascade, learning, release gates
+        run: >-
+          python3 -B -m unittest -v
+          tests.unit.test_domain_modules
+          tests.unit.test_estimates_domain
+          tests.unit.test_docx_tables
+          tests.unit.test_xlsx_workbook
+          tests.unit.test_ocr_cascade
+          tests.unit.test_learning_contour
+          tests.unit.test_release_gates
+      - name: Chaos generator (200 families), 10/10 mutations, and 50-pair comparator meta-eval
+        run: |
+          python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
+          python3 -B -m tools.eval.mutations
+          python3 -B -m tools.eval.comparator_meta
+      - name: Stitching supply-chain manifest audit and ML trainer registry smoke
+        run: |
+          python3 -B - <<'PY'
+          import json
+          from adapters.ocr.pipeline.manifests import STITCHING_ENGINES_DIR, verify_stitching_manifests
+          from tools.audit_stitching_deps import audit_package_licenses
+          verify_stitching_manifests(STITCHING_ENGINES_DIR)
+          manifest = json.loads((STITCHING_ENGINES_DIR / "manifest.json").read_text(encoding="utf-8"))
+          pkgs = json.loads((STITCHING_ENGINES_DIR / manifest["packages"]).read_text(encoding="utf-8"))
+          errs = audit_package_licenses(pkgs, manifest["supply_chain_policy"]["forbidden_licenses"])
+          assert not errs, errs
+          print("stitching_deps_audit: OK")
+          PY
+          python3 -B -m tools.learning list-models >/dev/null
+      - name: Full unit test suite with XML coverage
+        env:
+          PY_VER: ${{ matrix.python }}
+        run: |
+          mkdir -p target/reports
+          python3 -B -m coverage run --data-file="target/reports/.coverage-py${PY_VER}" \
+            --source=adapters,tools,ops,extensions -m unittest discover -s tests/unit -p 'test_*.py'
+          python3 -B -m coverage xml --data-file="target/reports/.coverage-py${PY_VER}" \
+            -o "target/reports/coverage-py${PY_VER}.xml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: python-coverage-${{ matrix.python }}
+          path: target/reports/coverage-py${{ matrix.python }}.xml
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
   rust-lint:
-    name: rust · fmt + clippy
+    name: rust · fmt + clippy + rustdoc + machete
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -184,17 +335,40 @@ jobs:
           cache-key: lint
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
+      - name: Rustdoc check (zero warnings)
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --offline --workspace --no-deps
+      - name: Unused dependency check (cargo-machete)
+        shell: bash
+        env:
+          MACHETE_VERSION: "v0.10.1"
+          MACHETE_SHA256: "785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5"
+        run: |
+          archive="cargo-machete-${MACHETE_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/bnjbvr/cargo-machete/releases/download/${MACHETE_VERSION}/${archive}"
+          echo "$MACHETE_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/machete"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/machete"
+          bin=$(find "$RUNNER_TEMP/machete" -type f -name cargo-machete | head -n 1)
+          install -D -m 0755 "$bin" "$HOME/.cargo/bin/cargo-machete"
+          cargo machete --with-metadata
+      - uses: ./.github/actions/setup-unidock
+        with:
+          mode: save-target
+          cache-key: lint
       - name: scratch status + clean tree
         if: always()
         shell: bash
         run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
 
   rust-test:
-    name: rust · unit tests + reader registry
+    name: rust · unit tests + feature matrix + reader registry + llvm-cov
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,6 +381,16 @@ jobs:
         run: tests/check-readers.sh
       - name: Verify libarchive.so.13 linkage
         run: ldd target/debug/reader-worker | grep -E 'libarchive\.so\.13 => /'
+      - name: Feature-matrix compilation checks
+        run: |
+          cargo check --locked --offline -p unidock-core --no-default-features
+          cargo check --locked --offline -p unidock-core --features failpoints
+          cargo check --locked --offline -p unidock-pg --no-default-features
+          cargo check --locked --offline -p unidock-pg --features lab
+          cargo check --locked --offline -p unidock-io --no-default-features
+          cargo check --locked --offline -p unidock-io --features portal
+          cargo check --locked --offline -p unidock-cli --no-default-features
+          cargo check --locked --offline -p unidock-cli --features ocr-trial,fault-injection,failpoints,lab
       - run: cargo test --offline --locked -p unidock-model -p unidock-core -p unidock-process -p unidock-pg -p unidock-reader-api -p unidock-reader-worker -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
       - run: cargo test --offline --locked -p unidock-core --features failpoints
       - run: cargo test --offline --locked -p unidock-readers --features office,pdf --test fuzz_surfaces --test spreadsheet_streaming --test pdf_traps_acceptance
@@ -219,6 +403,141 @@ jobs:
         run: cargo test --offline --locked -p unidock-io --features portal
       - name: Readers office+pdf (XLSX/XLSM/DOCX/DOC/XLS/TXT/XML/RTF/GSFX/PDF)
         run: cargo test --locked --offline -p unidock-readers --features office,pdf --lib
+      - name: Rust coverage (cargo-llvm-cov on main/full)
+        if: github.ref == 'refs/heads/main' || needs.changes.outputs.heavy == 'true'
+        env:
+          LLVM_COV_VERSION: "v0.9.4"
+          LLVM_COV_SHA256: "bbb821cd0a04d712d80a667724b86139373fdf534e51cdbf158ece6d90613267"
+        run: |
+          rustup component add llvm-tools-preview
+          archive="cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/taiki-e/cargo-llvm-cov/releases/download/${LLVM_COV_VERSION}/${archive}"
+          echo "$LLVM_COV_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/llvm-cov" target/reports
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/llvm-cov"
+          bin=$(find "$RUNNER_TEMP/llvm-cov" -type f -name cargo-llvm-cov | head -n 1)
+          install -D -m 0755 "$bin" "$HOME/.cargo/bin/cargo-llvm-cov"
+          cargo llvm-cov --locked --offline \
+            -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core \
+            --lcov --output-path target/reports/rust-lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && (github.ref == 'refs/heads/main' || needs.changes.outputs.heavy == 'true')
+        with:
+          name: rust-coverage
+          path: target/reports/rust-lcov.info
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: ./.github/actions/setup-unidock
+        with:
+          mode: save-target
+          cache-key: test
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  rust-client:
+    name: client · apps/client fmt + clippy + test + release + deny
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          rust: "true"
+          apt: pkg-config libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - id: client-cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-client-cargo-${{ hashFiles('apps/client/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ${{ runner.os }}-client-cargo-
+      - name: Fetch apps/client Cargo dependencies (on cache miss)
+        if: steps.client-cargo-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: "false"
+        run: python3 -B ops/scratch.py run cargo fetch --locked --manifest-path apps/client/Cargo.toml
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.client-cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ steps.client-cargo-cache.outputs.cache-primary-key }}
+      - run: cargo fmt --manifest-path apps/client/Cargo.toml --all --check
+      - run: cargo clippy --manifest-path apps/client/Cargo.toml --locked --offline --all-targets -- -D warnings
+      - run: cargo test --manifest-path apps/client/Cargo.toml --locked --offline
+      - run: cargo build --manifest-path apps/client/Cargo.toml --locked --offline --release
+      - uses: ./.github/actions/setup-rustsec-db
+      - uses: ./.github/actions/setup-cargo-deny
+      - name: cargo-deny on apps/client (enforced)
+        run: >-
+          cargo deny --manifest-path apps/client/Cargo.toml
+          --offline --locked --config apps/client/deny.toml
+          check bans sources licenses advisories
+      - name: scratch status + clean tree
+        if: always()
+        shell: bash
+        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
+
+  shell-and-containers:
+    name: containers · shellcheck + hadolint + compose + bridge smoke
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || needs.changes.outputs.shell == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck and PyYAML
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends shellcheck python3-yaml
+      - name: shellcheck all repository shell scripts
+        run: |
+          mapfile -d '' scripts < <(find . -path './.git' -prune -o -path './target' -prune -o -name '*.sh' -type f -print0 | sort -z)
+          shellcheck -S warning "${scripts[@]}"
+      - name: hadolint all 5 Dockerfiles
+        shell: bash
+        env:
+          HADOLINT_VERSION: "v2.17.0"
+          HADOLINT_SHA256: "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "$HADOLINT_SHA256  $RUNNER_TEMP/hadolint" | sha256sum --check --strict
+          chmod 0755 "$RUNNER_TEMP/hadolint"
+          "$RUNNER_TEMP/hadolint" \
+            deploy/Dockerfile \
+            deploy/Dockerfile.bridge \
+            engines/deepseek-ocr/Dockerfile.gpu \
+            engines/learning/Dockerfile.train-gpu \
+            engines/vlm-gpu/Dockerfile.gpu
+      - name: Docker Compose config validation matrix
+        run: |
+          docker compose --profile client -f deploy/compose.yaml config -q
+          docker compose --profile sender --profile bridge -f deploy/compose.yaml -f deploy/embed.yaml config -q
+          docker compose --profile sender --profile bridge -f deploy/embed-standalone.yaml config -q
+          docker compose -f deploy/host.yaml config -q
+          docker compose --env-file deploy/profiles/cpu-only.env -f deploy/compose.yaml -f deploy/profiles/cpu-only.yaml config -q
+          docker compose --env-file deploy/profiles/cpu-hybrid-agent.env -f deploy/compose.yaml -f deploy/profiles/cpu-hybrid-agent.yaml config -q
+          docker compose --env-file deploy/profiles/gpu-hybrid.env --profile gpu -f deploy/compose.yaml -f deploy/profiles/gpu-hybrid.yaml config -q
+      - name: Container security unit contract
+        run: python3 -B -m unittest -v tests.unit.test_deploy_security
+      - name: Build deploy/Dockerfile.bridge smoke image
+        run: docker build -f deploy/Dockerfile.bridge -t unidock/bridge:ci-smoke .
       - name: scratch status + clean tree
         if: always()
         shell: bash
@@ -246,81 +565,14 @@ jobs:
         run: cargo test --locked --offline --release -p unidock-readers --features office --test physical -- --include-ignored
       - name: Combat limits (disk SST arena >16 MiB, 500-page PDF scan)
         run: cargo test --locked --offline --release -p unidock-readers --features office,pdf --test combat_limits -- --nocapture
-      - name: scratch status + clean tree
-        if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
-
-  python:
-    name: python ${{ matrix.python }} · unit (D12, projections, OCR, learning)
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.12"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: ./.github/actions/setup-unidock
         with:
-          rust: "false"
-          python-deps: "true"
-          python-version: ${{ matrix.python }}
-      - name: D12, projections, OCR cascade, learning, release gates
-        run: >-
-          python3 -B -m unittest -v
-          tests.unit.test_domain_modules
-          tests.unit.test_estimates_domain
-          tests.unit.test_docx_tables
-          tests.unit.test_xlsx_workbook
-          tests.unit.test_ocr_cascade
-          tests.unit.test_learning_contour
-          tests.unit.test_release_gates
-      - name: Chaos generator (200 families), 10/10 mutations, and 50-pair comparator meta-eval
-        run: |
-          python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
-          python3 -B -m tools.eval.mutations
-          python3 -B -m tools.eval.comparator_meta
-      - name: Full unit test suite
-        run: python3 -B -m unittest discover -s tests/unit -p 'test_*.py'
+          mode: save-target
+          cache-key: release
       - name: scratch status + clean tree
         if: always()
         shell: bash
         run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
-
-  ruff:
-    name: python · ruff
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: ruff TID251 ban on hidden regexes in extensions (enforced)
-        run: >-
-          pipx run "ruff==${RUFF_VERSION}" check
-          --config extensions/ruff.toml
-          --select TID251
-          --output-format=github
-          extensions adapters/extensions
-      - name: ruff check
-        env:
-          ENFORCED: ${{ vars.UNIDOCK_RUFF_ENFORCED == 'true' }}
-        run: |
-          if pipx run "ruff==${RUFF_VERSION}" check --output-format=github .; then
-            exit 0
-          fi
-          rc=$?
-          if [[ "$ENFORCED" == "true" ]]; then
-            exit "$rc"
-          fi
-          echo "::warning::ruff exited with $rc (UNIDOCK_RUFF_ENFORCED is not true)"
 
   docs:
     name: docs · VitePress
@@ -352,73 +604,82 @@ jobs:
         run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
 
   supply-chain:
-    name: supply-chain · offline audit + reader-worker isolation
+    name: supply-chain · sandbox CGA + RustSec + cargo-deny + pip-audit + gitleaks + SBOM
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
         with:
           cache-key: lint
-      - name: reader-worker and pdf-render-worker isolation
+          apt: libarchive-dev
+      - name: Build sandbox worker binaries (--all-features) and run hardened CGA/symbol/DT_NEEDED audit
         run: |
-          for args in "" "--all-features" "--no-default-features"; do
-            # shellcheck disable=SC2086
-            tree=$(cargo tree --locked --offline -p unidock-reader-worker -e normal --prefix none $args)
-            if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
-              echo "::error::unexpected dependency of reader-worker (${args:-default})"; exit 1
-            fi
-            echo "== reader-worker ${args:-default}"; grep -E '^(unidock-|zip |quick-xml |seccompiler )' <<<"$tree" | sort -u
-          done
-          for args in "" "--no-default-features"; do
-            # shellcheck disable=SC2086
-            tree=$(cargo tree --locked --offline -p unidock-pdf-render-worker -e normal --prefix none $args)
-            if grep -Eq '^(sqlx|tokio|reqwest|hyper|unidock-(io|pg|core|process))' <<<"$tree"; then
-              echo "::error::unexpected dependency of pdf-render-worker (${args:-default})"; exit 1
-            fi
-            echo "== pdf-render-worker ${args:-default}"; grep -E '^(unidock-|hayro|seccompiler )' <<<"$tree" | sort -u
-          done
-      - name: Build sandbox worker binaries and run call-graph/symbol audit
-        run: |
-          cargo build --locked --offline -p unidock-reader-worker -p unidock-pdf-render-worker
-          python3 -B -m tools.security.sandbox_cga --require-binary
-      - name: RustSec advisory-db clone
-        shell: bash
-        run: |
-          db="$HOME/.cargo/advisory-dbs/advisory-db-3157b0e258782691"
-          git clone --quiet --depth 1 https://github.com/rustsec/advisory-db "$db"
-          git -C "$db" log -1 --format='advisory-db %H %cI' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: tools/security/audit.py (strictly before cargo-deny)
-        run: |
-          python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
-          python3 -B - <<'PY'
-          import json
-          r = json.load(open("target/reports/supply-chain.json"))
-          assert r["advisory_db_scanned"], "advisory-db not scanned"
-          assert r["active_cargo_packages"], "cargo tree --offline failed"
-          assert r["ok"], r
-          print("checked:", r["advisories_checked"], "vulnerable:", r["vulnerable_advisories_count"])
-          PY
+          cargo build --locked --offline -p unidock-reader-worker --all-features
+          cargo build --locked --offline -p unidock-pdf-render-worker
+          python3 -B -m tools.security.sandbox_cga --require-binary --profile debug \
+            --report target/reports/sandbox-cga.json >/dev/null
+      - uses: ./.github/actions/setup-rustsec-db
+      - name: Fail-closed supply-chain audit (root + apps/client + Poppler + 152-FZ)
+        run: python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
       - uses: ./.github/actions/setup-cargo-deny
-      - name: cargo-deny (bans, sources, licenses, advisories; offline)
+      - name: cargo-deny on root workspace (enforced)
+        run: cargo deny --offline --locked check bans sources licenses advisories
+      - name: Fetch apps/client deps and run cargo-deny on apps/client (enforced)
         env:
-          ENFORCED: ${{ vars.UNIDOCK_DENY_ENFORCED == 'true' }}
+          CARGO_NET_OFFLINE: "false"
         run: |
-          if cargo deny --offline --locked check bans sources licenses advisories; then
-            exit 0
-          fi
-          rc=$?
-          if [[ "$ENFORCED" == "true" ]]; then
-            exit "$rc"
-          fi
-          echo "::warning::cargo-deny exited with $rc (UNIDOCK_DENY_ENFORCED is not true)"
+          cargo fetch --locked --manifest-path apps/client/Cargo.toml
+          CARGO_NET_OFFLINE=true cargo deny --manifest-path apps/client/Cargo.toml \
+            --offline --locked --config apps/client/deny.toml \
+            check bans sources licenses advisories
+      - name: Python dependency vulnerability audit (pip-audit)
+        run: |
+          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off -r tests/requirements.txt
+          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off -r engines/learning/requirements-contour-a.txt
+      - name: Secrets scan (gitleaks)
+        shell: bash
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks"
+          bin=$(find "$RUNNER_TEMP/gitleaks" -type f -name gitleaks | head -n 1)
+          chmod 0755 "$bin"
+          "$bin" detect --source . --no-banner --redact
+      - name: Generate CycloneDX SBOM (cargo-cyclonedx)
+        shell: bash
+        env:
+          CDX_TAG: "cargo-cyclonedx-0.5.10"
+          CDX_SHA256: "2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f"
+        run: |
+          archive="cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/${CDX_TAG}/${archive}"
+          echo "$CDX_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/cdx" target/reports/sbom
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/cdx"
+          bin=$(find "$RUNNER_TEMP/cdx" -type f -name cargo-cyclonedx | head -n 1)
+          install -D -m 0755 "$bin" "$HOME/.cargo/bin/cargo-cyclonedx"
+          cargo cyclonedx --format json --top-level --spec-version 1.5 --override-filename unidock-sbom
+          find . -maxdepth 3 -name 'unidock-sbom*.json' -exec mv -t target/reports/sbom/ {} +
+          test -n "$(ls -A target/reports/sbom/)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: supply-chain-report
-          path: target/reports/supply-chain.json
+          name: supply-chain-reports
+          path: |
+            target/reports/supply-chain.json
+            target/reports/sandbox-cga.json
+            target/reports/sbom/
           if-no-files-found: ignore
           retention-days: 30
       - name: scratch status + clean tree
@@ -468,7 +729,7 @@ jobs:
         run: python3 -B ops/scratch.py status && test -z "$(git status --porcelain)"
 
   docker-e2e:
-    name: heavy · Docker images + Compose e2e + corpus verify
+    name: heavy · Docker images + trivy + Compose e2e + corpus verify
     needs: [changes, hygiene, rust-lint]
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
@@ -485,6 +746,24 @@ jobs:
           sandbox: "true"
       - name: ./ops/build.sh (production image, rustc 1.99.1, docker build --network none)
         run: ./ops/build.sh
+      - name: Trivy vulnerability scan on built container images
+        shell: bash
+        env:
+          TRIVY_VERSION: "0.77.0"
+          TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy" target/reports/trivy
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/trivy"
+          bin=$(find "$RUNNER_TEMP/trivy" -type f -name trivy | head -n 1)
+          chmod 0755 "$bin"
+          "$bin" image --severity HIGH,CRITICAL --format json \
+            --output target/reports/trivy/application.json --exit-code 1 unidock/application:current
+          "$bin" image --severity HIGH,CRITICAL --format json \
+            --output target/reports/trivy/database.json --exit-code 1 unidock/database:current
       - name: Corpus extraction verification (71 inputs)
         run: |
           mkdir -p target/reports
@@ -506,7 +785,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: corpus-regression
+          name: corpus-regression-and-trivy
           path: target/reports/
           if-no-files-found: ignore
           retention-days: 14
@@ -522,7 +801,21 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [preflight, changes, hygiene, rust-lint, rust-test, extraction, python, ruff, docs, supply-chain, verify-full, docker-e2e]
+    needs:
+      - preflight
+      - changes
+      - hygiene
+      - python-quality
+      - python
+      - rust-lint
+      - rust-test
+      - rust-client
+      - shell-and-containers
+      - extraction
+      - docs
+      - supply-chain
+      - verify-full
+      - docker-e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     defaults:

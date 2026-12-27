@@ -48,6 +48,22 @@ jobs:
             cmd: tests/verify-search.sh
           - id: eval
             cmd: tests/verify-eval.sh
+          - id: retention-dr
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m tests.verify.verify_retention_dr
+          - id: shadow-cutover
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m tests.verify.verify_shadow
+          - id: batch-resume
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m tests.verify.verify_batch
+          - id: unix-transport
+            cmd: |
+              ./ops/build.sh
+              python3 -Bu -m tests.verify.verify_unix_transport
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +83,7 @@ jobs:
         if: failure()
         with:
           label: functional-${{ matrix.id }}
+          docker: "true"
       - name: scratch status
         if: always()
         shell: bash
@@ -219,7 +236,7 @@ jobs:
         run: python3 -B ops/scratch.py status
 
   rust-advisories:
-    name: security · fresh RustSec advisory-db + cargo-deny
+    name: security · fresh RustSec advisory-db + cargo-deny (root + apps/client)
     if: ${{ inputs.suite == 'all' || inputs.suite == 'rust-advisories' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -230,26 +247,20 @@ jobs:
       - uses: ./.github/actions/setup-unidock
         with:
           cache-key: lint
-      - name: RustSec advisory-db clone
-        shell: bash
-        run: |
-          db="$HOME/.cargo/advisory-dbs/advisory-db-3157b0e258782691"
-          git clone --quiet --depth 1 https://github.com/rustsec/advisory-db "$db"
-          git -C "$db" log -1 --format='advisory-db %H %cI' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: tools/security/audit.py
-        run: |
-          python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
-          python3 -B - <<'PY'
-          import json
-          r = json.load(open("target/reports/supply-chain.json"))
-          assert r["advisory_db_scanned"], "advisory-db not scanned"
-          assert r["active_cargo_packages"], "cargo tree --offline failed"
-          assert r["ok"], r
-          print("checked:", r["advisories_checked"], "vulnerable:", r["vulnerable_advisories_count"])
-          PY
+      - uses: ./.github/actions/setup-rustsec-db
+      - name: tools/security/audit.py (strict fail-closed)
+        run: python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
       - uses: ./.github/actions/setup-cargo-deny
-      - name: cargo-deny (bans, sources, licenses, advisories; offline)
+      - name: cargo-deny on root workspace (offline)
         run: cargo deny --offline --locked check bans sources licenses advisories
+      - name: cargo-deny on apps/client (offline)
+        env:
+          CARGO_NET_OFFLINE: "false"
+        run: |
+          cargo fetch --locked --manifest-path apps/client/Cargo.toml
+          CARGO_NET_OFFLINE=true cargo deny --manifest-path apps/client/Cargo.toml \
+            --offline --locked --config apps/client/deny.toml \
+            check bans sources licenses advisories
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:
@@ -267,10 +278,10 @@ jobs:
         run: python3 -B ops/scratch.py status
 
   nightly-formal:
-    name: nightly · formal (Quint/TLC/Kani/Miri/cga) + DST + PG19 Elle
+    name: nightly · formal (Quint + Kani + Miri + sandbox CGA) + DST + PG19 Elle
     if: ${{ inputs.suite == 'all' || inputs.suite == 'nightly-formal' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -281,25 +292,55 @@ jobs:
           apt: libarchive-dev bubblewrap
           python-deps: "true"
           sandbox: "true"
-      - name: Spec sync, formal ITF conformance, DST failpoints, and cga audit
+      - name: Spec sync, formal ITF conformance, DST failpoints, and hardened sandbox CGA
         run: |
           python3 -B -m tools.security.check_spec_sync
-          python3 -B -m tools.security.sandbox_cga
+          cargo build --locked --offline -p unidock-reader-worker --all-features
+          cargo build --locked --offline -p unidock-pdf-render-worker
+          python3 -B -m tools.security.sandbox_cga --require-binary --profile debug
           cargo test --locked --offline -p unidock-cli --features failpoints --test formal_conformance --test dst_failpoints
-      - name: Optional Quint/TLC/Kani/Miri cross-checks
+      - name: Quint formal typecheck and invariant verification
+        shell: bash
         env:
-          STRICT: ${{ vars.UNIDOCK_FORMAL_STRICT == 'true' }}
+          QUINT_VERSION: "v0.35.1"
+          QUINT_SHA256: "f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5"
         run: |
-          for tool in quint kani; do
-            if command -v "$tool" >/dev/null 2>&1; then
-              echo "found $tool"
-            elif [[ "$STRICT" == "true" ]]; then
-              echo "::error::$tool is required when UNIDOCK_FORMAL_STRICT=true"
-              exit 1
-            else
-              echo "optional $tool not installed on runner"
-            fi
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/quint" \
+            "https://github.com/informalsystems/quint/releases/download/${QUINT_VERSION}/quint-linux-amd64"
+          echo "$QUINT_SHA256  $RUNNER_TEMP/quint" | sha256sum --check --strict
+          chmod 0755 "$RUNNER_TEMP/quint"
+          "$RUNNER_TEMP/quint" typecheck specs/core_safety.qnt
+          for inv in \
+            NoDoubleExternalCharge \
+            NoReadAfterRevokeEpoch \
+            NoSilentHeadSwap \
+            NoEventLossBeforeAck \
+            NoLeakageOnPartialInfluence \
+            HoldAlwaysBlocksDelete \
+            FenceMonotonicity
+          do
+            "$RUNNER_TEMP/quint" verify --invariant="$inv" --max-steps=8 specs/core_safety.qnt
           done
+      - name: Kani bounded model checking on all #[cfg(kani)] harnesses
+        shell: bash
+        env:
+          KANI_VERSION: "0.69.0"
+          KANI_SHA256: "1e1085ea784c153027bc0160b37fc530efbebad31751158f2a8063684de23e35"
+        run: |
+          archive="kani-${KANI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/model-checking/kani/releases/download/kani-${KANI_VERSION}/${archive}"
+          echo "$KANI_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          CARGO_NET_OFFLINE=false cargo install --locked kani-verifier --version "${KANI_VERSION}"
+          cargo kani setup --use-local-bundle "$RUNNER_TEMP/$archive"
+          cargo kani -p unidock-core
+          cargo kani -p unidock-readers --features office
+      - name: Miri undefined-behavior audit on pure-Rust crates
+        shell: bash
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri,rust-src --no-self-update
+          cargo +nightly miri setup
+          cargo +nightly miri test --locked --offline -p unidock-model -p unidock-verifier-core -p unidock-doc-geom
       - name: Live PG19 MultiXact=0, Elle, Wire-v3 08006, RLS, PITR
         run: |
           tests/cluster.sh cargo test --locked --offline -p unidock-cli --features lab \
@@ -338,7 +379,7 @@ jobs:
       - name: Extended 11-surface fuzzing and fault profile validation
         run: |
           cargo test --release --locked --offline -p unidock-readers --features office,pdf --test fuzz_surfaces
-          python3 -B -c 'import json; d = json.load(open("specs/fault_profiles.json")); assert d["schema"] == "fault-profiles/1"'
+          python3 -B -m tools.security.check_spec_sync
           python3 -B -m tools.eval.mutations --out target/reports/mutations.json
           python3 -B -m tools.eval.comparator_meta --out target/reports/comparator-meta.json
           python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
@@ -361,7 +402,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: reports
       - run: |

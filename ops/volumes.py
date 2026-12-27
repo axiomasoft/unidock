@@ -75,7 +75,8 @@ def utility(project: str, name: str, executable: str, *args: str, write: bool = 
     docker("volume", "inspect", volume, stdout=subprocess.DEVNULL)
     return docker(
         "run", "--rm", "-i", "--network", "none", "--pull=never", "--read-only",
-        "--cap-drop=ALL", "--user", OWNERS[name],
+        "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
+        "--pids-limit=32", "--memory=256m", "--user", OWNERS[name],
         "-v", f"{volume}:/store:{'rw' if write else 'ro'}",
         "--entrypoint", executable, IMAGES[1], *args, **kwargs,
     )

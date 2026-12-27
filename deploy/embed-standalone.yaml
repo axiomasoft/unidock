@@ -15,6 +15,7 @@ x-unidock-safe: &unidock_safe
 x-unidock-app: &unidock_app
   <<: *unidock_safe
   image: ${FS_IMAGE_PREFIX:-unidock}/application:${FS_IMAGE_TAG:-current}
+  user: "33:33"
   group_add: ["999"]
   environment:
     # --- Переменные Rust-ядра /unidock (единственные, которые читает бинарник) ---
@@ -46,10 +47,11 @@ services:
     <<: *unidock_safe
     restart: ${FS_RESTART_POLICY:-unless-stopped}
     image: ${FS_IMAGE_PREFIX:-unidock}/database:${FS_IMAGE_TAG:-current}
+    user: "999:999"
     pids_limit: ${FS_DB_PIDS_LIMIT:-48}
     mem_limit: ${FS_DB_MEM_LIMIT:-512m}
     cpus: ${FS_DB_CPUS:-2}
-    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    tmpfs: ["/tmp:size=32m,uid=999,gid=999,mode=0700,noexec,nosuid,nodev"]
     volumes:
       - unidock_data:/var/lib/postgresql
       - unidock_pgipc:/var/run/postgresql
@@ -105,10 +107,17 @@ services:
     group_add: ["33"]
     mem_limit: ${FS_SENDER_MEM_LIMIT:-128m}
     pids_limit: ${FS_SENDER_PIDS_LIMIT:-8}
+    cpus: ${FS_SENDER_CPUS:-1}
+    stop_grace_period: 30s
     environment: *unidock_bindings
     volumes:
       - unidock_ipc:/ipc:ro
       - ${FS_INPUT:-./empty}:/input:ro
+    healthcheck:
+      test: ["CMD", "/unidock", "live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
   unidock-bridge:
     # Официальный read-only Python bridge-контейнер для не-Python хостов (PHP/Go/JVM/Node).
     # Без секретов, без БД, с :ro монтированием /ipc и локальным tmpfs /scratch.
@@ -126,7 +135,9 @@ services:
     group_add: ["33"]
     mem_limit: ${FS_BRIDGE_MEM_LIMIT:-256m}
     pids_limit: ${FS_BRIDGE_PIDS_LIMIT:-16}
-    tmpfs: ["/scratch:size=${FS_BRIDGE_SCRATCH_SIZE:-32m},uid=11002,gid=33,mode=0700,noexec,nosuid,nodev"]
+    cpus: ${FS_BRIDGE_CPUS:-1}
+    stop_grace_period: 30s
+    tmpfs: ["/scratch:size=${FS_BRIDGE_SCRATCH_SIZE:-32m},uid=${FS_SENDER_UID:-11002},gid=${FS_SENDER_GID:-33},mode=0700,noexec,nosuid,nodev"]
     environment:
       FS_SOCKET_PATH: /ipc/library.sock
       FS_SOURCE: ${FS_BRIDGE_SOURCE:-host}
@@ -138,6 +149,11 @@ services:
       - unidock_ipc:/ipc:ro
       - ${FS_INPUT:-./empty}:/input:ro
       - ${FS_TOOLS_CONFIG_HOST_PATH:-./tools.example.json}:/config/tools.json:ro
+    healthcheck:
+      test: ["CMD", "python3", "-B", "-c", "import adapters.host.sdk.bridge, jsonschema"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 volumes:
   unidock_data:
   unidock_pgipc:

@@ -11,3 +11,6 @@ anyhow.workspace = true
 
 [features]
 pdf = []
+
+[lints]
+workspace = true

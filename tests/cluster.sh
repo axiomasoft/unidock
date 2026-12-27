@@ -24,7 +24,7 @@ if [[ ${1:-} == --pitr ]]; then
   shift
   archive=(-c archive_mode=on -c 'archive_command=test ! -f /tmp/wal/%f && cp %p /tmp/wal/%f')
 fi
-cid=$(docker run --pull=never --rm -d --network none --user "$(id -u):$(id -g)" \
+cid=$(docker run --pull=never --rm -d --network none --cap-drop=ALL --security-opt=no-new-privileges:true --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$root/passwd,dst=/etc/passwd,readonly" --mount "type=bind,src=$FS_SOCKET,dst=/ipc" --entrypoint sh postgres:19.0-trixie -ec '
   initdb -D /tmp/p04 -U postgres -A trust --encoding=UTF8 --locale=C >/dev/null
   mkdir /tmp/wal
