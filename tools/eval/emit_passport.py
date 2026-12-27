@@ -59,6 +59,44 @@ def generate_ed25519_keypair() -> tuple[str, str]:
     return priv_pem, pub_pem
 
 
+def _build_attestation_envelope(
+    verdict: Mapping[str, Any],
+    *,
+    verdict_digest: str,
+    protocol_version: str,
+    admitted: bool,
+) -> dict[str, Any]:
+    return {
+        "_type": "https://in-toto.io/Statement/v1",
+        "predicateType": "https://slsa.dev/provenance/v1.2",
+        "subject": [{"name": "unidock-release-evaluation", "digest": {"sha256": verdict_digest}}],
+        "predicate": {
+            "buildType": "urn:unidock:eval-acceptance:v2",
+            "protocolVersion": protocol_version,
+            "admitted": admitted,
+            "stops": list(verdict.get("stops", [])),
+        },
+    }
+
+
+def _build_ml_bom(protocol_version: str) -> dict[str, Any]:
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "croissant_metadata": {
+            "@context": "https://mlcommons.org/croissant/1.0",
+            "name": "unidock-eval-benchmark",
+            "version": protocol_version,
+            "license": "internal-non-pii",
+        },
+        "components": [
+            {"type": "data", "name": "reference-snapshot-protocol", "version": "1"},
+            {"type": "application", "name": "tools.chaos_gen", "version": "1"},
+            {"type": "application", "name": "tools.eval.comparator", "version": "2"},
+        ],
+    }
+
+
 def build_passport_payload(
     verdict: Mapping[str, Any],
     *,
@@ -79,26 +117,11 @@ def build_passport_payload(
     mut_block = dict(mutation_report) if mutation_report is not None else dict(verdict.get("mutation_gate", {}))
     meta_block = dict(meta_eval_report) if meta_eval_report is not None else dict(verdict.get("comparator_meta_eval", {}))
     chaos_block = dict(chaos_report) if chaos_report is not None else {}
-
     iaa_block = (
         dict(verdict["four_channel_iaa"])
         if "four_channel_iaa" in verdict
         else {"legacy_krippendorff": verdict.get("krippendorff_alpha", {})}
     )
-    cohort_block = {
-        "family_overlap_count": int(verdict.get("family_overlap_count", 0)),
-        "dev_eval_leak_count": int(verdict.get("dev_eval_leak_count", 0)),
-        "strata": dict(verdict.get("strata", {})),
-        "unverified_identity_count": int(verdict.get("unverified_identity_count", 0)),
-    }
-    metrics_block = {
-        "cluster_bootstrap": verdict.get("cluster_bootstrap", {}),
-        "clopper_pearson_critical": verdict.get("clopper_pearson_critical", {}),
-        "diagnostics": verdict.get("diagnostics", {}),
-        "ppi": verdict.get("ppi", {}),
-        "eprocess": verdict.get("eprocess", {}),
-        "gatekeeping": verdict.get("gatekeeping", {}),
-    }
     blind_spots_block = (
         dict(known_blind_spots)
         if known_blind_spots is not None
@@ -110,61 +133,38 @@ def build_passport_payload(
             "offline_external_backends_absent": True,
         }
     )
-    provenance_block = {
-        "protocol_version": protocol_version,
-        "verdict_schema": verdict.get("schema", "d15-acceptance-verdict/1"),
-        "verdict_sha256": verdict_digest,
-        "generated_at": ts,
-    }
-
-    attestation = {
-        "_type": "https://in-toto.io/Statement/v1",
-        "predicateType": "https://slsa.dev/provenance/v1.2",
-        "subject": [
-            {
-                "name": "unidock-release-evaluation",
-                "digest": {"sha256": verdict_digest},
-            }
-        ],
-        "predicate": {
-            "buildType": "urn:unidock:eval-acceptance:v2",
-            "protocolVersion": protocol_version,
-            "admitted": admitted,
-            "stops": list(verdict.get("stops", [])),
-        },
-    }
-    ml_bom = {
-        "bomFormat": "CycloneDX",
-        "specVersion": "1.6",
-        "croissant_metadata": {
-            "@context": "https://mlcommons.org/croissant/1.0",
-            "name": "unidock-eval-benchmark",
-            "version": protocol_version,
-            "license": "internal-non-pii",
-        },
-        "components": [
-            {"type": "data", "name": "reference-snapshot-protocol", "version": "1"},
-            {"type": "application", "name": "tools.chaos_gen", "version": "1"},
-            {"type": "application", "name": "tools.eval.comparator", "version": "2"},
-        ],
-    }
-
     return {
         "schema": "release-quality-passport/1",
         "passport_id": pid,
         "created_at": ts,
         "admitted": admitted,
-        "attestation": attestation,
-        "ml_bom": ml_bom,
-        "provenance": provenance_block,
-        "cohort_isolation_proof": cohort_block,
-        "chaos_and_mutation_gate": {
-            "chaos_batch": chaos_block,
-            "mutation_gate": mut_block,
+        "attestation": _build_attestation_envelope(
+            verdict, verdict_digest=verdict_digest, protocol_version=protocol_version, admitted=admitted
+        ),
+        "ml_bom": _build_ml_bom(protocol_version),
+        "provenance": {
+            "protocol_version": protocol_version,
+            "verdict_schema": verdict.get("schema", "d15-acceptance-verdict/1"),
+            "verdict_sha256": verdict_digest,
+            "generated_at": ts,
         },
+        "cohort_isolation_proof": {
+            "family_overlap_count": int(verdict.get("family_overlap_count", 0)),
+            "dev_eval_leak_count": int(verdict.get("dev_eval_leak_count", 0)),
+            "strata": dict(verdict.get("strata", {})),
+            "unverified_identity_count": int(verdict.get("unverified_identity_count", 0)),
+        },
+        "chaos_and_mutation_gate": {"chaos_batch": chaos_block, "mutation_gate": mut_block},
         "comparator_meta_eval": meta_block,
         "annotation_iaa_audit": iaa_block,
-        "disaggregated_metrics_and_ci": metrics_block,
+        "disaggregated_metrics_and_ci": {
+            "cluster_bootstrap": verdict.get("cluster_bootstrap", {}),
+            "clopper_pearson_critical": verdict.get("clopper_pearson_critical", {}),
+            "diagnostics": verdict.get("diagnostics", {}),
+            "ppi": verdict.get("ppi", {}),
+            "eprocess": verdict.get("eprocess", {}),
+            "gatekeeping": verdict.get("gatekeeping", {}),
+        },
         "known_blind_spots": blind_spots_block,
     }
 

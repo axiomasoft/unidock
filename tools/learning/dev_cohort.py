@@ -50,7 +50,7 @@ def generate_synthetic_crops(
         sample.image.save(buf, format="PNG")
         raw = buf.getvalue()
         digest = hashlib.sha256(raw).hexdigest()
-        if not dest.is_file() or hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
+        if not (dest.is_file() and dest.stat().st_size == len(raw) and dest.read_bytes() == raw):
             dest.write_bytes(raw)
         entries.append(
             {
@@ -191,9 +191,36 @@ def _family_split(family_id: str, *, seed: int = 20261224) -> str:
     return "train" if bucket < 8000 else "validation"
 
 
+def _load_cached_source_page(
+    src_path: Path,
+    pno: int,
+    page_cache: dict[tuple[Path, int], Image.Image] | None,
+) -> Image.Image | None:
+    cache_key = (src_path, pno)
+    if page_cache is not None and cache_key in page_cache:
+        return page_cache[cache_key]
+    suffix = src_path.suffix.lower()
+    if suffix in (".jpg", ".jpeg", ".png"):
+        with Image.open(src_path) as im:
+            rgb = im.convert("RGB")
+    elif suffix == ".pdf":
+        from adapters.ocr.engines import worker
+
+        rgb = worker.rasterize(src_path, pno, dpi=200).convert("RGB")
+    else:
+        return None
+    if page_cache is not None:
+        if len(page_cache) >= 16:
+            page_cache.pop(next(iter(page_cache)))
+        page_cache[cache_key] = rgb
+    return rgb
+
+
 def _extract_real_crop_png(
     snap: dict[str, Any],
     unpacked_dir: Path | None,
+    *,
+    page_cache: dict[tuple[Path, int], Image.Image] | None = None,
 ) -> bytes | None:
     """Render a real bbox crop from source PDF/image in `unpacked_dir` when present."""
     if unpacked_dir is None or not unpacked_dir.is_dir():
@@ -213,14 +240,8 @@ def _extract_real_crop_png(
             if not (isinstance(bbox, Sequence) and len(bbox) == 4):
                 continue
             try:
-                if src_path.suffix.lower() in (".jpg", ".jpeg", ".png"):
-                    with Image.open(src_path) as im:
-                        rgb = im.convert("RGB")
-                elif src_path.suffix.lower() == ".pdf":
-                    from adapters.ocr.engines import worker
-
-                    rgb = worker.rasterize(src_path, pno, dpi=200).convert("RGB")
-                else:
+                rgb = _load_cached_source_page(src_path, pno, page_cache)
+                if rgb is None:
                     return None
                 rw, rh = rgb.size
                 x0 = max(0, min(rw - 1, int(round(float(bbox[0]) / max(1.0, w_mpt) * rw))))
@@ -272,24 +293,27 @@ def _build_bundle_entries(
     validation_items: list[dict[str, Any]] = []
     visa_breakdown = {"human": 0, "model": 0}
     skipped_duplicates = 0
+    page_cache: dict[tuple[Path, int], Image.Image] = {}
     for snap in approved:
         issue, fam = str(snap["snapshot_id"]), str(snap["family_id"])
         first_text = _snapshot_first_text(snap)
-        crop_bytes = _extract_real_crop_png(snap, unpacked_dir) or _render_crop_png(first_text or issue)
+        crop_bytes = _extract_real_crop_png(snap, unpacked_dir, page_cache=page_cache) or _render_crop_png(first_text or issue)
         orig_sha = sha(crop_bytes)
         if orig_sha in origins and origins[orig_sha]["family"] != fam:
             skipped_duplicates += 1
             continue
         split = _family_split(fam)
         prov = snap.get("provenance") or {}
-        visa = prov.get("verification_visa") if isinstance(prov.get("verification_visa"), dict) else {}
+        raw_visa = prov.get("verification_visa")
+        visa: dict[str, Any] = raw_visa if isinstance(raw_visa, dict) else {}
         verifier_kind = str(visa.get("verifier_kind") or ("human" if prov.get("human_verified") else "model"))
         verifier_id = str(visa.get("verifier_id") or prov.get("reviewer") or "").strip()
         visa_breakdown[verifier_kind] = visa_breakdown.get(verifier_kind, 0) + 1
-        orig_dir = originals_dir / orig_sha
-        orig_dir.mkdir(parents=True, exist_ok=True)
-        (orig_dir / "page.png").write_bytes(crop_bytes)
-        (crops_dir / f"{orig_sha}.png").write_bytes(crop_bytes)
+        if orig_sha not in origins:
+            orig_dir = originals_dir / orig_sha
+            orig_dir.mkdir(parents=True, exist_ok=True)
+            (orig_dir / "page.png").write_bytes(crop_bytes)
+            (crops_dir / f"{orig_sha}.png").write_bytes(crop_bytes)
         basis_item = {"original": orig_sha, "crop_sha": orig_sha}
         origins[orig_sha] = {"cohort": "development", "family": fam, "split": split, "address": sha(basis_item)}
         label = {"text": first_text or issue}

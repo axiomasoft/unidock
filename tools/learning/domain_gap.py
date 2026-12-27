@@ -12,6 +12,7 @@ from PIL import Image
 
 from adapters.ocr.engines.critic_v2 import compute_auroc
 
+from .io_utils import sigmoid as _sigmoid
 from .offload import validate_training_cohort
 
 PASS_C2ST_THRESHOLD = 0.75
@@ -76,12 +77,26 @@ def compute_polynomial_kid(
     if m < 2 or n < 2:
         raise ValueError("kid_requires_at_least_2_samples_per_set")
     d = float(len(emb_syn[0]))
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+
+        x = np.asarray(emb_syn, dtype=np.float64)
+        y = np.asarray(emb_real, dtype=np.float64)
+        kxx = ((x @ x.T) / d + coef0) ** degree
+        kyy = ((y @ y.T) / d + coef0) ** degree
+        kxy = ((x @ y.T) / d + coef0) ** degree
+        t_xx = float(kxx.sum() - np.trace(kxx)) / (m * (m - 1))
+        t_yy = float(kyy.sum() - np.trace(kyy)) / (n * (n - 1))
+        t_xy = float(kxy.sum()) / (m * n)
+        return round(t_xx + t_yy - 2.0 * t_xy, 8)
+    except ImportError:
+        pass
 
     def _k(a: Sequence[float], b: Sequence[float]) -> float:
         return ((_dot(a, b) / d) + coef0) ** degree
 
-    k_xx = sum(_k(emb_syn[i], emb_syn[j]) for i in range(m) for j in range(m) if i != j) / (m * (m - 1))
-    k_yy = sum(_k(emb_real[i], emb_real[j]) for i in range(n) for j in range(n) if i != j) / (n * (n - 1))
+    k_xx = 2.0 * sum(_k(emb_syn[i], emb_syn[j]) for i in range(m) for j in range(i + 1, m)) / (m * (m - 1))
+    k_yy = 2.0 * sum(_k(emb_real[i], emb_real[j]) for i in range(n) for j in range(i + 1, n)) / (n * (n - 1))
     k_xy = sum(_k(a, b) for a in emb_syn for b in emb_real) / (m * n)
     return round(k_xx + k_yy - 2.0 * k_xy, 8)
 
@@ -97,22 +112,33 @@ def compute_rbf_mmd(
     if m < 2 or n < 2:
         raise ValueError("mmd_requires_at_least_2_samples_per_set")
     g = float(gamma) if gamma is not None else (1.0 / max(1.0, float(len(emb_syn[0]))))
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+
+        x = np.asarray(emb_syn, dtype=np.float64)
+        y = np.asarray(emb_real, dtype=np.float64)
+        nx = np.sum(x * x, axis=1)
+        ny = np.sum(y * y, axis=1)
+        dxx = np.maximum(0.0, nx[:, None] + nx[None, :] - 2.0 * (x @ x.T))
+        dyy = np.maximum(0.0, ny[:, None] + ny[None, :] - 2.0 * (y @ y.T))
+        dxy = np.maximum(0.0, nx[:, None] + ny[None, :] - 2.0 * (x @ y.T))
+        kxx = np.exp(-g * dxx)
+        kyy = np.exp(-g * dyy)
+        kxy = np.exp(-g * dxy)
+        t_xx = float(kxx.sum() - np.trace(kxx)) / (m * (m - 1))
+        t_yy = float(kyy.sum() - np.trace(kyy)) / (n * (n - 1))
+        t_xy = float(kxy.sum()) / (m * n)
+        return round(t_xx + t_yy - 2.0 * t_xy, 8)
+    except ImportError:
+        pass
 
     def _k(a: Sequence[float], b: Sequence[float]) -> float:
         return math.exp(-g * _sq_dist(a, b))
 
-    k_xx = sum(_k(emb_syn[i], emb_syn[j]) for i in range(m) for j in range(m) if i != j) / (m * (m - 1))
-    k_yy = sum(_k(emb_real[i], emb_real[j]) for i in range(n) for j in range(n) if i != j) / (n * (n - 1))
+    k_xx = 2.0 * sum(_k(emb_syn[i], emb_syn[j]) for i in range(m) for j in range(i + 1, m)) / (m * (m - 1))
+    k_yy = 2.0 * sum(_k(emb_real[i], emb_real[j]) for i in range(n) for j in range(i + 1, n)) / (n * (n - 1))
     k_xy = sum(_k(a, b) for a in emb_syn for b in emb_real) / (m * n)
     return round(k_xx + k_yy - 2.0 * k_xy, 8)
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 35.0:
-        return 1.0
-    if z <= -35.0:
-        return 0.0
-    return 1.0 / (1.0 + math.exp(-z))
 
 
 def compute_c2st_auroc(

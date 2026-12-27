@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 import random
 import struct
-from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 

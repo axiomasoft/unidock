@@ -8,7 +8,7 @@ import json
 import math
 from typing import Any
 
-from adapters.ocr.cascade.post_calibration import TreeEnsembleMetaScorer, logit, sigmoid
+from adapters.ocr.cascade.post_calibration import TreeEnsembleMetaScorer, eval_tree, logit, sigmoid
 
 
 def _best_split(
@@ -25,7 +25,7 @@ def _best_split(
     h_tot = sum(hess[i] for i in indices) + reg_lambda
     parent_gain = (g_tot * g_tot) / h_tot
     best_gain = 1e-9
-    best: tuple[str, float, bool, float, list[int], list[int]] | None = None
+    best_meta: tuple[str, float, bool, list[tuple[float, int]], list[int], int] | None = None
 
     for fname in feature_names:
         valid: list[tuple[float, int]] = []
@@ -42,7 +42,6 @@ def _best_split(
         uniq_vals = sorted({v for v, _ in valid})
         if len(uniq_vals) < 2:
             continue
-        # Subsample candidate thresholds deterministically (up to 16 quantiles).
         if len(uniq_vals) > 16:
             step = (len(uniq_vals) - 1) / 16.0
             cuts = [uniq_vals[int(round(k * step))] for k in range(16)]
@@ -50,16 +49,27 @@ def _best_split(
             cuts = uniq_vals[:-1]
         g_miss = sum(grads[i] for i in missing)
         h_miss = sum(hess[i] for i in missing)
+        g_valid_tot = g_tot - g_miss
+        h_valid_tot = (h_tot - reg_lambda) - h_miss
+        n_valid = len(valid)
+        n_miss = len(missing)
+
+        ptr = 0
+        g_lv = 0.0
+        h_lv = 0.0
         for thr in cuts:
-            left_v = [i for v, i in valid if v <= thr]
-            right_v = [i for v, i in valid if v > thr]
-            g_lv = sum(grads[i] for i in left_v)
-            h_lv = sum(hess[i] for i in left_v)
-            g_rv = sum(grads[i] for i in right_v)
-            h_rv = sum(hess[i] for i in right_v)
+            while ptr < n_valid and valid[ptr][0] <= thr:
+                idx = valid[ptr][1]
+                g_lv += grads[idx]
+                h_lv += hess[idx]
+                ptr += 1
+            n_lv = ptr
+            n_rv = n_valid - ptr
+            g_rv = g_valid_tot - g_lv
+            h_rv = h_valid_tot - h_lv
             for default_left in (True, False):
-                n_l = len(left_v) + (len(missing) if default_left else 0)
-                n_r = len(right_v) + (0 if default_left else len(missing))
+                n_l = n_lv + (n_miss if default_left else 0)
+                n_r = n_rv + (0 if default_left else n_miss)
                 if n_l < min_child_samples or n_r < min_child_samples:
                     continue
                 gl = g_lv + (g_miss if default_left else 0.0)
@@ -69,10 +79,16 @@ def _best_split(
                 gain = (gl * gl) / hl + (gr * gr) / hr - parent_gain
                 if gain > best_gain:
                     best_gain = gain
-                    left_idx = left_v + (missing if default_left else [])
-                    right_idx = right_v + ([] if default_left else missing)
-                    best = (fname, thr, default_left, gain, left_idx, right_idx)
-    return best
+                    best_meta = (fname, thr, default_left, valid, missing, ptr)
+
+    if best_meta is None:
+        return None
+    b_fname, b_thr, b_def_left, b_valid, b_missing, b_ptr = best_meta
+    left_v = [idx for _, idx in b_valid[:b_ptr]]
+    right_v = [idx for _, idx in b_valid[b_ptr:]]
+    left_idx = left_v + (b_missing if b_def_left else [])
+    right_idx = right_v + ([] if b_def_left else b_missing)
+    return (b_fname, b_thr, b_def_left, best_gain, left_idx, right_idx)
 
 
 def _build_tree(
@@ -202,8 +218,6 @@ def train_meta_scorer(
             )
             trees.append(tree)
             for i in range(n):
-                from adapters.ocr.cascade.post_calibration import eval_tree
-
                 raw_scores[i] += eval_tree(tree, feature_rows[i])
         backend = "pure_python_gbdt"
 

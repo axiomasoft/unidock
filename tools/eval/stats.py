@@ -122,11 +122,128 @@ def _metric_delta_sq(level: str, a: Any, b: Any, rank_map: dict[Any, float] | No
     raise ValueError(f"unsupported measurement level: {level}")
 
 
+def _alpha_from_precomputed_units(
+    idxs: Sequence[int],
+    unit_vals: Sequence[tuple[Any, ...]],
+    unit_do: Sequence[float],
+    unit_sum_v: Sequence[float],
+    unit_sum_v2: Sequence[float],
+    level: str,
+) -> float:
+    total_n = 0
+    do_num = 0.0
+    if level == "nominal":
+        freq: dict[Any, int] = defaultdict(int)
+        for idx in idxs:
+            vals = unit_vals[idx]
+            if not vals:
+                continue
+            total_n += len(vals)
+            do_num += unit_do[idx]
+            for v in vals:
+                freq[v] += 1
+        if total_n < 2:
+            raise ValueError("insufficient_pairable_units")
+        d_o = do_num / total_n
+        de_num = float(total_n * total_n - sum(c * c for c in freq.values()))
+        d_e = de_num / (total_n * (total_n - 1))
+        return (1.0 if d_o == 0.0 else 0.0) if d_e == 0.0 else (1.0 - (d_o / d_e))
+
+    if level == "interval":
+        sum_v = 0.0
+        sum_v2 = 0.0
+        for idx in idxs:
+            vals = unit_vals[idx]
+            if not vals:
+                continue
+            total_n += len(vals)
+            do_num += unit_do[idx]
+            sum_v += unit_sum_v[idx]
+            sum_v2 += unit_sum_v2[idx]
+        if total_n < 2:
+            raise ValueError("insufficient_pairable_units")
+        d_o = do_num / total_n
+        de_num = max(0.0, 2.0 * (total_n * sum_v2 - sum_v * sum_v))
+        d_e = de_num / (total_n * (total_n - 1))
+        return (1.0 if d_o == 0.0 else 0.0) if d_e == 0.0 else (1.0 - (d_o / d_e))
+
+    # Ordinal ranks depend on resampled marginal counts.
+    units = [unit_vals[i] for i in idxs if unit_vals[i]]
+    all_values = [v for vals in units for v in vals]
+    total_n = len(all_values)
+    if total_n < 2:
+        raise ValueError("insufficient_pairable_units")
+    counts: dict[Any, int] = defaultdict(int)
+    for v in all_values:
+        counts[v] += 1
+    ordered = sorted(counts.keys())
+    cum = 0.0
+    rank_map: dict[Any, float] = {}
+    for k in ordered:
+        c = counts[k]
+        rank_map[k] = cum + c / 2.0
+        cum += c
+    for vals in units:
+        m = len(vals)
+        unit_sum = 0.0
+        for i in range(m):
+            ri = rank_map[vals[i]]
+            for j in range(i + 1, m):
+                diff = ri - rank_map[vals[j]]
+                unit_sum += diff * diff
+        do_num += (2.0 * unit_sum) / (m - 1)
+    d_o = do_num / total_n
+    sum_r = sum(c * rank_map[k] for k, c in counts.items())
+    sum_r2 = sum(c * (rank_map[k] ** 2) for k, c in counts.items())
+    de_num = max(0.0, 2.0 * (total_n * sum_r2 - sum_r * sum_r))
+    d_e = de_num / (total_n * (total_n - 1))
+    return (1.0 if d_o == 0.0 else 0.0) if d_e == 0.0 else (1.0 - (d_o / d_e))
+
+
+def _precompute_unit_stats(
+    reliability_matrix: Sequence[Sequence[Any]],
+    level: str,
+) -> tuple[list[tuple[Any, ...]], list[float], list[float], list[float]]:
+    n_units = len(reliability_matrix[0])
+    unit_vals: list[tuple[Any, ...]] = []
+    unit_do: list[float] = []
+    unit_sum_v: list[float] = []
+    unit_sum_v2: list[float] = []
+    for u in range(n_units):
+        vals = tuple(row[u] for row in reliability_matrix if row[u] is not None)
+        if len(vals) < 2:
+            unit_vals.append(())
+            unit_do.append(0.0)
+            unit_sum_v.append(0.0)
+            unit_sum_v2.append(0.0)
+            continue
+        unit_vals.append(vals)
+        m = len(vals)
+        if level == "nominal":
+            u_sum = sum(1.0 for i in range(m) for j in range(i + 1, m) if vals[i] != vals[j])
+            unit_do.append((2.0 * u_sum) / (m - 1))
+            unit_sum_v.append(0.0)
+            unit_sum_v2.append(0.0)
+        elif level == "interval":
+            fvals = [float(v) for v in vals]
+            u_sum = sum((fvals[i] - fvals[j]) ** 2 for i in range(m) for j in range(i + 1, m))
+            unit_do.append((2.0 * u_sum) / (m - 1))
+            unit_sum_v.append(sum(fvals))
+            unit_sum_v2.append(sum(v * v for v in fvals))
+        else:
+            unit_do.append(0.0)
+            unit_sum_v.append(0.0)
+            unit_sum_v2.append(0.0)
+    return unit_vals, unit_do, unit_sum_v, unit_sum_v2
+
+
 def krippendorff_alpha(
     reliability_matrix: Sequence[Sequence[Any]],
     level: str = "nominal",
 ) -> float:
     """Compute Krippendorff's alpha for coders x units matrix (None = missing)."""
+    if level not in ("nominal", "ordinal", "interval"):
+        raise ValueError(f"unsupported measurement level: {level}")
     if len(reliability_matrix) < 2:
         raise ValueError("insufficient_pairable_units")
     n_units = len(reliability_matrix[0])
@@ -135,59 +252,10 @@ def krippendorff_alpha(
     for row in reliability_matrix:
         if len(row) != n_units:
             raise ValueError("all coder rows must have the same number of units")
-
-    # Collect per-unit non-missing ratings
-    units: list[list[Any]] = []
-    all_values: list[Any] = []
-    for u in range(n_units):
-        vals = [row[u] for row in reliability_matrix if row[u] is not None]
-        if len(vals) >= 2:
-            units.append(vals)
-            all_values.extend(vals)
-
-    total_n = len(all_values)
-    if total_n < 2:
-        raise ValueError("insufficient_pairable_units")
-
-    rank_map: dict[Any, float] | None = None
-    if level == "ordinal":
-        counts: dict[Any, int] = defaultdict(int)
-        for v in all_values:
-            counts[v] += 1
-        ordered = sorted(counts.keys())
-        cum = 0.0
-        rank_map = {}
-        for k in ordered:
-            c = counts[k]
-            rank_map[k] = cum + c / 2.0
-            cum += c
-
-    # Observed disagreement Do
-    do_num = 0.0
-    for vals in units:
-        m = len(vals)
-        unit_sum = 0.0
-        for i in range(m):
-            for j in range(i + 1, m):
-                unit_sum += _metric_delta_sq(level, vals[i], vals[j], rank_map)
-        do_num += (2.0 * unit_sum) / (m - 1)
-    d_o = do_num / total_n
-
-    # Expected disagreement De
-    freq: dict[Any, int] = defaultdict(int)
-    for v in all_values:
-        freq[v] += 1
-    unique_vals = list(freq.keys())
-    de_num = 0.0
-    for i in range(len(unique_vals)):
-        for j in range(i + 1, len(unique_vals)):
-            vi, vj = unique_vals[i], unique_vals[j]
-            de_num += 2.0 * freq[vi] * freq[vj] * _metric_delta_sq(level, vi, vj, rank_map)
-    d_e = de_num / (total_n * (total_n - 1))
-
-    if d_e == 0.0:
-        return 1.0 if d_o == 0.0 else 0.0
-    return 1.0 - (d_o / d_e)
+    unit_vals, unit_do, unit_sum_v, unit_sum_v2 = _precompute_unit_stats(reliability_matrix, level)
+    return _alpha_from_precomputed_units(
+        range(n_units), unit_vals, unit_do, unit_sum_v, unit_sum_v2, level
+    )
 
 
 def krippendorff_alpha_ci(
@@ -204,15 +272,16 @@ def krippendorff_alpha_ci(
         raise ValueError(f"invalid alpha_sig={alpha_sig}")
     point = krippendorff_alpha(reliability_matrix, level=level)
     n_units = len(reliability_matrix[0])
-    n_coders = len(reliability_matrix)
+    unit_vals, unit_do, unit_sum_v, unit_sum_v2 = _precompute_unit_stats(reliability_matrix, level)
     rng = random.Random(seed)
     samples: list[float] = []
     skipped = 0
     for _ in range(n_boot):
         idxs = [rng.randrange(n_units) for _ in range(n_units)]
-        resampled = [[reliability_matrix[c][i] for i in idxs] for c in range(n_coders)]
         try:
-            samples.append(krippendorff_alpha(resampled, level=level))
+            samples.append(
+                _alpha_from_precomputed_units(idxs, unit_vals, unit_do, unit_sum_v, unit_sum_v2, level)
+            )
         except ValueError:
             skipped += 1
     if not samples:

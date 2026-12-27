@@ -75,22 +75,20 @@ def smooth_ece(
     ys = [1.0 if int(y) else 0.0 for y in labels]
     # Gaussian kernel smoothing over residual r_i = y_i - p_i (Błasiok & Nakkiran 2023).
     inv_2bw2 = 1.0 / (2.0 * bw * bw)
+    denom_g = float(max(1, grid_points - 1))
     num_abs = 0.0
+    norm_factor = 0.0
     for g in range(grid_points):
-        t = g / float(max(1, grid_points - 1))
+        t = g / denom_g
         ker_sum = 0.0
         res_sum = 0.0
         for x, y, w in zip(xs, ys, ws):
             k = w * math.exp(-((t - x) ** 2) * inv_2bw2)
             ker_sum += k
             res_sum += k * (y - x)
+        norm_factor += ker_sum
         if ker_sum > 0.0:
             num_abs += abs(res_sum)
-    # Normalize mass under discrete grid Riemann sum.
-    norm_factor = sum(
-        sum(w * math.exp(-((g / float(max(1, grid_points - 1)) - x) ** 2) * inv_2bw2) for x, w in zip(xs, ws))
-        for g in range(grid_points)
-    )
     return round(num_abs / norm_factor, 6) if norm_factor > 0.0 else 0.0
 
 

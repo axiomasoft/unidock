@@ -8,7 +8,11 @@ import hashlib
 import math
 from typing import Any
 
-from .cohort_guard import ALLOWED_TRAINING_COHORTS, PROTECTED_COHORTS, guard_training_rows
+from .cohort_guard import (
+    ALLOWED_TRAINING_COHORTS as ALLOWED_TRAINING_COHORTS,
+    PROTECTED_COHORTS as PROTECTED_COHORTS,
+    guard_training_rows,
+)
 from .readiness import compute_kish_deff
 
 PROTECTED_ERROR_CLASSES: tuple[str, ...] = ("comma", "minus", "zero", "unit", "wrong_address")

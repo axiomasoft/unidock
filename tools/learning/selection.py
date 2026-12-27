@@ -6,7 +6,7 @@ from collections import Counter
 
 from adapters.wire import require, sha
 
-from .offload import ALLOWED_TRAINING_COHORTS
+from .cohort_guard import ALLOWED_TRAINING_COHORTS
 from .store import artifact, component, verified
 
 
@@ -42,15 +42,17 @@ class Authority:
         tainted_keys = {r["key"] for r in events}
         tainted_grant_ids = {r["grant_id"] for r in events if r.get("grant_id")}
         families = {r["family"] for r in events if r.get("family")}
-        for issue, rec in self.records.items():
-            purpose = rec.get("purpose")
-            for key, grant in self.permissions.items():
-                scope = grant.get("scope") or ()
-                if len(scope) < 3 or scope[0] != issue or scope[1] != purpose:
-                    continue
-                if key in tainted_keys or grant.get("grant_id") in tainted_grant_ids:
-                    if rec.get("family"):
-                        families.add(rec["family"])
+        if not tainted_keys and not tainted_grant_ids:
+            return families
+        for key, grant in self.permissions.items():
+            if key not in tainted_keys and grant.get("grant_id") not in tainted_grant_ids:
+                continue
+            scope = grant.get("scope") or ()
+            if len(scope) < 3:
+                continue
+            rec = self.records.get(scope[0])
+            if rec is not None and rec.get("purpose") == scope[1] and rec.get("family"):
+                families.add(rec["family"])
         return families
 
     def check(self, issue, purpose, processor, revoked, revoked_fams=None):
