@@ -1,0 +1,9 @@
+# Verified false-positive generic-api-key matches in git history (2026-12-28):
+# 1. Public PostgreSQL APT repository key SHA-256 checksum
+af87a4d6e1192dfe1fcea6b4e8f155d64a08cada:.github/actions/setup-unidock/action.yml:generic-api-key:38
+# 2. Python import statement (block_addr_key)
+b98996e6adeac980a13154a8f48496e99256a19e:extensions/estimates/engine/extractor.py:generic-api-key:61
+# 3-5. Synthetic documentation examples (blob path & idempotency_key)
+3e4395e83185e4f53870252af973940e9c7d521e:research/gemini/reports/07.md:generic-api-key:89
+3e4395e83185e4f53870252af973940e9c7d521e:research/gemini/reports/09.md:generic-api-key:543
+3e4395e83185e4f53870252af973940e9c7d521e:research/gemini/reports/09.md:generic-api-key:546
