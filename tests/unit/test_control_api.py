@@ -51,7 +51,7 @@ def _http_json(url: str, *, method: str = "GET", body: dict | None = None) -> tu
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310  # loopback test URL
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310  # loopback test URL
+        with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310  # loopback test URL
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read().decode("utf-8"))

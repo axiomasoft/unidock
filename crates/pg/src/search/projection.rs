@@ -64,7 +64,7 @@ impl Projection {
         let mut assembler = SegmentAssembler::default();
         while self.blocks < blocks_count {
             if matches!(task, Task::Index(_))
-                && self.blocks - start >= 128
+                && self.blocks - start >= 32
                 && !assembler.in_progress()
             {
                 return Ok(false);

@@ -113,7 +113,8 @@ pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Sta
                 "SELECT part::text,state FROM lib_part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
                 .bind(snap).bind(index).fetch_all(&mut *tx).await?;
             let mut finished = parts.len() < 128;
-            let mut budget = 128;
+            // Keep each staged batch well inside the 4s policy Permit lease and 5s statement timeout.
+            let mut budget = 32;
             for (part, state) in parts {
                 if budget <= 0 {
                     finished = false;
