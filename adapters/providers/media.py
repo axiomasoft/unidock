@@ -8,14 +8,15 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-from PIL import Image
+from typing import TYPE_CHECKING, Any
 
 from adapters.providers.models import ImageInput, InputLimits, MediaArtifact
 from adapters.providers.tasks import TaskSpec
 
-PdfRasterizer = Callable[[Path, int, int], Image.Image]
+if TYPE_CHECKING:
+    from PIL import Image
+
+PdfRasterizer = Callable[[Path, int, int], Any]
 
 
 @dataclass(frozen=True)
@@ -33,13 +34,15 @@ def _default_rasterizer(pdf_path: Path, page_no: int, dpi: int) -> Image.Image:
     return worker.rasterize(pdf_path, page_no, dpi)
 
 
-def _encode_png(im: Image.Image) -> bytes:
+def _encode_png(im: Any) -> bytes:
     buf = io.BytesIO()
     im.save(buf, format="PNG")
     return buf.getvalue()
 
 
 def _fit_image(img: ImageInput, limits: InputLimits) -> tuple[bytes, tuple[int, int], int]:
+    from PIL import Image
+
     w, h = img.size
     pixels = w * h
     # Fast-path no-op: keep exact original bytes & SHA-256 when within limits.

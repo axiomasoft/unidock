@@ -12,8 +12,6 @@ from http.client import HTTPSConnection
 from typing import Any
 from urllib.parse import urlparse
 
-from PIL import Image, ImageDraw
-
 from ..protocol import encode, require, strict
 
 _FORBIDDEN_NETS = (
@@ -277,6 +275,8 @@ class VisionCanary:
     @staticmethod
     def build_challenge(token: str | None = None) -> tuple[str, bytes]:
         secret = token or f"VC{secrets.token_hex(4).upper()}"
+        from PIL import Image, ImageDraw
+
         img = Image.new("RGB", (260, 80), "white")
         draw = ImageDraw.Draw(img)
         draw.text((20, 28), secret, fill="black")

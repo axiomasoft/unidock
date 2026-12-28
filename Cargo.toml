@@ -26,15 +26,15 @@ tempfile = "3"
 hayro-syntax = { version = "=0.7.2", default-features = false, features = ["std", "images"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
-unidock-model = { path = "crates/model" }
-unidock-reader-api = { path = "crates/reader-api" }
-unidock-core = { path = "crates/core" }
-unidock-pg = { path = "crates/pg" }
-unidock-process = { path = "crates/process" }
-unidock-io = { path = "crates/io" }
-unidock-readers = { path = "crates/readers" }
-unidock-doc-geom = { path = "crates/doc-geom" }
-unidock-verifier-core = { path = "crates/verifier-core" }
+unidock-model = { version = "0.1.0", path = "crates/model" }
+unidock-reader-api = { version = "0.1.0", path = "crates/reader-api" }
+unidock-core = { version = "0.1.0", path = "crates/core" }
+unidock-pg = { version = "0.1.0", path = "crates/pg" }
+unidock-process = { version = "0.1.0", path = "crates/process" }
+unidock-io = { version = "0.1.0", path = "crates/io" }
+unidock-readers = { version = "0.1.0", path = "crates/readers" }
+unidock-doc-geom = { version = "0.1.0", path = "crates/doc-geom" }
+unidock-verifier-core = { version = "0.1.0", path = "crates/verifier-core" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

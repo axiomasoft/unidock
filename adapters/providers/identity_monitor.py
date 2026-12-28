@@ -13,12 +13,13 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
-
-from PIL import Image, ImageDraw
+from typing import TYPE_CHECKING, Any
 
 from adapters.providers.billing import _usd8
 from adapters.providers.protocol import core_parse_decimal
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 _GEMINI_MEDIA_TOKENS = {
     "low": 280,
@@ -166,6 +167,8 @@ class VisualKbfGenerator:
         probes: list[VisualKbfProbe] = []
         for idx in range(count):
             kind = kinds[idx % len(kinds)]
+            from PIL import Image, ImageDraw
+
             img = Image.new("RGB", (256, 112), "#FFFFFF")
             draw = ImageDraw.Draw(img)
             if kind == "sharp_number":
