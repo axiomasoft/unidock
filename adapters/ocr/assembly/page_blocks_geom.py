@@ -123,6 +123,56 @@ def _is_caption_line(
     )
 
 
+def _is_uppercase_title(text: str) -> bool:
+    alphas = [ch for ch in text if ch.isalpha()]
+    return len(alphas) >= 6 and (sum(1 for ch in alphas if ch.isupper()) / len(alphas)) >= 0.85
+
+
+def _can_merge_line_into_group(
+    gb: Sequence[float],
+    bb: Sequence[float],
+    *,
+    group_len: int,
+    group_text: str,
+    group_last_h: float,
+    w_mpt: float,
+    h_med: float,
+    max_split_gap: float,
+    tight_merge_gap: float,
+    col_gap_limit: float,
+    policy: BlockGroupingPolicy,
+) -> bool:
+    bb_h = max(1.0, bb[3] - bb[1])
+    bb_w = max(0.0, bb[2] - bb[0])
+    gb_h = max(1.0, gb[3] - gb[1])
+    gb_w = max(0.0, gb[2] - gb[0])
+    dy = bb[1] - gb[3]
+    if dy > max_split_gap or dy > tight_merge_gap:
+        return False
+    ov_ratio = _horiz_overlap_ratio(gb, bb)
+    v_ov = max(0.0, min(gb[3], bb[3]) - max(gb[1], bb[1]))
+    h_gap = max(0.0, max(gb[0] - bb[2], bb[0] - gb[2]))
+    same_baseline = group_len == 1 and v_ov >= 0.55 * min(gb_h, bb_h)
+    eff_col_gap = (policy.same_line_gap_width_ratio * max(1.0, w_mpt)) if same_baseline else col_gap_limit
+    if ov_ratio == 0.0 and h_gap > eff_col_gap:
+        return False
+    if not (ov_ratio >= policy.horiz_overlap_min or h_gap <= eff_col_gap):
+        return False
+    wide_to_narrow = (
+        gb_w >= policy.wide_row_width_ratio * w_mpt
+        and bb_w < policy.narrow_indent_width_ratio * gb_w
+        and abs(bb[0] - gb[0]) > policy.narrow_indent_x_factor * h_med
+        and dy >= policy.wide_to_narrow_max_dy_factor * min(group_last_h, bb_h)
+    )
+    narrow_upper_title = (
+        group_len == 1
+        and gb_w < policy.narrow_to_wide_width_ratio * bb_w
+        and dy >= policy.narrow_to_wide_min_dy_factor * h_med
+        and _is_uppercase_title(group_text)
+    )
+    return not (wide_to_narrow or narrow_upper_title)
+
+
 def _group_ocr_lines(
     line_items: list[tuple[str, list[float]]],
     *,
@@ -160,30 +210,26 @@ def _group_ocr_lines(
 
     for (txt, bb), is_cap in zip(ordered[1:], cap_flags[1:], strict=False):
         bb_h = max(1.0, bb[3] - bb[1])
-        bb_w = max(0.0, bb[2] - bb[0])
         best_idx, best_dist = -1, float("inf")
         for gi in range(len(groups) - 1, -1, -1):
             if group_is_cap[gi] != is_cap:
                 continue
             gb = group_boxes[gi]
+            if not _can_merge_line_into_group(
+                gb,
+                bb,
+                group_len=len(groups[gi]),
+                group_text=groups[gi][0][0],
+                group_last_h=group_last_h[gi],
+                w_mpt=w_mpt,
+                h_med=h_med,
+                max_split_gap=max_split_gap,
+                tight_merge_gap=tight_merge_gap,
+                col_gap_limit=col_gap_limit,
+                policy=policy,
+            ):
+                continue
             dy = bb[1] - gb[3]
-            if dy > max_split_gap or dy > tight_merge_gap:
-                continue
-            ov_ratio = _horiz_overlap_ratio(gb, bb)
-            h_gap = max(0.0, max(gb[0] - bb[2], bb[0] - gb[2]))
-            if ov_ratio == 0.0 and h_gap > col_gap_limit:
-                continue
-            if not (ov_ratio >= policy.horiz_overlap_min or h_gap <= col_gap_limit):
-                continue
-            gb_w = max(0.0, gb[2] - gb[0])
-            wide_to_narrow = (
-                gb_w >= policy.wide_row_width_ratio * w_mpt
-                and bb_w < policy.narrow_indent_width_ratio * gb_w
-                and abs(bb[0] - gb[0]) > policy.narrow_indent_x_factor * h_med
-                and dy >= policy.wide_to_narrow_max_dy_factor * min(group_last_h[gi], bb_h)
-            )
-            if wide_to_narrow:
-                continue
             if abs(dy) < best_dist:
                 best_dist, best_idx = abs(dy), gi
         if best_idx >= 0:

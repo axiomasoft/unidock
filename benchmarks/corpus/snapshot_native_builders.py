@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
+from benchmarks.corpus.snapshot_rtf_builder import build_rtf_blocks
 
 _SHEET_A4_W_MPT = 842000
 _SHEET_A4_H_MPT = 595000
@@ -398,6 +399,9 @@ def native_result_to_pages(
             w_mpt, h_mpt = _SHEET_A4_W_MPT, _SHEET_A4_H_MPT
         elif fmt == "docx":
             page_blocks = build_docx_blocks(full_pid, recs)
+            w_mpt, h_mpt = _DOC_A4_W_MPT, _DOC_A4_H_MPT
+        elif fmt == "rtf":
+            page_blocks = build_rtf_blocks(full_pid, recs)
             w_mpt, h_mpt = _DOC_A4_W_MPT, _DOC_A4_H_MPT
         else:
             page_blocks = build_structured_blocks(full_pid, recs)

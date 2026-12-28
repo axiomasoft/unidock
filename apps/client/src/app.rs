@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use cpui::{App, AppControl, Frame, Rect, Ui};
 
 use crate::api::ApiEndpoint;
-use crate::state::{AppState, BackgroundWorker, NavTab, WorkerCmd};
+use crate::state::{AppState, BackgroundWorker, NavTab, ReviewScreen, WorkerCmd};
 use crate::views::{
-    audit_view, benchmarks_view, doc_list, draw_top_bar, hotkeys, inspector, page_canvas,
-    providers_view, training_view,
+    audit_view, benchmarks_view, detail_view, doc_list, draw_top_bar, hotkeys, page_canvas,
+    providers_view, reviewer_dialog, training_view,
 };
 
 pub struct StudioApp {
@@ -59,31 +59,15 @@ impl App for StudioApp {
         ui.column().fill().children(|ui| {
             draw_top_bar(ui, &mut self.state, &self.worker);
             match self.state.tab {
-                NavTab::Review => {
-                    hotkeys::handle_review_hotkeys(ui, &mut self.state, &self.worker);
-                    let mut sidebar_w = self.state.sidebar_width;
-                    let mut canvas_w = self.state.canvas_width;
-                    ui.resizable(&mut sidebar_w)
-                        .min(240)
-                        .max(460)
-                        .min_rest(540)
-                        .first(|ui| {
-                            doc_list::draw_doc_list(ui, &mut self.state, &self.worker);
-                        })
-                        .second(|ui| {
-                            ui.resizable(&mut canvas_w)
-                                .min(280)
-                                .min_rest(340)
-                                .first(|ui| {
-                                    page_canvas::draw_page_pane(ui, &mut self.state, &self.worker);
-                                })
-                                .second(|ui| {
-                                    inspector::draw_inspector(ui, &mut self.state, &self.worker);
-                                });
-                        });
-                    self.state.sidebar_width = sidebar_w;
-                    self.state.canvas_width = canvas_w;
-                }
+                NavTab::Review => match self.state.review_screen {
+                    ReviewScreen::List => {
+                        doc_list::draw_doc_list(ui, &mut self.state, &self.worker);
+                    }
+                    ReviewScreen::Detail => {
+                        hotkeys::handle_review_hotkeys(ui, &mut self.state, &self.worker);
+                        detail_view::draw_detail_view(ui, &mut self.state, &self.worker);
+                    }
+                },
                 NavTab::Providers => {
                     providers_view::draw_providers_view(ui, &mut self.state, &self.worker);
                 }
@@ -97,6 +81,7 @@ impl App for StudioApp {
                     training_view::draw_training_view(ui, &mut self.state, &self.worker);
                 }
             }
+            reviewer_dialog::draw_reviewer_dialog(ui, &mut self.state, &self.worker);
         });
     }
 

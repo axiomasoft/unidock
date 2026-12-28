@@ -1,0 +1,191 @@
+name: ci-rust
+
+on:
+  workflow_call:
+    inputs:
+      run-rust:
+        description: Run root workspace Rust lint, tests, and extraction jobs
+        type: boolean
+        default: true
+      run-client:
+        description: Run apps/client desktop GUI checks
+        type: boolean
+        default: true
+      run-coverage:
+        description: Collect Rust LLVM coverage (cargo-llvm-cov)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_OFFLINE: "true"
+  RUST_BACKTRACE: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+defaults:
+  run:
+    shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  rust-lint:
+    name: rust · fmt + clippy + rustdoc + machete
+    if: inputs.run-rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: lint
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
+      - name: Rustdoc check (zero warnings)
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --offline --workspace --no-deps
+      - uses: ./.github/actions/install-pinned-bin
+        with:
+          name: cargo-machete
+          url: https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz
+          sha256: 785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5
+          archive: tar.gz
+          dest: cargo
+      - name: Unused dependency check (cargo-machete)
+        run: cargo machete --with-metadata crates bins
+      - uses: ./.github/actions/setup-unidock
+        with:
+          mode: save-target
+          cache-key: lint
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  rust-test:
+    name: rust · unit tests + feature matrix + reader registry + llvm-cov
+    if: inputs.run-rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: test
+          apt: libarchive-dev
+      - name: reader-worker format registry ('' xlsx pdf office office,pdf)
+        run: tests/check-readers.sh
+      - name: Verify libarchive.so.13 linkage
+        run: ldd target/debug/reader-worker | grep -E 'libarchive\.so\.13 => /'
+      - name: Feature-matrix compilation checks
+        run: |
+          cargo check --locked --offline -p unidock-core --no-default-features
+          cargo check --locked --offline -p unidock-core --features failpoints
+          cargo check --locked --offline -p unidock-pg --no-default-features
+          cargo check --locked --offline -p unidock-pg --features lab
+          cargo check --locked --offline -p unidock-io --no-default-features
+          cargo check --locked --offline -p unidock-io --features portal
+          cargo check --locked --offline -p unidock-cli --no-default-features
+          cargo check --locked --offline -p unidock-cli --features ocr-trial,fault-injection,failpoints,lab
+      - run: cargo test --offline --locked -p unidock-model -p unidock-core -p unidock-process -p unidock-pg -p unidock-reader-api -p unidock-reader-worker -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
+      - run: cargo test --offline --locked -p unidock-core --features failpoints
+      - run: cargo test --offline --locked -p unidock-readers --features office,pdf --test fuzz_surfaces --test spreadsheet_streaming --test pdf_traps_acceptance
+      - run: cargo test --offline --locked -p unidock-cli --features failpoints --test formal_conformance --test dst_failpoints
+      - run: cargo test --offline --locked -p unidock-cli --bin unidock
+      - name: unidock-io portal (network blocked by stub proxy)
+        env:
+          HTTPS_PROXY: http://127.0.0.1:1
+          NO_PROXY: ""
+        run: cargo test --offline --locked -p unidock-io --features portal
+      - name: Readers office+pdf (XLSX/XLSM/DOCX/DOC/XLS/TXT/XML/RTF/GSFX/PDF)
+        run: cargo test --locked --offline -p unidock-readers --features office,pdf --lib
+      - name: Install llvm-tools-preview
+        if: inputs.run-coverage
+        run: rustup component add llvm-tools-preview
+      - uses: ./.github/actions/install-pinned-bin
+        if: inputs.run-coverage
+        with:
+          name: cargo-llvm-cov
+          url: https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz
+          sha256: bbb821cd0a04d712d80a667724b86139373fdf534e51cdbf158ece6d90613267
+          archive: tar.gz
+          dest: cargo
+      - name: Rust coverage (cargo-llvm-cov on main/full)
+        if: inputs.run-coverage
+        run: |
+          mkdir -p target/reports
+          cargo llvm-cov --locked --offline \
+            -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core \
+            --lcov --output-path target/reports/rust-lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.run-coverage
+        with:
+          name: rust-coverage
+          path: target/reports/rust-lcov.info
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: ./.github/actions/setup-unidock
+        with:
+          mode: save-target
+          cache-key: test
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  extraction:
+    name: extraction · corpus/archive -> physical + combat_limits (release)
+    if: inputs.run-rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev
+      - name: Prepare authenticated corpus inputs
+        run: |
+          inputs=$(python3 -B -m benchmarks.corpus prepare)
+          { echo "FS_INPUTS=$inputs"; echo "FS_FIXTURE=$inputs/common/MIX-XLSX-001.xlsx"; } >>"$GITHUB_ENV"
+      - name: Physical document text/table extraction (office, --include-ignored)
+        run: cargo test --locked --offline --release -p unidock-readers --features office --test physical -- --include-ignored
+      - name: Combat limits (disk SST arena >16 MiB, 500-page PDF scan)
+        run: cargo test --locked --offline --release -p unidock-readers --features office,pdf --test combat_limits -- --nocapture
+      - uses: ./.github/actions/setup-unidock
+        with:
+          mode: save-target
+          cache-key: release
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  rust-client:
+    name: client · apps/client fmt + clippy + test + release
+    if: inputs.run-client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cargo-workspace: client
+          cache-key: client
+          apt: pkg-config libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - run: cargo fmt --manifest-path apps/client/Cargo.toml --all --check
+      - run: cargo clippy --manifest-path apps/client/Cargo.toml --locked --offline --all-targets -- -D warnings
+      - run: cargo test --manifest-path apps/client/Cargo.toml --locked --offline
+      - run: cargo build --manifest-path apps/client/Cargo.toml --locked --offline --release
+      - uses: ./.github/actions/setup-unidock
+        with:
+          mode: save-target
+          cargo-workspace: client
+          cache-key: client
+      - uses: ./.github/actions/check-clean
+        if: always()

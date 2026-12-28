@@ -13,8 +13,10 @@ class CvLinePolicy:
     max_cols: int = 128
     max_rows: int = 512
     cluster_tol_px: float = 3.5
-    wide_gap_ratio: float = 0.28
-    slanted_probe_min_ratio: float = 0.72
+    wide_gap_ratio: float = 0.18
+    header_band_wide_gap_ratio: float = 0.28
+    slanted_probe_min_ratio: float = 0.55
+    slanted_probe_min_run_ratio: float = 0.30
     slanted_probe_max_cut: float = 0.18
     shear_slopes: tuple[float, ...] = (-0.020, -0.015, -0.010, -0.005, 0.0, 0.005, 0.010, 0.015, 0.020)
     band_slopes: tuple[float, ...] = (-0.015, -0.010, -0.005, 0.0, 0.005, 0.010, 0.015)
@@ -45,6 +47,7 @@ class PhantomAxisPolicy:
     h_cut_ratio_max: float = 0.25
     h_cut_max_prob: float = 0.65
     h_cut_avg_prob: float = 0.45
+    h_cut_strong_frac: float = 0.50
     body_h_avg_max: float = 0.32
     body_h_strong_thresh: float = 0.60
     body_h_strong_frac: float = 0.45

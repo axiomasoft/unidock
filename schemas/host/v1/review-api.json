@@ -10,6 +10,7 @@
       "properties": {
         "doc_id": {"type": "string", "minLength": 1},
         "group": {"type": "string"},
+        "title": {"type": "string"},
         "format": {"type": "string"},
         "family_id": {"type": "string"},
         "status": {"enum": ["silver", "gold_verified", "disputed"]},

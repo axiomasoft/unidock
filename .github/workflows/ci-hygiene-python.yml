@@ -1,0 +1,215 @@
+name: ci-hygiene-python
+
+on:
+  workflow_call:
+    inputs:
+      run-python:
+        description: Run python-quality and python test matrix jobs
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  RUFF_VERSION: "0.14.0"
+  MYPY_VERSION: "2.5.0"
+  SQLFLUFF_VERSION: "4.6.1"
+  COVERAGE_VERSION: "7.18.1"
+
+defaults:
+  run:
+    shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  hygiene:
+    name: hygiene · repo-standard, boundaries, SHA256SUMS, migrations, sqlfluff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ensure PyYAML is available
+        shell: bash
+        run: python3 -c 'import yaml' || sudo apt-get install -y --no-install-recommends python3-yaml
+      - name: scratch status (start)
+        shell: bash
+        run: python3 -B ops/scratch.py status
+      - name: Repository standard (backlog, banned paths, docs, schemas, Rust ratchets, links)
+        run: python3 -B -m tests.check_repo
+      - name: Package boundaries, D18 v1, method.lock, domain leaks, deploy security, scratch
+        run: >-
+          python3 -B -m unittest -v
+          tests.unit.test_package_boundary
+          tests.unit.test_scratch
+          tests.unit.test_security_audit
+          tests.unit.test_spec_sync
+          tests.unit.test_deploy_security
+      - name: Formal spec synchronization (Quint/TLC/ITF vs migrations/pg19)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 -B -m tools.security.check_spec_sync
+          if [[ -n $BASE && ! $BASE =~ ^0+$ ]]; then
+            mig_changed=$(git diff --name-only "$BASE"...HEAD -- migrations/pg19)
+            spec_changed=$(git diff --name-only "$BASE"...HEAD -- specs/core_safety.qnt)
+            if [[ -n $mig_changed && -z $spec_changed ]]; then
+              echo "::error::migrations/pg19/ changed without updating specs/core_safety.qnt"
+              exit 1
+            fi
+          fi
+      - name: SHA256SUMS (coreutils)
+        run: |
+          sha256sum --quiet -c schemas/SHA256SUMS
+          sha256sum --quiet -c engines/ocr/method.lock
+          (cd migrations/pg19 && sha256sum --quiet -c SHA256SUMS)
+          (cd benchmarks/baseline && sha256sum --quiet -c SHA256SUMS)
+      - name: Immutable pg19 migrations (append-only, sequential 001..N, table prefixes)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 -B - <<'PY'
+          import re
+          from pathlib import Path
+          mig_dir = Path("migrations/pg19")
+          lines = [ln for ln in (mig_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()]
+          nums = []
+          for ln in lines:
+              _, name = ln.split("  ", 1)
+              m = re.match(r"^(\d{3})_[a-z0-9_]+\.sql$", name)
+              assert m, f"invalid migration filename: {name}"
+              nums.append(int(m.group(1)))
+              sql = (mig_dir / name).read_text(encoding="utf-8")
+              for tbl in re.findall(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_.%]+)", sql, re.I):
+                  if "%" in tbl:
+                      continue
+                  short = tbl.split(".", 1)[-1]
+                  assert short.startswith(("lib_", "wrk_", "pol_", "hst_", "srch_", "rev_")), (
+                      f"{name}: table {tbl!r} violates lib_/wrk_/pol_/hst_/srch_/rev_ prefix policy"
+                  )
+          assert nums == list(range(1, len(lines) + 1)), f"non-sequential migrations: {nums}"
+          print(f"migrations/pg19 sequential 001..{len(lines):03d} and table prefixes OK")
+          PY
+          if [[ -z $BASE || $BASE =~ ^0+$ ]]; then echo "no base commit for diff"; exit 0; fi
+          changed=$(git diff --name-only --diff-filter=DMRTC "$BASE"...HEAD -- migrations/pg19 ':(exclude)migrations/pg19/SHA256SUMS')
+          if [[ -n $changed ]]; then
+            while read -r f; do echo "::error file=$f::published migration modified or deleted"; done <<<"$changed"
+            exit 1
+          fi
+          old=$(git show "$BASE:migrations/pg19/SHA256SUMS")
+          [[ "$(head -n "$(wc -l <<<"$old")" migrations/pg19/SHA256SUMS)" == "$old" ]] \
+            || { echo "::error::migrations/pg19/SHA256SUMS is append-only"; exit 1; }
+      - name: SQL lint (sqlfluff postgres dialect)
+        run: >-
+          pipx run "sqlfluff==${SQLFLUFF_VERSION}" lint
+          --dialect postgres
+          migrations/pg19
+          migrations/install
+          migrations/consumer
+          crates/pg/sql
+      - name: No tracked files matching .gitignore
+        run: |
+          bad=$(git ls-files -ci --exclude-standard)
+          [[ -z $bad ]] || { echo "::error::tracked+ignored: $bad"; exit 1; }
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  python-quality:
+    name: python · ruff (lint + format + TID251) + mypy
+    if: inputs.run-python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ruff TID251 ban on hidden regexes in extensions (enforced)
+        run: >-
+          pipx run "ruff==${RUFF_VERSION}" check
+          --config extensions/ruff.toml
+          --select TID251
+          --output-format=github
+          extensions adapters/extensions
+      - name: ruff lint check (enforced)
+        run: pipx run "ruff==${RUFF_VERSION}" check --output-format=github .
+      - name: ruff format check (enforced)
+        run: pipx run "ruff==${RUFF_VERSION}" format --check .
+      - name: mypy type check (enforced)
+        run: pipx run "mypy==${MYPY_VERSION}" --config-file pyproject.toml adapters ops tools extensions
+      - uses: ./.github/actions/check-clean
+        if: always()
+        with:
+          clean-paths: .ruff_cache .mypy_cache
+
+  python:
+    name: python ${{ matrix.python }} · unit + coverage + chaos + ML smoke
+    if: inputs.run-python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          rust: "false"
+          python-deps: "true"
+          python-version: ${{ matrix.python }}
+      - name: Install coverage runner
+        shell: bash
+        run: python3 -B ops/scratch.py run python3 -m pip install "coverage==${COVERAGE_VERSION}"
+      - name: D12, projections, OCR cascade, learning, release gates
+        run: >-
+          python3 -B -m unittest -v
+          tests.unit.test_domain_modules
+          tests.unit.test_estimates_domain
+          tests.unit.test_docx_tables
+          tests.unit.test_xlsx_workbook
+          tests.unit.test_ocr_cascade
+          tests.unit.test_learning_contour
+          tests.unit.test_release_gates
+      - name: Chaos generator (200 families), 10/10 mutations, and 50-pair comparator meta-eval
+        run: |
+          python3 -B -m tools.chaos_gen --profile ci-daily --count 200 --verify-only
+          python3 -B -m tools.eval.mutations
+          python3 -B -m tools.eval.comparator_meta
+      - name: Stitching supply-chain manifest audit and ML trainer registry smoke
+        run: |
+          python3 -B - <<'PY'
+          import json
+          from adapters.ocr.pipeline.manifests import STITCHING_ENGINES_DIR, verify_stitching_manifests
+          from tools.audit_stitching_deps import audit_package_licenses
+          verify_stitching_manifests(STITCHING_ENGINES_DIR)
+          manifest = json.loads((STITCHING_ENGINES_DIR / "manifest.json").read_text(encoding="utf-8"))
+          pkgs = json.loads((STITCHING_ENGINES_DIR / manifest["packages"]).read_text(encoding="utf-8"))
+          errs = audit_package_licenses(pkgs, manifest["supply_chain_policy"]["forbidden_licenses"])
+          assert not errs, errs
+          print("stitching_deps_audit: OK")
+          PY
+          python3 -B -m tools.learning list-models >/dev/null
+      - name: Full unit test suite with XML coverage
+        env:
+          PY_VER: ${{ matrix.python }}
+        run: |
+          mkdir -p target/reports
+          python3 -B -m coverage run --data-file="target/reports/.coverage-py${PY_VER}" \
+            --source=adapters,tools,ops,extensions -m unittest discover -s tests/unit -p 'test_*.py'
+          python3 -B -m coverage xml --data-file="target/reports/.coverage-py${PY_VER}" \
+            -o "target/reports/coverage-py${PY_VER}.xml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: python-coverage-${{ matrix.python }}
+          path: target/reports/coverage-py${{ matrix.python }}.xml
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: ./.github/actions/check-clean
+        if: always()

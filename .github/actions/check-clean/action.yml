@@ -1,0 +1,26 @@
+name: check-clean
+description: Verify scratch workspace status and optionally remove caches and assert a clean git working tree
+inputs:
+  check-git:
+    description: Assert git status --porcelain is empty (true | false)
+    default: "true"
+  clean-paths:
+    description: Optional space-separated local cache directories to remove before checking git status
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check scratch status and working tree cleanliness
+      shell: bash
+      env:
+        CHECK_GIT: ${{ inputs.check-git }}
+        CLEAN_PATHS: ${{ inputs.clean-paths }}
+      run: |
+        if [[ -n "$CLEAN_PATHS" ]]; then
+          read -r -a paths <<< "$CLEAN_PATHS"
+          rm -rf -- "${paths[@]}"
+        fi
+        python3 -B ops/scratch.py status
+        if [[ "$CHECK_GIT" == "true" ]]; then
+          test -z "$(git status --porcelain)"
+        fi

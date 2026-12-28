@@ -35,6 +35,7 @@ pub enum Request {
     Describe,
     Inventory,
     Render(RenderOptions),
+    TextSpans { page: Option<usize> },
     Unknown,
 }
 
@@ -78,6 +79,8 @@ pub struct ResponseMeta {
     pub ink_check: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_spans: Option<Value>,
     pub stripped_sig_annots: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest: Option<Value>,
@@ -105,6 +108,12 @@ pub fn read_request(reader: &mut impl Read) -> Result<(Request, Vec<u8>)> {
     let req = match hdr.op.as_str() {
         "describe" => Request::Describe,
         "inventory" => Request::Inventory,
+        "text_spans" => {
+            if let Some(p) = hdr.page {
+                ensure!(p >= 1, "invalid_page");
+            }
+            Request::TextSpans { page: hdr.page }
+        }
         "render" => {
             let page = hdr.page.context("missing_page")?;
             let dpi = hdr.dpi.unwrap_or(150);

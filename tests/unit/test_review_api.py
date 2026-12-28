@@ -130,6 +130,7 @@ class ReviewApiTests(unittest.TestCase):
                     listing = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(listing["total"], 1)
                 self.assertEqual(listing["approved"], 0)
+                self.assertEqual(listing["documents"][0]["title"], "Old Title")
 
                 # Get
                 with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:  # noqa: S310
@@ -194,6 +195,93 @@ class ReviewApiTests(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
                 th.join(timeout=5)
+
+    def test_office_rtf_render_endpoint(self) -> None:
+        import shutil
+
+        if not (shutil.which("soffice") or shutil.which("libreoffice")):
+            self.skipTest("soffice not installed")
+        with Scratch() as tmp:
+            root = Path(tmp)
+            snaps_dir = root / "snapshots"
+            unpacked_dir = root / "unpacked"
+            (unpacked_dir / "common").mkdir(parents=True)
+            (unpacked_dir / "common/DOC-RTF.rtf").write_bytes(rb"{\rtf1\ansi Hello Office Preview\par}")
+            save_snapshot(snaps_dir, _sample_snap("DOC-RTF"), compressed=True, subdir="common", update_manifest=True)
+
+            index_path = root / "index.json"
+            index_path.write_text(json.dumps({"rows": [{"code": "DOC-RTF", "format": "rtf"}]}), encoding="utf-8")
+
+            store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir, index_path=index_path)
+            srv = create_review_server(store, host="127.0.0.1", port=0)
+            port = srv.server_port
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-RTF/pages/1/render?dpi=150", timeout=60) as r:  # noqa: S310
+                    data = r.read()
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Content-Type"), "image/png")
+                    self.assertEqual(r.headers.get("X-Render-Pages"), "1")
+                    self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-RTF/overlays", timeout=60) as r:  # noqa: S310
+                    ov = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(ov["schema"], "review-preview-overlays/1")
+                    self.assertEqual(ov["doc_id"], "DOC-RTF")
+                    self.assertEqual(ov["total_pages"], 1)
+                    self.assertEqual(len(ov["pages"]), 1)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=5)
+
+    def test_visual_and_office_overlays_alignment(self) -> None:
+        from adapters.host.review.office_overlays import (
+            align_snapshot_to_pdf_spans,
+            build_visual_preview_overlays,
+        )
+
+        snap = _sample_snap("OV-1")
+        snap["pages"][0]["blocks"].append(
+            {
+                "block_id": "p1:hidden",
+                "role": "paragraph",
+                "bbox": [0.0, 0.0, 100.0, 100.0],
+                "text": "Old Title",
+                "visibility": "hidden",
+                "criticality": "normal",
+            }
+        )
+        vis = build_visual_preview_overlays("OV-1", snap)
+        self.assertEqual(vis["schema"], "review-preview-overlays/1")
+        self.assertEqual(vis["total_pages"], 1)
+        self.assertEqual([b["block_id"] for b in vis["pages"][0]["boxes"]], ["p1:b1", "p1:b2", "p1:hidden"])
+
+        pdf_spans = {
+            "pages": [
+                {
+                    "page": 1,
+                    "width_mpt": 595000.0,
+                    "height_mpt": 842000.0,
+                    "spans": [
+                        {"text": "Old", "bbox": [50000.0, 40000.0, 80000.0, 52000.0]},
+                        {"text": "Title", "bbox": [84000.0, 40000.0, 120000.0, 52000.0]},
+                        {"text": "Item", "bbox": [50000.0, 80000.0, 90000.0, 92000.0]},
+                        {"text": "100,00", "bbox": [150000.0, 80000.0, 200000.0, 92000.0]},
+                    ],
+                }
+            ]
+        }
+        aligned = align_snapshot_to_pdf_spans("OV-1", snap, pdf_spans)
+        self.assertEqual(aligned["total_pages"], 1)
+        boxes = {b["block_id"]: b for b in aligned["pages"][0]["boxes"]}
+        self.assertIn("p1:b1", boxes)
+        self.assertIn("p1:b2", boxes)
+        self.assertEqual(boxes["p1:b2"]["row"], 0)
+        self.assertNotIn("p1:hidden", boxes)
+        self.assertLess(boxes["p1:b1"]["bbox"][1], boxes["p1:b2"]["bbox"][1])
 
 
 if __name__ == "__main__":

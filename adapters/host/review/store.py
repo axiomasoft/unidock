@@ -19,6 +19,11 @@ from typing import Any
 import jsonschema
 from PIL import Image
 
+from adapters.host.review.office_overlays import (
+    build_office_preview_overlays,
+    build_visual_preview_overlays,
+)
+from adapters.host.review.office_render import is_office_renderable, render_office_page_png
 from adapters.host.review.projector import snapshot_to_amendments
 from ops.scratch import Scratch
 
@@ -42,6 +47,34 @@ def sanitize_download_filename(name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", name).lstrip(".")[:128]
     cleaned = re.sub(r"\.{2,}", ".", cleaned)
     return cleaned or "original.bin"
+
+
+def _clean_title_line(raw: str, *, limit: int = 96) -> str:
+    for part in str(raw or "").splitlines():
+        norm = " ".join(part.split()).strip()
+        if len(norm) >= 4 and sum(1 for ch in norm if ch.isalpha()) >= 3:
+            return norm if len(norm) <= limit else (norm[: limit - 1].rstrip() + "…")
+    return ""
+
+
+def _extract_doc_title(snap: Mapping[str, Any]) -> str:
+    pages = snap.get("pages") or ()
+    blocks = (pages[0].get("blocks") or ()) if pages else ()
+    for role in ("title", "header", "paragraph"):
+        for blk in blocks:
+            if blk.get("role") == role:
+                title = _clean_title_line(str(blk.get("text") or ""))
+                if title:
+                    return title
+    for blk in blocks:
+        tbl = blk.get("table")
+        if not isinstance(tbl, Mapping):
+            continue
+        for cell in tbl.get("cells") or ():
+            title = _clean_title_line(str(cell.get("text") or ""))
+            if title:
+                return title
+    return str(snap.get("family_id") or "")
 
 
 def _load_gz_json(path: Path) -> dict[str, Any]:
@@ -184,6 +217,7 @@ class SnapshotArchiveReviewStore:
                     {
                         "doc_id": doc_id,
                         "group": group,
+                        "title": _extract_doc_title(snap),
                         "format": doc_fmt,
                         "family_id": str(snap["family_id"]),
                         "status": st,
@@ -254,7 +288,7 @@ class SnapshotArchiveReviewStore:
             ctype = mimetypes.guess_type(fname)[0] or "application/octet-stream"
             return orig.read_bytes(), fname, ctype
 
-    def render_page_png(self, doc_id: str, page_no: int, *, dpi: int = 150) -> bytes:
+    def render_page_with_meta(self, doc_id: str, page_no: int, *, dpi: int = 150) -> tuple[bytes, int | None]:
         with self._lock:
             safe = _safe_doc_id(doc_id)
             _, group = self._find_snapshot_path(safe)
@@ -265,7 +299,7 @@ class SnapshotArchiveReviewStore:
             with Image.open(orig) as im:
                 buf = io.BytesIO()
                 im.convert("RGB").save(buf, format="PNG")
-                return buf.getvalue()
+                return buf.getvalue(), 1
         if ext == ".pdf":
             from adapters.ocr.engines import worker
 
@@ -273,8 +307,34 @@ class SnapshotArchiveReviewStore:
                 im = worker.rasterize(orig, max(1, int(page_no)), eff_dpi).convert("RGB")
                 buf = io.BytesIO()
                 im.save(buf, format="PNG")
-                return buf.getvalue()
+                return buf.getvalue(), None
+        if is_office_renderable(ext):
+            return render_office_page_png(orig, page_no, dpi=eff_dpi)
         raise ValueError(f"render_unsupported_for_format:{ext}")
+
+    def render_page_png(self, doc_id: str, page_no: int, *, dpi: int = 150) -> bytes:
+        png, _ = self.render_page_with_meta(doc_id, page_no, dpi=dpi)
+        return png
+
+    def get_preview_overlays(self, doc_id: str) -> dict[str, Any]:
+        with self._lock:
+            safe = _safe_doc_id(doc_id)
+            snap_path, group = self._find_snapshot_path(safe)
+            snap = _load_gz_json(snap_path)
+            meta = self._meta_by_id.get(safe) or {}
+            doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
+            if doc_fmt.lower() in ("pdf", "jpg", "jpeg", "png"):
+                return build_visual_preview_overlays(safe, snap)
+            try:
+                orig = self._find_original_path(safe, group)
+            except FileNotFoundError:
+                return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
+        if is_office_renderable(orig.suffix):
+            try:
+                return build_office_preview_overlays(safe, orig, snap)
+            except Exception:
+                return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
+        return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
 
     def apply_amendments(self, doc_id: str, edits: Sequence[Mapping[str, Any]], *, reviewer: str) -> dict[str, Any]:
         rev = (reviewer or "").strip()

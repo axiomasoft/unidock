@@ -312,7 +312,7 @@ class AgentFacadeTests(unittest.TestCase):
 print("diagnostic non-json banner")
 print(json.dumps({"type":"item.completed","item":{"id":"i0","type":"error","message":"metadata warning"}}))
 print(json.dumps({"type":"error","message":"Reconnecting..."}))
-print(json.dumps({"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"```json\n{\"value\": \"{\\\"value\\\": \\\"99,10\\\"}\"}\n```","model":"gpt-5.6-terra"}}))
+print(json.dumps({"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"```json\n{\"value\": \"{\\\"value\\\": \\\"99,10\\\"}\"}\n```","model":"gpt-6.1-terra"}}))
 print(json.dumps({"type":"turn.completed"}))
 """,
             )
@@ -338,7 +338,7 @@ print(json.dumps({"type":"turn.completed"}))
                         driver="codex",
                         kind="cli",
                         enabled=True,
-                        model="gpt-5.6-terra",
+                        model="gpt-6.1-terra",
                         model_family="openai",
                         effort="low",
                         capabilities=("cell_transcribe",),
@@ -350,7 +350,7 @@ print(json.dumps({"type":"turn.completed"}))
                         driver="codex",
                         kind="cli",
                         enabled=True,
-                        model="gpt-5.6-terra",
+                        model="gpt-6.1-terra",
                         model_family="openai",
                         effort="low",
                         capabilities=("cell_transcribe",),
@@ -362,7 +362,7 @@ print(json.dumps({"type":"turn.completed"}))
                         driver="codex",
                         kind="cli",
                         enabled=True,
-                        model="gpt-5.6-terra",
+                        model="gpt-6.1-terra",
                         model_family="openai",
                         effort="low",
                         capabilities=("observation_first",),
@@ -398,7 +398,7 @@ print(json.dumps({"type":"turn.completed"}))
             self.assertTrue(r_fb.ok, r_fb.gaps)
             self.assertEqual(r_fb.data, {"value": "99,10"})
             assert r_fb.provenance is not None
-            self.assertEqual(r_fb.provenance.reported_model, "gpt-5.6-terra")
+            self.assertEqual(r_fb.provenance.reported_model, "gpt-6.1-terra")
 
             r_fail = facade.execute(
                 "cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fail")

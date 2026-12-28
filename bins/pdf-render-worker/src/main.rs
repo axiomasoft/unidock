@@ -8,7 +8,7 @@ use unidock_pdf_render_worker::{
     backend_pdfium::PdfiumBuildContract,
     fonts::PdfiumCustomFontProvider,
     protocol::{PROTOCOL_VERSION, Request, ResponseMeta, read_request, write_response},
-    sandbox,
+    sandbox, text_spans,
 };
 
 fn build_manifest(binary_sha: &str, backend_name: &str) -> serde_json::Value {
@@ -57,6 +57,7 @@ fn main() -> Result<()> {
                 geometry: None,
                 ink_check: None,
                 native: None,
+                text_spans: None,
                 stripped_sig_annots: 0,
                 manifest: Some(build_manifest(&binary_sha, backend.name())),
                 error: None,
@@ -78,6 +79,7 @@ fn main() -> Result<()> {
                 geometry: Some(info.first_page_geometry),
                 ink_check: None,
                 native: None,
+                text_spans: None,
                 stripped_sig_annots: 0,
                 manifest: None,
                 error: None,
@@ -99,11 +101,34 @@ fn main() -> Result<()> {
                 geometry: Some(rendered.geometry),
                 ink_check: rendered.ink_check,
                 native: rendered.native,
+                text_spans: None,
                 stripped_sig_annots: rendered.stripped_sig_annots,
                 manifest: None,
                 error: None,
             };
             write_response(&mut writer, &meta, &rendered.png_bytes)?;
+        }
+        Request::TextSpans { page } => {
+            ensure!(!pdf_bytes.is_empty(), "empty_pdf");
+            let spans = text_spans::extract_text_spans(pdf_bytes, page)?;
+            let meta = ResponseMeta {
+                ok: true,
+                op: "text_spans".into(),
+                backend: backend.name().into(),
+                pages: None,
+                page,
+                width: None,
+                height: None,
+                dpi: None,
+                geometry: None,
+                ink_check: None,
+                native: None,
+                text_spans: Some(spans),
+                stripped_sig_annots: 0,
+                manifest: None,
+                error: None,
+            };
+            write_response(&mut writer, &meta, &[])?;
         }
         Request::Unknown => bail!("unsupported_op"),
     }

@@ -23,7 +23,7 @@
 | `docs/` | Актуальная документация VitePress (`index.md`, `README.md` и 5 тематических разделов), включая все архитектурные решения `D00–D18` | Централизованный `DECISIONS.md`, заметки сессий, промпты, номера этапов в именах файлов, лишние `.md` в корне `docs/` |
 | `backlog/` | Открытые задачи: `backlog/README.md` (индекс) + папки `backlog/{slug}/README.md` | Закрытый мусор без чеклиста |
 | `corpus/` | Регрессионный архив (`archive/` и сжатые эталоны `snapshots/` + `SHA256SUMS` в Git; `unpacked/` и `runs/` вне Git) | — |
-| `.github/` | Пайплайны CI (`workflows/{ci,deep-checks}.yml`: строгие ворота `python-quality`, `rust-client`, `shell-and-containers`, fail-closed `supply-chain`, реальные Quint/Kani/Miri в `deep-checks`), конфиг `zizmor.yml` и общие composite-actions (`actions/`) | Код продукта, доменные данные, soft-warning обходы, cron-расписания и update-боты |
+| `.github/` | Пайплайны CI (`workflows/{ci,ci-*,deep-checks}.yml`: строгие ворота `python-quality`, `rust-client`, `shell-and-containers`, fail-closed `supply-chain`, реальные Quint/Kani/Miri в `deep-checks`), конфиг `zizmor.yml` и общие composite-actions (`actions/`) | Код продукта, доменные данные, soft-warning обходы, cron-расписания и update-боты |
 
 ## Правила именования и чистоты
 

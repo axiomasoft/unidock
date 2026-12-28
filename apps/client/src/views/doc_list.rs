@@ -1,221 +1,283 @@
-//! Left sidebar document list with Russian quick filter chips, search, and audit tags.
+//! Full-screen Master document table with horizontal filters, audit summary, and "Открыть →".
 
 use cpui::{Color, Ui};
 
-use crate::state::{AppState, BackgroundWorker, StatusFilter};
+use crate::state::{
+    AppState, BackgroundWorker, FormatGroupFilter, StatusFilter, doc_title_display,
+    format_audit_reason_ru,
+};
 use crate::views::{pill, status_colors, status_label_ru};
 
-struct DocCardRow {
+struct DocTableRow {
     doc_id: String,
+    title: String,
     fmt: String,
     status: String,
     pages: usize,
     blocks: usize,
     gaps: usize,
     discs: usize,
-    audit_pass: Option<bool>,
+    audit: Option<(bool, String)>,
 }
 
 pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
-    let (all_cnt, silver_cnt, gold_cnt, disputed_cnt) = state.status_counts();
-    let (_, pdf_total) = state.pdf_counts();
-    let formats = state.available_formats();
-    let rows: Vec<DocCardRow> = state
+    let total_all = state.docs.len();
+    let (all_cnt, silver_cnt, failed_cnt, gold_cnt, disputed_cnt) = state.status_counts_ext();
+    let (pdf_cnt, office_cnt, other_cnt) = state.format_group_counts();
+    let rows: Vec<DocTableRow> = state
         .filtered_docs()
         .into_iter()
-        .map(|d| DocCardRow {
+        .map(|d| DocTableRow {
             doc_id: d.doc_id.clone(),
+            title: doc_title_display(d),
             fmt: d.format.clone(),
             status: d.status.clone(),
             pages: d.pages,
             blocks: d.blocks,
             gaps: d.gaps,
             discs: d.discrepancies,
-            audit_pass: state.audit_row_for(&d.doc_id).map(|r| r.passed),
+            audit: state
+                .audit_row_for(&d.doc_id)
+                .map(|r| (r.passed, format_audit_reason_ru(r))),
         })
         .collect();
 
-    ui.column()
-        .fill()
-        .bg(t.surface)
-        .border(1, t.border)
-        .p(8)
-        .gap(8)
-        .children(|ui| {
-            ui.row().w_fill().items_center().gap(6).children(|ui| {
-                ui.text("Документы").font_semibold();
-                ui.spacer();
-                pill(
-                    ui,
-                    &format!("Показано: {}", rows.len()),
-                    Color::hex(0x1E2532),
-                    Color::hex(0x93C5FD),
-                );
-            });
-
-            ui.text_input(&mut state.search_query)
-                .w_fill()
-                .small()
-                .placeholder("Поиск по коду / формату...");
-
-            // Quick filter chips with live counters
-            ui.flow().w_fill().gap(4).children(|ui| {
-                let is_all_chip =
-                    state.status_filter == StatusFilter::All && state.format_filter.is_empty();
-                let mut b_all = ui.button(format_args!("Все ({all_cnt})")).small();
-                b_all = if is_all_chip {
-                    b_all.primary()
-                } else {
-                    b_all.outline()
-                };
-                if b_all.clicked() {
-                    state.status_filter = StatusFilter::All;
-                    state.format_filter.clear();
-                }
-
-                let is_pdf_chip = state.format_filter.eq_ignore_ascii_case("pdf");
-                let mut b_pdf = ui.button(format_args!("PDF ({pdf_total})")).small();
-                b_pdf = if is_pdf_chip {
-                    b_pdf.primary()
-                } else {
-                    b_pdf.outline()
-                };
-                if b_pdf.clicked() {
-                    if is_pdf_chip {
-                        state.format_filter.clear();
-                    } else {
-                        state.status_filter = StatusFilter::All;
-                        state.format_filter = "pdf".into();
-                    }
-                }
-
+    ui.column().fill().bg(t.background).children(|ui| {
+        // Horizontal classic filter bar above table
+        ui.flow()
+            .w_fill()
+            .px(16)
+            .py(10)
+            .gap(8)
+            .items_center()
+            .bg(t.surface)
+            .border(1, t.border)
+            .children(|ui| {
                 for (filt, label) in [
+                    (StatusFilter::All, format!("Все ({all_cnt})")),
                     (
                         StatusFilter::Silver,
-                        format!("Ждут проверки (silver) ({silver_cnt})"),
+                        format!("Ждут проверки ({silver_cnt})"),
                     ),
                     (
-                        StatusFilter::GoldVerified,
-                        format!("Эталоны (gold) ({gold_cnt})"),
+                        StatusFilter::FailedAudit,
+                        format!("С ошибками ({failed_cnt})"),
                     ),
-                    (
-                        StatusFilter::Disputed,
-                        format!("Спорные (disputed) ({disputed_cnt})"),
-                    ),
+                    (StatusFilter::GoldVerified, format!("Эталоны ({gold_cnt})")),
+                    (StatusFilter::Disputed, format!("Спорные ({disputed_cnt})")),
                 ] {
-                    let mut btn = ui.button(label).small();
-                    btn = if state.status_filter == filt {
-                        btn.primary()
+                    let mut b = ui.button(label).small();
+                    b = if state.status_filter == filt {
+                        b.primary()
                     } else {
-                        btn.outline()
+                        b.outline()
                     };
-                    if btn.clicked() {
+                    if b.clicked() {
                         state.status_filter = filt;
                     }
                 }
+
+                ui.vertical_separator();
+
+                for (grp, label) in [
+                    (FormatGroupFilter::Pdf, format!("PDF ({pdf_cnt})")),
+                    (
+                        FormatGroupFilter::Office,
+                        format!("Excel / Office ({office_cnt})"),
+                    ),
+                ] {
+                    let active = state.format_group == grp;
+                    let mut b = ui.button(label).small();
+                    b = if active { b.primary() } else { b.outline() };
+                    if b.clicked() {
+                        state.format_group = if active { FormatGroupFilter::All } else { grp };
+                    }
+                }
+                if other_cnt > 0 {
+                    let active = state.format_group == FormatGroupFilter::Other;
+                    let mut b = ui.button(format!("Прочие ({other_cnt})")).small();
+                    b = if active { b.primary() } else { b.ghost() };
+                    if b.clicked() {
+                        state.format_group = if active {
+                            FormatGroupFilter::All
+                        } else {
+                            FormatGroupFilter::Other
+                        };
+                    }
+                }
+
+                ui.spacer();
+                ui.text(format_args!("Показано: {} из {total_all}", rows.len()))
+                    .text_size(12)
+                    .muted();
+                ui.text_input(&mut state.search_query)
+                    .w(260)
+                    .small()
+                    .placeholder("Поиск по коду, названию...");
             });
 
-            if !formats.is_empty() {
-                ui.flow().w_fill().gap(3).children(|ui| {
-                    let mut any_btn = ui.button("все форматы").small();
-                    any_btn = if state.format_filter.is_empty() {
-                        any_btn.primary()
+        // Table header row
+        ui.row()
+            .w_fill()
+            .px(16)
+            .py(8)
+            .gap(12)
+            .items_center()
+            .bg(Color::hex(0x161B24))
+            .border(1, t.border)
+            .children(|ui| {
+                ui.row().w(168).children(|ui| {
+                    ui.text("Код").text_size(11).font_semibold().muted();
+                });
+                ui.row().w_fill().children(|ui| {
+                    ui.text("Название / суть")
+                        .text_size(11)
+                        .font_semibold()
+                        .muted();
+                });
+                ui.row().w(68).children(|ui| {
+                    ui.text("Формат").text_size(11).font_semibold().muted();
+                });
+                ui.row().w(126).children(|ui| {
+                    ui.text("Статус").text_size(11).font_semibold().muted();
+                });
+                ui.row().w(270).children(|ui| {
+                    ui.text("Результат проверки")
+                        .text_size(11)
+                        .font_semibold()
+                        .muted();
+                });
+                ui.row().w(148).children(|ui| {
+                    ui.text("Стр. / Блоки / Расх.")
+                        .text_size(11)
+                        .font_semibold()
+                        .muted();
+                });
+                ui.row().w(104).children(|_| {});
+            });
+
+        if state.list_loading && rows.is_empty() {
+            ui.column().fill().center().children(|ui| {
+                ui.text("Загрузка списка документов...").muted();
+            });
+            return;
+        }
+        if rows.is_empty() {
+            ui.column().fill().center().gap(8).children(|ui| {
+                ui.text("По выбранному фильтру документов нет.").muted();
+                if ui.button("Сбросить фильтры").small().outline().clicked() {
+                    state.status_filter = StatusFilter::All;
+                    state.format_group = FormatGroupFilter::All;
+                    state.search_query.clear();
+                }
+            });
+            return;
+        }
+
+        let mut clicked_doc: Option<String> = None;
+        let selected = state.selected_doc_id.clone();
+        ui.scroll().fill().children(|ui| {
+            ui.column().w_fill().children(|ui| {
+                for (idx, row) in rows.iter().enumerate() {
+                    let is_sel = selected.as_deref() == Some(row.doc_id.as_str());
+                    let bg = if is_sel {
+                        Color::hex(0x1B2B44)
+                    } else if idx % 2 == 0 {
+                        Color::hex(0x11151D)
                     } else {
-                        any_btn.ghost()
+                        Color::hex(0x151A24)
                     };
-                    if any_btn.clicked() {
-                        state.format_filter.clear();
-                    }
-                    for fmt in &formats {
-                        let active = state.format_filter.eq_ignore_ascii_case(fmt);
-                        let mut b = ui.button(fmt.as_str()).small();
-                        b = if active { b.primary() } else { b.ghost() };
-                        if b.clicked() {
-                            state.format_filter = if active { String::new() } else { fmt.clone() };
-                        }
-                    }
-                });
-            }
-
-            if state.list_loading && rows.is_empty() {
-                ui.text("Загрузка списка документов...").muted().text_sm();
-            } else if rows.is_empty() {
-                ui.text("Нет документов по выбранному фильтру")
-                    .muted()
-                    .text_sm();
-            }
-
-            let mut clicked_doc: Option<String> = None;
-            let selected = state.selected_doc_id.clone();
-            ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().gap(4).children(|ui| {
-                    for row in &rows {
-                        let is_sel = selected.as_deref() == Some(row.doc_id.as_str());
-                        let bg = if is_sel {
-                            Color::hex(0x1E3A5F)
-                        } else {
-                            Color::hex(0x161920)
-                        };
-                        let border = if is_sel {
-                            Color::hex(0x3B82F6)
-                        } else {
-                            t.border
-                        };
-                        let (sbg, sfg) = status_colors(&row.status);
-                        let (_, resp) = ui
-                            .column()
-                            .w_fill()
-                            .p(6)
-                            .gap(3)
-                            .rounded(5)
-                            .bg(bg)
-                            .border(1, border)
-                            .children_with_response(|ui| {
-                                ui.row().w_fill().items_center().gap(4).children(|ui| {
-                                    ui.text(row.doc_id.as_str()).text_size(12).font_semibold();
-                                    ui.spacer();
-                                    pill(
-                                        ui,
-                                        &row.fmt.to_uppercase(),
-                                        Color::hex(0x252A36),
-                                        Color::hex(0xE2E8F0),
-                                    );
-                                });
-                                ui.flow().w_fill().gap(4).items_center().children(|ui| {
-                                    pill(ui, status_label_ru(&row.status), sbg, sfg);
-                                    if let Some(passed) = row.audit_pass {
-                                        let (abg, afg, albl) = if passed {
-                                            (Color::hex(0x163125), Color::hex(0x6EE7B7), "PASS")
-                                        } else {
-                                            (Color::hex(0x3B1D24), Color::hex(0xFCA5A5), "FAIL")
-                                        };
-                                        pill(ui, albl, abg, afg);
-                                    }
-                                    ui.text(format_args!("{} стр · {} бл.", row.pages, row.blocks))
-                                        .muted()
-                                        .text_size(11);
-                                    if row.gaps > 0 {
-                                        ui.text(format_args!("gap:{}", row.gaps))
-                                            .text_size(10)
-                                            .text_color(Color::hex(0xFB7185));
-                                    }
-                                    if row.discs > 0 {
-                                        ui.text(format_args!("расх:{}", row.discs))
-                                            .text_size(10)
-                                            .text_color(Color::hex(0xFBBF24));
-                                    }
-                                });
+                    let (sbg, sfg) = status_colors(&row.status);
+                    let mut open_clicked = false;
+                    let (_, resp) = ui
+                        .row()
+                        .w_fill()
+                        .px(16)
+                        .py(9)
+                        .gap(12)
+                        .items_center()
+                        .bg(bg)
+                        .border(1, Color::hex(0x1E2532))
+                        .children_with_response(|ui| {
+                            ui.row().w(168).children(|ui| {
+                                ui.text(row.doc_id.as_str()).text_size(12).font_semibold();
                             });
-                        if resp.clicked() {
-                            clicked_doc = Some(row.doc_id.clone());
-                        }
+                            ui.row().w_fill().children(|ui| {
+                                ui.text(truncate_chars(&row.title, 76)).text_size(12);
+                            });
+                            ui.row().w(68).children(|ui| {
+                                pill(
+                                    ui,
+                                    &row.fmt.to_uppercase(),
+                                    Color::hex(0x232B3A),
+                                    Color::hex(0xDCE5F2),
+                                );
+                            });
+                            ui.row().w(126).children(|ui| {
+                                pill(ui, status_label_ru(&row.status), sbg, sfg);
+                            });
+                            ui.row().w(270).gap(6).items_center().children(|ui| {
+                                if let Some((passed, reason)) = row.audit.as_ref() {
+                                    let (abg, afg, albl) = if *passed {
+                                        (Color::hex(0x143326), Color::hex(0x5BD390), "OK")
+                                    } else {
+                                        (Color::hex(0x471D25), Color::hex(0xFCA5A5), "FAIL")
+                                    };
+                                    pill(ui, albl, abg, afg);
+                                    ui.text(truncate_chars(reason, 36))
+                                        .text_size(11)
+                                        .text_color(if *passed {
+                                            Color::hex(0x94A3B8)
+                                        } else {
+                                            Color::hex(0xFECACA)
+                                        });
+                                } else {
+                                    ui.text("Нет данных").text_size(11).muted();
+                                }
+                            });
+                            ui.row().w(148).gap(6).items_center().children(|ui| {
+                                ui.text(format_args!("{} / {}", row.pages, row.blocks))
+                                    .text_size(12)
+                                    .muted();
+                                if row.discs > 0 {
+                                    ui.text(format_args!("расх: {}", row.discs))
+                                        .text_size(11)
+                                        .text_color(Color::hex(0xFBBF24));
+                                } else if row.gaps > 0 {
+                                    ui.text(format_args!("проп: {}", row.gaps))
+                                        .text_size(11)
+                                        .text_color(Color::hex(0xFB7185));
+                                } else {
+                                    ui.text("/ 0").text_size(11).muted();
+                                }
+                            });
+                            ui.row().w(104).children(|ui| {
+                                ui.spacer();
+                                if ui.button("Открыть →").small().outline().clicked() {
+                                    open_clicked = true;
+                                }
+                            });
+                        });
+                    if open_clicked || resp.clicked() {
+                        clicked_doc = Some(row.doc_id.clone());
                     }
-                });
+                }
             });
-
-            if let Some(doc_id) = clicked_doc {
-                state.open_doc(doc_id, worker);
-            }
         });
+
+        if let Some(doc_id) = clicked_doc {
+            state.open_doc(doc_id, worker);
+        }
+    });
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let mut iter = text.chars();
+    let head: String = iter.by_ref().take(max_chars).collect();
+    if iter.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
 }

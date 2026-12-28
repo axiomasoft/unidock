@@ -16,6 +16,8 @@ pub struct ReviewListItem {
     pub doc_id: String,
     #[serde(default)]
     pub group: String,
+    #[serde(default)]
+    pub title: String,
     pub format: String,
     pub family_id: String,
     pub status: String,
@@ -190,4 +192,35 @@ pub struct StatusResponse {
     pub reviewer: String,
     #[serde(default)]
     pub reviewed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PreviewOverlays {
+    pub schema: String,
+    pub doc_id: String,
+    pub total_pages: usize,
+    #[serde(default)]
+    pub pages: Vec<PreviewOverlayPage>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PreviewOverlayPage {
+    pub page: usize,
+    pub width_mpt: f64,
+    pub height_mpt: f64,
+    #[serde(default)]
+    pub boxes: Vec<PreviewOverlayBox>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PreviewOverlayBox {
+    pub block_id: String,
+    pub snapshot_page: usize,
+    #[serde(default)]
+    pub row: Option<usize>,
+    pub role: String,
+    pub criticality: String,
+    #[serde(default)]
+    pub value_state: Option<String>,
+    pub bbox: [f64; 4],
 }

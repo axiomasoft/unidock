@@ -23,8 +23,6 @@ env:
   RUST_BACKTRACE: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
-  PG_IMAGE: postgres:19.0-trixie
-  PG_IMAGE_DIGEST: sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
 defaults:
   run:
@@ -84,10 +82,10 @@ jobs:
         with:
           label: functional-${{ matrix.id }}
           docker: "true"
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   performance:
     name: performance · ${{ matrix.id }}
@@ -129,10 +127,10 @@ jobs:
         if: failure()
         with:
           label: performance-${{ matrix.id }}
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   load:
     name: load · ${{ matrix.id }}
@@ -145,23 +143,11 @@ jobs:
       matrix:
         include:
           - id: db-throughput
-            cmd: |
-              cargo build --release --offline --locked --workspace
-              FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
-              tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
-                --test db_throughput -- --nocapture --test-threads=1
+            test: db_throughput
           - id: exp1-hardening
-            cmd: |
-              cargo build --release --offline --locked --workspace
-              FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
-              tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
-                --test retention_dr -- --nocapture --test-threads=1
+            test: retention_dr
           - id: e12-leases-load
-            cmd: |
-              cargo build --release --offline --locked --workspace
-              FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d' ' -f1); export FS_READER_SHA
-              tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab \
-                --test queue_observability -- --nocapture --test-threads=1
+            test: queue_observability
           - id: corpus-batch
             cmd: |
               ./ops/build.sh
@@ -180,16 +166,17 @@ jobs:
         with:
           group: load
           id: ${{ matrix.id }}
-          cmd: ${{ matrix.cmd }}
+          cmd: >-
+            ${{ matrix.cmd || format('cargo build --release --offline --locked --workspace && FS_READER_SHA=$(sha256sum target/release/reader-worker | cut -d" " -f1) && export FS_READER_SHA && tests/cluster.sh cargo test --release --offline --locked -p unidock-cli --features lab --test {0} -- --nocapture --test-threads=1', matrix.test) }}
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:
           label: load-${{ matrix.id }}
           docker: "true"
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   extraction:
     name: extraction · ${{ matrix.id }}
@@ -230,10 +217,10 @@ jobs:
         with:
           label: extraction-${{ matrix.id }}
           docker: "true"
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   rust-advisories:
     name: security · fresh RustSec advisory-db + cargo-deny (root + apps/client)
@@ -246,6 +233,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-unidock
         with:
+          cargo-workspace: both
           cache-key: lint
       - uses: ./.github/actions/setup-rustsec-db
       - name: tools/security/audit.py (strict fail-closed)
@@ -254,13 +242,10 @@ jobs:
       - name: cargo-deny on root workspace (offline)
         run: cargo deny --offline --locked check bans sources licenses advisories
       - name: cargo-deny on apps/client (offline)
-        env:
-          CARGO_NET_OFFLINE: "false"
-        run: |
-          cargo fetch --locked --manifest-path apps/client/Cargo.toml
-          CARGO_NET_OFFLINE=true cargo deny --manifest-path apps/client/Cargo.toml \
-            --offline --locked --config apps/client/deny.toml \
-            check bans sources licenses advisories
+        run: >-
+          cargo deny --manifest-path apps/client/Cargo.toml
+          --offline --locked --config apps/client/deny.toml
+          check bans sources licenses advisories
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:
@@ -272,10 +257,10 @@ jobs:
           path: target/reports/supply-chain.json
           if-no-files-found: ignore
           retention-days: 30
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   nightly-formal:
     name: nightly · formal (Quint + Kani + Miri + sandbox CGA) + DST + PG19 Elle
@@ -299,17 +284,16 @@ jobs:
           cargo build --locked --offline -p unidock-pdf-render-worker
           python3 -B -m tools.security.sandbox_cga --require-binary --profile debug
           cargo test --locked --offline -p unidock-cli --features failpoints --test formal_conformance --test dst_failpoints
+      - uses: ./.github/actions/install-pinned-bin
+        with:
+          name: quint
+          url: https://github.com/informalsystems/quint/releases/download/v0.35.1/quint-linux-amd64
+          sha256: f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5
+          archive: raw
+          dest: local
       - name: Quint formal typecheck and invariant verification
-        shell: bash
-        env:
-          QUINT_VERSION: "v0.35.1"
-          QUINT_SHA256: "f0fd6a0ce630fe581efb36af075d61a33a1d7070645deaca733d94b7860a6ec5"
         run: |
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/quint" \
-            "https://github.com/informalsystems/quint/releases/download/${QUINT_VERSION}/quint-linux-amd64"
-          echo "$QUINT_SHA256  $RUNNER_TEMP/quint" | sha256sum --check --strict
-          chmod 0755 "$RUNNER_TEMP/quint"
-          "$RUNNER_TEMP/quint" typecheck specs/core_safety.qnt
+          quint typecheck specs/core_safety.qnt
           for inv in \
             NoDoubleExternalCharge \
             NoReadAfterRevokeEpoch \
@@ -319,7 +303,7 @@ jobs:
             HoldAlwaysBlocksDelete \
             FenceMonotonicity
           do
-            "$RUNNER_TEMP/quint" verify --invariant="$inv" --max-steps=8 specs/core_safety.qnt
+            quint verify --invariant="$inv" --max-steps=8 specs/core_safety.qnt
           done
       - name: Kani bounded model checking on all #[cfg(kani)] harnesses
         shell: bash
@@ -349,10 +333,10 @@ jobs:
         if: failure()
         with:
           label: nightly-formal
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   release-gate:
     name: release · 200-client Elle + Wire-v3 + extended fuzz + fault profiles
@@ -387,10 +371,10 @@ jobs:
         if: failure()
         with:
           label: release-gate
-      - name: scratch status
+      - uses: ./.github/actions/check-clean
         if: always()
-        shell: bash
-        run: python3 -B ops/scratch.py status
+        with:
+          check-git: "false"
 
   report:
     name: report · summary

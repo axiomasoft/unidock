@@ -1,5 +1,5 @@
 name: setup-unidock
-description: Pinned Rust from rust-toolchain.toml, coalesced apt packages, Cargo + target/ build cache, one-time online fetch, Python deps, bwrap sandbox, and verified PG19 image
+description: Pinned Rust from rust-toolchain.toml, coalesced apt packages, Cargo + target/ build cache (root/client/both), one-time online fetch, Python deps, bwrap sandbox, and verified PG19 image
 inputs:
   mode:
     description: Action mode (setup | save-target)
@@ -7,6 +7,9 @@ inputs:
   rust:
     description: Install Rust from rust-toolchain.toml and run cargo fetch on cache miss
     default: "true"
+  cargo-workspace:
+    description: Cargo workspace scope to cache/fetch (root | client | both)
+    default: "root"
   cache-key:
     description: Target build cache key suffix (restored in setup mode, saved on main in save-target mode)
     default: ""
@@ -80,7 +83,7 @@ runs:
         rustc -V && cargo -V
 
     - id: cargo-cache
-      if: inputs.mode == 'setup' && inputs.rust == 'true'
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && (inputs.cargo-workspace == 'root' || inputs.cargo-workspace == 'both')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -90,15 +93,15 @@ runs:
         key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
         restore-keys: ${{ runner.os }}-cargo-
 
-    - name: One-time online cargo fetch (skipped on cache hit; all later steps run --offline --locked)
-      if: inputs.mode == 'setup' && inputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+    - name: One-time online cargo fetch (root; skipped on cache hit)
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && (inputs.cargo-workspace == 'root' || inputs.cargo-workspace == 'both') && steps.cargo-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         CARGO_NET_OFFLINE: "false"
       run: python3 -B ops/scratch.py run cargo fetch --locked
 
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      if: inputs.mode == 'setup' && inputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && (inputs.cargo-workspace == 'root' || inputs.cargo-workspace == 'both') && steps.cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       with:
         path: |
           ~/.cargo/registry/index/
@@ -106,8 +109,35 @@ runs:
           ~/.cargo/git/db/
         key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+    - id: client-cargo-cache
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && (inputs.cargo-workspace == 'client' || inputs.cargo-workspace == 'both')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: ${{ runner.os }}-client-cargo-${{ hashFiles('apps/client/Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: ${{ runner.os }}-client-cargo-
+
+    - name: One-time online cargo fetch (apps/client; skipped on cache hit)
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && (inputs.cargo-workspace == 'client' || inputs.cargo-workspace == 'both') && steps.client-cargo-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        CARGO_NET_OFFLINE: "false"
+      run: python3 -B ops/scratch.py run cargo fetch --locked --manifest-path apps/client/Cargo.toml
+
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && (inputs.cargo-workspace == 'client' || inputs.cargo-workspace == 'both') && steps.client-cargo-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: ${{ steps.client-cargo-cache.outputs.cache-primary-key }}
+
     - id: target-cache
-      if: inputs.mode == 'setup' && inputs.rust == 'true' && inputs.cache-key != ''
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && inputs.cache-key != '' && (inputs.cargo-workspace == 'root' || inputs.cargo-workspace == 'both')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: target
@@ -117,11 +147,28 @@ runs:
           ${{ runner.os }}-target-${{ inputs.cache-key }}-
 
     - name: Save target/ build cache (main only)
-      if: inputs.mode == 'save-target' && inputs.cache-key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: inputs.mode == 'save-target' && inputs.cache-key != '' && (inputs.cargo-workspace == 'root' || inputs.cargo-workspace == 'both') && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: target
         key: ${{ runner.os }}-target-${{ inputs.cache-key }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+
+    - id: client-target-cache
+      if: inputs.mode == 'setup' && inputs.rust == 'true' && inputs.cache-key != '' && (inputs.cargo-workspace == 'client' || inputs.cargo-workspace == 'both')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/client/target
+        key: ${{ runner.os }}-client-target-${{ inputs.cache-key }}-${{ hashFiles('apps/client/Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+        restore-keys: |
+          ${{ runner.os }}-client-target-${{ inputs.cache-key }}-${{ hashFiles('apps/client/Cargo.lock', 'rust-toolchain.toml') }}-
+          ${{ runner.os }}-client-target-${{ inputs.cache-key }}-
+
+    - name: Save apps/client/target build cache (main only)
+      if: inputs.mode == 'save-target' && inputs.cache-key != '' && (inputs.cargo-workspace == 'client' || inputs.cargo-workspace == 'both') && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/client/target
+        key: ${{ runner.os }}-client-target-${{ inputs.cache-key }}-${{ hashFiles('apps/client/Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       if: inputs.mode == 'setup' && inputs.python-deps == 'true'
@@ -156,3 +203,7 @@ runs:
         docker pull "postgres@${PG_IMAGE_SHA}"
         docker tag "postgres@${PG_IMAGE_SHA}" "${PG_IMAGE_TAG}"
         docker run --rm --network none --entrypoint postgres "${PG_IMAGE_TAG}" -V | grep -E '^postgres \(PostgreSQL\) 19\.'
+        {
+          echo "PG_IMAGE=${PG_IMAGE_TAG}"
+          echo "PG_IMAGE_DIGEST=${PG_IMAGE_SHA}"
+        } >>"$GITHUB_ENV"

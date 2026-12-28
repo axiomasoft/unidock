@@ -168,6 +168,22 @@ class ReferenceSnapshotsTests(unittest.TestCase):
         self.assertFalse(report6.passed)
         self.assertTrue(any(d["reason"] == "duplicate_cell_coord" for d in report6.topology_diffs))
 
+        # Prose table summary caption vs "table RxC" does not false-positive when cells match.
+        prose_exp = copy.deepcopy(expected)
+        prose_act = copy.deepcopy(actual)
+        prose_exp["pages"][0]["blocks"][2]["text"] = "Total table summary: 1200,50"
+        prose_act["pages"][0]["blocks"][0]["text"] = "table 1x2"
+        report7 = cmp.compare(prose_exp, prose_act)
+        self.assertTrue(report7.passed)
+        self.assertFalse(report7.veto_vector["key_bound_exact_decimal"])
+
+        # Cell-level numeric mismatch still fails even when table has a prose summary caption.
+        prose_bad_cell = copy.deepcopy(prose_act)
+        prose_bad_cell["pages"][0]["blocks"][0]["table"]["cells"][1]["text"] = "120,50"
+        report8 = cmp.compare(prose_exp, prose_bad_cell)
+        self.assertFalse(report8.passed)
+        self.assertTrue(report8.veto_vector["key_bound_exact_decimal"])
+
     def test_snapshot_archive_guards_and_strict_silver_to_gold_audit(self) -> None:
         from tools.eval.silver_to_gold import _parse_decimal, audit_geometry, audit_table_decimals
 

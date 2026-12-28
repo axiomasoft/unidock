@@ -13,6 +13,7 @@
 | Сессия | Задача | Трек | Цель сессии | Предусловие / вход |
 |---|---|---|---|---|
 | **Сессия 3** *(следующая)* | [`parsing-engines-quality-and-document-tuning`](parsing-engines-quality-and-document-tuning/README.md) (`T22`) | Документы + движки | Проработка сложных документов, шлифовка Office/PDF/OCR/TSR/Geometry/Assembly, рост точности ONNX-голосов и 100%-точного консенсуса, подключение `MultiTaskCellCriticV2`/`tsr_edges` через `ModelBundleLoader` при `wrong_address == 0` | Завершён PR #2 и синхронизированы проверки |
+| **Сопутствующий трек** | [`studio-usability-and-ssr002-triage`](studio-usability-and-ssr002-triage/README.md) (`T24`) | UX Studio + Triage | Полноэкранная таблица документов, горизонтальные фильтры, детальный просмотр, понятный русский UX без жаргона, предпросмотр/открытие Excel и разбор `FAIL` на `EST-PDF-SSR-002` | `ci-ok` зелёный на `057576c` |
 | **Сопутствующий трек** | [`ci-quality-gates-greenup`](ci-quality-gates-greenup/README.md) (`T23`) | CI + Supply Chain | Green-up `python-quality` (`ruff`/`mypy`), `pip-audit` CVEs, `RUSTSEC-2026-0724` (`zbus` в `apps/client`), `hadolint DL3008` до 100% зелёного `ci-ok` | Параллельно с `T22` |
 | **Сессия 4** | [`hard-case-mining-and-local-model-training`](hard-case-mining-and-local-model-training/README.md) (`T20`) | Данные + дообучение | Завершить ручное утверждение `gold_verified` для `development`-семейств (`check-gold` → `ready: true`) и полную матрицу `benchmarks/ocr/matrix.py` поверх дошлифованных движков `T22` | 57 семейств в `dev-cohort/` собраны; доработка ручного `gold_verified` |
 | **Сессия 5** *(отложено)* | [`gpu-hybrid-qualification`](gpu-hybrid-qualification/README.md) (`T14`) | Квалификация GPU / HTTPS | Натурная аттестация `engines/vlm-gpu/` (`PaddleOCR-VL-1.6/1.8` + `Qwen3-VL-4B/8B-Instruct`) на дискретном GPU-узле, живая приёмка `E08` (`USD-8`, `08006`), TCO-замер, кросс-семейность | Внешний GPU-узел и/или живой HTTPS-канал (по решению владельца отложено) |
@@ -32,10 +33,11 @@ flowchart TD
     T14 --> T15
 ```
 
-## Открытые задачи (5 задач)
+## Открытые задачи (6 задач)
 
 | Задача | Сессия | Зависит от | Ключевой результат |
 |---|---|---|---|
+| [studio-usability-and-ssr002-triage](studio-usability-and-ssr002-triage/README.md) | Сопутствующий трек *(следующая)* | — | Master–Detail UX `unidock Studio` (полноэкранная таблица + фильтры + детальная страница + понятный русский язык), проверка открытия Excel и разбор `FAIL` на `EST-PDF-SSR-002` |
 | [parsing-engines-quality-and-document-tuning](parsing-engines-quality-and-document-tuning/README.md) | 3 *(следующая)* | — | Снижение `missing_blocks`/`critical_mismatches`/`topology_diffs`, рост точности ONNX-голосов и 100%-точного двуголосного консенсуса, интеграция `MultiTaskCellCriticV2` через `ModelBundleLoader` при `wrong_address == 0` |
 | [ci-quality-gates-greenup](ci-quality-gates-greenup/README.md) | Сопутствующий трек | — | Полностью зелёный `ci-ok` (`ruff`/`mypy`, `pip-audit`, `zbus` в `apps/client`, `hadolint DL3008`) без ослабления проверок |
 | [hard-case-mining-and-local-model-training](hard-case-mining-and-local-model-training/README.md) | 4 | `parsing-engines-quality-and-document-tuning` | Ручное `gold_verified` для `development`-семейств, `check-gold` → `ready: true`, полная матрица `benchmarks/ocr/matrix.py` и `Gradual Offloading` при `wrong_address == 0` |

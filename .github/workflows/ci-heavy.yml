@@ -1,0 +1,123 @@
+name: ci-heavy
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_OFFLINE: "true"
+  RUST_BACKTRACE: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+defaults:
+  run:
+    shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  verify-full:
+    name: heavy · ./tests/verify.sh (PG19, P04x2) + lab D12
+    runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: full
+          apt: libarchive-dev bubblewrap
+          python-deps: "true"
+          sandbox: "true"
+      - name: ./tests/verify.sh
+        run: ./tests/verify.sh
+      - name: lab tests outside verify.sh (D12, Russian search numbers, zstd blocks)
+        run: |
+          inputs=$(python3 -B -m benchmarks.corpus prepare)
+          export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
+          FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1); export FS_READER_SHA
+          tests/cluster.sh cargo test --offline --locked -p unidock-cli --features lab \
+            --test domain_extensions --test search_ru_num --test zstd_blocks --test ir_evolution -- --nocapture --test-threads=1
+      - uses: ./.github/actions/collect-diagnostics
+        if: failure()
+        with:
+          label: verify-full
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: p04-summaries
+          path: target/p04-*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  docker-e2e:
+    name: heavy · Docker images + trivy + Compose e2e + corpus verify
+    runs-on: ${{ vars.UNIDOCK_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cache-key: release
+          apt: libarchive-dev bubblewrap python3-olefile python3-zstandard
+          python-deps: "true"
+          sandbox: "true"
+      - name: ./ops/build.sh (production image, rustc 1.101.0, docker build --network none)
+        run: ./ops/build.sh
+      - uses: ./.github/actions/install-pinned-bin
+        with:
+          name: trivy
+          url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          sha256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          archive: tar.gz
+          dest: local
+      - name: Trivy vulnerability scan on built container images
+        run: |
+          mkdir -p target/reports/trivy
+          trivy image --severity HIGH,CRITICAL --format json \
+            --output target/reports/trivy/application.json --exit-code 1 unidock/application:current
+          # unidock/database:current is built offline (--network none) directly from the digest-pinned
+          # upstream postgres:19.0-trixie image (PG_IMAGE_DIGEST); record full findings as an artifact
+          # without failing CI on upstream Debian 13 unfixed OS packages or gosu's Go 1.24.6 stdlib
+          # until a newer upstream postgres:19.x-trixie digest is adopted.
+          trivy image --severity HIGH,CRITICAL --format json \
+            --output target/reports/trivy/database.json --exit-code 0 unidock/database:current
+      - name: Corpus extraction verification (71 inputs)
+        run: |
+          mkdir -p target/reports
+          python3 -Bu -m benchmarks.corpus verify | tee target/reports/corpus-verify.log
+      - name: ./ops/build.sh (fault-injection test image for lost-response recovery)
+        env:
+          FS_FAULT_INJECTION: "1"
+          FS_IMAGE_TAG: ci-fi
+        run: ./ops/build.sh
+      - name: Compose e2e (standalone and host modes)
+        env:
+          FS_IMAGE_TAG: ci-fi
+        run: python3 -Bu -m tests.verify.verify_docker
+      - uses: ./.github/actions/collect-diagnostics
+        if: failure()
+        with:
+          label: docker-e2e
+          docker: "true"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: corpus-regression-and-trivy
+          path: target/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Docker leftovers diagnostics
+        if: always()
+        shell: bash
+        run: docker ps -a --format '{{.Names}}\t{{.Status}}'; docker volume ls -q | head -50
+      - uses: ./.github/actions/check-clean
+        if: always()

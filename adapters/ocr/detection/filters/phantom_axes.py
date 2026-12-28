@@ -63,7 +63,11 @@ def prune_phantom_axes(
             if max_hp < policy.h_drop_max_prob:
                 continue
             cut = _tok_cut_ratio("H", float(ys[r]), float(xs[0]), float(xs[-1]), tokens)
-            if cut > policy.h_cut_ratio_max and max_hp < policy.h_cut_max_prob and avg_hp < policy.h_cut_avg_prob:
+            strong_h_cut = sum(1 for v in row_p if float(v) >= policy.h_cut_max_prob)
+            if cut > policy.h_cut_ratio_max and (
+                (max_hp < policy.h_cut_max_prob and avg_hp < policy.h_cut_avg_prob)
+                or strong_h_cut < max(2, int(policy.h_cut_strong_frac * n_cols))
+            ):
                 continue
             # Body-row weak horizontal splitter (fixes narrow continuation sub-bands cutting text).
             if len(ys) >= 6 and r >= 2 and avg_hp < policy.body_h_avg_max:

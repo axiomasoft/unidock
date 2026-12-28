@@ -10,7 +10,7 @@ use std::time::Duration;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_HEADER_LINES: usize = 256;
 const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Fail-closed endpoint restricted strictly to loopback HTTP or a Unix domain socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +83,7 @@ pub struct HttpResponse {
     pub status: u16,
     pub content_type: String,
     pub content_disposition: String,
+    pub render_pages: Option<usize>,
     pub body: Vec<u8>,
 }
 
@@ -274,6 +275,10 @@ fn parse_http_response<R: BufRead>(reader: &mut R) -> Result<HttpResponse, Strin
         .get("content-disposition")
         .cloned()
         .unwrap_or_default();
+    let render_pages = headers
+        .get("x-render-pages")
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n >= 1);
     let is_chunked = headers
         .get("transfer-encoding")
         .map(|v| v.to_ascii_lowercase().contains("chunked"))
@@ -309,6 +314,7 @@ fn parse_http_response<R: BufRead>(reader: &mut R) -> Result<HttpResponse, Strin
         status,
         content_type,
         content_disposition,
+        render_pages,
         body,
     })
 }

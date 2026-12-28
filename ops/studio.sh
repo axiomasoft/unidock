@@ -72,6 +72,18 @@ mkdir -p "$ORIGINALS_TMP"
 chmod 700 "$ORIGINALS_TMP"
 SERVER_LOG="$TMPDIR/review-server.log"
 
+python3 -B -c "
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    s.bind(('127.0.0.1', int(sys.argv[1])))
+except OSError:
+    sys.stderr.write(f'error: port {sys.argv[1]} is already in use (close the previous Studio window or pass --port <other>)\n')
+    sys.exit(1)
+finally:
+    s.close()
+" "$PORT"
+
 SERVER_PID=""
 cleanup() {
     if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
@@ -98,7 +110,7 @@ for _ in $(seq 1 60); do
     sleep 0.25
 done
 
-if (( READY != 1 )); then
+if (( READY != 1 )) || ! kill -0 "$SERVER_PID" 2>/dev/null; then
     echo "error: review server did not become ready on http://127.0.0.1:${PORT}/" >&2
     tail -n 30 "$SERVER_LOG" >&2 || true
     exit 1

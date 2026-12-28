@@ -1,0 +1,59 @@
+name: install-pinned-bin
+description: Download a pinned HTTPS binary or archive, verify its SHA-256 digest strictly, and install it
+inputs:
+  name:
+    description: Executable filename to install
+    required: true
+  url:
+    description: Pinned HTTPS download URL
+    required: true
+  sha256:
+    description: Exact 64-hex SHA-256 checksum
+    required: true
+  archive:
+    description: Download format (raw | tar.gz | tar.xz)
+    default: "raw"
+  dest:
+    description: Install location (local | cargo)
+    default: "local"
+runs:
+  using: composite
+  steps:
+    - name: Download, verify SHA-256, and install binary
+      shell: bash
+      env:
+        BIN_NAME: ${{ inputs.name }}
+        BIN_URL: ${{ inputs.url }}
+        BIN_SHA256: ${{ inputs.sha256 }}
+        BIN_ARCHIVE: ${{ inputs.archive }}
+        BIN_DEST: ${{ inputs.dest }}
+      run: |
+        dl="$RUNNER_TEMP/pinned-${BIN_NAME}"
+        curl --proto '=https' --tlsv1.2 -fsSLo "$dl" "$BIN_URL"
+        echo "$BIN_SHA256  $dl" | sha256sum --check --strict
+        case "$BIN_ARCHIVE" in
+          raw)
+            bin="$dl"
+            ;;
+          tar.gz|tar.xz)
+            extract_dir="$RUNNER_TEMP/pinned-${BIN_NAME}-extract"
+            rm -rf "$extract_dir"
+            mkdir -p "$extract_dir"
+            if [[ "$BIN_ARCHIVE" == "tar.gz" ]]; then
+              tar -xzf "$dl" -C "$extract_dir"
+            else
+              tar -xJf "$dl" -C "$extract_dir"
+            fi
+            bin=$(find "$extract_dir" -type f -name "$BIN_NAME" | head -n 1)
+            [[ -n "$bin" ]] || { echo "::error::binary $BIN_NAME not found in $BIN_ARCHIVE archive"; exit 1; }
+            ;;
+          *)
+            echo "::error::unsupported archive type: $BIN_ARCHIVE"
+            exit 1
+            ;;
+        esac
+        case "$BIN_DEST" in
+          local) sudo install -D -m 0755 "$bin" "/usr/local/bin/$BIN_NAME" ;;
+          cargo) install -D -m 0755 "$bin" "$HOME/.cargo/bin/$BIN_NAME" ;;
+          *) echo "::error::unsupported dest: $BIN_DEST"; exit 1 ;;
+        esac

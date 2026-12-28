@@ -9,10 +9,11 @@ use cpui::{Bitmap, Waker};
 
 use crate::api::{
     AmendmentRequest, AmendmentResponse, ApiClient, ApiEndpoint, AuditSummary, BenchmarkMatrixView,
-    BenchmarkRunRequest, ProfileUpdateRequest, ProvidersView, ReviewDocument, ReviewList,
-    SettingsUpdateRequest, StatusRequest, StatusResponse, TrainingStatusView,
+    BenchmarkRunRequest, PreviewOverlays, ProfileUpdateRequest, ProvidersView, ReviewDocument,
+    ReviewList, SettingsUpdateRequest, StatusRequest, StatusResponse, TrainingStatusView,
 };
 use crate::original_opener::{open_with_system_viewer, stage_original_file};
+use crate::spreadsheet::{OriginalWorkbook, parse_workbook_bytes};
 
 #[derive(Debug)]
 pub enum WorkerCmd {
@@ -24,6 +25,13 @@ pub enum WorkerCmd {
         doc_id: String,
         page_no: usize,
         dpi: u16,
+    },
+    LoadPreviewOverlays {
+        doc_id: String,
+    },
+    LoadOriginalWorkbook {
+        doc_id: String,
+        format_ext: String,
     },
     OpenOriginal {
         doc_id: String,
@@ -65,7 +73,16 @@ pub enum WorkerEvent {
         doc_id: String,
         page_no: usize,
         dpi: u16,
+        total_pages: Option<usize>,
         result: Result<Bitmap, String>,
+    },
+    PreviewOverlaysLoaded {
+        doc_id: String,
+        result: Result<PreviewOverlays, String>,
+    },
+    OriginalWorkbookLoaded {
+        doc_id: String,
+        result: Result<Box<OriginalWorkbook>, String>,
     },
     OriginalOpened {
         doc_id: String,
@@ -152,15 +169,30 @@ fn dispatch(client: &ApiClient, cmd: WorkerCmd) -> WorkerEvent {
             page_no,
             dpi,
         } => {
+            let mut total_pages = None;
             let result = client
-                .render_page_png(&doc_id, page_no, dpi)
-                .and_then(|bytes| Bitmap::from_png(&bytes).map_err(|e| format!("PNG decode: {e}")));
+                .render_page_png_with_meta(&doc_id, page_no, dpi)
+                .and_then(|(bytes, pages)| {
+                    total_pages = pages;
+                    Bitmap::from_png(&bytes).map_err(|e| format!("PNG decode: {e}"))
+                });
             WorkerEvent::PageRendered {
                 doc_id,
                 page_no,
                 dpi,
+                total_pages,
                 result,
             }
+        }
+        WorkerCmd::LoadPreviewOverlays { doc_id } => {
+            let result = client.get_preview_overlays(&doc_id);
+            WorkerEvent::PreviewOverlaysLoaded { doc_id, result }
+        }
+        WorkerCmd::LoadOriginalWorkbook { doc_id, format_ext } => {
+            let result = client
+                .download_original(&doc_id)
+                .and_then(|(bytes, _)| parse_workbook_bytes(&bytes, &format_ext).map(Box::new));
+            WorkerEvent::OriginalWorkbookLoaded { doc_id, result }
         }
         WorkerCmd::OpenOriginal {
             doc_id,

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ ${TMPDIR:-} == "$PWD"/tmp/fs-*/work ]] || exec python3 -B ops/scratch.py run bash ops/build.sh "$@"
-[[ $(rustc -V) == "rustc 1.99.1 "* && $(uname -m) == x86_64 ]]
+[[ $(rustc -V) == "rustc 1.101.0 "* && $(uname -m) == x86_64 ]]
 PG_IMAGE_DIGEST="${PG_IMAGE_DIGEST:-sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e}"
 docker image inspect postgres:19.0-trixie >/dev/null
 if [[ ${FS_VERIFY_PG_DIGEST:-1} != 0 ]]; then

@@ -72,9 +72,9 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                         continue;
                     }
                     let (bg, fg, lbl) = if row.passed {
-                        (Color::hex(0x163829), Color::hex(0x52D18A), "PASS")
+                        (Color::hex(0x163829), Color::hex(0x52D18A), "OK")
                     } else {
-                        (Color::hex(0x471E24), Color::hex(0xF87171), "FAIL")
+                        (Color::hex(0x471E24), Color::hex(0xF87171), "Ошибка")
                     };
                     let teds = if row.topology_diffs == 0 {
                         1.0

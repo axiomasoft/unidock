@@ -172,7 +172,7 @@ def _probe_wide_x_gaps(
         return []
     y_mid = 0.5 * (ya + yb)
     added: list[float] = []
-    min_run = max(20, int(span * 0.55))
+    min_run = max(20, int(span * policy.slanted_probe_min_run_ratio))
     for left_x, right_x in zip(existing_x, existing_x[1:], strict=False):
         if (right_x - left_x) / t_span <= policy.wide_gap_ratio:
             continue
@@ -231,12 +231,13 @@ def probe_band_vertical_axes(
     bands: list[tuple[int, int, tuple[float, ...]]] = []
     if n_rows <= 4:
         bands.append((max(0, int(round(y_axes[0]))), min(h, int(round(y_axes[-1]))), (-0.010, 0.0, 0.010)))
-    has_wide_gap = len(existing_x) < 3 or (
+    merged_x = sorted((*existing_x, *added))
+    has_wide_gap = len(merged_x) < 3 or (
         (
-            max(b - a for a, b in zip(existing_x, existing_x[1:], strict=False))
-            / max(1.0, existing_x[-1] - existing_x[0])
+            max(b - a for a, b in zip(merged_x, merged_x[1:], strict=False))
+            / max(1.0, merged_x[-1] - merged_x[0])
         )
-        > policy.wide_gap_ratio
+        > policy.header_band_wide_gap_ratio
     )
     if has_wide_gap:
         for r in range(min(3, n_rows)):

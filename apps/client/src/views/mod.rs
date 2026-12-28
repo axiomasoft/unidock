@@ -2,18 +2,22 @@
 
 pub mod audit_view;
 pub mod benchmarks_view;
+pub mod block_editor;
 pub mod decision_bar;
+pub mod detail_view;
 pub mod doc_list;
 pub mod hotkeys;
 pub mod inspector;
 pub mod page_canvas;
 pub mod providers_view;
+pub mod reviewer_dialog;
+pub mod spreadsheet_view;
 pub mod table_grid;
 pub mod training_view;
 
 use cpui::{Color, Ui};
 
-use crate::state::{AppState, BackgroundWorker, NavTab, WorkerCmd};
+use crate::state::{AppState, BackgroundWorker, NavTab, ReviewScreen, WorkerCmd};
 
 pub fn pill(ui: &mut Ui<'_>, label: &str, bg: Color, fg: Color) {
     ui.row()
@@ -37,9 +41,9 @@ pub fn status_colors(status: &str) -> (Color, Color) {
 
 pub fn status_label_ru(status: &str) -> &'static str {
     match status {
-        "gold_verified" => "GOLD",
-        "disputed" => "СПОРНЫЙ",
-        _ => "SILVER",
+        "gold_verified" => "Эталон",
+        "disputed" => "На разборе",
+        _ => "Ждёт проверки",
     }
 }
 
@@ -73,10 +77,10 @@ pub fn value_state_colors(state: &str) -> (Color, Color) {
 pub fn value_state_label_ru(state: &str) -> &'static str {
     match state {
         "zero" => "0 (ноль)",
-        "empty" => "\"\" (пусто)",
-        "absent" => "absent (прочерк)",
-        "gap" => "gap (пропуск)",
-        "present" => "present",
+        "empty" => "Пусто",
+        "absent" => "Прочерк",
+        "gap" => "Пропуск",
+        "present" => "Значение",
         _ => "—",
     }
 }
@@ -91,26 +95,26 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
     } else {
         approved_docs as f64 / total_docs as f64
     };
-    let reviewer_missing = !state.has_reviewer();
+    let in_detail = state.tab == NavTab::Review && state.review_screen == ReviewScreen::Detail;
 
     ui.column()
         .w_fill()
         .bg(t.surface)
         .border(1, t.border)
         .children(|ui| {
-            // Row 1: Navigation tabs + Reviewer input + Refresh
+            // Row 1: Navigation tabs + subtle reviewer trigger + Refresh
             ui.row()
                 .w_fill()
-                .px(12)
-                .py(7)
-                .gap(6)
+                .px(16)
+                .py(8)
+                .gap(8)
                 .items_center()
                 .children(|ui| {
                     ui.heading("unidock").text_size(15);
                     ui.vertical_separator();
 
                     for (tab, label) in [
-                        (NavTab::Review, "Сверка эталонов"),
+                        (NavTab::Review, "Документы"),
                         (NavTab::Providers, "Провайдеры"),
                         (NavTab::Benchmarks, "Бенчмарки"),
                         (NavTab::Audit, "Аудит корпуса"),
@@ -123,6 +127,9 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                             btn.ghost()
                         };
                         if btn.clicked() {
+                            if tab == NavTab::Review && state.tab == NavTab::Review {
+                                state.back_to_list();
+                            }
                             state.tab = tab;
                             match tab {
                                 NavTab::Review => worker.send(WorkerCmd::LoadList),
@@ -135,31 +142,22 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                     }
 
                     ui.spacer();
-                    let label_color = if reviewer_missing {
-                        Color::hex(0xFBBF24)
+                    let rev_label = if state.has_reviewer() {
+                        format!("Ревьюер: {}", state.reviewer.trim())
                     } else {
-                        t.muted_foreground
+                        "Указать ревьюера".into()
                     };
-                    ui.text("Ревьюер:")
-                        .text_sm()
-                        .text_color(label_color)
-                        .font_semibold();
-                    ui.row()
-                        .rounded(5)
-                        .border(
-                            1,
-                            if reviewer_missing {
-                                Color::hex(0xD97706)
-                            } else {
-                                Color::hex(0x334155)
-                            },
-                        )
-                        .children(|ui| {
-                            ui.text_input(&mut state.reviewer)
-                                .w(165)
-                                .small()
-                                .placeholder("имя для утверждения");
-                        });
+                    let mut rev_btn = ui.button(rev_label).small();
+                    rev_btn = if state.has_reviewer() {
+                        rev_btn.ghost()
+                    } else {
+                        rev_btn.outline()
+                    };
+                    if rev_btn.clicked() {
+                        state.reviewer_draft = state.reviewer.clone();
+                        state.pending_reviewer_action = None;
+                        state.open_reviewer_dialog = true;
+                    }
                     if ui.button("Обновить").small().outline().clicked() {
                         worker.send(WorkerCmd::LoadList);
                         worker.send(WorkerCmd::LoadAudit);
@@ -169,22 +167,22 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                     }
                 });
 
-            // Row 2: Progress bar + Endpoint + Hotkey hint
+            // Row 2: Progress bar + Endpoint + contextual hotkey hint
             ui.row()
                 .w_fill()
-                .px(12)
+                .px(16)
                 .py(5)
-                .gap(10)
+                .gap(12)
                 .items_center()
                 .bg(Color::hex(0x13161D))
                 .children(|ui| {
                     ui.text(format_args!(
-                        "Эталоны gold: {approved_docs} / {total_docs} (PDF: {pdf_gold} / {pdf_total})"
+                        "Проверено эталонов: {approved_docs} из {total_docs} (PDF: {pdf_gold} из {pdf_total})"
                     ))
                     .text_size(12)
                     .font_semibold()
                     .text_color(Color::hex(0x86EFAC));
-                    ui.progress(gold_frac).w(140);
+                    ui.progress(gold_frac).w(150);
                     pill(
                         ui,
                         &state.endpoint_label,
@@ -192,9 +190,11 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                         Color::hex(0x93C5FD),
                     );
                     ui.spacer();
-                    ui.text("Alt+↑/↓ док · PgUp/PgDn стр · Ctrl+±/0 масштаб · B рамки")
-                        .text_size(11)
-                        .muted();
+                    if in_detail {
+                        ui.text("Esc к списку · Alt+↑/↓ док · PgUp/PgDn стр · Ctrl+±/0 масштаб · R поворот · B рамки")
+                            .text_size(11)
+                            .muted();
+                    }
                 });
         });
 

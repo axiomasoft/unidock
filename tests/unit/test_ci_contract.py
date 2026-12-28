@@ -39,10 +39,15 @@ class WorkflowContractTests(unittest.TestCase):
         cls.actions = {str(path.parent.relative_to(REPO_ROOT)): _load(path) for path in cls.action_paths}
 
     def test_workflows_and_actions_parse_cleanly(self) -> None:
-        self.assertIn("ci", self.workflows)
-        self.assertIn("deep-checks", self.workflows)
-        self.assertIn(".github/actions/setup-unidock", self.actions)
-        self.assertIn(".github/actions/setup-rustsec-db", self.actions)
+        for wf_name in ("ci", "ci-hygiene-python", "ci-rust", "ci-ops-security", "ci-heavy", "deep-checks"):
+            self.assertIn(wf_name, self.workflows)
+        for action_name in (
+            ".github/actions/setup-unidock",
+            ".github/actions/setup-rustsec-db",
+            ".github/actions/install-pinned-bin",
+            ".github/actions/check-clean",
+        ):
+            self.assertIn(action_name, self.actions)
 
     def test_no_update_bots_or_scheduled_nightly(self) -> None:
         for pattern in (".github/dependabot.y*ml", ".github/renovate.json*", "renovate.json*"):
@@ -59,21 +64,31 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(set(triggers.keys()), {"workflow_dispatch"})
 
     def test_no_soft_warning_enforced_bypasses_in_ci(self) -> None:
-        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        hits = SOFT_BYPASS_RE.findall(ci_text)
-        self.assertEqual(hits, [], f"soft-warning bypass variables forbidden in ci.yml: {hits}")
+        for path in (*self.workflow_paths, *self.action_paths):
+            text = path.read_text(encoding="utf-8")
+            hits = SOFT_BYPASS_RE.findall(text)
+            self.assertEqual(hits, [], f"soft-warning bypass variables forbidden in {path.name}: {hits}")
 
     def test_permissions_timeouts_and_no_continue_on_error(self) -> None:
         for name, wf in self.workflows.items():
             self.assertEqual(wf.get("permissions"), {"contents": "read"}, f"{name}: top-level permissions")
             for job_id, job in wf["jobs"].items():
-                self.assertGreater(int(job["timeout-minutes"]), 0, f"{name}.{job_id}: timeout-minutes")
                 job_perms = job.get("permissions", {})
                 self.assertFalse(
                     set(job_perms.values()) - {"read"},
                     f"{name}.{job_id}: write permission not allowed ({job_perms})",
                 )
                 self.assertNotIn("continue-on-error", job, f"{name}.{job_id}: continue-on-error")
+                job_uses = job.get("uses")
+                if job_uses and "steps" not in job:
+                    self.assertTrue(
+                        job_uses.startswith("./.github/workflows/"),
+                        f"{name}.{job_id}: reusable workflow must be local or SHA-pinned: {job_uses}",
+                    )
+                    target_stem = Path(job_uses).stem
+                    self.assertIn(target_stem, self.workflows, f"{name}.{job_id}: missing target {job_uses}")
+                    continue
+                self.assertGreater(int(job["timeout-minutes"]), 0, f"{name}.{job_id}: timeout-minutes")
                 for step in _iter_steps(job.get("steps", []), self.actions):
                     self.assertNotIn("continue-on-error", step, f"{name}.{job_id}: step continue-on-error")
 
@@ -81,6 +96,11 @@ class WorkflowContractTests(unittest.TestCase):
         all_step_lists = []
         for name, wf in self.workflows.items():
             for job_id, job in wf["jobs"].items():
+                job_uses = job.get("uses")
+                if job_uses and not job_uses.startswith("./"):
+                    self.assertRegex(
+                        job_uses, SHA_REF_RE, f"{name}.{job_id}: reusable workflow must be SHA-pinned: {job_uses}"
+                    )
                 all_step_lists.append((f"{name}.{job_id}", job.get("steps", [])))
         for action_name, action in self.actions.items():
             all_step_lists.append((action_name, action["runs"]["steps"]))
@@ -113,13 +133,33 @@ class WorkflowContractTests(unittest.TestCase):
     def test_ci_ok_gates_every_other_ci_job(self) -> None:
         jobs = self.workflows["ci"]["jobs"]
         self.assertIn("ci-ok", jobs)
-        self.assertIn("preflight", jobs)
-        for required_job in ("python-quality", "rust-client", "shell-and-containers", "supply-chain"):
-            self.assertIn(required_job, jobs, f"missing expected CI job: {required_job}")
         raw_needs = jobs["ci-ok"].get("needs", [])
         gated = {raw_needs} if isinstance(raw_needs, str) else set(raw_needs)
         expected = set(jobs.keys()) - {"ci-ok"}
         self.assertEqual(gated, expected)
+
+        effective_jobs = set()
+        for job_id in gated:
+            job = jobs[job_id]
+            job_uses = job.get("uses", "")
+            if job_uses.startswith("./.github/workflows/"):
+                effective_jobs.update(self.workflows[Path(job_uses).stem]["jobs"].keys())
+            else:
+                effective_jobs.add(job_id)
+
+        for required_job in (
+            "preflight",
+            "hygiene",
+            "python-quality",
+            "rust-lint",
+            "rust-test",
+            "rust-client",
+            "shell-and-containers",
+            "supply-chain",
+            "verify-full",
+            "docker-e2e",
+        ):
+            self.assertIn(required_job, effective_jobs, f"missing expected CI job: {required_job}")
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from tools.eval.comparator_checks import (
     check_global_modifiers,
     check_state_tetrad,
     evaluate_reading_order_dag,
+    norm_decimal,
 )
 from tools.eval.comparator_tables import (
     _table_signature,
@@ -192,8 +193,21 @@ class TwoLevelComparator:
                 acc["grits_top"].append(g_top)
 
             is_crit = eb.get("criticality") == "critical" or bool(eb.get("author_error_in_source", False))
+            has_both_tables = bool(eb.get("table")) and bool(ab.get("table"))
+            table_prose_caption = (
+                has_both_tables
+                and norm_decimal(str(eb.get("text", ""))) is None
+                and not bool(eb.get("author_error_in_source", False))
+            )
             loc = {"page": page_no, "block_id": eb["block_id"], "role": eb["role"]}
-            if is_crit:
+            if table_prose_caption:
+                t_err = check_state_tetrad(eb, ab, location=loc)
+                if t_err is not None:
+                    veto["state_tetrad_exact_match"].append(t_err)
+                    acc["critical"].append({**loc, "expected": eb["text"], "actual": ab["text"]})
+                elif not t_diffs and not c_diffs:
+                    acc["matched"] += 1
+            elif is_crit:
                 if not self._check_numeric_veto(eb, ab, e_mods, a_mods, location=loc, veto=veto):
                     acc["matched"] += 1
                 else:

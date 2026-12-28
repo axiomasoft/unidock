@@ -5,6 +5,7 @@
 pub mod api;
 pub mod app;
 pub mod original_opener;
+pub mod spreadsheet;
 pub mod state;
 pub mod views;
 

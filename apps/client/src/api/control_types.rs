@@ -215,14 +215,14 @@ mod tests {
         assert_eq!(audit.rows[0].page_set_iou, Some(0.329));
 
         let prov: ProvidersView = serde_json::from_str(
-            r#"{"schema":"control-providers/1","config_schema":"tools-config/2","source_path":"deploy/tools.example.json","is_runtime_override":false,"cascade_scheme":"cpu-only","preferred_agent":"agy-helium","agent_grant":false,"pdf_ocr_enabled":false,"physical_deletion_enabled":false,"disabled_tools":["deepseek_ocr_2"],"profiles":[{"profile_id":"codex-tera","driver":"codex","kind":"cli","enabled":false,"model":"gpt-5.6-terra","model_family":"openai","effort":"medium","privacy_tier":"cli_sandbox","cost_tier":"high","priority":35,"available":true,"unavailable_reason":null,"hard_disabled":false,"capabilities":["cell_transcribe"]}]}"#,
+            r#"{"schema":"control-providers/1","config_schema":"tools-config/2","source_path":"deploy/tools.example.json","is_runtime_override":false,"cascade_scheme":"cpu-only","preferred_agent":"agy-helium","agent_grant":false,"pdf_ocr_enabled":false,"physical_deletion_enabled":false,"disabled_tools":["deepseek_ocr_2"],"profiles":[{"profile_id":"codex-tera","driver":"codex","kind":"cli","enabled":false,"model":"gpt-6.1-terra","model_family":"openai","effort":"medium","privacy_tier":"cli_sandbox","cost_tier":"high","priority":35,"available":true,"unavailable_reason":null,"hard_disabled":false,"capabilities":["cell_transcribe"]}]}"#,
         )
         .unwrap();
         assert!(!prov.agent_grant);
-        assert_eq!(prov.profiles[0].model, "gpt-5.6-terra");
+        assert_eq!(prov.profiles[0].model, "gpt-6.1-terra");
 
         let mat: BenchmarkMatrixView = serde_json::from_str(
-            r#"{"schema":"control-matrix/1","dry_run":true,"gold_approved_count":0,"total_snapshots":71,"formal_eval_ready":false,"report_path":null,"combinations":[{"id":"tesseract_plus_codex_tera","local_ocr":"tesseract","agent_profile":"codex-tera","task_id":"cell_transcribe","driver":"codex","model":"gpt-5.6-terra","model_family":"openai","effort":"medium","enabled":false,"eligible":false,"failure_status":"NO_ELIGIBLE_AGENT","rejections":[["codex-tera","disabled"]]}]}"#,
+            r#"{"schema":"control-matrix/1","dry_run":true,"gold_approved_count":0,"total_snapshots":71,"formal_eval_ready":false,"report_path":null,"combinations":[{"id":"tesseract_plus_codex_tera","local_ocr":"tesseract","agent_profile":"codex-tera","task_id":"cell_transcribe","driver":"codex","model":"gpt-6.1-terra","model_family":"openai","effort":"medium","enabled":false,"eligible":false,"failure_status":"NO_ELIGIBLE_AGENT","rejections":[["codex-tera","disabled"]]}]}"#,
         )
         .unwrap();
         assert!(!mat.formal_eval_ready);

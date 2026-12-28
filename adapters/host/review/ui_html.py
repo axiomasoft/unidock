@@ -54,10 +54,12 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
   .bbox.footnote { border-color:#a855f7; background:rgba(168,85,247,0.12); }
   .bbox.stamp, .bbox.signature, .bbox.unreadable { border-color:#ef4444; background:rgba(239,68,68,0.14); }
   .bbox.selected { border-width:3px; box-shadow:0 0 0 2px #fff; z-index:10; }
+  .bbox.hovered { border-color:#38bdf8; border-width:3px; background:rgba(56,189,248,0.22); z-index:9; }
   .banner { background:#2a1f0b; border:1px solid #92400e; padding:8px 10px; border-radius:4px; margin-bottom:10px; font-size:12px; }
   .banner.gap { background:#2a1215; border-color:#991b1b; }
   .block-card { border:1px solid var(--border); border-radius:6px; padding:8px 10px; margin-bottom:10px; background:#141d2f; }
   .block-card.selected { border-color:var(--acc); box-shadow:0 0 0 1px var(--acc); }
+  .block-card.hovered { border-color:#7dd3fc; background:#18243a; }
   .block-hdr { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--muted); margin-bottom:6px; gap:6px; }
   .block-text { width:100%; background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:4px; padding:6px; font-size:12px; font-family:inherit; resize:vertical; min-height:36px; }
   .tbl-wrap { overflow:auto; max-height:420px; border:1px solid var(--border); border-radius:4px; }
@@ -98,9 +100,12 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
         <option value="">Формат</option>
         <option value="pdf">pdf</option>
         <option value="jpg">jpg</option>
+        <option value="rtf">rtf</option>
+        <option value="docx">docx</option>
+        <option value="doc">doc</option>
         <option value="xlsx">xlsx</option>
         <option value="xls">xls</option>
-        <option value="docx">docx</option>
+        <option value="ods">ods</option>
         <option value="gsfx">gsfx</option>
       </select>
     </div>
@@ -129,10 +134,12 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
   </section>
 </main>
 <script__CSP_NONCE_ATTR__>
-const state = { docs: [], cur: null, pageIdx: 0, selectedBlock: null, edits: [], showJson: false, objUrl: null };
+const state = { docs: [], cur: null, overlays: null, pageIdx: 0, printPage: 1, selectedBlock: null, hoveredBlock: null, edits: [], showJson: false, objUrl: null };
+const OFFICE_FMTS = new Set(['rtf','docx','doc','xlsx','xlsm','xlsb','xls','ods']);
 const $ = id => document.getElementById(id);
 const AUTH_TOKEN = (document.querySelector('meta[name="unidock-token"]')?.getAttribute('content') || '');
 const SAFE_CLASS_RE = /^[a-z0-9_-]{1,32}$/i;
+function isOfficeDoc(cur){ return !!(cur && !cur.is_visual && cur.has_original && OFFICE_FMTS.has(String(cur.format||'').toLowerCase())); }
 function safeClass(v){ const s = String(v || ''); return SAFE_CLASS_RE.test(s) ? s : ''; }
 function escHtml(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function authHeaders(extra={}){ const h = {...extra}; if(AUTH_TOKEN) h['X-Unidock-Token'] = AUTH_TOKEN; return h; }
@@ -171,9 +178,17 @@ async function loadList(){
 async function openDoc(docId){
   try {
     state.cur = await api('/v1/review/documents/'+encodeURIComponent(docId));
-    state.pageIdx = 0; state.edits = []; state.selectedBlock = null;
+    state.pageIdx = 0; state.printPage = 1; state.edits = []; state.selectedBlock = null; state.hoveredBlock = null; state.overlays = null;
+    if(state.cur.has_original && (state.cur.is_visual || isOfficeDoc(state.cur))){
+      api('/v1/review/documents/'+encodeURIComponent(docId)+'/overlays').then(ov=>{ state.overlays = ov; renderDoc(); }).catch(()=>{});
+    }
     await renderDoc(); loadList(); msg('');
   } catch(e){ msg(e.message, true); }
+}
+function hoverBlock(bid){
+  state.hoveredBlock = bid;
+  document.querySelectorAll('.bbox').forEach(x=>x.classList.toggle('hovered', !!bid && x.dataset.bid===bid));
+  document.querySelectorAll('.block-card').forEach(x=>x.classList.toggle('hovered', !!bid && x.dataset.bid===bid));
 }
 function selectBlock(bid){
   state.selectedBlock = bid;
@@ -209,22 +224,37 @@ async function renderDoc(){
   $('pageLabel').textContent = `Стр. ${pg.page} / ${pages.length}`;
 
   const left = $('paneLeft'); left.replaceChildren();
-  if(cur.is_visual){
+  const useOfficeRender = isOfficeDoc(cur);
+  if(cur.is_visual || useOfficeRender){
     const stage = document.createElement('div'); stage.className = 'page-stage';
     const img = document.createElement('img');
-    const renderUrl = `/v1/review/documents/${encodeURIComponent(cur.doc_id)}/pages/${pg.page}/render?dpi=150`;
+    const targetPno = useOfficeRender ? state.printPage : pg.page;
+    const renderUrl = `/v1/review/documents/${encodeURIComponent(cur.doc_id)}/pages/${targetPno}/render?dpi=150`;
     loadVisualImg(img, renderUrl).catch(e=>msg(e.message, true));
     stage.appendChild(img);
-    const w = pg.width_mpt || 1, h = pg.height_mpt || 1;
-    for(const b of (pg.blocks||[])){
+    const ovPage = (state.overlays && Array.isArray(state.overlays.pages)) ? state.overlays.pages.find(p=>p.page===targetPno) : null;
+    const w = (ovPage && ovPage.width_mpt) || pg.width_mpt || 1;
+    const h = (ovPage && ovPage.height_mpt) || pg.height_mpt || 1;
+    const boxes = (ovPage && ovPage.boxes) ? ovPage.boxes : (cur.is_visual ? (pg.blocks||[]) : []);
+    for(const b of boxes){
       const bb = b.bbox || [0,0,0,0];
       const div = document.createElement('div');
-      div.className = 'bbox ' + safeClass(b.role); div.dataset.bid = String(b.block_id||'');
-      div.title = `${String(b.role||'')}: ${String(b.text||'').slice(0,80)}`;
+      div.className = 'bbox ' + safeClass(b.role) + (state.selectedBlock===b.block_id?' selected':'') + (state.hoveredBlock===b.block_id?' hovered':'');
+      div.dataset.bid = String(b.block_id||'');
+      const rowInfo = (b.row !== null && b.row !== undefined) ? ` · стр.${b.row + 1}` : '';
+      div.title = `${String(b.role||'')}: ${String(b.block_id||'')}${rowInfo}`;
       div.style.left = (bb[0]/w*100)+'%'; div.style.top = (bb[1]/h*100)+'%';
       div.style.width = Math.max(0.5,(bb[2]-bb[0])/w*100)+'%';
       div.style.height = Math.max(0.5,(bb[3]-bb[1])/h*100)+'%';
-      div.onclick = ()=>selectBlock(b.block_id);
+      div.onmouseenter = ()=>hoverBlock(b.block_id);
+      div.onmouseleave = ()=>hoverBlock(null);
+      div.onclick = ()=>{
+        if(b.snapshot_page && b.snapshot_page !== pg.page){
+          const idx = pages.findIndex(p=>p.page===b.snapshot_page);
+          if(idx>=0){ state.pageIdx = idx; state.selectedBlock = b.block_id; renderDoc(); return; }
+        }
+        selectBlock(b.block_id);
+      };
       stage.appendChild(div);
     }
     left.appendChild(stage);
@@ -250,7 +280,10 @@ async function renderDoc(){
   }
   for(const b of (pg.blocks||[])){
     const card = document.createElement('div');
-    card.className = 'block-card'; card.dataset.bid = String(b.block_id||'');
+    card.className = 'block-card' + (state.selectedBlock===b.block_id?' selected':'') + (state.hoveredBlock===b.block_id?' hovered':'');
+    card.dataset.bid = String(b.block_id||'');
+    card.onmouseenter = ()=>hoverBlock(b.block_id);
+    card.onmouseleave = ()=>hoverBlock(null);
     const hdr = document.createElement('div'); hdr.className = 'block-hdr';
     const leftSpan = document.createElement('span');
     for(const t of [b.role, b.criticality, b.visibility!=='visible'?b.visibility:'', b.value_state||''].filter(Boolean)){
@@ -311,8 +344,20 @@ async function renderDoc(){
 }
 $('filterStatus').onchange = loadList;
 $('filterFmt').onchange = loadList;
-$('btnPrevPage').onclick = ()=>{ if(state.cur && state.pageIdx>0){ state.pageIdx--; renderDoc(); } };
-$('btnNextPage').onclick = ()=>{ if(state.cur && state.pageIdx<state.cur.snapshot.pages.length-1){ state.pageIdx++; renderDoc(); } };
+$('btnPrevPage').onclick = ()=>{
+  if(!state.cur) return;
+  if(isOfficeDoc(state.cur)){ if(state.printPage>1){ state.printPage--; renderDoc(); } return; }
+  if(state.pageIdx>0){ state.pageIdx--; renderDoc(); }
+};
+$('btnNextPage').onclick = ()=>{
+  if(!state.cur) return;
+  if(isOfficeDoc(state.cur)){
+    const maxP = (state.overlays && state.overlays.total_pages) || 1;
+    if(state.printPage<maxP){ state.printPage++; renderDoc(); }
+    return;
+  }
+  if(state.pageIdx<state.cur.snapshot.pages.length-1){ state.pageIdx++; renderDoc(); }
+};
 $('btnToggleJson').onclick = ()=>{ state.showJson = !state.showJson; renderDoc(); };
 $('btnDownload').onclick = async ()=>{
   if(!state.cur) return;

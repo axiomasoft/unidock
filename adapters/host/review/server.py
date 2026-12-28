@@ -21,6 +21,7 @@ from adapters.host.review.ui_html import render_review_ui_html
 
 _DOC_RE = re.compile(r"^/v1/review/documents/([^/]+)$")
 _RENDER_RE = re.compile(r"^/v1/review/documents/([^/]+)/pages/([0-9]+)/render$")
+_OVERLAYS_RE = re.compile(r"^/v1/review/documents/([^/]+)/overlays$")
 _ORIG_RE = re.compile(r"^/v1/review/documents/([^/]+)/original$")
 _AMEND_RE = re.compile(r"^/v1/review/documents/([^/]+)/amendments$")
 _STATUS_RE = re.compile(r"^/v1/review/documents/([^/]+)/status$")
@@ -28,7 +29,7 @@ _CTRL_PROFILE_RE = re.compile(r"^/v1/control/providers/profiles/([^/]+)$")
 _LOOPBACK_HOST_RE = re.compile(r"^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?$", re.IGNORECASE)
 _LOOPBACK_ORIGINS = frozenset({"127.0.0.1", "localhost", "::1"})
 _MAX_JSON_BODY = 4 * 1024 * 1024
-_REQUEST_TIMEOUT_S = 30.0
+_REQUEST_TIMEOUT_S = 60.0
 _API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 
@@ -181,8 +182,12 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             return True
         if m := _RENDER_RE.match(path):
             dpi = int((qs.get("dpi") or ["150"])[0])
-            png = store.render_page_png(unquote(m.group(1)), int(m.group(2)), dpi=dpi)
-            self._send_bytes(HTTPStatus.OK, png, "image/png")
+            png, total_pages = store.render_page_with_meta(unquote(m.group(1)), int(m.group(2)), dpi=dpi)
+            extra = {"X-Render-Pages": str(total_pages)} if total_pages is not None else None
+            self._send_bytes(HTTPStatus.OK, png, "image/png", extra_headers=extra)
+            return True
+        if m := _OVERLAYS_RE.match(path):
+            self._send_json(HTTPStatus.OK, store.get_preview_overlays(unquote(m.group(1))))
             return True
         if m := _ORIG_RE.match(path):
             raw, fname, ctype = store.read_original(unquote(m.group(1)))

@@ -1,0 +1,184 @@
+name: ci-ops-security
+
+on:
+  workflow_call:
+    inputs:
+      run-containers:
+        description: Run shellcheck, hadolint, compose validation, and bridge smoke build
+        type: boolean
+        default: true
+      run-docs:
+        description: Run VitePress docs build
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_OFFLINE: "true"
+  RUST_BACKTRACE: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_AUDIT_VERSION: "2.10.1"
+
+defaults:
+  run:
+    shell: python3 -B ops/scratch.py run bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  shell-and-containers:
+    name: containers · shellcheck + hadolint + compose + bridge smoke
+    if: inputs.run-containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck and PyYAML
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends shellcheck python3-yaml
+      - name: shellcheck all repository shell scripts
+        run: |
+          mapfile -d '' scripts < <(find . -path './.git' -prune -o -path './target' -prune -o -name '*.sh' -type f -print0 | sort -z)
+          shellcheck -S warning "${scripts[@]}"
+      - uses: ./.github/actions/install-pinned-bin
+        with:
+          name: hadolint
+          url: https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64
+          sha256: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
+          archive: raw
+          dest: local
+      - name: hadolint all 5 Dockerfiles
+        run: >-
+          hadolint
+          deploy/Dockerfile
+          deploy/Dockerfile.bridge
+          engines/deepseek-ocr/Dockerfile.gpu
+          engines/learning/Dockerfile.train-gpu
+          engines/vlm-gpu/Dockerfile.gpu
+      - name: Docker Compose config validation matrix
+        run: |
+          docker compose --profile client -f deploy/compose.yaml config -q
+          docker compose --profile sender --profile bridge -f deploy/compose.yaml -f deploy/embed.yaml config -q
+          docker compose --profile sender --profile bridge -f deploy/embed-standalone.yaml config -q
+          docker compose -f deploy/host.yaml config -q
+          docker compose --env-file deploy/profiles/cpu-only.env -f deploy/compose.yaml -f deploy/profiles/cpu-only.yaml config -q
+          docker compose --env-file deploy/profiles/cpu-hybrid-agent.env -f deploy/compose.yaml -f deploy/profiles/cpu-hybrid-agent.yaml config -q
+          docker compose --env-file deploy/profiles/gpu-hybrid.env --profile gpu -f deploy/compose.yaml -f deploy/profiles/gpu-hybrid.yaml config -q
+      - name: Build deploy/Dockerfile.bridge smoke image
+        run: docker build -f deploy/Dockerfile.bridge -t unidock/bridge:ci-smoke .
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  docs:
+    name: docs · VitePress
+    if: inputs.run-docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm install --no-audit --no-fund --no-package-lock
+      - name: vitepress build (broken internal links fail)
+        env:
+          VITEPRESS_BASE: /unidock/
+        run: npm run docs:build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: docs/.vitepress/dist
+          retention-days: 7
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  supply-chain:
+    name: supply-chain · sandbox CGA + RustSec + cargo-deny + pip-audit + gitleaks + SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+        with:
+          cargo-workspace: both
+          cache-key: lint
+          apt: libarchive-dev
+      - name: Build sandbox worker binaries (--all-features) and run hardened CGA/symbol/DT_NEEDED audit
+        run: |
+          cargo build --locked --offline -p unidock-reader-worker --all-features
+          cargo build --locked --offline -p unidock-pdf-render-worker
+          python3 -B -m tools.security.sandbox_cga --require-binary --profile debug \
+            --report target/reports/sandbox-cga.json >/dev/null
+      - uses: ./.github/actions/setup-rustsec-db
+      - name: Fail-closed supply-chain audit (root + apps/client + Poppler + 152-FZ)
+        run: python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
+      - uses: ./.github/actions/setup-cargo-deny
+      - name: cargo-deny on root workspace (enforced)
+        run: cargo deny --offline --locked check bans sources licenses advisories
+      - name: cargo-deny on apps/client (enforced)
+        run: >-
+          cargo deny --manifest-path apps/client/Cargo.toml
+          --offline --locked --config apps/client/deny.toml
+          check bans sources licenses advisories
+      - name: Python dependency vulnerability audit (pip-audit)
+        run: |
+          # Unfixed upstream CVEs as of 2026-12-28 (no patched release on PyPI yet):
+          #   - CVE-2026-137940: Pillow < 13.1.0 ImageMath DIV_I/MOD_I (latest PyPI is 13.0.0; unidock does not call ImageMath)
+          #   - CVE-2026-92786: LightGBM <= 4.7.0 crafted model OOB write (latest PyPI is 4.7.0; models are SHA-256 verified)
+          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off \
+            --ignore-vuln CVE-2026-137940 \
+            -r tests/requirements.txt
+          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off \
+            --ignore-vuln CVE-2026-137940 \
+            --ignore-vuln CVE-2026-92786 \
+            -r engines/learning/requirements-contour-a.txt
+      - uses: ./.github/actions/install-pinned-bin
+        with:
+          name: gitleaks
+          url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          archive: tar.gz
+          dest: local
+      - name: Secrets scan (gitleaks)
+        run: gitleaks detect --source . --no-banner --redact
+      - uses: ./.github/actions/install-pinned-bin
+        with:
+          name: cargo-cyclonedx
+          url: https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz
+          sha256: 2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f
+          archive: tar.xz
+          dest: cargo
+      - name: Generate CycloneDX SBOM (cargo-cyclonedx)
+        run: |
+          mkdir -p target/reports/sbom
+          cargo cyclonedx --format json --top-level --spec-version 1.5 --override-filename unidock-sbom
+          while IFS= read -r -d '' f; do
+            crate_dir=$(basename "$(dirname "$f")")
+            mv "$f" "target/reports/sbom/${crate_dir}-sbom.json"
+          done < <(find ./bins ./crates -maxdepth 2 -name 'unidock-sbom*.json' -print0)
+          test -n "$(ls -A target/reports/sbom/)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: supply-chain-reports
+          path: |
+            target/reports/supply-chain.json
+            target/reports/sandbox-cga.json
+            target/reports/sbom/
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: ./.github/actions/check-clean
+        if: always()

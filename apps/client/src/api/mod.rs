@@ -57,12 +57,20 @@ impl ApiClient {
         self.get_json(&path)
     }
 
-    pub fn render_page_png(
+    pub fn get_preview_overlays(&self, doc_id: &str) -> Result<PreviewOverlays, String> {
+        let path = format!(
+            "/v1/review/documents/{}/overlays",
+            encode_path_segment(doc_id)
+        );
+        self.get_json(&path)
+    }
+
+    pub fn render_page_png_with_meta(
         &self,
         doc_id: &str,
         page_no: usize,
         dpi: u16,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<(Vec<u8>, Option<usize>), String> {
         let path = format!(
             "/v1/review/documents/{}/pages/{page_no}/render?dpi={dpi}",
             encode_path_segment(doc_id)
@@ -71,7 +79,17 @@ impl ApiClient {
         if !resp.is_success() {
             return Err(resp.error_message());
         }
-        Ok(resp.body)
+        Ok((resp.body, resp.render_pages))
+    }
+
+    pub fn render_page_png(
+        &self,
+        doc_id: &str,
+        page_no: usize,
+        dpi: u16,
+    ) -> Result<Vec<u8>, String> {
+        let (bytes, _) = self.render_page_png_with_meta(doc_id, page_no, dpi)?;
+        Ok(bytes)
     }
 
     pub fn download_original(&self, doc_id: &str) -> Result<(Vec<u8>, Option<String>), String> {
