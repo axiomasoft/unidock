@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,10 @@ def resolve_runtime_paths(
         if cand.exists():
             resolved_env = cand
         elif allow_system_python:
-            resolved_env = Path("/usr")
+            # Prefer the active interpreter prefix (e.g. CI setup-python/venv) so bwrap
+            # sees the caller's installed packages while staying strictly isolated.
+            prefix = Path(sys.prefix)
+            resolved_env = prefix if prefix != Path("/usr") and (prefix / "bin" / "python").is_file() else Path("/usr")
         else:
             raise FileNotFoundError(
                 f"missing_pinned_learning_env:{cand} (build venv via engines/learning/setup_cpu_env.sh or pass allow_system_python=True)"
@@ -119,6 +123,8 @@ def _build_bwrap_cmd(
     )
     if not use_system_py:
         cmd.extend(["--ro-bind", str(resolved_env), "/env"])
+        if str(resolved_env) != "/env":
+            cmd.extend(["--ro-bind", str(resolved_env), str(resolved_env)])
     for src, dst in mounts:
         cmd.extend(["--ro-bind", str(src), dst])
 
@@ -174,6 +180,7 @@ def run_module(
         "LANG": "C.UTF-8",
         "HOME": "/tmp",  # noqa: S108  # bwrap container-internal HOME
         "PYTHONPATH": "/app",
+        "LD_LIBRARY_PATH": "/env/lib" if resolved_env != Path("/usr") else "",
         "OMP_NUM_THREADS": "1",
         "OPENBLAS_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",

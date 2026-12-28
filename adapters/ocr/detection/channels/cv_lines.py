@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from PIL import Image, ImageFilter
+if TYPE_CHECKING:
+    from PIL import Image
 
 from adapters.common.bbox import token_cut_ratio as _token_cut_ratio
 from adapters.common.cc import (
@@ -85,6 +86,8 @@ class CvGridEvidence:
 
 
 def _prepare_lines_bin(image: Image.Image, policy: CvLinePolicy) -> tuple[Image.Image, dict[str, Any], dict[str, Any]]:
+    from PIL import Image, ImageFilter
+
     orig_w, orig_h = image.size
     if image.mode != "L":
         ba = run_branch_a(image)
@@ -268,6 +271,8 @@ def extract_cv_lines(
         )
         for s in (h_segs + v_segs)
     )
+    from PIL import Image
+
     full_bin = lines_bin.resize((orig_w, orig_h), Image.Resampling.NEAREST) if (w, h) != (orig_w, orig_h) else lines_bin
     return CvGridEvidence(
         tuple(x * sx for x in x_work),

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from PIL import Image, ImageStat
+if TYPE_CHECKING:
+    from PIL import Image
 
 CRITIC_IMAGE_HEIGHT = 48
 CRITIC_IMAGE_WIDTH = 192
@@ -61,6 +62,8 @@ def _clamp01(x: float) -> float:
 
 def preprocess_rgb_crop(image: Image.Image) -> tuple[Image.Image, list[float]]:
     """Resize crop to RGB `(48, 192, 3)` and extract lightweight 8-dim PP-LCNet-style summary."""
+    from PIL import Image
+
     rgb = image.convert("RGB")
     resized = rgb.resize((CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT), Image.Resampling.BILINEAR)
     small = resized.resize((4, 2), Image.Resampling.BILINEAR)
@@ -71,6 +74,8 @@ def preprocess_rgb_crop(image: Image.Image) -> tuple[Image.Image, list[float]]:
 
 def _compute_image_signals(resized_rgb: Image.Image) -> tuple[float, float, float, float]:
     """Compute (ink_density, chromatic_ratio, border_ink_ratio, sharpness_proxy) in pure Pillow."""
+    from PIL import Image
+
     data = list(resized_rgb.resize((48, 12), Image.Resampling.BILINEAR).getdata())
     n = len(data) or 1
     ink = border_ink = border_n = 0
@@ -268,4 +273,6 @@ def fit_temperature_a(logits: Sequence[float], labels: Sequence[int]) -> float:
 
 
 def mean_image_luma(image: Image.Image) -> float:
+    from PIL import ImageStat
+
     return float(ImageStat.Stat(image.convert("L")).mean[0]) / 255.0

@@ -8,9 +8,10 @@ import math
 import struct
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from PIL import Image
+if TYPE_CHECKING:
+    from PIL import Image
 
 from adapters.ocr.engines.critic_v2_features import (
     CAND_EMBED_DIM,
