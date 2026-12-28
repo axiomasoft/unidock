@@ -678,7 +678,10 @@ jobs:
           bin=$(find "$RUNNER_TEMP/cdx" -type f -name cargo-cyclonedx | head -n 1)
           install -D -m 0755 "$bin" "$HOME/.cargo/bin/cargo-cyclonedx"
           cargo cyclonedx --format json --top-level --spec-version 1.5 --override-filename unidock-sbom
-          find . -maxdepth 3 -name 'unidock-sbom*.json' -exec mv -t target/reports/sbom/ {} +
+          while IFS= read -r -d '' f; do
+            crate_dir=$(basename "$(dirname "$f")")
+            mv "$f" "target/reports/sbom/${crate_dir}-sbom.json"
+          done < <(find ./bins ./crates -maxdepth 2 -name 'unidock-sbom*.json' -print0)
           test -n "$(ls -A target/reports/sbom/)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
