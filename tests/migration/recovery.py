@@ -60,9 +60,7 @@ class Witness:
             )
             previous = result[-1]["writer_generation"] if result else 1
             require(
-                row["writer_generation"]
-                == row["epoch"]
-                == previous + (row["kind"] == "writer"),
+                row["writer_generation"] == row["epoch"] == previous + (row["kind"] == "writer"),
                 "generation",
             )
             result.append(row)
@@ -94,9 +92,7 @@ class Witness:
                 "proof": sha([key, payload]),
             }
         )
-        durable(
-            self.path, struct.pack(">I", len(raw)) + raw + bytes.fromhex(sha(raw)), "ab"
-        )
+        durable(self.path, struct.pack(">I", len(raw)) + raw + bytes.fromhex(sha(raw)), "ab")
         durable(self.heads / str(n), sha(raw).encode())
         self.verify()
 
@@ -129,9 +125,7 @@ class Versions:
         path = folder or self.path
         for item in manifest:
             raw = Fernet(key).decrypt((path / item["version"]).read_bytes())
-            require(
-                sha(raw) == item["sha"] and len(raw) == item["bytes"], "wrong version"
-            )
+            require(sha(raw) == item["sha"] and len(raw) == item["bytes"], "wrong version")
         require(
             {f.name for f in path.iterdir()} == {r["version"] for r in manifest},
             "orphan",
@@ -148,8 +142,7 @@ class Effects:
         for frame in self.witness.verify():
             if frame["kind"] == "call.armed":
                 require(
-                    frame["key"] != key
-                    and frame["semantic_sha"] != sha(payload["scope"]),
+                    frame["key"] != key and frame["semantic_sha"] != sha(payload["scope"]),
                     "reconcile only",
                 )
         self.witness.append("call.armed", key, payload)

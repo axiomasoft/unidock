@@ -1,12 +1,12 @@
 """Score observed OCR tables against caller-supplied control manifests (no hardcoded doc IDs or boxes)."""
 
 import argparse
-from collections import Counter, defaultdict
-from decimal import Decimal
 import importlib
 import json
-from pathlib import Path
 import re
+from collections import Counter, defaultdict
+from decimal import Decimal
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
@@ -100,7 +100,7 @@ def correct(text, expected, *, kind="text"):
 def inside(n, reading, page, box, *, geometry=None):
     if n != page:
         return False
-    l, t, r, b = box
+    left, t, r, b = box
     geo = geometry or {}
     pdf_size = geo.get("pdf_size")
     canvas = geo.get("canvas")
@@ -123,7 +123,7 @@ def inside(n, reading, page, box, *, geometry=None):
             u, v = x, ch - y
         else:
             u, v = x, y
-        if not (l <= u < r and t <= v < b):
+        if not (left <= u < r and t <= v < b):
             return False
     return bool(reading.words)
 
@@ -192,14 +192,13 @@ def pages(folder, row, method):
                 a, b, c, d, e, f = map(float, profile["inverse"])
                 for (u, y), (px, py) in zip(obs["px"], obs["pdf_mpt"], strict=True):
                     check(
-                        abs(a * u + c * y + e - px / 1000) < 0.00051
-                        and abs(b * u + d * y + f - py / 1000) < 0.00051,
+                        abs(a * u + c * y + e - px / 1000) < 0.00051 and abs(b * u + d * y + f - py / 1000) < 0.00051,
                         "geometry",
                     )
         groups[n].append(item)
     check(groups.keys() == structure.keys() and counts["region"] == len(groups), "missing page")
     tables = {n: Table(items) for n, items in groups.items()}
-    for n, table in tables.items():
+    for _n, table in tables.items():
         local = set()
         for item in table.cells.values():
             obs = item["value"]["observation"]
@@ -208,7 +207,7 @@ def pages(folder, row, method):
                     check(mode not in obs["readings"], "failed retry")
                     continue
                 a, b, c, d, e, f = map(float, attempt["crop_to_deskew"])
-                g, h, i, j, k, l = map(float, table.layout["inverse"])
+                g, h, i, j, k, ty = map(float, table.layout["inverse"])
                 for word in obs["readings"][mode]["words"]:
                     w = table.items[word]["value"]["observation"]
                     check(word not in local and w["profile"] == mode, "local identity")
@@ -217,7 +216,7 @@ def pages(folder, row, method):
                         x, z = a * u + c * y + e, b * u + d * y + f
                         check(
                             abs(g * x + i * z + k - px / 1000) < 0.00051
-                            and abs(h * x + j * z + l - py / 1000) < 0.00051,
+                            and abs(h * x + j * z + ty - py / 1000) < 0.00051,
                             "crop geometry",
                         )
         check(
@@ -272,7 +271,9 @@ def evaluate(folder, *, controls_path: Path | None = None, policy=None):
             disk_bytes=(folder / row["details"]).stat().st_size,
         )
         for mode, selected in predictions.items():
-            states, audit, pairs = score(gold, selected, doc_controls, geometry=doc_ctrl if isinstance(doc_ctrl, dict) else None)
+            states, audit, pairs = score(
+                gold, selected, doc_controls, geometry=doc_ctrl if isinstance(doc_ctrl, dict) else None
+            )
             entry[mode] = pairs
             arith = active_policy.check_arithmetic(code, tables, MODES[mode], selected)
             if arith is not None:
@@ -291,7 +292,9 @@ def evaluate(folder, *, controls_path: Path | None = None, policy=None):
     check(not source, "missing document")
     run = dict(run="ocr_layer", scope="probe", modes=results)
     report([run])
-    return run, dict(method=method, image=manifest["client"], visual="external" if controls_path else "none", documents=evidence)
+    return run, dict(
+        method=method, image=manifest["client"], visual="external" if controls_path else "none", documents=evidence
+    )
 
 
 if __name__ == "__main__":

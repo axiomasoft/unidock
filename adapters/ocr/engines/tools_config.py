@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-import json
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,7 @@ from adapters.providers.config import (
 from adapters.providers.facade import AgentFacade
 from adapters.providers.transports.transport import TransportPolicy
 
-DEFAULT_ENGINE_SWITCHES: dict[str, "ToolSwitch"] = {}
+DEFAULT_ENGINE_SWITCHES: dict[str, ToolSwitch] = {}
 _TOOL_NAMES = (
     "tesseract",
     "paddle",
@@ -204,7 +204,7 @@ class ToolsConfig:
         return base
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ToolsConfig":
+    def from_dict(cls, data: Mapping[str, Any]) -> ToolsConfig:
         if not isinstance(data, Mapping):
             raise ValueError("tools_config_must_be_object")
         unknown_top = set(data) - _TOP_FIELDS
@@ -261,14 +261,14 @@ class ToolsConfig:
         return cls(**updates)
 
     @classmethod
-    def from_file(cls, path: Path) -> "ToolsConfig":
+    def from_file(cls, path: Path) -> ToolsConfig:
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"invalid_tools_config_path:{path}")
         payload = json.loads(path.read_text(encoding="utf-8"))
         return cls.from_dict(payload)
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str] | None = None) -> "ToolsConfig":
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> ToolsConfig:
         return load_tools_config_from_env(cls, environ)
 
     def build_registry(
@@ -362,9 +362,11 @@ class ToolsConfig:
                 and not self.synthesis.is_disabled(gprof.profile_id)
                 and not self.synthesis.is_disabled(gprof.driver)
             )
-        elif self.preferred_gpu_engine in ("vlm_gpu", "paddleocr_vl", "deepseek_ocr_2") and not self.synthesis.is_disabled(
-            self.preferred_gpu_engine
-        ):
+        elif self.preferred_gpu_engine in (
+            "vlm_gpu",
+            "paddleocr_vl",
+            "deepseek_ocr_2",
+        ) and not self.synthesis.is_disabled(self.preferred_gpu_engine):
             gpu_enabled = getattr(self, self.preferred_gpu_engine).enabled
 
         return CascadePolicy(
@@ -386,7 +388,8 @@ class ToolsConfig:
         wallet: Any = None,
         pdf_rasterizer: Any = None,
     ) -> AgentFacade:
-        assert self.agent_bundle is not None
+        if self.agent_bundle is None:
+            raise ValueError("agent_bundle_unconfigured")
         return AgentFacade(
             self.agent_bundle,
             identity_monitor=identity_monitor,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from adapters.extensions.lexers import norm_text
@@ -15,21 +15,23 @@ ZERO = Decimal("0")
 ONE = Decimal("1")
 THOUSAND = Decimal("1000")
 
-NON_TOTAL_KINDS = frozenset({
-    "vat",
-    "direct_costs",
-    "labor",
-    "machinist_salary",
-    "materials",
-    "machines",
-    "equipment",
-    "overhead",
-    "profit",
-    "limited",
-    "contingency_reserve",
-    "input_vat_compensation",
-    "returnable_informational",
-})
+NON_TOTAL_KINDS = frozenset(
+    {
+        "vat",
+        "direct_costs",
+        "labor",
+        "machinist_salary",
+        "materials",
+        "machines",
+        "equipment",
+        "overhead",
+        "profit",
+        "limited",
+        "contingency_reserve",
+        "input_vat_compensation",
+        "returnable_informational",
+    }
+)
 
 __all__ = [
     "NON_TOTAL_KINDS",

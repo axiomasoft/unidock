@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
-from pathlib import Path
 import shutil
-import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
@@ -18,7 +16,7 @@ from adapters.ocr.detection import ruled
 from adapters.ocr.detection.borderless import detect_borderless_grid
 from adapters.ocr.detection.channels.cv_lines import extract_cv_lines, normalize_channel_a_segments
 from adapters.ocr.detection.ink_assign import Token, assign_tokens_ink_aware, glue_unary_signs
-from adapters.ocr.detection.milp.milp_tiling import FusionWeights, fuse_axes, score_grid_edges, solve_rectangular_tiling
+from adapters.ocr.detection.milp.milp_tiling import fuse_axes, solve_rectangular_tiling
 from adapters.ocr.detection.tsr_tatr import (
     ArchetypeConfig,
     TsrOnnxRuntime,
@@ -45,13 +43,26 @@ class _MockExpr:
     def __init__(self, key: str = "expr") -> None:
         self.key = key
 
-    def __mul__(self, _other): return self
-    def __rmul__(self, _other): return self
-    def __add__(self, _other): return self
-    def __radd__(self, _other): return self
-    def __sub__(self, _other): return self
-    def __le__(self, _other): return ("le", self.key)
-    def __ge__(self, _other): return ("ge", self.key)
+    def __mul__(self, _other):
+        return self
+
+    def __rmul__(self, _other):
+        return self
+
+    def __add__(self, _other):
+        return self
+
+    def __radd__(self, _other):
+        return self
+
+    def __sub__(self, _other):
+        return self
+
+    def __le__(self, _other):
+        return ("le", self.key)
+
+    def __ge__(self, _other):
+        return ("ge", self.key)
 
 
 class _MockHighs:
@@ -115,7 +126,7 @@ def _draw_table_image(
         else:
             draw.line((x_axes[0], y, x_axes[-1], y), fill=(20, 20, 20), width=2)
     for c, x in enumerate(x_axes):
-        for r, (y0, y1) in enumerate(zip(y_axes, y_axes[1:])):
+        for r, (y0, y1) in enumerate(zip(y_axes, y_axes[1:], strict=False)):
             if (r, c) in broken_v:
                 mid = (y0 + y1) // 2
                 draw.line((x, y0, x, max(y0, mid - 6)), fill=(20, 20, 20), width=2)
@@ -132,10 +143,46 @@ class HybridTsrSuiteTests(unittest.TestCase):
         segs = []
         for y in ys_pt:
             # Split with 1.8 pt gap to verify join <= 2.5 pt and 0.6 pt drift to verify snap <= 1.5 pt.
-            segs.append({"o": "H", "x0": xs_pt[0] * 1000, "y0": y * 1000, "x1": 240_000, "y1": y * 1000, "t": 1000, "k": "stroke", "d": False, "z": 1})
-            segs.append({"o": "H", "x0": 241_800, "y0": (y * 1000) + 600, "x1": xs_pt[-1] * 1000, "y1": (y * 1000) + 600, "t": 1500, "k": "fill", "d": False, "z": 2})
+            segs.append(
+                {
+                    "o": "H",
+                    "x0": xs_pt[0] * 1000,
+                    "y0": y * 1000,
+                    "x1": 240_000,
+                    "y1": y * 1000,
+                    "t": 1000,
+                    "k": "stroke",
+                    "d": False,
+                    "z": 1,
+                }
+            )
+            segs.append(
+                {
+                    "o": "H",
+                    "x0": 241_800,
+                    "y0": (y * 1000) + 600,
+                    "x1": xs_pt[-1] * 1000,
+                    "y1": (y * 1000) + 600,
+                    "t": 1500,
+                    "k": "fill",
+                    "d": False,
+                    "z": 2,
+                }
+            )
         for x in xs_pt:
-            segs.append({"o": "V", "x0": x * 1000, "y0": ys_pt[0] * 1000, "x1": x * 1000, "y1": ys_pt[-1] * 1000, "t": 1000, "k": "stroke", "d": False, "z": 3})
+            segs.append(
+                {
+                    "o": "V",
+                    "x0": x * 1000,
+                    "y0": ys_pt[0] * 1000,
+                    "x1": x * 1000,
+                    "y1": ys_pt[-1] * 1000,
+                    "t": 1000,
+                    "k": "stroke",
+                    "d": False,
+                    "z": 3,
+                }
+            )
         ops = {"channel_a_status": "ok", "channel_a_segments": segs}
         ch_a = normalize_channel_a_segments(ops, dpi=144)
         self.assertEqual(ch_a.status, "ok")
@@ -174,13 +221,23 @@ class HybridTsrSuiteTests(unittest.TestCase):
         x_axes = [0.0, 15.0] + [15.0 + 38.0 * i for i in range(1, n_cols)]
         y_axes = [24.0 * r for r in range(n_rows + 1)]
         row_bounds = [(y_axes[r], y_axes[r + 1]) for r in range(n_rows)]
-        strips = plan_row_strips((0.0, 0.0, x_axes[-1], y_axes[-1]), row_bounds, trigger_rows=35, strip_rows=22, overlap_rows=5, header_rows=2)
+        strips = plan_row_strips(
+            (0.0, 0.0, x_axes[-1], y_axes[-1]),
+            row_bounds,
+            trigger_rows=35,
+            strip_rows=22,
+            overlap_rows=5,
+            header_rows=2,
+        )
         self.assertGreaterEqual(len(strips), 3)
         # Subsequent strips prepend the 2 header rows.
         self.assertEqual(strips[1].global_row_indices[:2], (0, 1))
         self.assertEqual(strips[1].start_row, 17)
 
-        tokens = [Token(token_id=f"idx-{r}", box=(3.0, y_axes[r] + 5.0, 12.0, y_axes[r] + 18.0), text=str(r + 1)) for r in range(n_rows)]
+        tokens = [
+            Token(token_id=f"idx-{r}", box=(3.0, y_axes[r] + 5.0, 12.0, y_axes[r] + 18.0), text=str(r + 1))
+            for r in range(n_rows)
+        ]
         fused_x = fuse_axes([], [], x_axes, [], axis_kind="x", tokens=tokens, dpi=150, n_rows=n_rows)
         self.assertEqual(len(fused_x), n_cols + 1)
 
@@ -198,8 +255,14 @@ class HybridTsrSuiteTests(unittest.TestCase):
         p99 = timings[int(0.99 * (len(timings) - 1))]
         self.assertLessEqual(p99, 2.0)
         assert last_res is not None
-        true_rects = [(0, 1, 0, 3)] + [(0, 1, c, c + 1) for c in range(3, n_cols)] + [(r, r + 1, c, c + 1) for r in range(1, n_rows) for c in range(n_cols)]
-        self.assertGreaterEqual(compute_grits_top(last_res.rectangles, (n_rows, n_cols), true_rects, (n_rows, n_cols)), 0.95)
+        true_rects = (
+            [(0, 1, 0, 3)]
+            + [(0, 1, c, c + 1) for c in range(3, n_cols)]
+            + [(r, r + 1, c, c + 1) for r in range(1, n_rows) for c in range(n_cols)]
+        )
+        self.assertGreaterEqual(
+            compute_grits_top(last_res.rectangles, (n_rows, n_cols), true_rects, (n_rows, n_cols)), 0.95
+        )
 
     def test_tsr_04_borderless_docstrum_banner_rivers_mad_and_wrap(self) -> None:
         toks = [
@@ -246,11 +309,36 @@ class HybridTsrSuiteTests(unittest.TestCase):
         cfg = ArchetypeConfig(corner_block_specs_mm=((185.0, 55.0), (185.0, 40.0)), size_tolerance=0.04)
         pw, ph = 2480.0, 3508.0
         tb_w, tb_h = 185.0 * mm_to_px, 55.0 * mm_to_px
-        self.assertEqual(classify_archetype((pw - tb_w, ph - tb_h, pw, ph), (pw, ph), dpi=dpi, rows=5, cols=6, config=cfg), "corner_title_block")
-        self.assertEqual(classify_archetype((10, 10, 400, 100), (pw, ph), dpi=dpi, rows=2, cols=2, has_border=True, config=cfg), "boxed_metadata_kv")
-        self.assertEqual(classify_archetype((10, 3000, 600, 3200), (pw, ph), dpi=dpi, rows=3, cols=2, has_border=False, is_bottom_zone=True, token_density=0.1, config=cfg), "signature_block")
-        self.assertEqual(classify_archetype((10, 200, 1200, 1200), (pw, ph), dpi=dpi, rows=12, cols=8, has_border=True, config=cfg), "data_grid")
-        self.assertEqual(classify_archetype((10, 200, 300, 260), (pw, ph), dpi=dpi, rows=1, cols=5, has_border=False, config=cfg), "auxiliary_table")
+        self.assertEqual(
+            classify_archetype((pw - tb_w, ph - tb_h, pw, ph), (pw, ph), dpi=dpi, rows=5, cols=6, config=cfg),
+            "corner_title_block",
+        )
+        self.assertEqual(
+            classify_archetype((10, 10, 400, 100), (pw, ph), dpi=dpi, rows=2, cols=2, has_border=True, config=cfg),
+            "boxed_metadata_kv",
+        )
+        self.assertEqual(
+            classify_archetype(
+                (10, 3000, 600, 3200),
+                (pw, ph),
+                dpi=dpi,
+                rows=3,
+                cols=2,
+                has_border=False,
+                is_bottom_zone=True,
+                token_density=0.1,
+                config=cfg,
+            ),
+            "signature_block",
+        )
+        self.assertEqual(
+            classify_archetype((10, 200, 1200, 1200), (pw, ph), dpi=dpi, rows=12, cols=8, has_border=True, config=cfg),
+            "data_grid",
+        )
+        self.assertEqual(
+            classify_archetype((10, 200, 300, 260), (pw, ph), dpi=dpi, rows=1, cols=5, has_border=False, config=cfg),
+            "auxiliary_table",
+        )
 
     def test_tsr_06_nested_tables_depth_3_and_frozen_address_v1(self) -> None:
         self.assertEqual(
@@ -391,10 +479,22 @@ class HybridTsrSuiteTests(unittest.TestCase):
         samples = []
         for i in range(24):
             pos = i % 2 == 0
-            feats = [0.95 if pos else 0.05, 1.0, 0.9 if pos else 0.1, 0.85 if pos else 0.15,
-                     0.0, 0.85 if pos else 0.1, 0.9 if pos else 0.1, 0.0,
-                     0.02 if pos else 0.65, 0.1 if pos else 0.9, 0.8 if pos else 0.1,
-                     0.9 if pos else 0.2, 0.7, 1.0 if pos else 0.0]
+            feats = [
+                0.95 if pos else 0.05,
+                1.0,
+                0.9 if pos else 0.1,
+                0.85 if pos else 0.15,
+                0.0,
+                0.85 if pos else 0.1,
+                0.9 if pos else 0.1,
+                0.0,
+                0.02 if pos else 0.65,
+                0.1 if pos else 0.9,
+                0.8 if pos else 0.1,
+                0.9 if pos else 0.2,
+                0.7,
+                1.0 if pos else 0.0,
+            ]
             samples.append({"features": feats, "label": 1 if pos else 0, "cohort": "synthetic"})
         if shutil.which("bwrap") is None:
             self.skipTest("bubblewrap not installed in this environment")
@@ -405,7 +505,9 @@ class HybridTsrSuiteTests(unittest.TestCase):
             raw = json.dumps({"edges": samples}).encode("utf-8")
             (ds_dir / "samples.json").write_bytes(raw)
             (ds_dir / "manifest.json").write_text(
-                json.dumps({"samples_file": "samples.json", "samples_sha256": hashlib.sha256(raw).hexdigest(), "epochs": 80}),
+                json.dumps(
+                    {"samples_file": "samples.json", "samples_sha256": hashlib.sha256(raw).hexdigest(), "epochs": 80}
+                ),
                 encoding="utf-8",
             )
             model = train_tsr_weights_in_bwrap(ds_dir, out_dir, allow_system_python=True)
@@ -451,12 +553,40 @@ class HybridTsrSuiteTests(unittest.TestCase):
         ops_1 = {
             "channel_a_status": "ok",
             "channel_a_segments": (
-                [{"o": "H", "x0": xs[0] * 500, "y0": y * 500, "x1": xs[-1] * 500, "y1": y * 500, "t": 500, "k": "stroke", "d": r % 2 == 1, "z": 1} for r, y in enumerate(ys)]
-                + [{"o": "V", "x0": x * 500, "y0": ys[0] * 500, "x1": x * 500, "y1": ys[-1] * 500, "t": 500, "k": "stroke", "d": False, "z": 2} for x in xs]
+                [
+                    {
+                        "o": "H",
+                        "x0": xs[0] * 500,
+                        "y0": y * 500,
+                        "x1": xs[-1] * 500,
+                        "y1": y * 500,
+                        "t": 500,
+                        "k": "stroke",
+                        "d": r % 2 == 1,
+                        "z": 1,
+                    }
+                    for r, y in enumerate(ys)
+                ]
+                + [
+                    {
+                        "o": "V",
+                        "x0": x * 500,
+                        "y0": ys[0] * 500,
+                        "x1": x * 500,
+                        "y1": ys[-1] * 500,
+                        "t": 500,
+                        "k": "stroke",
+                        "d": False,
+                        "z": 2,
+                    }
+                    for x in xs
+                ]
             ),
         }
         doc_1, _ = ruled.recognize_table_grid(
-            operators=ops_1, tokens=tokens_1, dpi=144,
+            operators=ops_1,
+            tokens=tokens_1,
+            dpi=144,
             pdf_to_px=lambda xp, yp: (xp * 2.0, yp * 2.0),
             page_size_px=(400, 1050),
         )

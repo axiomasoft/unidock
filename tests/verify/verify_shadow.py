@@ -6,20 +6,19 @@ import subprocess
 import time
 from pathlib import Path
 
-from tests.authority import barrier
+from adapters.host.client import HOST, page, read
+from adapters.wire import encode, sha
+from benchmarks.corpus import ROOT, RUNS, check, private
 from benchmarks.corpus.run import PROJECT
 from benchmarks.storage.storage_history import capacity
+from ops.scratch import Scratch
 from ops.volumes import (
     compose,
     fresh,
     images,
     utility,
 )
-
-from ops.scratch import Scratch
-from benchmarks.corpus import ROOT, RUNS, check, private
-
-from adapters.wire import encode, sha
+from tests.authority import barrier
 from tests.migration.recovery import Witness, durable, unavailable
 from tests.shadow.backup import freeze, unpack_volumes, validate_backup
 from tests.shadow.evidence import (
@@ -33,7 +32,6 @@ from tests.shadow.evidence import (
 )
 from tests.shadow.ledger import apply, balance, deliveries, reconcile_catalog, setup, sql
 
-from adapters.host.client import HOST, page, read
 SECOND, NEXT, BACK = (PROJECT + suffix for suffix in ("compare", "next", "back"))
 PROJECTS = (PROJECT, SECOND, NEXT, BACK)
 
@@ -110,9 +108,7 @@ def receipt(row):
 
 def observe(project, key, received):
     check(
-        received["state"] == "accepted"
-        and received["replica_alive"]
-        and received["request_sha"] == request(key),
+        received["state"] == "accepted" and received["replica_alive"] and received["request_sha"] == request(key),
         "receipt",
     )
     for _ in range(24):
@@ -310,9 +306,7 @@ def transfer(root, source, target, rows, cut, witness, blocked):
     exclusive()
     read(HOST, receipt(rows["right"]), page(), project=source, error="offline")
     manifest = validate_backup(path)
-    witness.append(
-        "freeze", source, {"scope": witness.space, "manifest": manifest, "cut": cut, "rows": rows}, epoch
-    )
+    witness.append("freeze", source, {"scope": witness.space, "manifest": manifest, "cut": cut, "rows": rows}, epoch)
     if target == NEXT:
         durable(root / "old-log", witness.path.read_bytes())
         durable(root / "old-cut", encode(cut))
@@ -373,8 +367,7 @@ def replay(project, rows):
         saved = receipt(row)
         check(send(project, key, "status") == saved, "status changed")
         check(
-            read(HOST, saved, {"address": row["address"]}, project=project)["item"]["address"]
-            == row["address"],
+            read(HOST, saved, {"address": row["address"]}, project=project)["item"]["address"] == row["address"],
             "old address",
         )
         results[key] = observe(project, key, saved)
@@ -427,7 +420,7 @@ def exercise(root):
     check([r["key"] for r in history] == [PROJECT, NEXT, NEXT, BACK], "writer history")
     cuts = [
         dict(cut, writer=entry["writer_generation"])
-        for cut, entry in zip((first, second, last), (history[0], history[1], history[3]))
+        for cut, entry in zip((first, second, last), (history[0], history[1], history[3]), strict=False)
     ]
     protocol = json.loads((ROOT / "schemas/eval/protocol.json").read_bytes())
     return {

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 
 from adapters.wire import encode
+
 from .errors import SchemaError
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -20,12 +21,8 @@ _INGEST_VALIDATOR = jsonschema.Draft202012Validator(
 _RESPONSE_VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_ROOT / "schemas/host/v1/host-response.json").read_bytes())
 )
-_READ_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads((_ROOT / "schemas/host/v1/host-read.json").read_bytes())
-)
-_ADDRESS_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads((_ROOT / "schemas/v1/address.json").read_bytes())
-)
+_READ_VALIDATOR = jsonschema.Draft202012Validator(json.loads((_ROOT / "schemas/host/v1/host-read.json").read_bytes()))
+_ADDRESS_VALIDATOR = jsonschema.Draft202012Validator(json.loads((_ROOT / "schemas/v1/address.json").read_bytes()))
 _FEEDBACK_VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_ROOT / "schemas/host/v1/feedback.json").read_bytes())
 )

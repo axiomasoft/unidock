@@ -9,11 +9,12 @@ Channels:
 
 from __future__ import annotations
 
-from collections import defaultdict
-from decimal import Decimal, InvalidOperation
 import math
 import random
-from typing import Any, Callable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from tools.eval.iaa_geom import geom_iou
 
@@ -58,7 +59,7 @@ def _struct_signature(val: Any) -> tuple[int, int, tuple[tuple[int, int, int, in
         )
         return (rows, cols, spans)
     if isinstance(val, tuple):
-        return val  # type: ignore[return-value]
+        return val
     return (0, 0, ())
 
 
@@ -252,14 +253,16 @@ def cluster_krippendorff_alpha_ci(
     n_fams = len(clusters)
     cluster_n, cluster_do, cluster_freq, _v2id, dist_mat = _precompute_cluster_stats(clusters, distance_fn)
     is_discrete = level in ("nominal", "nominal_decimal_exact")
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic bootstrap seed, non-crypto
     samples: list[float] = []
     skipped = 0
     for _ in range(n_boot):
         picked = [rng.randrange(n_fams) for _ in range(n_fams)]
         try:
             samples.append(
-                _cluster_boot_alpha(picked, cluster_n, cluster_do, cluster_freq, dist_mat, is_discrete_exact=is_discrete)
+                _cluster_boot_alpha(
+                    picked, cluster_n, cluster_do, cluster_freq, dist_mat, is_discrete_exact=is_discrete
+                )
             )
         except ValueError:
             skipped += 1
@@ -324,11 +327,7 @@ def eval_alpha_decimal(
     norm_rows = [[_normalize_decimal_token(v) for v in u["ratings"]] for u in units]
     iv_alpha = _interval_alpha_diagnostic(norm_rows)
     passes = bool(res["passes_gate"]) and res["raw_agreement"] >= min_raw
-    trap_detected = (
-        iv_alpha is not None
-        and iv_alpha >= 0.900
-        and not passes
-    )
+    trap_detected = iv_alpha is not None and iv_alpha >= 0.900 and not passes
     return {
         "channel": "alpha_decimal",
         **res,

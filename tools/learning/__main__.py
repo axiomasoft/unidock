@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 import json
-from pathlib import Path
 import sys
+from collections.abc import Callable
+from pathlib import Path
 
 from . import dev_cohort, dev_cohort_intake, pipeline, repro, synthetic_train
 from .contracts import TrainingSpec
@@ -34,11 +34,15 @@ def _add_cohort_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentPar
     p_syn.add_argument("--count", type=int, default=5000)
     p_syn.add_argument("--seed", type=int, default=20261224)
 
-    p_init = sub.add_parser("init-dev-cohort", help="Initialize isolated development cohort workspace disjoint from validation")
+    p_init = sub.add_parser(
+        "init-dev-cohort", help="Initialize isolated development cohort workspace disjoint from validation"
+    )
     p_init.add_argument("--out", type=Path, default=Path("target/learning/dev-cohort"))
     p_init.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
 
-    p_in = sub.add_parser("intake-dev-cohort", help="Validate D15 non-overlap, register dev docs, and emit hard-case taxonomy report")
+    p_in = sub.add_parser(
+        "intake-dev-cohort", help="Validate D15 non-overlap, register dev docs, and emit hard-case taxonomy report"
+    )
     p_in.add_argument("--dev-cohort", type=Path, default=Path("target/learning/dev-cohort"))
     p_in.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
     p_in.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
@@ -60,7 +64,10 @@ def _add_cohort_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentPar
     p_eb.add_argument("--allow-model-verified-silver", action="store_true")
     p_eb.add_argument("--full-verify", action="store_true")
 
-    p_ts = sub.add_parser("train-synthetic", help="Train tsr_edges and MultiTaskCellCriticV2 strictly on synthetic data in Contour A bwrap")
+    p_ts = sub.add_parser(
+        "train-synthetic",
+        help="Train tsr_edges and MultiTaskCellCriticV2 strictly on synthetic data in Contour A bwrap",
+    )
     p_ts.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
     p_ts.add_argument("--models-dir", type=Path, default=Path("target/learning/models"))
     p_ts.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
@@ -113,7 +120,9 @@ def _add_training_subcommands(
     p_rv.add_argument("--version", required=True)
     p_rv.add_argument("--actor", default="operator")
 
-    p_cy = sub.add_parser("cycle", help="Run check-env -> export -> train -> evaluate -> PromotionGates -> optional rollback")
+    p_cy = sub.add_parser(
+        "cycle", help="Run check-env -> export -> train -> evaluate -> PromotionGates -> optional rollback"
+    )
     p_cy.add_argument("--bundle", type=Path, required=True)
     p_cy.add_argument("--workspace", type=Path, required=True)
     p_cy.add_argument("--branch", choices=branches, required=True)
@@ -148,14 +157,20 @@ def _cmd_intake(args: argparse.Namespace) -> int:
             return 2
         try:
             dev_cohort_intake.register_dev_document(
-                args.dev_cohort, args.register_file, family_id=args.family_id,
-                category=args.category, validation_snapshots_dir=args.validation_snapshots, notes=args.notes,
+                args.dev_cohort,
+                args.register_file,
+                family_id=args.family_id,
+                category=args.category,
+                validation_snapshots_dir=args.validation_snapshots,
+                notes=args.notes,
             )
         except ValueError as exc:
             _print_json({"ok": False, "error": str(exc)})
             return 2
     rep = dev_cohort_intake.inspect_dev_cohort(
-        args.dev_cohort, validation_snapshots_dir=args.validation_snapshots, synthetic_dir=args.synthetic_dir,
+        args.dev_cohort,
+        validation_snapshots_dir=args.validation_snapshots,
+        synthetic_dir=args.synthetic_dir,
     )
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -182,9 +197,16 @@ def _cmd_run_spec(args: argparse.Namespace) -> int:
 
 def _cmd_cycle(args: argparse.Namespace) -> int:
     rep = pipeline.cmd_cycle(
-        args.bundle, args.workspace, branch=args.branch, purpose=args.purpose,
-        base_file=args.base_file, threshold=args.threshold, verify_rollback=args.verify_rollback,
-        env_dir=args.env_dir, tess_dir=args.tess_dir, allow_system_python=bool(args.allow_system_python),
+        args.bundle,
+        args.workspace,
+        branch=args.branch,
+        purpose=args.purpose,
+        base_file=args.base_file,
+        threshold=args.threshold,
+        verify_rollback=args.verify_rollback,
+        env_dir=args.env_dir,
+        tess_dir=args.tess_dir,
+        allow_system_python=bool(args.allow_system_python),
     )
     _print_json(rep)
     return 0 if rep["evaluate"]["offloading"]["admitted"] else 1
@@ -193,8 +215,10 @@ def _cmd_cycle(args: argparse.Namespace) -> int:
 def _dispatch_simple(args: argparse.Namespace) -> dict | None:
     if args.command == "check-gold":
         return pipeline.evaluate_gold_training_readiness(
-            args.validation_snapshots, train_snapshots_dir=args.train_snapshots,
-            synthetic_count=args.synthetic_count, synthetic_dir=args.synthetic_dir,
+            args.validation_snapshots,
+            train_snapshots_dir=args.train_snapshots,
+            synthetic_count=args.synthetic_count,
+            synthetic_dir=args.synthetic_dir,
             allow_model_verified_silver=args.allow_model_verified_silver,
         )
     if args.command == "generate-synthetic":
@@ -203,33 +227,57 @@ def _dispatch_simple(args: argparse.Namespace) -> dict | None:
         return dev_cohort.init_dev_cohort(args.out, validation_snapshots_dir=args.validation_snapshots)
     if args.command == "export-dev-bundle":
         return dev_cohort.export_dev_bundle(
-            args.train_snapshots, args.synthetic_dir, args.out,
-            validation_snapshots_dir=args.validation_snapshots, unpacked_dir=args.unpacked_dir,
-            purpose=args.purpose, processor=args.processor,
-            allow_model_verified_silver=args.allow_model_verified_silver, full_verify=bool(args.full_verify),
+            args.train_snapshots,
+            args.synthetic_dir,
+            args.out,
+            validation_snapshots_dir=args.validation_snapshots,
+            unpacked_dir=args.unpacked_dir,
+            purpose=args.purpose,
+            processor=args.processor,
+            allow_model_verified_silver=args.allow_model_verified_silver,
+            full_verify=bool(args.full_verify),
         )
     if args.command == "train-synthetic":
         return synthetic_train.train_all_synthetic(
-            synthetic_dir=args.synthetic_dir, models_dir=args.models_dir,
-            validation_snapshots_dir=args.validation_snapshots, env_dir=args.env_dir,
+            synthetic_dir=args.synthetic_dir,
+            models_dir=args.models_dir,
+            validation_snapshots_dir=args.validation_snapshots,
+            env_dir=args.env_dir,
         )
     if args.command == "export":
         return pipeline.cmd_export(args.bundle, args.workspace, purpose=args.purpose, processor=args.processor)
     if args.command == "train":
         return pipeline.cmd_train(
-            args.bundle, args.workspace, branch=args.branch, dataset_sha=args.dataset,
-            base_file=args.base_file, base_version_key=args.base_version, purpose=args.purpose,
-            env_dir=args.env_dir, tess_dir=args.tess_dir, allow_system_python=bool(args.allow_system_python),
+            args.bundle,
+            args.workspace,
+            branch=args.branch,
+            dataset_sha=args.dataset,
+            base_file=args.base_file,
+            base_version_key=args.base_version,
+            purpose=args.purpose,
+            env_dir=args.env_dir,
+            tess_dir=args.tess_dir,
+            allow_system_python=bool(args.allow_system_python),
         )
     if args.command == "evaluate":
         return pipeline.cmd_evaluate(
-            args.bundle, args.workspace, branch=args.branch, base_key=args.base_version,
-            tuned_key=args.tuned_version, threshold=args.threshold, env_dir=args.env_dir,
-            tess_dir=args.tess_dir, allow_system_python=bool(args.allow_system_python),
+            args.bundle,
+            args.workspace,
+            branch=args.branch,
+            base_key=args.base_version,
+            tuned_key=args.tuned_version,
+            threshold=args.threshold,
+            env_dir=args.env_dir,
+            tess_dir=args.tess_dir,
+            allow_system_python=bool(args.allow_system_python),
         )
     if args.command == "revoke":
         return pipeline.cmd_revoke_and_rollback(
-            args.bundle, args.workspace, grant=args.grant, version_key=args.version, actor=args.actor,
+            args.bundle,
+            args.workspace,
+            grant=args.grant,
+            version_key=args.version,
+            actor=args.actor,
         )
     return None
 

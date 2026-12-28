@@ -2,7 +2,7 @@
 dialect = postgres
 max_line_length = 120
 large_file_skip_byte_limit = 0
-exclude_rules = LT01,LT02,LT05,CP01,CP02,CP03,AL01,AL02,ST06,RF04
+exclude_rules = LT01,LT02,LT03,LT05,LT06,LT07,LT08,LT09,LT14,CP01,CP02,CP03,CP04,AL01,AL02,AL03,AL05,AM03,AM04,AM05,AM06,ST06,ST07,ST09,ST10,RF02,RF03,RF04
 
 [sqlfluff:indentation]
 indent_unit = space

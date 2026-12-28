@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-from pathlib import Path
 import stat
 import struct
 import time
 import unittest
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 from adapters.batch.archives import (
     audit_zip_members,
@@ -59,8 +59,8 @@ class BatchArchivesHardeningTests(unittest.TestCase):
             b"C:evil.txt",
             b"D:/Windows/system.ini",
             b"dir//double_slash.txt",
-            "safe_\u202efdp.exe".encode("utf-8"),
-            "iso_\u2066hidden.txt".encode("utf-8"),
+            "safe_\u202efdp.exe".encode(),
+            "iso_\u2066hidden.txt".encode(),
         ):
             res = decode_member_name(bad_name, 0x0800)
             self.assertTrue(res["unsafe"], bad_name)
@@ -125,9 +125,8 @@ class OcrSocketAndOpsHardeningTests(unittest.TestCase):
                     self.assertEqual(stat.S_IMODE(p_grp.lstat().st_mode), 0o660)
                 p_sym = root / "ocr_sym.sock"
                 p_sym.symlink_to(root / "target.sock")
-                with self.assertRaisesRegex(ValueError, "socket_symlink_forbidden"):
-                    with socket_server.serve(p_sym):
-                        pass
+                with self.assertRaisesRegex(ValueError, "socket_symlink_forbidden"), socket_server.serve(p_sym):
+                    pass
 
             # Monotonic streaming deadline terminates slow-drip streams.
             payload = b"%PDF-1.7\n" + (b"A" * 4096)

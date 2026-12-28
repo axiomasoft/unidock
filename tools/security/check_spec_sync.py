@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_INVARIANTS = (
@@ -87,7 +87,11 @@ def _check_itf_traces(itf_path: Path, migration_count: int) -> list[str]:
             if not isinstance(states[0], dict) or states[0].get("action") != "init":
                 errors.append(f"ITF trace {trace['name']!r} must start with action 'init'")
             for sidx, state in enumerate(states):
-                if not isinstance(state, dict) or not isinstance(state.get("action"), str) or not state["action"].strip():
+                if (
+                    not isinstance(state, dict)
+                    or not isinstance(state.get("action"), str)
+                    or not state["action"].strip()
+                ):
                     errors.append(f"ITF trace {trace['name']!r} state[{sidx}] missing action transition")
     return errors
 

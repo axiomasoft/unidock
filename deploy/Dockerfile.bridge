@@ -2,6 +2,7 @@
 # Ships zero secrets, zero DB drivers, zero Docker CLI; mounts /ipc read-only.
 ARG PYTHON_BASE_IMAGE=python:3.12-slim
 
+# hadolint ignore=DL3006
 FROM ${PYTHON_BASE_IMAGE} AS builder
 
 ARG PIP_WHEEL_DIR=""
@@ -17,6 +18,7 @@ RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
         /opt/venv/bin/pip install --no-cache-dir "jsonschema==4.26.0"; \
     fi
 
+# hadolint ignore=DL3006
 FROM ${PYTHON_BASE_IMAGE} AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

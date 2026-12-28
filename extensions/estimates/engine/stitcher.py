@@ -19,8 +19,8 @@ from typing import Any
 
 from extensions.estimates.engine.page_reorder import reorder_auto, reorder_by_page_order
 from extensions.estimates.engine.stitch_crf import (
-    RESOURCE_STATES,
     RESOURCE_STATE_TO_TYPE,
+    RESOURCE_STATES,
     RowSequenceCrf,
     has_numeric_payload,
     has_value,
@@ -99,7 +99,15 @@ def _merge_pair(precursor: dict[str, Any], orphan: dict[str, Any]) -> None:
     o_name = str(orphan.get("name") or "").strip()
     if o_name and o_name != p_name:
         precursor["name"] = f"{p_name} {o_name}".strip()
-    for field in ("unit", "unit_base", "unit_multiplier", "index_code", "index_value", "work_type_name", *_NUMERIC_ROLES):
+    for field in (
+        "unit",
+        "unit_base",
+        "unit_multiplier",
+        "index_code",
+        "index_value",
+        "work_type_name",
+        *_NUMERIC_ROLES,
+    ):
         if not has_value(precursor, field) and has_value(orphan, field):
             precursor[field] = orphan[field]
     if not precursor.get("code") and orphan.get("code"):
@@ -110,7 +118,7 @@ def _merge_pair(precursor: dict[str, Any], orphan: dict[str, Any]) -> None:
     p_states = dict(precursor.get("cell_states") or {})
     o_states = dict(orphan.get("cell_states") or {})
     if p_states or o_states:
-        for field, state_key in _ROLE_TO_STATE_KEY.items():
+        for _field, state_key in _ROLE_TO_STATE_KEY.items():
             if p_states.get(state_key) in (None, "absent", "empty") and state_key in o_states:
                 p_states[state_key] = o_states[state_key]
         precursor["cell_states"] = p_states
@@ -192,7 +200,9 @@ def _partition_cf_bf_and_kept(
     raw_rows: Sequence[dict[str, Any]],
     states: Sequence[str],
     gap_pairs: frozenset[tuple[int, int]],
-) -> tuple[list[int], list[dict[str, Any]], list[dict[str, Any]], list[tuple[dict[str, Any], str]], list[dict[str, Any]]]:
+) -> tuple[
+    list[int], list[dict[str, Any]], list[dict[str, Any]], list[tuple[dict[str, Any], str]], list[dict[str, Any]]
+]:
     dropped_duplicates: list[int] = []
     cf_bf_rows: list[dict[str, Any]] = []
     cf_by_page: dict[int, str] = {}
@@ -200,7 +210,7 @@ def _partition_cf_bf_and_kept(
     kept: list[tuple[dict[str, Any], str]] = []
     excluded_candidates: list[dict[str, Any]] = []
 
-    for idx, (row, st) in enumerate(zip(raw_rows, states)):
+    for idx, (row, st) in enumerate(zip(raw_rows, states, strict=False)):
         if st == "DUP_CARRY_ROW":
             dropped_duplicates.append(int(row.get("row_index", idx)))
             excluded_candidates.append({**row, "reason": "dup_carry_row"})
@@ -242,25 +252,29 @@ def _stitch_continuations_and_resources(
                 if not _crosses_gap(parent_row.get("page"), row.get("page"), gap_pairs):
                     _attach_resource_row(parent_row, row, st)
                     merged_indices.add(i)
-                    attached_resources.append({
-                        "parent_page": parent_row.get("page"),
-                        "resource_page": row.get("page"),
-                        "fsm_state": st,
-                        "name": row.get("name"),
-                    })
+                    attached_resources.append(
+                        {
+                            "parent_page": parent_row.get("page"),
+                            "resource_page": row.get("page"),
+                            "fsm_state": st,
+                            "name": row.get("name"),
+                        }
+                    )
             continue
         if st == "I_ITEM_WRAP" and active_item_idx is not None:
             parent_row = kept[active_item_idx][0]
             if _is_split_precursor(parent_row) and _can_merge(parent_row, row, gap_pairs):
                 _merge_pair(parent_row, row)
                 merged_indices.add(i)
-                merged_split_rows.append({
-                    "precursor_page": parent_row.get("page"),
-                    "continuation_page": row.get("page"),
-                    "code": parent_row.get("code"),
-                    "name": parent_row.get("name"),
-                    "reason": "merged_split_orphan",
-                })
+                merged_split_rows.append(
+                    {
+                        "precursor_page": parent_row.get("page"),
+                        "continuation_page": row.get("page"),
+                        "code": parent_row.get("code"),
+                        "name": parent_row.get("name"),
+                        "reason": "merged_split_orphan",
+                    }
+                )
                 continue
         if st == "B_ITEM":
             active_item_idx = i
@@ -280,20 +294,24 @@ def _collect_final_items_and_orphans(
             continue
         final_items.append(row)
         if not has_value(row, "name") and not has_value(row, "code") and has_numeric_payload(row):
-            unmatched_incomplete.append({
-                "row_index": new_idx,
-                "page": row.get("page"),
-                "reason": "orphan_numbers_unmatched",
-                "total_price_curr": row.get("total_price_curr"),
-            })
+            unmatched_incomplete.append(
+                {
+                    "row_index": new_idx,
+                    "page": row.get("page"),
+                    "reason": "orphan_numbers_unmatched",
+                    "total_price_curr": row.get("total_price_curr"),
+                }
+            )
             excluded_candidates.append({**row, "row_index": new_idx, "reason": "orphan_numbers_unmatched"})
-            gaps.append({
-                "reason": "orphan_numbers_unmatched",
-                "page": row.get("page"),
-                "row_index": new_idx,
-                "message": "Numeric row without name or code did not match a split precursor.",
-                "address": row.get("address"),
-            })
+            gaps.append(
+                {
+                    "reason": "orphan_numbers_unmatched",
+                    "page": row.get("page"),
+                    "row_index": new_idx,
+                    "message": "Numeric row without name or code did not match a split precursor.",
+                    "address": row.get("address"),
+                }
+            )
     return final_items, unmatched_incomplete
 
 

@@ -244,9 +244,9 @@ def split_merged_tables(
     if max_depth <= 0 or (x1 - x0) < 20.0 or (y1 - y0) < 20.0:
         return [(x0, y0, x1, y1)]
     inner_toks = [
-        t for t in tokens
-        if (b := (t.box if hasattr(t, "box") else t[1]))
-        and b[2] > x0 and b[0] < x1 and b[3] > y0 and b[1] < y1
+        t
+        for t in tokens
+        if (b := (t.box if hasattr(t, "box") else t[1])) and b[2] > x0 and b[0] < x1 and b[3] > y0 and b[1] < y1
     ]
     if len(inner_toks) < 2:
         return [(x0, y0, x1, y1)]
@@ -265,16 +265,27 @@ def split_merged_tables(
                 spans.append((s.x0 - 2.0, s.x1 + 2.0))
         merged = _merge_intervals(spans)
         best_gap = (0.0, 0.0)
-        for (_, a_hi), (b_lo, _) in zip(merged, merged[1:]):
+        for (_, a_hi), (b_lo, _) in zip(merged, merged[1:], strict=False):
             gap = b_lo - a_hi
             if gap >= min_gap and gap > (best_gap[1] - best_gap[0]):
                 best_gap = (a_hi, b_lo)
         if best_gap[1] - best_gap[0] >= min_gap:
             cut = 0.5 * (best_gap[0] + best_gap[1])
             if axis == "y":
-                return split_merged_tables((x0, y0, x1, cut), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1) + split_merged_tables((x0, cut, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
-            return split_merged_tables((x0, y0, cut, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1) + split_merged_tables((cut, y0, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1)
+                return split_merged_tables(
+                    (x0, y0, x1, cut), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1
+                ) + split_merged_tables(
+                    (x0, cut, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1
+                )
+            return split_merged_tables(
+                (x0, y0, cut, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1
+            ) + split_merged_tables(
+                (cut, y0, x1, y1), segments, inner_toks, gap_factor=gap_factor, max_depth=max_depth - 1
+            )
     return [(x0, y0, x1, y1)]
+
+
+_DEFAULT_ARCHETYPE_CONFIG = ArchetypeConfig()
 
 
 def classify_archetype(
@@ -287,7 +298,7 @@ def classify_archetype(
     token_density: float = 0.0,
     has_border: bool = True,
     is_bottom_zone: bool = False,
-    config: ArchetypeConfig = ArchetypeConfig(),
+    config: ArchetypeConfig = _DEFAULT_ARCHETYPE_CONFIG,
 ) -> str:
     """Tag a table region using caller-supplied geometric parameters (zero hardcoded standards)."""
     x0, y0, x1, y1 = (float(v) for v in box_px)
@@ -305,7 +316,12 @@ def classify_archetype(
 
     if is_bottom_zone and not has_border and rows <= 6 and token_density < 0.25:
         return "signature_block"
-    if has_border and 1 <= cols <= config.kv_max_cols and 1 <= rows <= config.kv_max_rows and rows < config.min_data_rows:
+    if (
+        has_border
+        and 1 <= cols <= config.kv_max_cols
+        and 1 <= rows <= config.kv_max_rows
+        and rows < config.min_data_rows
+    ):
         return "boxed_metadata_kv"
     if has_border and 2 <= cols <= config.kv_max_cols and rows <= config.kv_max_rows and token_density < 0.4:
         return "boxed_metadata_kv"

@@ -2,52 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-import math
-import re
 from typing import Any
 
-# Neutral high-frequency Russian Cyrillic bigrams for mojibake / encoding sanity (G9).
-_RU_COMMON_BIGRAMS = frozenset({
-    "аб", "ав", "аг", "аз", "ак", "ал", "ам", "ан", "ар", "ат", "ац", "ач", "ащ", "ая",
-    "бе", "би", "бл", "бо", "бр", "бу", "бы", "бъ",
-    "ва", "ве", "ви", "вк", "вл", "вн", "во", "вр", "вс", "вы", "вя",
-    "га", "гд", "ги", "гк", "гл", "гм", "гн", "го", "гр", "гу",
-    "да", "дв", "де", "дз", "ди", "дк", "дл", "дм", "дн", "до", "др", "дс", "ду",
-    "еа", "еб", "ев", "ег", "ед", "еж", "ез", "еи", "ей", "ек", "ел", "ем", "ен", "ео", "еп", "ер", "ес", "ет", "еф", "ех", "ец", "еш", "ещ", "ея",
-    "жд", "же", "жз", "жи", "жм", "жн",
-    "за", "зв", "зд", "зе", "зи", "зл", "зм", "зн", "зо", "зр", "зу", "зы",
-    "иа", "иб", "ив", "иг", "ид", "ие", "иж", "из", "ий", "ик", "ил", "им", "ин", "ип", "ир", "ис", "ит", "иу", "иф", "их", "ич", "иш", "ищ", "ия",
-    "йк", "йн", "йс", "йт",
-    "ка", "кв", "ке", "ки", "кл", "кн", "ко", "кп", "кр", "кс", "кт", "ку", "кц",
-    "ла", "лв", "лг", "ле", "лж", "ли", "лк", "лм", "лн", "ло", "лп", "лу", "лч", "лш", "лы", "ль", "лю", "ля",
-    "ма", "мв", "мг", "ме", "ми", "мк", "мл", "мм", "мн", "мо", "мп", "мс", "мт", "му", "мы",
-    "на", "нб", "нг", "нд", "не", "нж", "нз", "ни", "нк", "нл", "нн", "но", "нп", "нр", "нс", "нт", "ну", "нф", "нц", "нч", "нш", "ны", "нь", "ня",
-    "оа", "об", "ов", "ог", "од", "ое", "ож", "оз", "ои", "ой", "ок", "ол", "ом", "он", "оп", "ор", "ос", "от", "оу", "оф", "ох", "оц", "оч", "ош", "ощ",
-    "па", "пд", "пе", "пи", "пк", "пл", "пм", "пн", "по", "пп", "пр", "пс", "пт", "пу", "пф", "пц", "пч", "пы", "пя",
-    "ра", "рб", "рв", "рг", "рд", "ре", "рж", "рз", "ри", "рк", "рл", "рм", "рн", "ро", "рп", "рс", "рт", "ру", "рх", "рч", "рш", "рщ", "ры", "ря",
-    "са", "св", "сг", "сд", "се", "сж", "си", "ск", "сл", "см", "сн", "со", "сп", "ср", "сс", "ст", "су", "сф", "сх", "сч", "сы", "ся",
-    "та", "тб", "тв", "тг", "тд", "те", "ти", "тк", "тл", "тм", "тн", "то", "тп", "тр", "тс", "тт", "ту", "тх", "тч", "тш", "ть", "тя",
-    "уб", "ув", "уг", "уд", "уе", "уж", "уз", "уи", "уй", "ук", "ул", "ум", "ун", "уо", "уп", "ур", "ус", "ут", "уф", "ух", "уч", "уш", "ую",
-    "фа", "фв", "фг", "фе", "фз", "фи", "фк", "фл", "фм", "фн", "фо", "фр", "фс", "фт",
-    "ха", "хб", "хв", "хг", "хд", "хе", "хз", "хи", "хк", "хл", "хм", "хн", "хо", "хп", "хр", "хс", "хт", "ху",
-    "ца", "цв", "цг", "це", "ци", "цк", "цм", "цн", "цо", "цр", "цу",
-    "ча", "чв", "че", "чи", "чк", "чл", "чм", "чн", "чп", "чр", "чс", "чт", "чу",
-    "ша", "шв", "ше", "ши", "шк", "шл", "шм", "шн", "шо", "шп", "шр", "шу",
-    "ща", "щг", "ще", "щи", "щк", "щн", "щп", "щу",
-    "ыв", "ыг", "ыд", "ые", "ыж", "ыз", "ый", "ык", "ыл", "ым", "ын", "ып", "ыр", "ыс", "ыт", "ых", "ыч", "ыш",
-    "ьб", "ьв", "ьг", "ьд", "ье", "ьж", "ьз", "ьи", "ьк", "ьл", "ьм", "ьн", "ьо", "ьп", "ьр", "ьс", "ьт", "ьф", "ьх", "ьц", "ьч", "ьш", "ьщ", "ью", "ья",
-    "эв", "эз", "эк", "эл", "эм", "эн", "эп", "эр", "эс", "эт",
-    "юб", "юг", "юд", "юж", "юк", "юл", "юм", "юн", "юп", "юр", "юс", "ют", "ющ",
-    "яб", "яв", "яг", "яд", "яз", "яй", "як", "ял", "ям", "ян", "яп", "яр", "яс", "ят", "яф", "ях", "яч", "ящ",
-})
-
-_RU_VOWELS = frozenset("аеёиоуыэюя")
-_EN_VOWELS = frozenset("aeiouy")
-_RU_LETTERS = frozenset("абвгдеёжзийклмнопрстуфхцчшщъыьэюя")
-_LAT1_MOJIBAKE = frozenset("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ")
-_TECH_SPLIT_RE = re.compile(r"[\s\-_/,:;()\[\]{}]+")
+from adapters.ocr.verification.text_trust_lexicon import (
+    _EN_VOWELS,
+    _LAT1_MOJIBAKE,
+    _RU_COMMON_BIGRAMS,
+    _RU_LETTERS,
+    _RU_VOWELS,
+    _TECH_SPLIT_RE,
+)
 
 TRUST_SCORE_MIN = 0.88
 MAX_R_UNMAP = 0.005
@@ -126,9 +93,7 @@ def _compute_r_bad(text: str) -> float:
     if not text:
         return 0.0
     bad = sum(
-        1
-        for ch in text
-        if ch == "\ufffd" or "\ue000" <= ch <= "\uf8ff" or (ord(ch) < 0x20 and ch not in "\n\r\t")
+        1 for ch in text if ch == "\ufffd" or "\ue000" <= ch <= "\uf8ff" or (ord(ch) < 0x20 and ch not in "\n\r\t")
     )
     return bad / len(text)
 
@@ -162,9 +127,7 @@ def _detect_caesar_shift(text: str, explicit_shift: int | None) -> int:
     words = [w for w in text.split() if len(w) >= 4]
     if len(words) < 5:
         return 0
-    shifted = sum(
-        1 for w in words if sum(1 for c in w if 0x21 <= ord(c) <= 0x40 and not c.isdigit()) >= len(w) * 0.6
-    )
+    shifted = sum(1 for w in words if sum(1 for c in w if 0x21 <= ord(c) <= 0x40 and not c.isdigit()) >= len(w) * 0.6)
     return 29 if (shifted / len(words)) >= 0.45 else 0
 
 
@@ -177,11 +140,7 @@ def _compute_r_vowel(text: str) -> float | None:
 
 def _compute_r_bg_ru(text: str) -> float | None:
     low = text.lower()
-    bigrams = [
-        low[i : i + 2]
-        for i in range(len(low) - 1)
-        if low[i] in _RU_LETTERS and low[i + 1] in _RU_LETTERS
-    ]
+    bigrams = [low[i : i + 2] for i in range(len(low) - 1) if low[i] in _RU_LETTERS and low[i + 1] in _RU_LETTERS]
     if len(bigrams) < 25:
         return None
     return sum(1 for bg in bigrams if bg in _RU_COMMON_BIGRAMS) / len(bigrams)
@@ -262,7 +221,9 @@ DEFAULT_TRUST_SIGNALS: tuple[TrustSignal, ...] = (
     TrustSignal("G5", lambda m, _nu, p: (m["r_mixed"] or 0.0) > p.max_r_mixed),
     TrustSignal("G6", lambda m, _nu, p: (m["r_lat1"] or 0.0) > p.max_r_lat1),
     TrustSignal("G7", lambda m, _nu, _p: (m["d_shift"] or 0.0) != 0.0),
-    TrustSignal("G8", lambda m, _nu, p: m["r_vowel"] is not None and not (p.min_r_vowel <= m["r_vowel"] <= p.max_r_vowel)),
+    TrustSignal(
+        "G8", lambda m, _nu, p: m["r_vowel"] is not None and not (p.min_r_vowel <= m["r_vowel"] <= p.max_r_vowel)
+    ),
     TrustSignal("G9", lambda m, _nu, p: m["r_bg_ru"] is not None and m["r_bg_ru"] < p.min_r_bg_ru),
     TrustSignal("G10", lambda m, _nu, p: (m["r_width"] or 0.0) > p.max_r_width),
     TrustSignal("G11", lambda m, _nu, p: (m["r_glued"] or 0.0) > p.max_r_glued),
@@ -286,12 +247,15 @@ def _weighted_trust_score(m: Mapping[str, float | None]) -> float:
     return max(0.0, min(1.0, score)) if math.isfinite(score) else 0.0
 
 
+_DEFAULT_TRUST_POLICY = TrustPolicy()
+
+
 def text_layer_trustworthy(
     meta: dict[str, Any],
     thumb: Any | None = None,
     *,
     is_vector_drawing: bool = False,
-    policy: TrustPolicy = TrustPolicy(),
+    policy: TrustPolicy = _DEFAULT_TRUST_POLICY,
     signals: Sequence[TrustSignal] = DEFAULT_TRUST_SIGNALS,
 ) -> TrustAssessment:
     """Evaluate hard gates G0-G11 and weighted score S >= 0.88 on a PDF page text layer."""

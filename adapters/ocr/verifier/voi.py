@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from decimal import Decimal, localcontext
 import hashlib
 import json
+from collections.abc import Sequence
+from decimal import Decimal, localcontext
 
 from adapters.ocr.verifier.models import (
     Diagnosis,
@@ -68,14 +68,16 @@ def rank_voi_probes(
     probes: list[ProbeCandidate] = []
     for prio, (voi, ent_q, nid, cost) in enumerate(scored[:max_probes], start=1):
         node = nodes_by_id[nid]
-        probes.append(ProbeCandidate(
-            node_id=nid,
-            address=dict(node.address),
-            voi_score=format_decimal(voi),
-            entropy_reduction=format_decimal(ent_q),
-            probe_cost=format_decimal(cost),
-            priority=prio,
-        ))
+        probes.append(
+            ProbeCandidate(
+                node_id=nid,
+                address=dict(node.address),
+                voi_score=format_decimal(voi),
+                entropy_reduction=format_decimal(ent_q),
+                probe_cost=format_decimal(cost),
+                priority=prio,
+            )
+        )
     return tuple(probes)
 
 

@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
 import hashlib
 import io
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from PIL import Image, ImageDraw
 
 from adapters.ocr.cascade.evidence import (
-    EvidenceBundle,
     MASK_GRAY_HEX,
     MAX_EVIDENCE_DPI,
     MAX_EVIDENCE_PNG_BYTES,
     MIN_EVIDENCE_DPI,
+    EvidenceBundle,
     asymmetric_pad_box,
     detect_border_ink_contact,
     mask_numeric_boxes,
@@ -180,7 +180,12 @@ def pack_two_scale_cpi(
     strip = masked_page.crop((cx0, cy0, cx1, cy1))
     draw = ImageDraw.Draw(strip)
     draw.rectangle(
-        (max(0, tx0 - cx0 - 2), max(0, ty0 - cy0 - 2), min(strip.width - 1, tx1 - cx0 + 2), min(strip.height - 1, ty1 - cy0 + 2)),
+        (
+            max(0, tx0 - cx0 - 2),
+            max(0, ty0 - cy0 - 2),
+            min(strip.width - 1, tx1 - cx0 + 2),
+            min(strip.height - 1, ty1 - cy0 + 2),
+        ),
         outline="#1D4ED8",
         width=2,
     )

@@ -8,6 +8,8 @@ from adapters.common.cc import connected_components_mask
 from adapters.ocr.contracts.page import SealCandidate
 from adapters.ocr.geometry.config import SealPolicy
 
+_DEFAULT_SEAL_POLICY = SealPolicy()
+
 
 def merge_nearby_seals(boxes: Sequence[SealCandidate], pad: int, w: int, h: int) -> list[SealCandidate]:
     """Merge overlapping or near-adjacent seal fragments into consolidated boxes."""
@@ -48,7 +50,7 @@ def is_cursive_signature_candidate(
     w: int,
     bbox: tuple[int, int, int, int],
     *,
-    policy: SealPolicy = SealPolicy(),
+    policy: SealPolicy = _DEFAULT_SEAL_POLICY,
 ) -> bool:
     """Reject sparse blue handwritten cursive signatures by CC fragmentation vs real stamps."""
     x0, y0, x1, y1 = bbox
@@ -70,7 +72,7 @@ def extract_chromatic_seals(
     w: int,
     h: int,
     *,
-    policy: SealPolicy = SealPolicy(),
+    policy: SealPolicy = _DEFAULT_SEAL_POLICY,
 ) -> tuple[SealCandidate, ...]:
     """Group chromatic mask pixels into candidate bounding boxes."""
     step = max(1, max(w, h) // 160)

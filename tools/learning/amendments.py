@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 import json
 import os
-from pathlib import Path
 import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from adapters.wire import require, sha
@@ -36,9 +36,7 @@ class FileJournal:
             digest = entry.get("digest")
             entry_prev = entry.get("prev")
             require(
-                isinstance(event, dict)
-                and entry_prev == prev
-                and digest == sha([prev, event]),
+                isinstance(event, dict) and entry_prev == prev and digest == sha([prev, event]),
                 "journal integrity",
             )
             prev = digest
@@ -108,8 +106,7 @@ def load_amendment_bundle(
         validate_training_cohort(validation_items)
         for item in validation_items:
             require(
-                item.get("cohort") in ALLOWED_TRAINING_COHORTS
-                and item.get("family") not in train_families,
+                item.get("cohort") in ALLOWED_TRAINING_COHORTS and item.get("family") not in train_families,
                 "validation family overlap",
             )
 

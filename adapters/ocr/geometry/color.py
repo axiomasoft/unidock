@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import math
+from dataclasses import dataclass
 
 from PIL import Image, ImageFilter
 
@@ -24,8 +24,7 @@ NMF_DARK_BLUE_RATIO = _COLOR_POLICY.nmf_dark_blue_ratio
 NICK_K_DEFAULT = _COLOR_POLICY.nick_k_default
 
 _SRGB_LUT = [
-    (i / 255.0) / 12.92 if (i / 255.0) <= 0.04045 else (((i / 255.0) + 0.055) / 1.055) ** 2.4
-    for i in range(256)
+    (i / 255.0) / 12.92 if (i / 255.0) <= 0.04045 else (((i / 255.0) + 0.055) / 1.055) ** 2.4 for i in range(256)
 ]
 _SRGB_LUT_NP = _np.asarray(_SRGB_LUT, dtype=_np.float64) if _np is not None else None
 
@@ -100,7 +99,8 @@ def _chromatic_mask_py(raw: bytes, n: int, color_policy: ColorPolicy) -> tuple[b
 
 
 def _chromatic_mask_np(raw: bytes, n: int, color_policy: ColorPolicy) -> tuple[bytes, int]:
-    assert _np is not None and _SRGB_LUT_NP is not None
+    if _np is None or _SRGB_LUT_NP is None:
+        raise RuntimeError("numpy_unavailable")
     arr = _np.frombuffer(raw, dtype=_np.uint8).reshape(n, 3)
     diff = arr.max(axis=1).astype(_np.int16) - arr.min(axis=1).astype(_np.int16)
     cand_idx = _np.flatnonzero(diff >= color_policy.chroma_diff_min)
@@ -123,12 +123,15 @@ def _chromatic_mask_np(raw: bytes, n: int, color_policy: ColorPolicy) -> tuple[b
     return mask.tobytes(), int(mask.sum())
 
 
+_DEFAULT_SEAL_POLICY = SealPolicy()
+
+
 def run_branch_a(
     image: Image.Image,
     *,
     layout_has_seal: bool = False,
     color_policy: ColorPolicy = _COLOR_POLICY,
-    seal_policy: SealPolicy = SealPolicy(),
+    seal_policy: SealPolicy = _DEFAULT_SEAL_POLICY,
 ) -> BranchAResult:
     """Preserve immutable RGB evidence SHA-256 and run SealPipeline (CIELAB + monochrome)."""
     rgb = image.convert("RGB")
@@ -212,7 +215,8 @@ def _run_branch_b_py(raw: bytes, mask: bytes, w: int, h: int) -> BranchBResult:
 
 
 def _run_branch_b_np(raw: bytes, mask: bytes, w: int, h: int) -> BranchBResult:
-    assert _np is not None
+    if _np is None:
+        raise RuntimeError("numpy_unavailable")
     n = w * h
     arr = _np.frombuffer(raw, dtype=_np.uint8).reshape(n, 3)
     r = arr[:, 0].astype(_np.int32)
@@ -277,7 +281,12 @@ def _nick_binarize_py(data: bytes, w: int, h: int, half: int, k: float) -> Image
             x0, x1 = max(0, x - half), min(w, x + half + 1)
             npix = (x1 - x0) * (y1 - y0)
             s = integ[y1 * stride + x1] - integ[y0 * stride + x1] - integ[y1 * stride + x0] + integ[y0 * stride + x0]
-            sq = integ2[y1 * stride + x1] - integ2[y0 * stride + x1] - integ2[y1 * stride + x0] + integ2[y0 * stride + x0]
+            sq = (
+                integ2[y1 * stride + x1]
+                - integ2[y0 * stride + x1]
+                - integ2[y1 * stride + x0]
+                + integ2[y0 * stride + x0]
+            )
             mean = s / npix
             var = max(0.0, (sq - mean * mean * npix) / npix)
             thresh = min(mean + k * math.sqrt(var + (mean * mean) / npix), 238.0)
@@ -286,7 +295,8 @@ def _nick_binarize_py(data: bytes, w: int, h: int, half: int, k: float) -> Image
 
 
 def _nick_binarize_np(data: bytes, w: int, h: int, half: int, k: float) -> Image.Image:
-    assert _np is not None
+    if _np is None:
+        raise RuntimeError("numpy_unavailable")
     arr = _np.frombuffer(data, dtype=_np.uint8).reshape(h, w).astype(_np.float64)
     integ = _np.zeros((h + 1, w + 1), dtype=_np.float64)
     integ2 = _np.zeros((h + 1, w + 1), dtype=_np.float64)
@@ -296,8 +306,18 @@ def _nick_binarize_np(data: bytes, w: int, h: int, half: int, k: float) -> Image
     xs = _np.arange(w)
     y0, y1 = _np.maximum(0, ys - half), _np.minimum(h, ys + half + 1)
     x0, x1 = _np.maximum(0, xs - half), _np.minimum(w, xs + half + 1)
-    s = integ[y1[:, None], x1[None, :]] - integ[y0[:, None], x1[None, :]] - integ[y1[:, None], x0[None, :]] + integ[y0[:, None], x0[None, :]]
-    sq = integ2[y1[:, None], x1[None, :]] - integ2[y0[:, None], x1[None, :]] - integ2[y1[:, None], x0[None, :]] + integ2[y0[:, None], x0[None, :]]
+    s = (
+        integ[y1[:, None], x1[None, :]]
+        - integ[y0[:, None], x1[None, :]]
+        - integ[y1[:, None], x0[None, :]]
+        + integ[y0[:, None], x0[None, :]]
+    )
+    sq = (
+        integ2[y1[:, None], x1[None, :]]
+        - integ2[y0[:, None], x1[None, :]]
+        - integ2[y1[:, None], x0[None, :]]
+        + integ2[y0[:, None], x0[None, :]]
+    )
     npix = ((y1 - y0)[:, None] * (x1 - x0)[None, :]).astype(_np.float64)
     mean = s / npix
     var = _np.maximum(0.0, (sq - mean * mean * npix) / npix)

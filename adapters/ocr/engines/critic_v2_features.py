@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import math
+from collections.abc import Sequence
 from typing import Any
 
 from PIL import Image, ImageStat
@@ -131,7 +131,8 @@ def extract_meta_features(
         _clamp01(border_r),
         _clamp01(sharp),
     )
-    assert len(feats) == NUM_META_FEATURES
+    if len(feats) != NUM_META_FEATURES:
+        raise ValueError(f"meta_feature_count_mismatch:{len(feats)}!={NUM_META_FEATURES}")
     return feats
 
 
@@ -182,7 +183,7 @@ def kendall_gal_cipolla_loss(
     if len(log_vars) != 3:
         raise ValueError("expected_3_log_vars")
     total = 0.0
-    for loss_t, s_t in zip((loss_a, loss_b, loss_c), log_vars):
+    for loss_t, s_t in zip((loss_a, loss_b, loss_c), log_vars, strict=False):
         s_clamped = max(-10.0, min(10.0, float(s_t)))
         total += 0.5 * math.exp(-s_clamped) * float(loss_t) + 0.5 * s_clamped
     return total
@@ -196,7 +197,7 @@ def compute_auroc(scores: Sequence[float], labels: Sequence[int]) -> float:
     n_neg = len(labels) - n_pos
     if n_pos == 0 or n_neg == 0:
         return 0.5
-    paired = sorted(zip(scores, labels), key=lambda p: p[0])
+    paired = sorted(zip(scores, labels, strict=False), key=lambda p: p[0])
     rank_sum = 0.0
     i = 0
     while i < len(paired):
@@ -222,7 +223,7 @@ def compute_ece(probs: Sequence[float], labels: Sequence[int], *, n_bins: int = 
         hi = (b + 1) / n_bins
         bucket = [
             (float(p), float(y))
-            for p, y in zip(probs, labels)
+            for p, y in zip(probs, labels, strict=False)
             if (lo <= p < hi) or (b == n_bins - 1 and p == 1.0)
         ]
         if not bucket:
@@ -240,7 +241,7 @@ def fit_temperature_a(logits: Sequence[float], labels: Sequence[int]) -> float:
 
     def _nll(temp: float) -> float:
         total = 0.0
-        for z, y in zip(logits, labels):
+        for z, y in zip(logits, labels, strict=False):
             p = max(1e-7, min(1.0 - 1e-7, _sigmoid(z / temp)))
             total += -(y * math.log(p) + (1 - y) * math.log(1.0 - p))
         return total / len(logits)

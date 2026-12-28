@@ -1,10 +1,11 @@
 """Stitching, row quality, separate weights, and seed.sql parity tests for estimates D12."""
+
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 import jsonschema
 
@@ -34,15 +35,29 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
                 "rows": len(rows_data),
                 "cols": len(rows_data[0]),
                 "cells": [
-                    {"row": r, "col": c, "text": txt}
-                    for r, row in enumerate(rows_data)
-                    for c, txt in enumerate(row)
+                    {"row": r, "col": c, "text": txt} for r, row in enumerate(rows_data) for c, txt in enumerate(row)
                 ],
             }
 
         hdr = ["№", "Шифр", "Наименование", "Ед. изм.", "Кол-во", "Цена", "Стоимость"]
-        addr_p1 = {"v": 1, "space": "s", "rev": "r", "snap": "sn", "part": "p1", "ref": "r1", "selector": {"kind": "record", "path": ["1"]}}
-        addr_p2 = {"v": 1, "space": "s", "rev": "r", "snap": "sn", "part": "p2", "ref": "r2", "selector": {"kind": "record", "path": ["2"]}}
+        addr_p1 = {
+            "v": 1,
+            "space": "s",
+            "rev": "r",
+            "snap": "sn",
+            "part": "p1",
+            "ref": "r1",
+            "selector": {"kind": "record", "path": ["1"]},
+        }
+        addr_p2 = {
+            "v": 1,
+            "space": "s",
+            "rev": "r",
+            "snap": "sn",
+            "part": "p2",
+            "ref": "r2",
+            "selector": {"kind": "record", "path": ["2"]},
+        }
 
         doc = DomainDocument(
             doc_id="stitch_doc",
@@ -56,10 +71,12 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
                     role="table",
                     text="",
                     address=addr_p1,
-                    table=make_table([
-                        hdr,
-                        ["1", "ФЕР01-01", "Разработка грунта", "м3", "", "", ""],
-                    ]),
+                    table=make_table(
+                        [
+                            hdr,
+                            ["1", "ФЕР01-01", "Разработка грунта", "м3", "", "", ""],
+                        ]
+                    ),
                 ),
                 DomainBlock(
                     "tbl2",
@@ -67,11 +84,13 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
                     role="table",
                     text="",
                     address=addr_p2,
-                    table=make_table([
-                        ["", "", "", "", "10", "50,00", "500,00"],
-                        ["2", "ФЕР01-02", "Обратная засыпка", "м3", "5", "0,00", "0,00"],
-                        ["", "", "В том числе НДС 22%", "", "", "", ""],
-                    ]),
+                    table=make_table(
+                        [
+                            ["", "", "", "", "10", "50,00", "500,00"],
+                            ["2", "ФЕР01-02", "Обратная засыпка", "м3", "5", "0,00", "0,00"],
+                            ["", "", "В том числе НДС 22%", "", "", "", ""],
+                        ]
+                    ),
                 ),
                 DomainBlock(
                     "tbl2_dup",
@@ -79,10 +98,12 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
                     role="table",
                     text="",
                     address=addr_p2,
-                    table=make_table([
-                        ["", "", "", "", "", "", ""],
-                        ["2", "ФЕР01-02", "Обратная засыпка", "м3", "5", "0,00", "0,00"],
-                    ]),
+                    table=make_table(
+                        [
+                            ["", "", "", "", "", "", ""],
+                            ["2", "ФЕР01-02", "Обратная засыпка", "м3", "5", "0,00", "0,00"],
+                        ]
+                    ),
                 ),
             ),
         )
@@ -118,8 +139,25 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
         # Unmatched orphan numeric row becomes an explicit gap without merging.
         orphan_est = {
             "rows": [
-                {"row_index": 0, "row_type": "item", "page": 1, "row": 1, "name": "Обычная позиция", "quantity": "1", "unit_price_curr": "10", "total_price_curr": "10"},
-                {"row_index": 1, "row_type": "item", "page": 5, "row": 1, "name": None, "code": None, "total_price_curr": "999,00"},
+                {
+                    "row_index": 0,
+                    "row_type": "item",
+                    "page": 1,
+                    "row": 1,
+                    "name": "Обычная позиция",
+                    "quantity": "1",
+                    "unit_price_curr": "10",
+                    "total_price_curr": "10",
+                },
+                {
+                    "row_index": 1,
+                    "row_type": "item",
+                    "page": 5,
+                    "row": 1,
+                    "name": None,
+                    "code": None,
+                    "total_price_curr": "999,00",
+                },
             ],
             "items": [],
             "gaps": [],
@@ -131,9 +169,39 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
         # Verify monotonic row_index & split stitching at 520-page scale.
         big_rows = []
         for p in range(1, 520):
-            big_rows.append({"row_index": p - 1, "row_type": "item", "page": p, "row": 1, "code": f"C{p}", "name": f"Work {p}", "total_price_curr": "10.00"})
-        big_rows.append({"row_index": 519, "row_type": "item", "page": 520, "row": 1, "code": "C520", "name": "Split work", "address": addr_p1})
-        big_rows.append({"row_index": 520, "row_type": "item", "page": 521, "row": 1, "name": "", "total_price_curr": "42.00", "address": addr_p2})
+            big_rows.append(
+                {
+                    "row_index": p - 1,
+                    "row_type": "item",
+                    "page": p,
+                    "row": 1,
+                    "code": f"C{p}",
+                    "name": f"Work {p}",
+                    "total_price_curr": "10.00",
+                }
+            )
+        big_rows.append(
+            {
+                "row_index": 519,
+                "row_type": "item",
+                "page": 520,
+                "row": 1,
+                "code": "C520",
+                "name": "Split work",
+                "address": addr_p1,
+            }
+        )
+        big_rows.append(
+            {
+                "row_index": 520,
+                "row_type": "item",
+                "page": 521,
+                "row": 1,
+                "name": "",
+                "total_price_curr": "42.00",
+                "address": addr_p2,
+            }
+        )
         big_est = {"rows": big_rows, "items": [], "gaps": []}
         big_rep = stitch_estimate(big_est)
         self.assertEqual(len(big_rep["merged_split_rows"]), 1)
@@ -187,7 +255,11 @@ class EstimatesStitchingAndWeightsTests(unittest.TestCase):
                     page=1,
                     role="table",
                     text="",
-                    table={"rows": 1, "cols": 2, "cells": [{"row": 0, "col": 0, "text": "A"}, {"row": 0, "col": 1, "text": "B"}]},
+                    table={
+                        "rows": 1,
+                        "cols": 2,
+                        "cells": [{"row": 0, "col": 0, "text": "A"}, {"row": 0, "col": 1, "text": "B"}],
+                    },
                 ),
             ),
         )

@@ -1,7 +1,8 @@
 """Exact rational arithmetic critic delegating table localization to `adapters.ocr.verifier`."""
+
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Context, Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Context, Decimal, Inexact, InvalidOperation, localcontext
 from fractions import Fraction
 from typing import Any
 
@@ -17,6 +18,7 @@ from adapters.ocr.verifier import (
     round_fraction,
     verify_math_graph,
 )
+
 
 def parse_decimal(text: str | None) -> Decimal | None:
     """Parse unambiguous numeric lexemes (supports spaces/NBSP, comma decimal and Unicode minus)."""
@@ -182,21 +184,36 @@ def _compile_table_math_graph(
     for a, b, c in products:
         na, nb, nc = ensure_node(a), ensure_node(b), ensure_node(c, "total")
         if all(nodes[x].state in ("present", "zero") for x in (na, nb, nc)):
-            factors.append(MathFactor(
-                factor_id=f"prod_{len(factors)}", kind="prod_round", inputs=(na, nb), output=nc,
-                decimals=nodes[nc].decimals, rounding_mode=rounding_mode, sum_policy=policy,
-                addresses=(nodes[nc].address,),
-            ))
+            factors.append(
+                MathFactor(
+                    factor_id=f"prod_{len(factors)}",
+                    kind="prod_round",
+                    inputs=(na, nb),
+                    output=nc,
+                    decimals=nodes[nc].decimals,
+                    rounding_mode=rounding_mode,
+                    sum_policy=policy,
+                    addresses=(nodes[nc].address,),
+                )
+            )
 
     for kind_prefix, seq in (("hsum", horizontal_sums), ("vsum", vertical_sums)):
         for parts, total_idx in seq:
             p_ids, t_id = tuple(ensure_node(i) for i in parts), ensure_node(total_idx, "total")
             if all(nodes[x].state in ("present", "zero", "empty") for x in (*p_ids, t_id)):
-                factors.append(MathFactor(
-                    factor_id=f"{kind_prefix}_{len(factors)}", kind="sum", inputs=p_ids,
-                    signs=tuple(1 for _ in p_ids), output=t_id, decimals=nodes[t_id].decimals,
-                    rounding_mode=rounding_mode, sum_policy=policy, addresses=(nodes[t_id].address,),
-                ))
+                factors.append(
+                    MathFactor(
+                        factor_id=f"{kind_prefix}_{len(factors)}",
+                        kind="sum",
+                        inputs=p_ids,
+                        signs=tuple(1 for _ in p_ids),
+                        output=t_id,
+                        decimals=nodes[t_id].decimals,
+                        rounding_mode=rounding_mode,
+                        sum_policy=policy,
+                        addresses=(nodes[t_id].address,),
+                    )
+                )
 
     for base_idx, rate_idx, amount_idx in percentages:
         rate_raw = str(cell_texts.get(rate_idx, "")).rstrip("%").strip()
@@ -206,15 +223,26 @@ def _compile_table_math_graph(
         rate_dec = parse_decimal(rate_raw)
         if rate_dec is not None and nodes[nb].state in ("present", "zero") and nodes[na].state in ("present", "zero"):
             rf = Fraction(rate_dec) / 100
-            factors.append(MathFactor(
-                factor_id=f"pct_{len(factors)}", kind="ratio_round", inputs=(nb,), output=na,
-                ratio=(rf.numerator, rf.denominator), decimals=nodes[na].decimals,
-                rounding_mode=rounding_mode, sum_policy=policy, addresses=(nodes[na].address,),
-            ))
+            factors.append(
+                MathFactor(
+                    factor_id=f"pct_{len(factors)}",
+                    kind="ratio_round",
+                    inputs=(nb,),
+                    output=na,
+                    ratio=(rf.numerator, rf.denominator),
+                    decimals=nodes[na].decimals,
+                    rounding_mode=rounding_mode,
+                    sum_policy=policy,
+                    addresses=(nodes[na].address,),
+                )
+            )
 
     graph = MathGraph(
-        graph_id="table_critic", nodes=tuple(nodes.values()), factors=tuple(factors),
-        default_rounding_mode=rounding_mode, default_sum_policy=policy,
+        graph_id="table_critic",
+        nodes=tuple(nodes.values()),
+        factors=tuple(factors),
+        default_rounding_mode=rounding_mode,
+        default_sum_policy=policy,
     )
     return graph, idx_to_nid
 

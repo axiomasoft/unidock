@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -238,7 +238,9 @@ class DomainOrchestrator:
             validate_outputs=eff_validate,
         )
 
-    def _run_module(self, mod: DomainModule, document: DomainDocument, eff_ctx: ExecutionContext) -> DomainAnalysisResult:
+    def _run_module(
+        self, mod: DomainModule, document: DomainDocument, eff_ctx: ExecutionContext
+    ) -> DomainAnalysisResult:
         if isinstance(mod, BaseDomainModule):
             return mod.analyze(document, ctx=eff_ctx)
         res = mod.analyze(document, agent_resolver=eff_ctx.agent_resolver)
@@ -271,10 +273,7 @@ class DomainOrchestrator:
         validate_outputs: bool | None = None,
     ) -> dict[str, DomainAnalysisResult]:
         eff_ctx = self._effective_ctx(ctx, agent_resolver, validate_outputs)
-        return {
-            family: self._run_module(mod, document, eff_ctx)
-            for family, mod in sorted(self._modules.items())
-        }
+        return {family: self._run_module(mod, document, eff_ctx) for family, mod in sorted(self._modules.items())}
 
     def tune(
         self,

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import replace
 import json
 import math
-from pathlib import Path
 import time
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from PIL import Image
@@ -24,7 +24,9 @@ from tools.learning.offload import OffloadMetrics, evaluate_offloading
 DEFAULT_TOOLS_CONFIG = ROOT / "deploy/tools.example.json"
 
 
-def crop_control_300dpi(pdf_path: Path, page_no: int, box: tuple[float, float, float, float], *, geometry: dict[str, Any] | None = None):
+def crop_control_300dpi(
+    pdf_path: Path, page_no: int, box: tuple[float, float, float, float], *, geometry: dict[str, Any] | None = None
+):
     _, thumb = worker.render(pdf_path, page_no, 72)
     limit_dpi = math.floor(72 * math.sqrt(10_000_000 / ((thumb.width + 1) * (thumb.height + 1))))
     render_dpi = max(72, min(300, limit_dpi))
@@ -35,9 +37,9 @@ def crop_control_300dpi(pdf_path: Path, page_no: int, box: tuple[float, float, f
     canvas = geo.get("canvas")
     cw, ch = (float(canvas[0]), float(canvas[1])) if canvas else (float(thumb.width), float(thumb.height))
     sx, sy = im.width / cw, im.height / ch
-    l, t, r, b = box
+    left, t, r, b = box
     px_box = (
-        max(0, int(l * sx)),
+        max(0, int(left * sx)),
         max(0, int(t * sy)),
         min(im.width, int(r * sx)),
         min(im.height, int(b * sy)),
@@ -52,7 +54,9 @@ def crop_control_300dpi(pdf_path: Path, page_no: int, box: tuple[float, float, f
             )
         )
         scale = 300.0 / render_dpi
-        up = crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))), Image.Resampling.LANCZOS)
+        up = crop.resize(
+            (max(1, round(crop.width * scale)), max(1, round(crop.height * scale))), Image.Resampling.LANCZOS
+        )
         png_bytes, size, _ = crop_evidence_png(up, (0, 0, up.width, up.height), dpi=300, pad=0)
         return png_bytes, size, px_box
     png_bytes, size, _ = crop_evidence_png(im, px_box, dpi=300, pad=12)

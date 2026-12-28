@@ -6,13 +6,17 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 from tools.learning.trainers.critic_v2 import (
     extract_label_text as _extract_label_text,
+)
+from tools.learning.trainers.critic_v2 import (
     load_critic_manifest_rows as _load_manifest_rows,
+)
+from tools.learning.trainers.critic_v2 import (
     train_critic_v2,
 )
 
@@ -57,7 +61,7 @@ def _deterministic_lora_run(
 ) -> tuple[bytes, float]:
     """Produce deterministic LoRA stub digest and validation CER proxy for dual-run check."""
     rslora_scale = 1.0 / math.sqrt(float(rank))
-    acc = hashlib.sha256(f"{base_v0_sha}:{rank}:{seed}:{rslora_scale:.8f}".encode("utf-8"))
+    acc = hashlib.sha256(f"{base_v0_sha}:{rank}:{seed}:{rslora_scale:.8f}".encode())
     total_err = 0.0
     for r in sorted(rows, key=lambda item: str(item.get("issue") or item.get("file"))):
         acc.update(str(r["target"]["crop_sha"]).encode("utf-8"))

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Apply idempotent core and optional extension SQL seeds without domain hardcoding."""
+
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS_DIR = ROOT / "migrations" / "seeds"
@@ -41,12 +43,15 @@ def apply_seeds(
     extensions: list[str] | None = None,
     timeout: float = 60.0,
 ) -> list[Path]:
+    psql_bin = shutil.which("psql")
+    if psql_bin is None:
+        raise FileNotFoundError("psql executable not found on PATH")
     files = collect_seed_files(extensions or [])
     for path in files:
         sql = path.read_text(encoding="utf-8")
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603
             [
-                "psql",
+                psql_bin,
                 "-XAtq",
                 "-v",
                 "ON_ERROR_STOP=1",

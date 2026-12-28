@@ -13,17 +13,18 @@ from __future__ import annotations
 
 import argparse
 import base64
-from datetime import datetime, timezone
 import hashlib
 import json
-from pathlib import Path
 import sys
-from typing import Any, Mapping
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
+import jsonschema
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-import jsonschema
 
 ROOT = Path(__file__).resolve().parents[2]
 _PASSPORT_SCHEMA_PATH = ROOT / "schemas/eval/v1/release-quality-passport.json"
@@ -52,10 +53,14 @@ def generate_ed25519_keypair() -> tuple[str, str]:
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode("ascii")
-    pub_pem = priv.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("ascii")
+    pub_pem = (
+        priv.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("ascii")
+    )
     return priv_pem, pub_pem
 
 
@@ -109,13 +114,15 @@ def build_passport_payload(
     created_at: str | None = None,
 ) -> dict[str, Any]:
     """Assemble unsigned release-quality-passport/1 payload with all 7 mandatory blocks."""
-    ts = created_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = created_at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     verdict_digest = hashlib.sha256(_canonical_bytes(verdict)).hexdigest()
     pid = passport_id or f"passport-{verdict_digest[:12]}"
     admitted = bool(verdict.get("admitted", False))
 
     mut_block = dict(mutation_report) if mutation_report is not None else dict(verdict.get("mutation_gate", {}))
-    meta_block = dict(meta_eval_report) if meta_eval_report is not None else dict(verdict.get("comparator_meta_eval", {}))
+    meta_block = (
+        dict(meta_eval_report) if meta_eval_report is not None else dict(verdict.get("comparator_meta_eval", {}))
+    )
     chaos_block = dict(chaos_report) if chaos_report is not None else {}
     iaa_block = (
         dict(verdict["four_channel_iaa"])
@@ -189,10 +196,14 @@ def sign_passport(
             raise ValueError("signing_key_must_be_ed25519")
         priv = loaded
 
-    pub_pem = priv.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("ascii")
+    pub_pem = (
+        priv.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("ascii")
+    )
     kid = key_id or hashlib.sha256(pub_pem.encode("ascii")).hexdigest()[:16]
     digest = hashlib.sha256(_canonical_bytes(body)).hexdigest()
     sig_b64 = base64.b64encode(priv.sign(digest.encode("ascii"))).decode("ascii")

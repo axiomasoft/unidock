@@ -1,10 +1,11 @@
 """Evaluate saved observations, never send a target to the reader."""
-from collections import Counter
+
 import json
 import math
-from pathlib import Path
 import re
 import sys
+from collections import Counter
+from pathlib import Path
 
 from benchmarks.corpus import ARCHIVE, check, documents, scan
 from benchmarks.storage import batch
@@ -22,8 +23,8 @@ def box(word):
 def overlap(a, b):
     x, y, r, t = a
     u, v, s, z = b
-    shared = max(0, min(r, s)-max(x, u)) * max(0, min(t, z)-max(y, v))
-    union = (r-x)*(t-y)+(s-u)*(z-v)-shared
+    shared = max(0, min(r, s) - max(x, u)) * max(0, min(t, z) - max(y, v))
+    union = (r - x) * (t - y) + (s - u) * (z - v) - shared
     return shared / union if union else 0
 
 
@@ -37,8 +38,9 @@ def agreement(left, right):
             text = w["text"]
             kind = "decimal" if DECIMAL.fullmatch(text) else "russian" if RUS.fullmatch(text) else None
             if kind:
-                score, i = max(((overlap(box(w), q), i) for i, (s, q) in available.items()
-                                if s == text), default=(0, None))
+                score, i = max(
+                    ((overlap(box(w), q), i) for i, (s, q) in available.items() if s == text), default=(0, None)
+                )
                 if score >= 0.5:
                     counts[kind] += 1
                     del available[i]
@@ -51,53 +53,66 @@ def candidates(pages):
     for page in pages:
         words = [w["text"].casefold() for w in page["words"]]
         for i in range(len(words)):
-            for end in range(i+1, min(len(words)+1, i+10)):
+            for end in range(i + 1, min(len(words) + 1, i + 10)):
                 seen.add("".join("".join(words[i:end]).split()))
     return seen
 
 
 def measure(directory, doc, targets, items, client, *, standalone_code=None):
-    run = json.loads((directory/"run.json").read_bytes())
-    check((doc["code"], doc["sha"], len(items), client) ==
-          (run["code"], run["sha"], run["pages"], run["client"]), "run")
+    run = json.loads((directory / "run.json").read_bytes())
+    check(
+        (doc["code"], doc["sha"], len(items), client) == (run["code"], run["sha"], run["pages"], run["client"]), "run"
+    )
     is_standalone = standalone_code is not None and doc["code"] == standalone_code
     check(run["mode"] == (directory.name if is_standalone else directory.parent.name), "mode")
     check(run["profile"]["psm"] == (6 if run["mode"] == "ocr" else 3), "segmentation")
     pages = []
     for n, item in enumerate(items, 1):
-        p = json.loads((directory/f"{n}.json").read_bytes())
-        check(p["page"] == n and p["anchor"] == item["address"]
-              and p["geometry"]["object"] == item["value"]["object"], "anchor")
+        p = json.loads((directory / f"{n}.json").read_bytes())
+        check(
+            p["page"] == n and p["anchor"] == item["address"] and p["geometry"]["object"] == item["value"]["object"],
+            "anchor",
+        )
         for w in p["words"]:
             for x, y in w["pdf_pt"]:
                 check(math.isfinite(x) and math.isfinite(y), "finite")
             # Independent forward check for this unit-scale set.
             g = p["geometry"]
             check(g["rotate"] in (0, 90) and g["unit"] == 1, "control geometry")
-            l, b, r, t = g["crop"]
-            scale = p["dpi"]/72
+            left, b, r, t = g["crop"]
+            scale = p["dpi"] / 72
             for (x, y), (u, v) in zip(w["pdf_pt"], w["quad"], strict=True):
-                x, y = (x-l)*scale, (t-y)*scale
-                width, height = math.ceil((r-l)*scale), math.ceil((t-b)*scale)
+                x, y = (x - left) * scale, (t - y) * scale
+                width, height = math.ceil((r - left) * scale), math.ceil((t - b) * scale)
                 if g["rotate"] == 90:
-                    x, y = (t-b)*scale-y, x
+                    x, y = (t - b) * scale - y, x
                     width, height = height, width
-                expected = {0: (x, y), 90: (height-y, x), 180: (width-x, height-y),
-                            270: (y, width-x)}[p["correction_cw"] or 0]
+                expected = {0: (x, y), 90: (height - y, x), 180: (width - x, height - y), 270: (y, width - x)}[
+                    p["correction_cw"] or 0
+                ]
                 check(math.dist(expected, (u, v)) <= 1.42, "forward")
         pages.append(p)
     words = [w["text"] for p in pages for w in p["words"]]
     row = {k: run[k] for k in ("code", "pages", "seconds", "cpu_s", "worker_peak_kib", "parent_peak_kib")}
-    row.update(accepted=True, complete=False, words=len(words), orientation_known=sum(p["correction_cw"] is not None for p in pages),
-               disk_bytes=sum(f.stat().st_size for f in directory.glob("*.json")), external_calls=0,
-               false_confirmations=0, targets=["missing"]*len(targets))
+    row.update(
+        accepted=True,
+        complete=False,
+        words=len(words),
+        orientation_known=sum(p["correction_cw"] is not None for p in pages),
+        disk_bytes=sum(f.stat().st_size for f in directory.glob("*.json")),
+        external_calls=0,
+        false_confirmations=0,
+        targets=["missing"] * len(targets),
+    )
     seen = candidates(pages)
-    details = dict(decimal=sum(bool(DECIMAL.fullmatch(w)) for w in words),
-                   russian=sum(bool(RUS.fullmatch(w)) for w in words),
-                   native_glyphs=sum(len(p["native"]["glyphs"]) for p in pages),
-                   gaps=Counter(gap for p in pages for gap in p.get("gaps", [])),
-                   rotations=Counter(str(p["correction_cw"]) for p in pages if p["scores"]),
-                   lexeme_hits=Counter(k for k, s in targets if len(s) >= 3 and s in seen))
+    details = dict(
+        decimal=sum(bool(DECIMAL.fullmatch(w)) for w in words),
+        russian=sum(bool(RUS.fullmatch(w)) for w in words),
+        native_glyphs=sum(len(p["native"]["glyphs"]) for p in pages),
+        gaps=Counter(gap for p in pages for gap in p.get("gaps", [])),
+        rotations=Counter(str(p["correction_cw"]) for p in pages if p["scores"]),
+        lexeme_hits=Counter(k for k, s in targets if len(s) >= 3 and s in seen),
+    )
     if is_standalone:
         details["angles"] = [p["scores"] for p in pages]
     return row, details, pages
@@ -113,35 +128,57 @@ def collect(first, second, standalone, base, rest, *, standalone_code=None):
     gold = {f["code"]: f["gold_path"] for f in fixtures}
     details, groups = {}, {}
     for row, again in zip(rows, replay, strict=True):
-        check(again == dict(row, seconds=again["seconds"], replay=True)
-              and row["state"] == "partial" and not row["replay"], "replay")
+        check(
+            again == dict(row, seconds=again["seconds"], replay=True)
+            and row["state"] == "partial"
+            and not row["replay"],
+            "replay",
+        )
         doc = source.pop(row["sha"])
         code = doc["code"]
         is_standalone = standalone_code is not None and code == standalone_code
         refs = []
         if gold.get(code):
             labels = json.loads(files["evaluator/" + gold[code].removeprefix("resources/corpus/")])
-            refs = [(k, "".join(str(r[k]).casefold().split())) for e in labels["estimates"]
-                    for r in e["rows"] for k in batch.FIELDS if r.get(k) not in ("", None)]
+            refs = [
+                (k, "".join(str(r[k]).casefold().split()))
+                for e in labels["estimates"]
+                for r in e["rows"]
+                for k in batch.FIELDS
+                if r.get(k) not in ("", None)
+            ]
         check(list(batch.pages(first, row)) == list(batch.pages(second, again)), "replayed records")
-        with (first/row["details"]).open("rb") as stream:
+        with (first / row["details"]).open("rb") as stream:
             items = [item for line in stream for item in json.loads(line)["items"]]
         if is_standalone:
             separate, (record,) = batch.read_run(standalone)
-            check(separate["client"] == manifest["client"] and record["sha"] == doc["sha"]
-                  and list(batch.pages(standalone, record)) == list(batch.pages(first, row)), "standalone")
-            with (standalone/record["details"]).open("rb") as stream:
+            check(
+                separate["client"] == manifest["client"]
+                and record["sha"] == doc["sha"]
+                and list(batch.pages(standalone, record)) == list(batch.pages(first, row)),
+                "standalone",
+            )
+            with (standalone / record["details"]).open("rb") as stream:
                 items = [item for line in stream for item in json.loads(line)["items"]]
         entry = details[code] = {}
-        original = dict(code=code, pages=len(items), accepted=True, complete=False, items=len(items),
-                        d18_pages=row["pages"], seconds=row["seconds"], external_calls=0,
-                        false_confirmations=0, targets=["missing"]*len(refs))
+        original = dict(
+            code=code,
+            pages=len(items),
+            accepted=True,
+            complete=False,
+            items=len(items),
+            d18_pages=row["pages"],
+            seconds=row["seconds"],
+            external_calls=0,
+            false_confirmations=0,
+            targets=["missing"] * len(refs),
+        )
         modes = ["ocr", "prepared", "paddle"] if is_standalone else ["ocr", "prepared"]
         group = groups.setdefault("standalone" if is_standalone else "rest", {"code": []})
         group["code"].append(original)
         readings = {}
         for mode in modes:
-            directory = base/mode if is_standalone else rest/mode/code
+            directory = base / mode if is_standalone else rest / mode / code
             result, entry[mode], readings[mode] = measure(
                 directory, doc, refs, items, manifest["client"], standalone_code=standalone_code
             )
@@ -157,21 +194,22 @@ def main(first, second, standalone, base, rest, out, standalone_code=None):
     details, groups = collect(first, second, standalone, base, rest, standalone_code=standalone_code)
     methods = {}
     for mode in ("ocr", "prepared", "paddle"):
-        run_path = base/mode/"run.json"
+        run_path = base / mode / "run.json"
         if run_path.is_file():
             run = json.loads(run_path.read_bytes())
             methods[mode] = {k: run[k] for k in ("client", "binary", "profile")}
     output = {"observations": details, "methods": methods}
     runs = []
     for group, modes in groups.items():
-        reasons = dict(gpu="no_gpu", tuned="synthetic_only", codex="no_grant", agy="no_grant",
-                       llm="no_profile", vlm="no_profile")
-        run = dict(run="pdf_scan_"+group, scope="probe", modes=modes, unavailable=reasons)
+        reasons = dict(
+            gpu="no_gpu", tuned="synthetic_only", codex="no_grant", agy="no_grant", llm="no_profile", vlm="no_profile"
+        )
+        run = dict(run="pdf_scan_" + group, scope="probe", modes=modes, unavailable=reasons)
         runs.append(run)
-        output["pdf-"+group] = run
+        output["pdf-" + group] = run
     report(runs)
     for name, value in output.items():
-        (out/(name+".json")).write_text(json.dumps(value, sort_keys=True, indent=2)+"\n")
+        (out / (name + ".json")).write_text(json.dumps(value, sort_keys=True, indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from PIL import Image
@@ -47,8 +46,11 @@ class ProbeContext:
 
 
 class SymbolProbe(Protocol):
-    name: str
-    priority: int
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def priority(self) -> int: ...
 
     def probe(self, ctx: ProbeContext, policy: SymbolProbePolicy) -> VerificationReceipt | None: ...
 
@@ -64,14 +66,28 @@ class SuperscriptProbe:
         )
         if sup_char is None:
             return None
-        q_base = ctx.prep_text if (ctx.prep_text and _LETTER_QMARK_RE.search(ctx.prep_text) and len(ctx.prep_text) < len(ctx.base_text)) else ctx.base_text
+        q_base = (
+            ctx.prep_text
+            if (ctx.prep_text and _LETTER_QMARK_RE.search(ctx.prep_text) and len(ctx.prep_text) < len(ctx.base_text))
+            else ctx.base_text
+        )
         if q_base and _LETTER_QMARK_RE.search(q_base):
             resolved = _LETTER_QMARK_RE.sub(rf"\1{sup_char}", q_base, count=1)
-            return VerificationReceipt("superscript_qmark", True, "superscript_qmark", q_base, resolved, sup_conf, {"sup": sup_char})
+            return VerificationReceipt(
+                "superscript_qmark", True, "superscript_qmark", q_base, resolved, sup_conf, {"sup": sup_char}
+            )
         if (len(ctx.base_text) <= 4 or _SUPERSCRIPT_SPLIT_RE.fullmatch(ctx.base_text)) and base_crop is not None:
             b_txt = self._read_base_char(base_crop, ctx)
             if len(b_txt) == 1 and b_txt.isalpha():
-                return VerificationReceipt("superscript_cc", True, "superscript_cc", ctx.base_text, f"{b_txt}{sup_char}", sup_conf, {"sup": sup_char})
+                return VerificationReceipt(
+                    "superscript_cc",
+                    True,
+                    "superscript_cc",
+                    ctx.base_text,
+                    f"{b_txt}{sup_char}",
+                    sup_conf,
+                    {"sup": sup_char},
+                )
         return None
 
     @staticmethod
@@ -100,7 +116,9 @@ class SlashedDiameterProbe:
         if diam is None:
             return None
         conf = float((ctx.ctc_stats or {}).get("mean_confidence", 0.9))
-        return VerificationReceipt("slashed_diameter", True, "slashed_ring_verified", ctx.base_text, diam, conf, {"eslav_used": True})
+        return VerificationReceipt(
+            "slashed_diameter", True, "slashed_ring_verified", ctx.base_text, diam, conf, {"eslav_used": True}
+        )
 
 
 @dataclass(frozen=True)
@@ -139,18 +157,27 @@ class SecondVoiceProbe:
         return VerificationReceipt("eslav_high_conf", True, "ctc_margin_ok", ctx.base_text, cand, float(meta["conf"]))
 
 
+_DEFAULT_SYMBOL_PROBE_POLICY = SymbolProbePolicy()
+
+
 class SymbolProbeRegistry:
     """Ordered plugin registry running symbol verification probes with zero global caches."""
 
-    def __init__(self, probes: list[SymbolProbe] | None = None, *, policy: SymbolProbePolicy = SymbolProbePolicy()) -> None:
+    def __init__(
+        self, probes: list[SymbolProbe] | None = None, *, policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY
+    ) -> None:
         self.policy = policy
-        items = list(probes) if probes is not None else [
-            SuperscriptProbe(),
-            SlashedDiameterProbe(),
-            NumericConsensusProbe(),
-            SecondVoiceProbe(),
-        ]
-        self._probes = sorted(items, key=lambda p: (p.priority, p.name))
+        items: list[SymbolProbe] = (
+            list(probes)
+            if probes is not None
+            else [
+                SuperscriptProbe(),
+                SlashedDiameterProbe(),
+                NumericConsensusProbe(),
+                SecondVoiceProbe(),
+            ]
+        )
+        self._probes: list[SymbolProbe] = sorted(items, key=lambda p: (p.priority, p.name))
 
     def run(self, ctx: ProbeContext) -> VerificationReceipt | None:
         for probe in self._probes:
@@ -160,7 +187,7 @@ class SymbolProbeRegistry:
         return None
 
 
-def default_symbol_probe_registry(policy: SymbolProbePolicy = SymbolProbePolicy()) -> SymbolProbeRegistry:
+def default_symbol_probe_registry(policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY) -> SymbolProbeRegistry:
     return SymbolProbeRegistry(policy=policy)
 
 

@@ -1,16 +1,17 @@
 """D18 exercise. Only the test host sees ZIP bytes, ordinals and the outbox."""
-from io import BytesIO
+
 import json
 import os
-from pathlib import Path
 import subprocess
 import time
 import warnings
 import zipfile
+from io import BytesIO
+from pathlib import Path
 
-from ops.scratch import Scratch
 from benchmarks.corpus import RUNS, check, encode, prepare, private, sha
 from benchmarks.corpus.run import PROJECT, app, expand, output, sql
+from ops.scratch import Scratch
 from ops.volumes import compose, fresh
 
 
@@ -28,29 +29,41 @@ def paths(book):
     outer = archive("same.zip", [inner, inner])
     members = {}
     manifest = expand(outer, set(), members)
-    check(list(members) == [(0, 0), (1, 0)] and list(members.values()) == [book, book],
-          "duplicate member coverage")
-    check([e["state"] for e in manifest["entries"]] == ["nested", "read", "nested", "duplicate"],
-          "physical entries")
+    check(list(members) == [(0, 0), (1, 0)] and list(members.values()) == [book, book], "duplicate member coverage")
+    check([e["state"] for e in manifest["entries"]] == ["nested", "read", "nested", "duplicate"], "physical entries")
     broken = bytearray(inner)
     broken[broken.index(book)] ^= 1
     damaged = {}
     report = expand(archive("same.zip", [bytes(broken), inner]), set(), damaged)
-    check(report["entries"][1]["state"] == "crc_mismatch" and damaged == {(1, 0): book},
-          "bad CRC or lost sibling")
+    check(report["entries"][1]["state"] == "crc_mismatch" and damaged == {(1, 0): book}, "bad CRC or lost sibling")
     check(expand(outer[:-22], set())["state"] == "missing_directory", "truncation")
     inventory = sha(encode(manifest))
     children = sha(encode(expand(inner, set())))
     for (i, j), raw in members.items():
         # Distinct host objects even though both inner ZIP streams are identical.
-        origin = [dict(kind="bundle", id="root", version=sha(outer), ordinal=i, inventory=inventory),
-                  dict(kind="bundle", id=f"inner{i}", version=sha(inner), ordinal=j, inventory=children)]
+        origin = [
+            dict(kind="bundle", id="root", version=sha(outer), ordinal=i, inventory=inventory),
+            dict(kind="bundle", id=f"inner{i}", version=sha(inner), ordinal=j, inventory=children),
+        ]
         yield dict(occurrence=f"slot{i}", origin=origin), raw
 
 
 def execute(statement):
-    return output("exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-                  "-U", "postgres", "-d", "fs", "-c", "SET search_path=fs,pg_catalog;" + statement)
+    return output(
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-XAtq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "postgres",
+        "-d",
+        "fs",
+        "-c",
+        "SET search_path=fs,pg_catalog;" + statement,
+    )
 
 
 def refusal(*args):
@@ -62,8 +75,17 @@ def refusal(*args):
 
 
 def send(slot, denied=False):
-    args = ["run", "--rm", "--no-deps", "--user", "11002:33", "client", "send",
-            "/input/" + slot + ".xls", "@/input/" + slot]
+    args = [
+        "run",
+        "--rm",
+        "--no-deps",
+        "--user",
+        "11002:33",
+        "client",
+        "send",
+        "/input/" + slot + ".xls",
+        "@/input/" + slot,
+    ]
     if denied:
         p = refusal(*args)
         check(p.returncode and json.loads(p.stdout)["error"] == "Denied", "origin accepted")
@@ -85,7 +107,7 @@ def snapshot(rev):
         if s["state"] == "sealed":
             check([p["state"] for p in s["parts"]] == ["gap", "empty", "empty"], "part states")
             return json.dumps(s["address"])
-        time.sleep(.1)
+        time.sleep(0.1)
     raise TimeoutError("unsealed")
 
 
@@ -121,9 +143,16 @@ def run(directory):
     for path, data in paths(book):
         allowed.append(path)
         key = path["occurrence"]
-        cmd = dict(v=1, acl="acl", delivery_key=key, version_no=1, bytes=len(data), sha=sha(data),
-                   external=dict(kind="document", object_key="book", version_key="1", occurrence=key),
-                   origin=path["origin"])
+        cmd = dict(
+            v=1,
+            acl="acl",
+            delivery_key=key,
+            version_no=1,
+            bytes=len(data),
+            sha=sha(data),
+            external=dict(kind="document", object_key="book", version_key="1", occurrence=key),
+            origin=path["origin"],
+        )
         (directory / key).write_bytes(encode(cmd))
         (directory / (key + ".xls")).write_bytes(data)
     for p in directory.iterdir():
@@ -135,14 +164,19 @@ def run(directory):
         output("up", "-d", "--wait")
         first = resume()
         second = snapshot(send("slot1"))
-        direct = snapshot(json.loads(output("run", "--rm", "--no-deps", "client", "send",
-                                            "/input/slot1.xls", "book"))["data"]["rev"])
+        direct = snapshot(
+            json.loads(output("run", "--rm", "--no-deps", "client", "send", "/input/slot1.xls", "book"))["data"]["rev"]
+        )
         check(len({json.loads(a)["rev"] for a in (first, second, direct)}) == 3, "merged rights")
         cell = read(first)
-        check(cell["cell"] == "E2" and cell["cache"]["state"] == "present"
-              and cell == read(second) == read(direct), "different XLS observations")
-        stored = json.loads(sql("""SELECT json_agg(json_build_object('occurrence',occurrence,
-            'origin',origin) ORDER BY occurrence) FROM host_refs WHERE source='host'"""))
+        check(
+            cell["cell"] == "E2" and cell["cache"]["state"] == "present" and cell == read(second) == read(direct),
+            "different XLS observations",
+        )
+        stored = json.loads(
+            sql("""SELECT json_agg(json_build_object('occurrence',occurrence,
+            'origin',origin) ORDER BY occurrence) FROM host_refs WHERE source='host'""")
+        )
         check(stored == allowed, "origin rewritten")
         original = (directory / "slot1").read_bytes()
         bad = json.loads(original)
@@ -153,13 +187,11 @@ def run(directory):
         send("slot1", denied=True)
         (directory / "slot1").write_bytes(original)
         parent = allowed[0]["origin"][1]
-        output("exec", "-T", "policy", "/unidock", "revoke",
-               f"host/bundle/{parent['id']}/{parent['version']}")
+        output("exec", "-T", "policy", "/unidock", "revoke", f"host/bundle/{parent['id']}/{parent['version']}")
         check(app("reconcile")["epoch"] == 2, "barrier")
         read(first, denied=True)
         send("slot0", denied=True)
-        check(read(second) == read(direct) == cell and send("slot1") == json.loads(second)["rev"],
-              "sibling revoked")
+        check(read(second) == read(direct) == cell and send("slot1") == json.loads(second)["rev"], "sibling revoked")
         check(sql("SELECT count(*) FROM lib_revision") == "3" and app("ready")["calls"] == 0, "side effects")
         print("PASS", PROJECT, "direct + 2 ZIP paths, CRC, replay, restart, ordinal, revocation")
     finally:

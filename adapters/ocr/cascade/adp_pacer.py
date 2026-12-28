@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import math
+from collections.abc import Mapping, Sequence
 
 from adapters.ocr.cascade.voi_planner import (
     DEFAULT_ACTIONS,

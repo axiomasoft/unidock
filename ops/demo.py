@@ -5,8 +5,8 @@ import argparse
 import gzip
 import json
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 
 from adapters.wire import require, sha
 from ops.scratch import Scratch

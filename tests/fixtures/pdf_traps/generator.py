@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import struct
 import zlib
+from pathlib import Path
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -39,8 +39,9 @@ class PdfBuilder:
         for off in offsets[1:]:
             buf.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
         buf.extend(
-            f"trailer\n<< /Size {len(self.objects) + 1} /Root {root_id} 0 R >>\n"
-            f"startxref\n{xref_off}\n%%EOF\n".encode("latin-1")
+            f"trailer\n<< /Size {len(self.objects) + 1} /Root {root_id} 0 R >>\nstartxref\n{xref_off}\n%%EOF\n".encode(
+                "latin-1"
+            )
         )
         if trailing:
             buf.extend(trailing)
@@ -113,9 +114,9 @@ def trap_03_jbig2_lossy() -> bytes:
     b = PdfBuilder()
     _reserve(b)
     jb2 = (
-        _jbig2_segment(0, 0, b"\x00\x00")   # symbol dictionary
-        + _jbig2_segment(1, 6, b"\x00\x00") # immediate text region -> lossy risk
-        + _jbig2_segment(2, 51, b"")        # end of file
+        _jbig2_segment(0, 0, b"\x00\x00")  # symbol dictionary
+        + _jbig2_segment(1, 6, b"\x00\x00")  # immediate text region -> lossy risk
+        + _jbig2_segment(2, 51, b"")  # end of file
     )
     img = b.add_stream(
         "/Type /XObject /Subtype /Image /Width 800 /Height 600 /ColorSpace /DeviceGray "
@@ -134,20 +135,18 @@ def trap_04_ocmd_ve() -> bytes:
     ocmd_vis = b.add(f"<< /Type /OCMD /VE [/And {ocg_on} 0 R [/Not {ocg_off} 0 R]] >>")
     ocmd_hid = b.add(f"<< /Type /OCMD /VE [/And {ocg_on} 0 R {ocg_off} 0 R] >>")
     unclosed_form = b.add_stream(
-        f"/Type /XObject /Subtype /Form /BBox [0 0 100 100] "
-        f"/Resources << /Properties << /LOff {ocg_off} 0 R >> >>",
+        f"/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /Properties << /LOff {ocg_off} 0 R >> >>",
         b"/OC /LOff BDC (hidden_in_form) Tj",
     )
     font = b.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    annot = b.add(f"<< /Type /Annot /Subtype /FreeText /OC {ocmd_hid} 0 R /Contents (hidden_note) /Rect [10 10 100 30] >>")
+    annot = b.add(
+        f"<< /Type /Annot /Subtype /FreeText /OC {ocmd_hid} 0 R /Contents (hidden_note) /Rect [10 10 100 30] >>"
+    )
     c = b.add_stream(
         "",
         b"BT /F1 12 Tf /OC /LVis BDC (visible_ve) Tj EMC /OC /LHid BDC (hidden_ve) Tj EMC /FLeak Do (parent_ok) Tj ET",
     )
-    oc_props = (
-        f"/OCProperties << /OCGs [{ocg_on} 0 R {ocg_off} 0 R] "
-        f"/D << /BaseState /OFF /ON [{ocg_on} 0 R] >> >>"
-    )
+    oc_props = f"/OCProperties << /OCGs [{ocg_on} 0 R {ocg_off} 0 R] /D << /BaseState /OFF /ON [{ocg_on} 0 R] >> >>"
     res = (
         f"/Font << /F1 {font} 0 R >> "
         f"/Properties << /LVis {ocmd_vis} 0 R /LHid {ocmd_hid} 0 R >> "
@@ -175,7 +174,7 @@ def trap_06_vector_table_grid() -> bytes:
         cmds.append(f"50 {y} m 450 {y} l S")
     for x in [50, 150, 280, 450]:
         if x == 280:
-            cmds.append(f"{x - 1} 540 2 160 re f") # thin fill rule
+            cmds.append(f"{x - 1} 540 2 160 re f")  # thin fill rule
         else:
             cmds.append(f"{x} 540 m {x} 700 l S")
     # Noise (<4 pt), diagonal hatch, and white-on-white distractor must all be filtered out.
@@ -193,10 +192,7 @@ def trap_07_cad_overflow_and_shx() -> bytes:
     lines = ["0 0 0 RG 0.5 w"]
     lines.extend("10 100 m 200 100 l S" for _ in range(50_010))
     c = b.add_stream("", "\n".join(lines).encode("latin-1"))
-    shx = b.add(
-        "<< /Type /Annot /Subtype /Text /T (AutoCAD SHX Text) "
-        "/Contents (DN100 PN16) /Rect [400 20 520 40] >>"
-    )
+    shx = b.add("<< /Type /Annot /Subtype /Text /T (AutoCAD SHX Text) /Contents (DN100 PN16) /Rect [400 20 520 40] >>")
     return _single_page(b, contents_id=c, annots=[shx])
 
 
@@ -235,8 +231,7 @@ def trap_09_sig_shadow_acroform_xfa() -> bytes:
         b'<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><datasets>&e;</datasets>',
     )
     extra = (
-        f"/NeedsRendering true "
-        f"/AcroForm << /Fields [{sig_field} 0 R {tx_field} 0 R] /XFA [(datasets) {xfa_ds} 0 R] >>"
+        f"/NeedsRendering true /AcroForm << /Fields [{sig_field} 0 R {tx_field} 0 R] /XFA [(datasets) {xfa_ds} 0 R] >>"
     )
     trailing = b"\n99 0 obj << /Type /Pages >> endobj\n"
     return _single_page(b, extra_catalog=extra, trailing=trailing)
@@ -278,12 +273,14 @@ def main() -> None:
         data = fn()
         dest = OUT_DIR / filename
         dest.write_bytes(data)
-        entries.append({
-            "file": filename,
-            "category": category,
-            "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
-        })
+        entries.append(
+            {
+                "file": filename,
+                "category": category,
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        )
     manifest = {
         "schema": "pdf-traps-manifest/1",
         "cohort": "synthetic",

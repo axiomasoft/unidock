@@ -1,16 +1,15 @@
 """Private G13 inventory from the authenticated regression cut, no evaluator data in readers."""
 
 import json
+import shutil
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
 
 from adapters.wire import encode, require, sha
-
-from benchmarks.corpus.report import load
-
 from benchmarks import corpus
+from benchmarks.corpus.report import load
 
 
 def reconcile(left, right, destination):
@@ -22,36 +21,27 @@ def reconcile(left, right, destination):
     origin = None
     checkout = corpus.checkout()
     if checkout is not None:
-        origin = subprocess.check_output(
-            ["git", "-C", checkout, "rev-parse", "HEAD"], text=True
-        ).strip()
+        git_bin = shutil.which("git")
+        if git_bin is None:
+            raise FileNotFoundError("git executable not found on PATH")
+        origin = subprocess.check_output([git_bin, "-C", checkout, "rev-parse", "HEAD"], text=True).strip()  # noqa: S603
         require(corpus.scan(checkout) == (source, files), "checkout drift")
     inputs = corpus.prepare()
     rows = []
-    for a, b, meta in zip(
-        before["rows"], after["rows"], corpus.documents(source), strict=True
-    ):
+    for a, b, meta in zip(before["rows"], after["rows"], corpus.documents(source), strict=True):
         content = (inputs / meta["file"]).read_bytes()
-        require(
-            len(content) == meta["bytes"] and sha(content) == meta["sha"], "original"
-        )
+        require(len(content) == meta["bytes"] and sha(content) == meta["sha"], "original")
         links = []
         for item, run in ((a, before), (b, after)):
             require(
-                item["code"] == meta["code"]
-                and item["sha"] == meta["sha"]
-                and item["bytes"] == meta["bytes"],
+                item["code"] == meta["code"] and item["sha"] == meta["sha"] and item["bytes"] == meta["bytes"],
                 "identity",
             )
             receipt, snap = item.get("receipt"), item["snapshot"]
             if receipt:
+                require(snap["state"] == "sealed" and item["result"] == "accepted", "state")
                 require(
-                    snap["state"] == "sealed" and item["result"] == "accepted", "state"
-                )
-                require(
-                    receipt["rev"] == snap["rev"]
-                    and snap["id"] == meta["sha"]
-                    and receipt["replica_alive"],
+                    receipt["rev"] == snap["rev"] and snap["id"] == meta["sha"] and receipt["replica_alive"],
                     "binding",
                 )
                 links.append(
@@ -74,12 +64,9 @@ def reconcile(left, right, destination):
                 == {k: v for k, v in b["snapshot"].items() if k not in ("snap", "rev")},
                 "snapshot",
             )
-            require(
-                a["receipt"]["request_sha"] == b["receipt"]["request_sha"], "request"
-            )
+            require(a["receipt"]["request_sha"] == b["receipt"]["request_sha"], "request")
         require(
-            a.get("field_issues") == b.get("field_issues")
-            and a.get("archive") == b.get("archive"),
+            a.get("field_issues") == b.get("field_issues") and a.get("archive") == b.get("archive"),
             "fields",
         )
         rows.append(
@@ -150,21 +137,14 @@ def reconcile(left, right, destination):
                 "project": run["project"],
                 "report_sha": sha(path.read_bytes()),
                 "metrics": [
-                    {
-                        k: v
-                        for k, v in p.items()
-                        if k not in ("sender_seconds", "metrics")
-                    }
-                    for p in (first, second)
+                    {k: v for k, v in p.items() if k not in ("sender_seconds", "metrics")} for p in (first, second)
                 ],
                 "documents_s": round(71 / first["seconds"], 3),
                 "totals": run["totals"]["all"],
             }
         )
     if destination.exists():
-        require(
-            destination.read_bytes() == encode(manifest), "different private inventory"
-        )
+        require(destination.read_bytes() == encode(manifest), "different private inventory")
     else:
         with destination.open("xb") as f:
             f.write(encode(manifest))

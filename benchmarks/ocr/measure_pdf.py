@@ -25,11 +25,7 @@ def tree_rss(pid):
     root = Path("/proc") / str(pid)
     try:
         children = (root / f"task/{pid}/children").read_text().split()
-        rss = (
-            int((root / "statm").read_text().split()[1])
-            * os.sysconf("SC_PAGE_SIZE")
-            // 1024
-        )
+        rss = int((root / "statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
     except (OSError, IndexError):
         return 0
     return rss + sum(tree_rss(child) for child in children)
@@ -93,7 +89,7 @@ def track_workers():
     def measured_run(cmd, *, check, **kwargs):
         cmd = list(cmd)
         cmd[cmd.index("rss=%M")] = "worker_cpu=%U %S rss=%M"
-        result = subprocess.run(cmd, check=check, **kwargs)
+        result = subprocess.run(cmd, check=check, **kwargs)  # noqa: S603
         stream = kwargs["stderr"]
         stream.seek(max(0, stream.tell() - 2048))
         tail = stream.read().rsplit(b"worker_cpu=", 1)[-1].split()

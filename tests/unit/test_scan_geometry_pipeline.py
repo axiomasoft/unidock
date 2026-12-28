@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 from PIL import Image, ImageDraw
 
+from adapters.ocr.detection import grid as layout_grid
 from adapters.ocr.geometry import (
     DETERMINISTIC_ORT_CONFIG,
     GAP_ORIENTATION_AMBIGUOUS,
@@ -36,12 +37,11 @@ from adapters.ocr.geometry import (
     validate_transform_dag,
     verify_geometry_manifests,
 )
+from adapters.ocr.geometry import affine as layout_geom
 from adapters.ocr.geometry.onnx_runtime import (
     build_deterministic_session_options,
     deterministic_provider_options,
 )
-from adapters.ocr.detection import grid as layout_grid
-from adapters.ocr.geometry import affine as layout_geom
 from adapters.ocr.service import page_prep as layout_page
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,8 +134,14 @@ class ScanGeometryPipelineTests(unittest.TestCase):
 
     def test_polygon_accepts_8_points_and_rejects_self_intersection(self) -> None:
         oct_pts = [
-            (10, 10), (50, 8), (90, 10), (92, 30),
-            (90, 50), (50, 52), (10, 50), (8, 30),
+            (10, 10),
+            (50, 8),
+            (90, 10),
+            (92, 30),
+            (90, 50),
+            (50, 52),
+            (10, 50),
+            (8, 30),
         ]
         poly = layout_geom.polygon(oct_pts, (200, 200))
         self.assertEqual(len(poly), 8)
@@ -156,26 +162,30 @@ class ScanGeometryPipelineTests(unittest.TestCase):
             "source_sha": "a" * 64,
             "method": "b" * 64,
         }
-        val.validate({
-            **base,
-            "observation": {
-                "kind": "word",
-                "profile": "prepared",
-                "text": "12,34",
-                "confidence": 0.95,
-                "px": [[0, 0], [10, 0], [10, 10], [0, 10]],
-                "pdf_mpt": [[i * 1000, (i % 2) * 5000] for i in range(8)],
-            },
-        })
-        val.validate({
-            **base,
-            "observation": {
-                "kind": "seal",
-                "pdf_mpt": [[0, 0], [40000, 0], [40000, 40000], [0, 40000]],
-                "chromatic_ratio": 0.42,
-                "confidence": 0.91,
-            },
-        })
+        val.validate(
+            {
+                **base,
+                "observation": {
+                    "kind": "word",
+                    "profile": "prepared",
+                    "text": "12,34",
+                    "confidence": 0.95,
+                    "px": [[0, 0], [10, 0], [10, 10], [0, 10]],
+                    "pdf_mpt": [[i * 1000, (i % 2) * 5000] for i in range(8)],
+                },
+            }
+        )
+        val.validate(
+            {
+                **base,
+                "observation": {
+                    "kind": "seal",
+                    "pdf_mpt": [[0, 0], [40000, 0], [40000, 40000], [0, 40000]],
+                    "chromatic_ratio": 0.42,
+                    "confidence": 0.91,
+                },
+            }
+        )
 
     def test_branch_a_b_stamp_suppression_preserves_comma_and_minus(self) -> None:
         im = Image.new("RGB", (200, 100), (252, 252, 252))
@@ -317,18 +327,16 @@ class ScanGeometryPipelineTests(unittest.TestCase):
         self.assertEqual(up.getpixel((0, 0)), 255)
 
         # Ensure forbidden legacy operations are gone from refactored modules.
-        local_src = (
-            (ROOT / "adapters/ocr/service/local.py").read_text(encoding="utf-8")
-            + (ROOT / "adapters/ocr/service/page_pipeline.py").read_text(encoding="utf-8")
-        )
+        local_src = (ROOT / "adapters/ocr/service/local.py").read_text(encoding="utf-8") + (
+            ROOT / "adapters/ocr/service/page_pipeline.py"
+        ).read_text(encoding="utf-8")
         self.assertNotIn("MedianFilter", local_src)
         self.assertNotIn("autocontrast", local_src)
         geom_src = (ROOT / "adapters/ocr/geometry/affine.py").read_text(encoding="utf-8")
         self.assertNotIn("LANCZOS", geom_src)
-        retry_src = (
-            (ROOT / "adapters/ocr/cascade/retry.py").read_text(encoding="utf-8")
-            + (ROOT / "adapters/ocr/arbitration/cell_retry.py").read_text(encoding="utf-8")
-        )
+        retry_src = (ROOT / "adapters/ocr/cascade/retry.py").read_text(encoding="utf-8") + (
+            ROOT / "adapters/ocr/arbitration/cell_retry.py"
+        ).read_text(encoding="utf-8")
         self.assertNotIn("LANCZOS", retry_src)
         self.assertNotIn("autocontrast", retry_src)
         grid_src = (ROOT / "adapters/ocr/detection/grid.py").read_text(encoding="utf-8")

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import urllib.request
 from collections import Counter
 from collections.abc import Mapping
-import json
 from typing import Any
 from urllib.parse import urlparse
-import urllib.request
 
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -47,13 +47,7 @@ def validate_loopback_url(endpoint: str | None) -> str:
     if port is not None and not (1 <= port <= 65535):
         raise ValueError("unsafe_or_missing_endpoint")
     host = (parsed.hostname or "").lower()
-    if (
-        parsed.scheme != "http"
-        or host not in LOOPBACK_HOSTS
-        or parsed.username
-        or parsed.password
-        or parsed.fragment
-    ):
+    if parsed.scheme != "http" or host not in LOOPBACK_HOSTS or parsed.username or parsed.password or parsed.fragment:
         raise ValueError("unsafe_or_missing_endpoint")
     return endpoint
 
@@ -89,7 +83,8 @@ class LoopbackHttpClient:
     def post_json(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         """POST a JSON object to the validated loopback endpoint and return the parsed JSON object."""
         raw_body = json.dumps(dict(payload), ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(
+        validate_loopback_url(self.endpoint)
+        req = urllib.request.Request(  # noqa: S310 - scheme validated as http loopback
             self.endpoint,
             data=raw_body,
             headers={"Content-Type": "application/json", "Accept-Encoding": "identity"},

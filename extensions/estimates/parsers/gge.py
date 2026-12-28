@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
-import xml.etree.ElementTree as ET
 
 from extensions.estimates.parsers.gge_summary import build_gge_summary_tree
 from extensions.estimates.parsers.xml_common import (
@@ -105,9 +105,7 @@ GGE_FAMILY_REGISTRY: tuple[GgeFamilySpec, ...] = (
     ),
 )
 
-_FAMILY_BY_ROOT: Mapping[str, GgeFamilySpec] = {
-    tag: spec for spec in GGE_FAMILY_REGISTRY for tag in spec.root_tags
-}
+_FAMILY_BY_ROOT: Mapping[str, GgeFamilySpec] = {tag: spec for spec in GGE_FAMILY_REGISTRY for tag in spec.root_tags}
 
 
 @dataclass(frozen=True)
@@ -171,28 +169,36 @@ def _resolve_family(root: ET.Element, root_name: str, doc_kind: str) -> GgeFamil
     return _FAMILY_BY_ROOT.get(root_name)
 
 
-def _resolve_profile(version: str, is_mge: bool, root_name: str, part: str, snap: str, gaps: list[dict[str, Any]]) -> str:
+def _resolve_profile(
+    version: str, is_mge: bool, root_name: str, part: str, snap: str, gaps: list[dict[str, Any]]
+) -> str:
     if version == "3.02" and not is_mge:
-        gaps.append({
-            "reason": "gge_unsupported_federal_version_3_02",
-            "detail": "No federal GGE XSD version 3.02 exists; latest federal estimate schema is 3.01.",
-            "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
-        })
+        gaps.append(
+            {
+                "reason": "gge_unsupported_federal_version_3_02",
+                "detail": "No federal GGE XSD version 3.02 exists; latest federal estimate schema is 3.01.",
+                "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
+            }
+        )
         return "gge_unsupported_3_02"
     if version in SUPPORTED_GGE_PROFILES:
         return SUPPORTED_GGE_PROFILES[version]
     if is_mge:
-        gaps.append({
-            "reason": "mge_unrecognized_version",
-            "detail": f"Regional .mge version {version!r} is outside pinned 1.09.13",
-            "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
-        })
+        gaps.append(
+            {
+                "reason": "mge_unrecognized_version",
+                "detail": f"Regional .mge version {version!r} is outside pinned 1.09.13",
+                "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
+            }
+        )
         return "mge_regional_unknown"
-    gaps.append({
-        "reason": "gge_unrecognized_version",
-        "detail": f"Schema version {version!r} is not in offline registry",
-        "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
-    })
+    gaps.append(
+        {
+            "reason": "gge_unrecognized_version",
+            "detail": f"Schema version {version!r} is not in offline registry",
+            "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
+        }
+    )
     return "gge_unrecognized"
 
 
@@ -213,20 +219,22 @@ def _extract_sections(
         idx += 1
         title = (_child_text(elem, "Name", "Title", "Caption") or tag).strip()
         number = _child_text(elem, "Number", "Code", "Num")
-        sections.append({
-            "section_id": f"sec_{idx}",
-            "parent_id": None,
-            "position": idx,
-            "title": title,
-            "number": number.strip() if number else None,
-            "depth": 2 if tag == "SubSection" else 1,
-            "heading_path": [title],
-            "start_row": None,
-            "end_row": None,
-            "declared_subtotal": None,
-            "computed_subtotal": None,
-            "address": make_address(part=part, ref=f"sec{idx}", path=f"/{root_name}[1]/{tag}[{idx}]", snap=snap),
-        })
+        sections.append(
+            {
+                "section_id": f"sec_{idx}",
+                "parent_id": None,
+                "position": idx,
+                "title": title,
+                "number": number.strip() if number else None,
+                "depth": 2 if tag == "SubSection" else 1,
+                "heading_path": [title],
+                "start_row": None,
+                "end_row": None,
+                "declared_subtotal": None,
+                "computed_subtotal": None,
+                "address": make_address(part=part, ref=f"sec{idx}", path=f"/{root_name}[1]/{tag}[{idx}]", snap=snap),
+            }
+        )
     return sections
 
 
@@ -249,7 +257,9 @@ def _extract_items(
         name = _child_text(elem, "Name", "Caption", "Title", "Description")
         unit = _child_text(elem, "Unit", "MeasureUnit")
         qty = parse_four_state_decimal(_child_text(elem, "Quantity", "Volume", "Amount", "Value"))
-        price = parse_four_state_decimal(_child_text(elem, "UnitPrice", "PriceCurr", "Price", "CurrentPrice", "OfferPrice"))
+        price = parse_four_state_decimal(
+            _child_text(elem, "UnitPrice", "PriceCurr", "Price", "CurrentPrice", "OfferPrice")
+        )
         total = parse_four_state_decimal(_child_text(elem, "Total", "TotalCurr", "Cost", "Sum"))
         path = f"/{root_name}[1]/{tag}[{idx}]"
         rec: dict[str, Any] = {
@@ -292,11 +302,13 @@ def parse_gge_xml(
     gaps: list[dict[str, Any]] = []
     profile = _resolve_profile(version, is_mge, root_name, part, snap, gaps)
     if doc_kind == "svor":
-        gaps.append({
-            "reason": "gge_svor_no_official_xsd",
-            "detail": "No official MinStroy XSD exists for SVOR.",
-            "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
-        })
+        gaps.append(
+            {
+                "reason": "gge_svor_no_official_xsd",
+                "detail": "No official MinStroy XSD exists for SVOR.",
+                "address": make_address(part=part, ref="root", path=f"/{root_name}[1]", snap=snap),
+            }
+        )
     sections = _extract_sections(root, root_name, spec, part, snap)
     items = _extract_items(root, root_name, spec, part, snap)
     summary_tree = build_gge_summary_tree(root, root_name=root_name, part=part, snap=snap)

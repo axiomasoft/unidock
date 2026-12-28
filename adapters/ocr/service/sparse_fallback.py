@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from adapters.common.bbox import box_iou
 from adapters.ocr.geometry.affine import bounds, pt
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -66,11 +69,13 @@ def _unify_sparse_baselines(
     row_groups: list[list[int]] = []
     for idx in order:
         bb = boxes[idx]
-        assert bb is not None
+        if bb is None:
+            continue
         placed = False
         for grp in row_groups:
             ref = boxes[grp[0]]
-            assert ref is not None
+            if ref is None:
+                continue
             ov = min(bb[3], ref[3]) - max(bb[1], ref[1])
             min_h = max(1.0, min(bb[3] - bb[1], ref[3] - ref[1]))
             if ov >= policy.sparse_line_v_overlap * min_h:
@@ -81,10 +86,21 @@ def _unify_sparse_baselines(
             row_groups.append([idx])
     for grp in row_groups:
         grp.sort(key=lambda i: boxes[i][0])  # type: ignore[index]
-        target_key = (int(items[grp[0]].get("block", 0)), int(items[grp[0]].get("paragraph", 0)), int(items[grp[0]].get("line", 0)))
+        target_key = (
+            int(items[grp[0]].get("block", 0)),
+            int(items[grp[0]].get("paragraph", 0)),
+            int(items[grp[0]].get("line", 0)),
+        )
         for idx in grp[1:]:
             items[idx]["block"], items[idx]["paragraph"], items[idx]["line"] = target_key
-    items.sort(key=lambda w: (int(w.get("block", 0)), int(w.get("paragraph", 0)), int(w.get("line", 0)), bounds(w["quad"])[0] if w.get("quad") else 0.0))
+    items.sort(
+        key=lambda w: (
+            int(w.get("block", 0)),
+            int(w.get("paragraph", 0)),
+            int(w.get("line", 0)),
+            bounds(w["quad"])[0] if w.get("quad") else 0.0,
+        )
+    )
     return items
 
 
@@ -136,11 +152,14 @@ def _find_matching_line(
     return None
 
 
+_DEFAULT_SPARSE_FALLBACK_POLICY = SparsePageFallbackPolicy()
+
+
 def merge_sparse_page_candidates(
     existing_words: Sequence[dict[str, Any]],
     candidates: Sequence[dict[str, Any]],
     *,
-    policy: SparsePageFallbackPolicy = SparsePageFallbackPolicy(),
+    policy: SparsePageFallbackPolicy = _DEFAULT_SPARSE_FALLBACK_POLICY,
 ) -> list[dict[str, Any]]:
     """Pure merge helper adding non-overlapping high-confidence DBNet+eslav tokens."""
     merged = [dict(w) for w in existing_words]
@@ -158,17 +177,26 @@ def merge_sparse_page_candidates(
         blk, par, ln = matched_line if matched_line is not None else (900, 0, next_line)
         if matched_line is None:
             next_line += 1
-        merged.append({
-            "text": txt,
-            "quad": cand["quad"],
-            "confidence": str(round(conf * 100.0, 2)),
-            "pdf_pt": cand["pdf_pt"],
-            "block": blk,
-            "paragraph": par,
-            "line": ln,
-        })
+        merged.append(
+            {
+                "text": txt,
+                "quad": cand["quad"],
+                "confidence": str(round(conf * 100.0, 2)),
+                "pdf_pt": cand["pdf_pt"],
+                "block": blk,
+                "paragraph": par,
+                "line": ln,
+            }
+        )
         existing_boxes.append(cbox)
-    merged.sort(key=lambda w: (int(w.get("block", 0)), int(w.get("paragraph", 0)), int(w.get("line", 0)), bounds(w["quad"])[0] if w.get("quad") else 0.0))
+    merged.sort(
+        key=lambda w: (
+            int(w.get("block", 0)),
+            int(w.get("paragraph", 0)),
+            int(w.get("line", 0)),
+            bounds(w["quad"])[0] if w.get("quad") else 0.0,
+        )
+    )
     return merged
 
 
@@ -181,11 +209,15 @@ def supplement_sparse_page_words(
     pure_vector_no_text: bool = False,
     native_visible: str = "",
     suspicious_text_layer: bool = False,
-    policy: SparsePageFallbackPolicy = SparsePageFallbackPolicy(),
+    policy: SparsePageFallbackPolicy = _DEFAULT_SPARSE_FALLBACK_POLICY,
 ) -> list[dict[str, Any]]:
     """Supplement ultra-sparse non-vector pages with instance-owned DBNet+eslav tokens."""
     native_trusted = bool(native_visible.strip()) and not suspicious_text_layer
-    if (pure_vector_no_text and not existing_words) or native_trusted or len(existing_words) >= policy.max_prepared_words:
+    if (
+        (pure_vector_no_text and not existing_words)
+        or native_trusted
+        or len(existing_words) >= policy.max_prepared_words
+    ):
         return list(existing_words)
     if eslav_engine is None or not getattr(getattr(eslav_engine, "spec", None), "enabled", False):
         return list(existing_words)
@@ -207,7 +239,8 @@ def supplement_sparse_page_words(
         crop = rectified_img.crop((x0, y0, x1, y1))
         try:
             res = sess.recognize_crop_fast(crop, model_id="eslav_pp_ocrv5_mobile_rec")
-        except Exception:
+        except Exception as exc:
+            _LOG.debug("sparse_eslav_rec_failed: %s", exc)
             continue
         tx0, ty0, tx1, ty1 = _tighten_box_to_ink(rectified_img, (int(x0), int(y0), int(x1), int(y1)), policy)
         quad = [[float(tx0), float(ty0)], [float(tx1), float(ty0)], [float(tx1), float(ty1)], [float(tx0), float(ty1)]]
@@ -219,12 +252,14 @@ def supplement_sparse_page_words(
         if overlap_idx is not None:
             _merge_single_char_digit_consensus(out_existing[overlap_idx], crop, res, eslav_engine, policy)
             continue
-        candidates.append({
-            "text": str(res.get("text") or "").strip(),
-            "confidence": float(res.get("confidence", 0.0)),
-            "quad": quad,
-            "pdf_pt": [pt(back_matrix, p) for p in quad],
-        })
+        candidates.append(
+            {
+                "text": str(res.get("text") or "").strip(),
+                "confidence": float(res.get("confidence", 0.0)),
+                "quad": quad,
+                "pdf_pt": [pt(back_matrix, p) for p in quad],
+            }
+        )
     merged = merge_sparse_page_candidates(out_existing, candidates, policy=policy)
     return _unify_sparse_baselines(merged, policy)
 

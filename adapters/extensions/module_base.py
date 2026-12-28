@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-import json
 from pathlib import Path
 from typing import Any
 
@@ -31,13 +31,15 @@ from adapters.extensions.weights_store import (
     save_weights,
 )
 
-_ANALYZE_COMPAT_KEYS = frozenset({
-    "agent_resolver",
-    "revoked_revs",
-    "gate_epoch",
-    "expected_epoch",
-    "validate_outputs",
-})
+_ANALYZE_COMPAT_KEYS = frozenset(
+    {
+        "agent_resolver",
+        "revoked_revs",
+        "gate_epoch",
+        "expected_epoch",
+        "validate_outputs",
+    }
+)
 _TUNE_COMPAT_KEYS = frozenset({"weights_dir", "reserved_families"})
 
 
@@ -126,7 +128,7 @@ class WorkContext:
         preserve_hidden: Callable[[DomainBlock], bool] | None = None,
     ) -> Iterator[tuple[DomainBlock, str]]:
         """Yields processable `(block, bkey)` pairs while accounting hidden & unreadable blocks."""
-        for block, bkey in zip(self.document.blocks, self.source_keys):
+        for block, bkey in zip(self.document.blocks, self.source_keys, strict=False):
             if block.visibility in ("hidden", "ocg_off") and not (preserve_hidden and preserve_hidden(block)):
                 if not self.accountant.has_seen(bkey):
                     self.accountant.ignore(bkey, "hidden_layer")
@@ -134,19 +136,23 @@ class WorkContext:
             if block.role == "unreadable":
                 if not self.accountant.has_seen(bkey):
                     self.accountant.gap(bkey)
-                self.gaps.append({
-                    "reason": "unreadable_block",
-                    "page": block.page,
-                    "block_id": block.block_id,
-                    "address": block.address,
-                })
+                self.gaps.append(
+                    {
+                        "reason": "unreadable_block",
+                        "page": block.page,
+                        "block_id": block.block_id,
+                        "address": block.address,
+                    }
+                )
                 continue
             if record_missing_address and block.address is None:
-                self.gaps.append({
-                    "reason": "missing_address",
-                    "page": block.page,
-                    "block_id": block.block_id,
-                })
+                self.gaps.append(
+                    {
+                        "reason": "missing_address",
+                        "page": block.page,
+                        "block_id": block.block_id,
+                    }
+                )
             yield block, bkey
 
     def accept_block(
@@ -214,8 +220,10 @@ class BaseDomainModule(DomainModule):
     ) -> DomainModelArtifact:
         if model is not None:
             return model
-        resolved = Path(model_path) if model_path is not None else (
-            (self.package_dir / "model.json") if self.package_dir is not None else None
+        resolved = (
+            Path(model_path)
+            if model_path is not None
+            else ((self.package_dir / "model.json") if self.package_dir is not None else None)
         )
         if resolved is not None and resolved.is_file():
             return DomainModelArtifact.from_json_file(resolved)
@@ -230,8 +238,10 @@ class BaseDomainModule(DomainModule):
     ) -> dict[str, Any] | None:
         if schema is not None:
             return dict(schema)
-        resolved = Path(schema_path) if schema_path is not None else (
-            (self.package_dir / "schema.json") if self.package_dir is not None else None
+        resolved = (
+            Path(schema_path)
+            if schema_path is not None
+            else ((self.package_dir / "schema.json") if self.package_dir is not None else None)
         )
         if resolved is not None and resolved.is_file():
             return json.loads(resolved.read_text(encoding="utf-8"))
@@ -328,7 +338,7 @@ class BaseDomainModule(DomainModule):
             dag.add_invalidation(summary_id, "rev_revoked", epoch=dag_epoch, source_rev=rev)
         if epoch_stale:
             dag.add_invalidation(summary_id, "gate_epoch_mismatch", epoch=dag_epoch)
-        for block, bkey in zip(document.blocks, source_keys):
+        for block, bkey in zip(document.blocks, source_keys, strict=False):
             if block.visibility in ("hidden", "ocg_off"):
                 accountant.ignore(bkey, "hidden_layer")
             else:
@@ -339,11 +349,13 @@ class BaseDomainModule(DomainModule):
             doc_id=document.doc_id,
             entities=(),
             conflicts=(),
-            gaps=({
-                "reason": "transitive_lineage_revoked" if revoked_hits else "gate_epoch_stale",
-                "revoked_revs": revoked_hits,
-                "gate_epoch": ctx.gate_epoch,
-            },),
+            gaps=(
+                {
+                    "reason": "transitive_lineage_revoked" if revoked_hits else "gate_epoch_stale",
+                    "revoked_revs": revoked_hits,
+                    "gate_epoch": ctx.gate_epoch,
+                },
+            ),
             provenance_dag=dag.build(),
             coverage_accounting=accountant.finalize(compress=True),
             invalidated=True,
@@ -385,7 +397,7 @@ class BaseDomainModule(DomainModule):
         )
         self.extract(document, work)
 
-        for block, bkey in zip(document.blocks, source_keys):
+        for block, bkey in zip(document.blocks, source_keys, strict=False):
             if not work.accountant.has_seen(bkey):
                 reason = "hidden_layer" if block.visibility in ("hidden", "ocg_off") else "non_content"
                 work.accountant.ignore(bkey, reason)
@@ -432,9 +444,7 @@ class BaseDomainModule(DomainModule):
         guard_domain_training_cohort(examples, reserved_families=eff_opts.reserved_families)
         fitted_weights = self._fit_weights(examples, eff_opts)
         new_weights = with_training_lineage(fitted_weights, examples)
-        target_weights_dir = (
-            str(eff_opts.weights_dir) if eff_opts.weights_dir is not None else self.model.weights_dir
-        )
+        target_weights_dir = str(eff_opts.weights_dir) if eff_opts.weights_dir is not None else self.model.weights_dir
         self.model = DomainModelArtifact.create(
             self.descriptor.family,
             new_version,

@@ -1,10 +1,11 @@
 """Unit tests for deploy profiles and extensible D18 Host SDK."""
+
 from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from adapters.host import (
     AllowAllPolicyHook,
@@ -127,13 +128,9 @@ class HostSdkTests(unittest.TestCase):
         validate_manifest(arch_manifest)
         self.assertEqual(arch_manifest["origin"], origin)
         with self.assertRaises(SchemaError):
-            builder.build_archive_entry(
-                b"bad", object_key="doc3", version_key="1", occurrence="direct", origin=origin
-            )
+            builder.build_archive_entry(b"bad", object_key="doc3", version_key="1", occurrence="direct", origin=origin)
         with self.assertRaises(SchemaError):
-            builder.build_archive_entry(
-                b"bad", object_key="doc3", version_key="1", occurrence="slot0", origin=[]
-            )
+            builder.build_archive_entry(b"bad", object_key="doc3", version_key="1", occurrence="slot0", origin=[])
 
     def test_policy_hook_defaults_fail_closed(self):
         transport = _StubTransport()
@@ -175,32 +172,66 @@ class HostSdkTests(unittest.TestCase):
         checksum = "b" * 64
         transport = _StubTransport()
         addr1 = {
-            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
-            "part": "sheet1", "ref": "row1", "selector": {"kind": "record", "path": ["1"]},
+            "v": 1,
+            "space": "sp1",
+            "rev": "rev-1",
+            "snap": "sn1",
+            "part": "sheet1",
+            "ref": "row1",
+            "selector": {"kind": "record", "path": ["1"]},
         }
         addr2 = {
-            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
-            "part": "sheet1", "ref": "row1", "selector": {"kind": "record", "path": ["1"]},
+            "v": 1,
+            "space": "sp1",
+            "rev": "rev-1",
+            "snap": "sn1",
+            "part": "sheet1",
+            "ref": "row1",
+            "selector": {"kind": "record", "path": ["1"]},
         }
         transport.pages = [
             {
-                "state": "page", "space": "sp1", "snap": "sn1", "rev": "rev-1",
-                "reader": reader_sha, "inventory": "complete", "reason": None, "expected": 2,
+                "state": "page",
+                "space": "sp1",
+                "snap": "sn1",
+                "rev": "rev-1",
+                "reader": reader_sha,
+                "inventory": "complete",
+                "reason": None,
+                "expected": 2,
                 "part": {
-                    "id": "sheet1", "ordinal": 0, "state": "stored", "blocks": 1,
-                    "reason": None, "name": "Sheet1", "visibility": "visible",
-                    "format": "xlsx", "date1904": False,
+                    "id": "sheet1",
+                    "ordinal": 0,
+                    "state": "stored",
+                    "blocks": 1,
+                    "reason": None,
+                    "name": "Sheet1",
+                    "visibility": "visible",
+                    "format": "xlsx",
+                    "date1904": False,
                 },
                 "items": [{"address": addr1, "value": {"row": 1}}, {"address": addr2, "value": {"row": 1}}],
                 "next": {"snap": "sn1", "ordinal": 1, "block": 0, "index": 0, "checksum": checksum},
             },
             {
-                "state": "page", "space": "sp1", "snap": "sn1", "rev": "rev-1",
-                "reader": reader_sha, "inventory": "complete", "reason": None, "expected": 2,
+                "state": "page",
+                "space": "sp1",
+                "snap": "sn1",
+                "rev": "rev-1",
+                "reader": reader_sha,
+                "inventory": "complete",
+                "reason": None,
+                "expected": 2,
                 "part": {
-                    "id": "sheet2", "ordinal": 1, "state": "gap", "blocks": 0,
-                    "reason": "biff_formula_projection", "name": "Sheet2", "visibility": "visible",
-                    "format": "xls", "date1904": False,
+                    "id": "sheet2",
+                    "ordinal": 1,
+                    "state": "gap",
+                    "blocks": 0,
+                    "reason": "biff_formula_projection",
+                    "name": "Sheet2",
+                    "visibility": "visible",
+                    "format": "xls",
+                    "date1904": False,
                 },
                 "items": [],
                 "next": None,
@@ -222,10 +253,13 @@ class HostSdkTests(unittest.TestCase):
             def __init__(self):
                 self.gaps = []
                 self.completed = None
+
             def load_cursor(self, r):
                 return {"snap": "sn1", "ordinal": 1, "block": 0, "index": 0, "checksum": checksum}
+
             def on_gap(self, r, part, reason):
                 self.gaps.append(reason)
+
             def on_complete(self, r, summary):
                 self.completed = summary
 
@@ -250,30 +284,59 @@ class HostSdkTests(unittest.TestCase):
         reader_sha = "a" * 64
         checksum = "b" * 64
         addr = {
-            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
-            "part": "sheet1", "ref": "sheet1-row1", "selector": {"cell": "A1"},
+            "v": 1,
+            "space": "sp1",
+            "rev": "rev-1",
+            "snap": "sn1",
+            "part": "sheet1",
+            "ref": "sheet1-row1",
+            "selector": {"cell": "A1"},
         }
         other_addr = {**addr, "ref": "sheet1-row2"}
         stub = _StubTransport()
         stub.pages = [
             {
-                "state": "page", "space": "sp1", "rev": "rev-1", "snap": "sn1", "reader": reader_sha,
-                "inventory": "complete", "expected": 2, "reason": None,
+                "state": "page",
+                "space": "sp1",
+                "rev": "rev-1",
+                "snap": "sn1",
+                "reader": reader_sha,
+                "inventory": "complete",
+                "expected": 2,
+                "reason": None,
                 "part": {
-                    "id": "sheet1", "ordinal": 0, "state": "stored", "blocks": 1,
-                    "reason": None, "name": "Sheet1", "visibility": "visible",
-                    "format": "xlsx", "date1904": False,
+                    "id": "sheet1",
+                    "ordinal": 0,
+                    "state": "stored",
+                    "blocks": 1,
+                    "reason": None,
+                    "name": "Sheet1",
+                    "visibility": "visible",
+                    "format": "xlsx",
+                    "date1904": False,
                 },
                 "items": [{"address": addr, "value": {"row": 1}}],
                 "next": {"snap": "sn1", "ordinal": 1, "block": 0, "index": 0, "checksum": checksum},
             },
             {
-                "state": "page", "space": "sp1", "rev": "rev-1", "snap": "sn2", "reader": reader_sha,
-                "inventory": "complete", "expected": 2, "reason": None,
+                "state": "page",
+                "space": "sp1",
+                "rev": "rev-1",
+                "snap": "sn2",
+                "reader": reader_sha,
+                "inventory": "complete",
+                "expected": 2,
+                "reason": None,
                 "part": {
-                    "id": "sheet2", "ordinal": 1, "state": "stored", "blocks": 0,
-                    "reason": None, "name": "Sheet2", "visibility": "visible",
-                    "format": "xlsx", "date1904": False,
+                    "id": "sheet2",
+                    "ordinal": 1,
+                    "state": "stored",
+                    "blocks": 0,
+                    "reason": None,
+                    "name": "Sheet2",
+                    "visibility": "visible",
+                    "format": "xlsx",
+                    "date1904": False,
                 },
                 "items": [],
                 "next": None,
@@ -286,10 +349,21 @@ class HostSdkTests(unittest.TestCase):
         class _MismatchTransport(_StubTransport):
             def read(self, receipt, query):
                 return {
-                    "v": 1, "id": "read", "epoch": 1, "retry": "none", "status": "ok", "error": None,
+                    "v": 1,
+                    "id": "read",
+                    "epoch": 1,
+                    "retry": "none",
+                    "status": "ok",
+                    "error": None,
                     "data": {
-                        "state": "item", "space": "sp1", "snap": "sn1", "rev": "rev-1",
-                        "reader": reader_sha, "inventory": "complete", "reason": None, "expected": 1,
+                        "state": "item",
+                        "space": "sp1",
+                        "snap": "sn1",
+                        "rev": "rev-1",
+                        "reader": reader_sha,
+                        "inventory": "complete",
+                        "reason": None,
+                        "expected": 1,
                         "item": {"address": other_addr, "value": {"row": 2}},
                     },
                 }
@@ -312,6 +386,7 @@ class HostSdkTests(unittest.TestCase):
         import socket
         import struct
         import threading
+
         from adapters.host.sdk.unix_transport import (
             UnixSocketTransport,
             _recv_frame,
@@ -323,16 +398,33 @@ class HostSdkTests(unittest.TestCase):
 
         reader_sha = "a" * 64
         addr = {
-            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
-            "part": "sheet1", "ref": "row1", "selector": {"kind": "record", "path": ["1"]},
+            "v": 1,
+            "space": "sp1",
+            "rev": "rev-1",
+            "snap": "sn1",
+            "part": "sheet1",
+            "ref": "row1",
+            "selector": {"kind": "record", "path": ["1"]},
         }
         streamed_data = {
-            "state": "page", "space": "sp1", "snap": "sn1", "rev": "rev-1",
-            "reader": reader_sha, "inventory": "complete", "reason": None, "expected": 1,
+            "state": "page",
+            "space": "sp1",
+            "snap": "sn1",
+            "rev": "rev-1",
+            "reader": reader_sha,
+            "inventory": "complete",
+            "reason": None,
+            "expected": 1,
             "part": {
-                "id": "sheet1", "ordinal": 0, "state": "stored", "blocks": 1,
-                "reason": None, "name": "Sheet1", "visibility": "visible",
-                "format": "xlsx", "date1904": False,
+                "id": "sheet1",
+                "ordinal": 0,
+                "state": "stored",
+                "blocks": 1,
+                "reason": None,
+                "name": "Sheet1",
+                "visibility": "visible",
+                "format": "xlsx",
+                "date1904": False,
             },
             "items": [{"address": addr, "value": {"row": 1}}],
             "next": None,
@@ -357,8 +449,13 @@ class HostSdkTests(unittest.TestCase):
                             4,
                             encode(
                                 {
-                                    "v": 1, "id": "hello", "epoch": 1, "status": "ok",
-                                    "retry": "none", "error": None, "data": hello["payload"],
+                                    "v": 1,
+                                    "id": "hello",
+                                    "epoch": 1,
+                                    "status": "ok",
+                                    "retry": "none",
+                                    "error": None,
+                                    "data": hello["payload"],
                                 }
                             ),
                         )
@@ -375,10 +472,16 @@ class HostSdkTests(unittest.TestCase):
                                 4,
                                 encode(
                                     {
-                                        "v": 1, "id": req["id"], "epoch": 1, "status": "ok",
-                                        "retry": "none", "error": None,
+                                        "v": 1,
+                                        "id": req["id"],
+                                        "epoch": 1,
+                                        "status": "ok",
+                                        "retry": "none",
+                                        "error": None,
                                         "data": {
-                                            "state": "accepted", "doc": "doc-1", "rev": "rev-1",
+                                            "state": "accepted",
+                                            "doc": "doc-1",
+                                            "rev": "rev-1",
                                             "request_sha": _request_sha("host", req["payload"]),
                                             "replica_alive": True,
                                         },
@@ -397,8 +500,12 @@ class HostSdkTests(unittest.TestCase):
                                 4,
                                 encode(
                                     {
-                                        "v": 1, "id": req["id"], "epoch": 1, "status": "ok",
-                                        "retry": "none", "error": None,
+                                        "v": 1,
+                                        "id": req["id"],
+                                        "epoch": 1,
+                                        "status": "ok",
+                                        "retry": "none",
+                                        "error": None,
                                         "data": {
                                             "state": "stream",
                                             "bytes": len(stream_bytes),
@@ -428,12 +535,32 @@ class HostSdkTests(unittest.TestCase):
         from adapters.extensions import snapshot_to_domain_document
 
         addr = {
-            "v": 1, "space": "sp1", "rev": "rev-1", "snap": "sn1",
-            "part": "sheet1", "ref": "row1", "selector": {"kind": "record", "path": ["1"]},
+            "v": 1,
+            "space": "sp1",
+            "rev": "rev-1",
+            "snap": "sn1",
+            "part": "sheet1",
+            "ref": "row1",
+            "selector": {"kind": "record", "path": ["1"]},
         }
         parts = [
-            {"id": "sheet1", "ordinal": 0, "state": "stored", "name": "Sheet1", "visibility": "visible", "format": "xlsx"},
-            {"id": "p2", "ordinal": 1, "state": "gap", "reason": "ocr_unavailable", "name": "Scan", "visibility": "visible", "format": "pdf"},
+            {
+                "id": "sheet1",
+                "ordinal": 0,
+                "state": "stored",
+                "name": "Sheet1",
+                "visibility": "visible",
+                "format": "xlsx",
+            },
+            {
+                "id": "p2",
+                "ordinal": 1,
+                "state": "gap",
+                "reason": "ocr_unavailable",
+                "name": "Scan",
+                "visibility": "visible",
+                "format": "pdf",
+            },
         ]
         items = [
             {
@@ -442,9 +569,24 @@ class HostSdkTests(unittest.TestCase):
                     "row": 1,
                     "strings": {"A1": "Item"},
                     "cells": {
-                        "A1": {"cell": "A1", "type": "s", "cache": {"state": "present"}, "visibility": {"row": False, "col": False}},
-                        "B1": {"cell": "B1", "type": "n", "cache": {"state": "present", "lexeme": "123.45"}, "visibility": {"row": False, "col": False}},
-                        "C1": {"cell": "C1", "type": "n", "cache": {"state": "present", "lexeme": "999"}, "visibility": {"row": True, "col": False}},
+                        "A1": {
+                            "cell": "A1",
+                            "type": "s",
+                            "cache": {"state": "present"},
+                            "visibility": {"row": False, "col": False},
+                        },
+                        "B1": {
+                            "cell": "B1",
+                            "type": "n",
+                            "cache": {"state": "present", "lexeme": "123.45"},
+                            "visibility": {"row": False, "col": False},
+                        },
+                        "C1": {
+                            "cell": "C1",
+                            "type": "n",
+                            "cache": {"state": "present", "lexeme": "999"},
+                            "visibility": {"row": True, "col": False},
+                        },
                     },
                 },
             }

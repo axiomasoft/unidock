@@ -49,8 +49,12 @@ def _solve_inconsistent_components(
             peak_rss_kib = max(peak_rss_kib or 0, rss)
         else:
             backend, mus_ids, diags = solve_component(
-                graph, comp.factor_ids, comp.node_ids, require_vipr=require_vipr,
-                random_seed=random_seed, max_diagnoses=max_diagnoses,
+                graph,
+                comp.factor_ids,
+                comp.node_ids,
+                require_vipr=require_vipr,
+                random_seed=random_seed,
+                max_diagnoses=max_diagnoses,
             )
         if solver_backend == "hc4_only" or backend == "scip_exact":
             solver_backend = backend
@@ -66,7 +70,9 @@ def _solve_inconsistent_components(
     ranked_diagnoses: list[Diagnosis] = []
     top_per_component: list[Diagnosis] = []
     for idx, (_, d) in enumerate(tagged_diagnoses, start=1):
-        rd = Diagnosis(rank=idx, assumptions=d.assumptions, total_cost=d.total_cost, posterior_weight=d.posterior_weight)
+        rd = Diagnosis(
+            rank=idx, assumptions=d.assumptions, total_cost=d.total_cost, posterior_weight=d.posterior_weight
+        )
         ranked_diagnoses.append(rd)
         if d.rank == 1:
             top_per_component.append(rd)
@@ -98,9 +104,17 @@ def _build_node_findings(
             if assump.kind == "cell" and assump.target_id in nodes_by_id:
                 ovl = overlay_by_node.get(assump.target_id)
                 if ovl is not None and ovl.status in ("ocr_error_confirmed", "source_arithmetic_defect"):
-                    status_by_node[assump.target_id] = (ovl.status, ovl.verified_value, "confirmed via L3 Blind-First overlay")
+                    status_by_node[assump.target_id] = (
+                        ovl.status,
+                        ovl.verified_value,
+                        "confirmed via L3 Blind-First overlay",
+                    )
                 else:
-                    status_by_node[assump.target_id] = ("unresolved_conflict", assump.suggested_value, f"top MBD hypothesis (cost={assump.cost})")
+                    status_by_node[assump.target_id] = (
+                        "unresolved_conflict",
+                        assump.suggested_value,
+                        f"top MBD hypothesis (cost={assump.cost})",
+                    )
 
     for ovl in overlays:
         if ovl.node_id in nodes_by_id:
@@ -116,11 +130,19 @@ def _build_node_findings(
             st, detail = "unresolved_conflict", "gap requires visual audit"
         obs_f, exp_f = parse_exact_fraction(node.observed_value), parse_exact_fraction(exp_str)
         delta_str = format_fraction(obs_f - exp_f, node.decimals) if (obs_f is not None and exp_f is not None) else None
-        findings.append(NodeFinding(
-            node_id=node.node_id, address=dict(node.address), status=st,
-            observed_value=node.observed_value, expected_value=exp_str, delta=delta_str,
-            applied_to_observed=False, requires_visual_proof=(st == "source_arithmetic_defect"), detail=detail,
-        ))
+        findings.append(
+            NodeFinding(
+                node_id=node.node_id,
+                address=dict(node.address),
+                status=st,
+                observed_value=node.observed_value,
+                expected_value=exp_str,
+                delta=delta_str,
+                applied_to_observed=False,
+                requires_visual_proof=(st == "source_arithmetic_defect"),
+                detail=detail,
+            )
+        )
     return findings
 
 
@@ -158,8 +180,12 @@ def verify_math_graph(
     overlays = list(l3_overlays)
     solver_backend, updated_components, ranked_diagnoses, top_per_component, peak_rss_kib = (
         _solve_inconsistent_components(
-            graph, hc4, use_subprocess_worker=use_subprocess_worker,
-            require_vipr=require_vipr, random_seed=random_seed, max_diagnoses=max_diagnoses,
+            graph,
+            hc4,
+            use_subprocess_worker=use_subprocess_worker,
+            require_vipr=require_vipr,
+            random_seed=random_seed,
+            max_diagnoses=max_diagnoses,
         )
     )
     l3_probes = rank_voi_probes(graph, ranked_diagnoses)

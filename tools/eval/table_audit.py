@@ -12,15 +12,15 @@ Checks:
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import copy
 import csv
-from decimal import Decimal
 import io
 import json
-from pathlib import Path
 import sys
-from typing import Callable
+from collections import Counter
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
 
 from adapters.common.numeric import parse_decimal_strict
 from tools.eval.blake3 import blake3_hex, verify_blake3_vectors
@@ -36,16 +36,12 @@ def _normalize_token(val: object) -> str:
     return " ".join(str(val if val is not None else "").split())
 
 
-def audit_token_preservation(
-    source_cells: list[str], extracted_cells: list[str]
-) -> dict:
+def audit_token_preservation(source_cells: list[str], extracted_cells: list[str]) -> dict:
     src = Counter(_normalize_token(c) for c in source_cells if _normalize_token(c))
     ext = Counter(_normalize_token(c) for c in extracted_cells if _normalize_token(c))
     missing = src - ext
     extra = ext - src
-    sequence_exact = [_normalize_token(c) for c in source_cells] == [
-        _normalize_token(c) for c in extracted_cells
-    ]
+    sequence_exact = [_normalize_token(c) for c in source_cells] == [_normalize_token(c) for c in extracted_cells]
     ok = not missing and not extra and sequence_exact
     return {
         "ok": ok,
@@ -131,9 +127,7 @@ def default_table_validator(table: dict) -> tuple[bool, str]:
     return True, "ok"
 
 
-def audit_validator_mutations(
-    validator_fn: Callable[[dict], tuple[bool, str]], valid_table: dict
-) -> dict:
+def audit_validator_mutations(validator_fn: Callable[[dict], tuple[bool, str]], valid_table: dict) -> dict:
     base_ok, base_reason = validator_fn(valid_table)
     mutants: list[tuple[str, dict]] = []
 
@@ -210,19 +204,17 @@ def build_four_representations(table: dict) -> dict[str, object]:
 
 def _extract_matrix_and_sum(rep_name: str, rep_value: object, sum_col: int) -> tuple[Counter[str], Decimal]:
     if rep_name == "cells":
-        assert isinstance(rep_value, list)
+        if not isinstance(rep_value, list):
+            raise TypeError("cells representation must be a list")
         tokens = [_normalize_token(c["text"]) for c in rep_value]
         total = sum(
-            (
-                _to_decimal(str(c["text"])) or Decimal("0")
-                for c in rep_value
-                if c["r"] > 0 and c["c"] == sum_col
-            ),
+            (_to_decimal(str(c["text"])) or Decimal("0") for c in rep_value if c["r"] > 0 and c["c"] == sum_col),
             Decimal("0"),
         )
         return Counter(tokens), total
     if rep_name == "rows":
-        assert isinstance(rep_value, list)
+        if not isinstance(rep_value, list):
+            raise TypeError("rows representation must be a list")
         tokens = [_normalize_token(cell) for row in rep_value for cell in row]
         total = sum(
             (_to_decimal(str(row[sum_col])) or Decimal("0") for row in rep_value[1:]),
@@ -230,7 +222,8 @@ def _extract_matrix_and_sum(rep_name: str, rep_value: object, sum_col: int) -> t
         )
         return Counter(tokens), total
     if rep_name == "json_canonical":
-        assert isinstance(rep_value, str)
+        if not isinstance(rep_value, str):
+            raise TypeError("json_canonical representation must be a str")
         obj = json.loads(rep_value)
         all_rows = [obj["headers"], *obj["rows"]]
         tokens = [_normalize_token(cell) for row in all_rows for cell in row]
@@ -240,7 +233,8 @@ def _extract_matrix_and_sum(rep_name: str, rep_value: object, sum_col: int) -> t
         )
         return Counter(tokens), total
     if rep_name == "csv":
-        assert isinstance(rep_value, str)
+        if not isinstance(rep_value, str):
+            raise TypeError("csv representation must be a str")
         reader = list(csv.reader(io.StringIO(rep_value)))
         tokens = [_normalize_token(cell) for row in reader for cell in row]
         total = sum(
@@ -251,9 +245,7 @@ def _extract_matrix_and_sum(rep_name: str, rep_value: object, sum_col: int) -> t
     raise ValueError(f"unknown representation: {rep_name}")
 
 
-def audit_four_rep_consistency(
-    canonical_table: dict, reps: dict[str, object], sum_col: int = 4
-) -> dict:
+def audit_four_rep_consistency(canonical_table: dict, reps: dict[str, object], sum_col: int = 4) -> dict:
     expected_rows = [canonical_table["headers"], *canonical_table["rows"]]
     expected_tokens = Counter(_normalize_token(cell) for row in expected_rows for cell in row)
     expected_sum = sum(
@@ -331,14 +323,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", default="target/reports/table-audit.json")
     args = parser.parse_args(argv)
     report = run_table_audit(ROOT / args.report)
-    print(json.dumps({
-        "schema": report["schema"],
-        "ok": report["ok"],
-        "blake3_vectors_ok": report["blake3_vectors_ok"],
-        "crash_detection_rate": report["crash_injection"]["detection_rate"],
-        "mutation_score": report["validator_mutations"]["mutation_score"],
-        "four_rep_ok": report["four_rep_consistency"]["ok"],
-    }))
+    print(
+        json.dumps(
+            {
+                "schema": report["schema"],
+                "ok": report["ok"],
+                "blake3_vectors_ok": report["blake3_vectors_ok"],
+                "crash_detection_rate": report["crash_injection"]["detection_rate"],
+                "mutation_score": report["validator_mutations"]["mutation_score"],
+                "four_rep_ok": report["four_rep_consistency"]["ok"],
+            }
+        )
+    )
     return 0 if report["ok"] else 1
 
 

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
-import xml.etree.ElementTree as ET
 
 from extensions.estimates.parsers.xml_common import (
     local_tag,
@@ -67,7 +67,7 @@ class SummaryNode:
     base_value: dict[str, Any]
     current_value: dict[str, Any]
     rate: str | None
-    children: tuple["SummaryNode", ...]
+    children: tuple[SummaryNode, ...]
     address: dict[str, Any]
 
     def to_dict(self) -> dict[str, Any]:
@@ -99,23 +99,25 @@ class SummaryTree:
         def _walk(node: SummaryNode) -> None:
             curr = node.current_value
             amt = curr.get("value") if curr.get("state") in ("present", "zero") else None
-            out.append({
-                "node_id": node.node_id,
-                "parent_id": node.parent_id,
-                "source_node_id": node.node_id,
-                "source_parent_node_id": node.parent_id,
-                "section_id": None,
-                "position": len(out) + 1,
-                "label": node.label,
-                "kind": node.kind,
-                "amount": amt,
-                "rate": node.rate,
-                "chapter_number": None,
-                "page": 1,
-                "source_location": node.address["selector"]["path"][0],
-                "address": dict(node.address),
-                "attributes": {"tag": node.tag, "base_value": dict(node.base_value)},
-            })
+            out.append(
+                {
+                    "node_id": node.node_id,
+                    "parent_id": node.parent_id,
+                    "source_node_id": node.node_id,
+                    "source_parent_node_id": node.parent_id,
+                    "section_id": None,
+                    "position": len(out) + 1,
+                    "label": node.label,
+                    "kind": node.kind,
+                    "amount": amt,
+                    "rate": node.rate,
+                    "chapter_number": None,
+                    "page": 1,
+                    "source_location": node.address["selector"]["path"][0],
+                    "address": dict(node.address),
+                    "attributes": {"tag": node.tag, "base_value": dict(node.base_value)},
+                }
+            )
             for ch in node.children:
                 _walk(ch)
 
@@ -149,9 +151,7 @@ def _is_summary_leaf_or_group(elem: ET.Element) -> bool:
     tag = local_tag(elem.tag)
     if tag in _SUMMARY_CONTAINERS or tag in _SUMMARY_KIND_BY_TAG:
         return True
-    if tag in ("SummaryItem", "TotalLine", "CostLine", "Ending"):
-        return True
-    return False
+    return tag in ("SummaryItem", "TotalLine", "CostLine", "Ending")
 
 
 def build_gge_summary_tree(

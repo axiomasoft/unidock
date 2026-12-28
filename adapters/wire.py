@@ -1,10 +1,9 @@
 """Deterministic JSON, validation, and numeric parsing helpers for local packages."""
 
-from decimal import Decimal
-from fractions import Fraction
 import hashlib
 import json
 import re
+from fractions import Fraction
 
 from adapters.common.numeric import parse_decimal_strict
 
@@ -27,9 +26,7 @@ def encode(value, *, ensure_ascii=True):
 
 
 def sha(value):
-    return hashlib.sha256(
-        value if isinstance(value, bytes) else encode(value)
-    ).hexdigest()
+    return hashlib.sha256(value if isinstance(value, bytes) else encode(value)).hexdigest()
 
 
 def unique(pairs):
@@ -40,9 +37,7 @@ def unique(pairs):
 
 def strict(raw):
     require(len(raw) <= 1 << 20, "output limit")
-    return json.loads(
-        raw, object_pairs_hook=unique, parse_constant=lambda _: require(False, "number")
-    )
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=lambda _: require(False, "number"))
 
 
 def parse_decimal(text):

@@ -1,9 +1,10 @@
 """Take a deterministic inventory without following directory or file links."""
-from contextlib import contextmanager
+
 import hashlib
 import os
-from pathlib import Path
 import stat
+from contextlib import contextmanager
+from pathlib import Path
 
 from adapters.batch.archives import detect_multivolume
 
@@ -61,7 +62,7 @@ def content(fd, path):
                 raise OSError("changed")
             digest.update(chunk)
             if len(body) < LIMIT:
-                body.extend(chunk[:LIMIT-len(body)])
+                body.extend(chunk[: LIMIT - len(body)])
         if size != info.st_size or info.st_ctime_ns != os.fstat(source).st_ctime_ns:
             raise OSError("changed")
         return size, digest.hexdigest(), body
@@ -86,7 +87,7 @@ def signature(raw):
 
 def inventory(fd, root, corpus=None):
     inputs = entries(fd) if corpus is None else ((Path(p).parts, None) for p in corpus)
-    seen = {}
+    seen: dict[str, str] = {}
     for path, error in inputs:
         name = "/".join(path)
         size = sha = fmt = None
@@ -105,10 +106,19 @@ def inventory(fd, root, corpus=None):
             if (size, sha) != (ref["bytes"], ref["sha"]):
                 raise ValueError("corpus mismatch")
         namespace = b"corpus" if corpus is not None else os.fsencode(root)
-        key = hashlib.sha256(b"batch/1\0" + namespace + b"\0" + os.fsencode(name)
-                             + b"\0" + (sha or "").encode()).hexdigest()
-        row = dict(protocol="batch/1", id=key, path=name, bytes=size, sha=sha,
-                   signature=fmt, duplicate_of=seen.get(sha), inventory_error=error)
+        key = hashlib.sha256(
+            b"batch/1\0" + namespace + b"\0" + os.fsencode(name) + b"\0" + (sha or "").encode()
+        ).hexdigest()
+        row = dict(
+            protocol="batch/1",
+            id=key,
+            path=name,
+            bytes=size,
+            sha=sha,
+            signature=fmt,
+            duplicate_of=seen.get(sha) if sha else None,
+            inventory_error=error,
+        )
         if mv is not None:
             row["multivolume"] = mv
         if corpus is not None:

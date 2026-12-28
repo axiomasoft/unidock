@@ -1,10 +1,11 @@
 """Live Docker Compose verification for the HostClient SDK."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 
 from adapters.host import (
     AllowlistPolicyHook,

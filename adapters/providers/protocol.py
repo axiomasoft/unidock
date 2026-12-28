@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-import re
 from typing import Any
 
-from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, parse_decimal_strict
+from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS
+from adapters.common.numeric import parse_decimal_strict
 from adapters.providers.codecs import (
     CHANNELS,
     Agy,
@@ -27,17 +28,19 @@ from adapters.wire import encode, require, sha, strict
 
 SOM_ALPHABET = "ACDEFGHJKMNPQRTUVWXY"  # 20 chars: no 0-9, no B/I/L/O/S/Z homoglyphs
 SOM_TAG_PATTERN = r"^[ACDEFGHJKMNPQRTUVWXY]{2}$"
-FORBIDDEN_KEYS = frozenset({
-    "ocr_candidates",
-    "ocr_text",
-    "expected_sum",
-    "row_total",
-    "col_total",
-    "neighbor_numbers",
-    "neighbors",
-    "conflict_card",
-    "candidates",
-})
+FORBIDDEN_KEYS = frozenset(
+    {
+        "ocr_candidates",
+        "ocr_text",
+        "expected_sum",
+        "row_total",
+        "col_total",
+        "neighbor_numbers",
+        "neighbors",
+        "conflict_card",
+        "candidates",
+    }
+)
 VLM_SLOT_FIELD_ORDER = (
     "slot_id",
     "visual_quality",
@@ -171,7 +174,11 @@ def validate_observation_first_slot(
     require(chk is None or (type(chk) is str and bool(_DECIMAL_CHECK_RE.fullmatch(chk))), "invalid_decimal_check_str")
 
     if vq == "unreadable":
-        gap = "self_inconsistent_vlm" if (raw is not None or chk is not None or cs != "unreadable_gap") else "unreadable_gap"
+        gap = (
+            "self_inconsistent_vlm"
+            if (raw is not None or chk is not None or cs != "unreadable_gap")
+            else "unreadable_gap"
+        )
         return _gap_slot(slot_id, vq, cs, raw if gap == "self_inconsistent_vlm" else None, reason, gap)
     if vq == "clipped_edge":
         return _gap_slot(slot_id, vq, cs, raw, reason, "clipped_edge")

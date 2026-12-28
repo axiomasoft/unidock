@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
 import hashlib
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -13,9 +13,7 @@ import jsonschema
 
 ROOT = Path(__file__).resolve().parents[2]
 _TRAINING_SPEC_SCHEMA_PATH = ROOT / "schemas/learning/v1/training-spec.json"
-_TRAINING_SPEC_VALIDATOR = jsonschema.Draft202012Validator(
-    json.loads(_TRAINING_SPEC_SCHEMA_PATH.read_bytes())
-)
+_TRAINING_SPEC_VALIDATOR = jsonschema.Draft202012Validator(json.loads(_TRAINING_SPEC_SCHEMA_PATH.read_bytes()))
 
 __all__ = [
     "DatasetRef",

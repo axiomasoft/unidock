@@ -10,13 +10,14 @@ Implements:
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
 import json
 import math
-from pathlib import Path
 import random
 import sys
-from typing import Any, Callable, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
 
 from tools.eval.calibration_metrics import (
     adaptive_calibration_error,
@@ -116,7 +117,8 @@ def _metric_delta_sq(level: str, a: Any, b: Any, rank_map: dict[Any, float] | No
         diff = float(a) - float(b)
         return diff * diff
     if level == "ordinal":
-        assert rank_map is not None
+        if rank_map is None:
+            raise ValueError("rank_map is required for ordinal level")
         diff = rank_map[a] - rank_map[b]
         return diff * diff
     raise ValueError(f"unsupported measurement level: {level}")
@@ -253,9 +255,7 @@ def krippendorff_alpha(
         if len(row) != n_units:
             raise ValueError("all coder rows must have the same number of units")
     unit_vals, unit_do, unit_sum_v, unit_sum_v2 = _precompute_unit_stats(reliability_matrix, level)
-    return _alpha_from_precomputed_units(
-        range(n_units), unit_vals, unit_do, unit_sum_v, unit_sum_v2, level
-    )
+    return _alpha_from_precomputed_units(range(n_units), unit_vals, unit_do, unit_sum_v, unit_sum_v2, level)
 
 
 def krippendorff_alpha_ci(
@@ -273,15 +273,13 @@ def krippendorff_alpha_ci(
     point = krippendorff_alpha(reliability_matrix, level=level)
     n_units = len(reliability_matrix[0])
     unit_vals, unit_do, unit_sum_v, unit_sum_v2 = _precompute_unit_stats(reliability_matrix, level)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic bootstrap seed, non-crypto
     samples: list[float] = []
     skipped = 0
     for _ in range(n_boot):
         idxs = [rng.randrange(n_units) for _ in range(n_units)]
         try:
-            samples.append(
-                _alpha_from_precomputed_units(idxs, unit_vals, unit_do, unit_sum_v, unit_sum_v2, level)
-            )
+            samples.append(_alpha_from_precomputed_units(idxs, unit_vals, unit_do, unit_sum_v, unit_sum_v2, level))
         except ValueError:
             skipped += 1
     if not samples:
@@ -338,7 +336,7 @@ def cluster_bootstrap_by_family(
 
     strata_lists = {s: list(fams.values()) for s, fams in sorted(strata_families.items())}
     point = float(metric_fn(records))
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic bootstrap seed, non-crypto
     samples: list[float] = []
     for _ in range(n_boot):
         drawn: list[dict[str, Any]] = []
@@ -378,13 +376,15 @@ def run_d15_gate_suite(report_path: Path | None = None) -> dict[str, Any]:
             fam_idx += 1
             base_ok = 1.0 if (k % 10 != 0 or stratum == "xlsx") else 0.0
             cand_ok = 1.0 if (k % 14 != 0 or stratum != "mixed") else 0.0
-            records.append({
-                "family_id": f"fam_{fam_idx:03d}",
-                "stratum": stratum,
-                "diff": cand_ok - base_ok,
-                "cand_ok": cand_ok,
-                "base_ok": base_ok,
-            })
+            records.append(
+                {
+                    "family_id": f"fam_{fam_idx:03d}",
+                    "stratum": stratum,
+                    "diff": cand_ok - base_ok,
+                    "cand_ok": cand_ok,
+                    "base_ok": base_ok,
+                }
+            )
 
     # Synthetic double-annotation matrix for Krippendorff's alpha verification (60 items, 2 coders).
     coder_a = [f"label_{i % 6}" for i in range(60)]
@@ -437,15 +437,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", default="target/reports/d15-stats.json")
     args = parser.parse_args(argv)
     report = run_d15_gate_suite(ROOT / args.report)
-    print(json.dumps({
-        "schema": report["schema"],
-        "gates_ok": report["gates_ok"],
-        "real_d15_accepted": report["real_d15_accepted"],
-        "alpha": report["krippendorff_alpha"]["alpha"],
-        "alpha_ci_low": report["krippendorff_alpha"]["ci_low"],
-        "cp_upper_one_sided_0_60": report["clopper_pearson_0_of_60"]["upper_one_sided"],
-        "n_families": report["cluster_bootstrap"]["n_families"],
-    }))
+    print(
+        json.dumps(
+            {
+                "schema": report["schema"],
+                "gates_ok": report["gates_ok"],
+                "real_d15_accepted": report["real_d15_accepted"],
+                "alpha": report["krippendorff_alpha"]["alpha"],
+                "alpha_ci_low": report["krippendorff_alpha"]["ci_low"],
+                "cp_upper_one_sided_0_60": report["clopper_pearson_0_of_60"]["upper_one_sided"],
+                "n_families": report["cluster_bootstrap"]["n_families"],
+            }
+        )
+    )
     return 0 if report["gates_ok"] else 1
 
 

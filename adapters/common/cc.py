@@ -93,9 +93,7 @@ def connected_components_dark(
         mask: bytes | bytearray = (_np.frombuffer(gray_bytes, dtype=_np.uint8) < thresh).astype(_np.uint8).tobytes()
     else:
         mask = bytearray(1 if b < thresh else 0 for b in gray_bytes)
-    return connected_components_mask(
-        mask, w, h, connectivity=connectivity, min_area=min_area, keep_pixels=keep_pixels
-    )
+    return connected_components_mask(mask, w, h, connectivity=connectivity, min_area=min_area, keep_pixels=keep_pixels)
 
 
 def _morph_close_1d_horizontal_py(binary: bytes | bytearray, w: int, h: int, k: int) -> bytearray:

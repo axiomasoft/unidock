@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
 import hashlib
 import io
 import json
-from pathlib import Path
 import time
+from collections.abc import Iterable, Sequence
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw
@@ -187,7 +187,7 @@ def _render_crop_png(text: str) -> bytes:
 
 
 def _family_split(family_id: str, *, seed: int = 20261224) -> str:
-    bucket = int(hashlib.sha256(f"{seed}:{family_id}".encode("utf-8")).hexdigest()[:8], 16) % 10_000
+    bucket = int(hashlib.sha256(f"{seed}:{family_id}".encode()).hexdigest()[:8], 16) % 10_000
     return "train" if bucket < 8000 else "validation"
 
 
@@ -252,7 +252,9 @@ def _extract_real_crop_png(
                 cw, ch = crop.size
                 if max(cw, ch) > 640:
                     scale = 640.0 / float(max(cw, ch))
-                    crop = crop.resize((max(1, int(round(cw * scale))), max(1, int(round(ch * scale)))), Image.Resampling.BILINEAR)
+                    crop = crop.resize(
+                        (max(1, int(round(cw * scale))), max(1, int(round(ch * scale)))), Image.Resampling.BILINEAR
+                    )
                 buf = io.BytesIO()
                 crop.save(buf, format="PNG")
                 return buf.getvalue()
@@ -297,7 +299,9 @@ def _build_bundle_entries(
     for snap in approved:
         issue, fam = str(snap["snapshot_id"]), str(snap["family_id"])
         first_text = _snapshot_first_text(snap)
-        crop_bytes = _extract_real_crop_png(snap, unpacked_dir, page_cache=page_cache) or _render_crop_png(first_text or issue)
+        crop_bytes = _extract_real_crop_png(snap, unpacked_dir, page_cache=page_cache) or _render_crop_png(
+            first_text or issue
+        )
         orig_sha = sha(crop_bytes)
         if orig_sha in origins and origins[orig_sha]["family"] != fam:
             skipped_duplicates += 1
@@ -349,17 +353,19 @@ def _build_bundle_entries(
             "expires": exp,
         }
         if split == "validation":
-            validation_items.append({
-                "cohort": "development",
-                "family": fam,
-                "crop_sha": orig_sha,
-                "address": {"space": "dev-cohort", "rev": issue, "snap": issue, "part": "page:1", "ref": issue},
-                "label": first_text or issue,
-                "y1": y1,
-                "y2": y2,
-                "ctc_stats": ctc_stats,
-                "is_error": is_err,
-            })
+            validation_items.append(
+                {
+                    "cohort": "development",
+                    "family": fam,
+                    "crop_sha": orig_sha,
+                    "address": {"space": "dev-cohort", "rev": issue, "snap": issue, "part": "page:1", "ref": issue},
+                    "label": first_text or issue,
+                    "y1": y1,
+                    "y2": y2,
+                    "ctc_stats": ctc_stats,
+                    "is_error": is_err,
+                }
+            )
     return origins, records, permissions, validation_items, visa_breakdown, skipped_duplicates
 
 

@@ -1,9 +1,10 @@
 """Unit tests for turnkey tools/eval/acceptance.py subcommands."""
+
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.eval import acceptance
@@ -19,13 +20,15 @@ def _make_manifest() -> dict:
     for stratum, count in sorted(protocol["strata"].items()):
         for _ in range(count):
             idx += 1
-            sources.append({
-                "sha": f"{idx:064x}",
-                "family_id": f"fam_{idx:03d}",
-                "template": f"tpl_{idx:03d}",
-                "stratum": stratum,
-                "cohort": "holdout",
-            })
+            sources.append(
+                {
+                    "sha": f"{idx:064x}",
+                    "family_id": f"fam_{idx:03d}",
+                    "template": f"tpl_{idx:03d}",
+                    "stratum": stratum,
+                    "cohort": "holdout",
+                }
+            )
     return {"sources": sources}
 
 
@@ -36,16 +39,18 @@ def _make_records(diff: float = 0.05, status: str = "ok") -> list[dict]:
     for stratum, count in sorted(protocol["strata"].items()):
         for _ in range(count):
             idx += 1
-            recs.append({
-                "family_id": f"fam_{idx:03d}",
-                "stratum": stratum,
-                "status": status,
-                "identity_verified": True,
-                "critical_false_confirmations": 0,
-                "diff": diff,
-                "gold_seq": ["a", "b", "c"],
-                "pred_seq": ["a", "b", "c"],
-            })
+            recs.append(
+                {
+                    "family_id": f"fam_{idx:03d}",
+                    "stratum": stratum,
+                    "status": status,
+                    "identity_verified": True,
+                    "critical_false_confirmations": 0,
+                    "diff": diff,
+                    "gold_seq": ["a", "b", "c"],
+                    "pred_seq": ["a", "b", "c"],
+                }
+            )
     return recs
 
 
@@ -80,20 +85,36 @@ class D15CliTests(unittest.TestCase):
 
             silver_dir = root / "silver"
             gold_dir = root / "gold"
-            save_snapshot(silver_dir, {
-                "schema": "reference-snapshot/1",
-                "snapshot_id": "s1",
-                "source_sha": "a" * 64,
-                "family_id": "fam_a",
-                "cohort": "holdout",
-                "status": "silver",
-                "provenance": {"generator": "test", "model": "m", "discrepancies": []},
-                "pages": [{"page": 1, "width_mpt": 100, "height_mpt": 100, "blocks": [
-                    {"block_id": "b1", "role": "paragraph", "bbox": [0, 0, 50, 50], "text": "10",
-                     "visibility": "visible", "criticality": "normal",
-                     "numeric_checks": [{"kind": "sum", "terms": ["4", "6"], "total": "10"}]}
-                ]}],
-            })
+            save_snapshot(
+                silver_dir,
+                {
+                    "schema": "reference-snapshot/1",
+                    "snapshot_id": "s1",
+                    "source_sha": "a" * 64,
+                    "family_id": "fam_a",
+                    "cohort": "holdout",
+                    "status": "silver",
+                    "provenance": {"generator": "test", "model": "m", "discrepancies": []},
+                    "pages": [
+                        {
+                            "page": 1,
+                            "width_mpt": 100,
+                            "height_mpt": 100,
+                            "blocks": [
+                                {
+                                    "block_id": "b1",
+                                    "role": "paragraph",
+                                    "bbox": [0, 0, 50, 50],
+                                    "text": "10",
+                                    "visibility": "visible",
+                                    "criticality": "normal",
+                                    "numeric_checks": [{"kind": "sum", "terms": ["4", "6"], "total": "10"}],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            )
             prom = acceptance.cmd_promote_archive(silver_dir, gold_dir)
             self.assertTrue(prom["ok"], prom)
             self.assertEqual(prom["gold_verified"], 1)

@@ -1,6 +1,7 @@
 """Host-read D18 client helper shared by tests and offline benchmarks."""
 
 import json
+import shutil
 import subprocess
 
 import jsonschema
@@ -20,11 +21,26 @@ def read(user, receipt, query, *, error=None, lose=False, change=None, project="
         raw = change(raw)
     if error != "BadSchema":
         WIRE.validate(request)
-    proc = subprocess.run(
+    docker = shutil.which("docker")
+    if docker is None:
+        raise RuntimeError("docker_unavailable")
+    proc = subprocess.run(  # noqa: S603
         [
-            "docker", "run", "--rm", "-i", "--network", "none", "--pull=never",
-            "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-            "--user", user, "-v", project + "_ipc:/ipc:ro", IMAGES[0],
+            docker,
+            "run",
+            "--rm",
+            "-i",
+            "--network",
+            "none",
+            "--pull=never",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--user",
+            user,
+            "-v",
+            project + "_ipc:/ipc:ro",
+            IMAGES[0],
             "lose-read" if lose else "host-read",
         ],
         input=raw,

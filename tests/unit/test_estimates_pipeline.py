@@ -1,10 +1,11 @@
 """Pipeline tests for estimates D12: trees, stitching, training, weights, and seed parity."""
+
 from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 import jsonschema
 
@@ -46,11 +47,43 @@ class EstimatesPipelineTests(unittest.TestCase):
             ["", "", "Глава 2. Основные объекты", "", "", "", "", "", "", "", "", "", "", "", ""],
             ["", "", "Раздел 1. Электромонтаж", "", "", "", "", "", "", "", "", "", "", "", ""],
             ["", "", "Подраздел 1.1. Кабельные линии", "", "", "", "", "", "", "", "", "", "", "", ""],
-            ["1", "ФЕР08-01", "Монтаж кабеля", "100 м", "2", "100,00", "1,0", "200,00", "5,0", "120,00", "80,00", "50,00", "1000,00", "45,5", "По проекту"],
+            [
+                "1",
+                "ФЕР08-01",
+                "Монтаж кабеля",
+                "100 м",
+                "2",
+                "100,00",
+                "1,0",
+                "200,00",
+                "5,0",
+                "120,00",
+                "80,00",
+                "50,00",
+                "1000,00",
+                "45,5",
+                "По проекту",
+            ],
             ["", "ТЦ_101", "Материальный ресурс ВВГнг", "м", "200", "", "", "", "", "", "", "", "400,00", "", ""],
             ["", "", "Итого по подразделу 1.1", "", "", "", "", "", "", "", "", "", "1000,00", "", ""],
             ["", "", "Подраздел 1.2. Заземление", "", "", "", "", "", "", "", "", "", "", "", ""],
-            ["2", "ФЕР08-02", "Контур заземления", "шт", "1", "500,00", "1,0", "500,00", "1,0", "200,00", "100,00", "70,00", "500,00", "12,0", ""],
+            [
+                "2",
+                "ФЕР08-02",
+                "Контур заземления",
+                "шт",
+                "1",
+                "500,00",
+                "1,0",
+                "500,00",
+                "1,0",
+                "200,00",
+                "100,00",
+                "70,00",
+                "500,00",
+                "12,0",
+                "",
+            ],
             ["", "", "Итого по подразделу 1.2", "", "", "", "", "", "", "", "", "", "500,00", "", ""],
             ["", "", "Итого по разделу 1", "", "", "", "", "", "", "", "", "", "1500,00", "", ""],
             ["", "", "Итого без НДС", "", "", "", "", "", "", "", "", "", "1500,00", "", ""],
@@ -58,18 +91,20 @@ class EstimatesPipelineTests(unittest.TestCase):
             ["", "", "В том числе НДС 22%", "", "", "", "", "", "", "", "", "", "330,00", "", ""],
             ["", "", "Возвратные суммы", "", "", "", "", "", "", "", "", "", "99,00", "", ""],
         ]
-        cells = [
-            {"row": r, "col": c, "text": txt}
-            for r, row in enumerate(raw_rows)
-            for c, txt in enumerate(row)
-        ]
+        cells = [{"row": r, "col": c, "text": txt} for r, row in enumerate(raw_rows) for c, txt in enumerate(row)]
         doc = DomainDocument(
             doc_id="wide_tree",
             family_id="fam_wide",
             cohort="train",
             blocks=(
                 DomainBlock("t0", page=1, role="title", text="Локальный сметный расчет № 42 (ФСНБ-2022)"),
-                DomainBlock("tbl", page=1, role="table", text="", table={"rows": len(raw_rows), "cols": len(headers), "cells": cells}),
+                DomainBlock(
+                    "tbl",
+                    page=1,
+                    role="table",
+                    text="",
+                    table={"rows": len(raw_rows), "cols": len(headers), "cells": cells},
+                ),
             ),
         )
         ext = EstimateExtension()
@@ -178,7 +213,11 @@ class EstimatesPipelineTests(unittest.TestCase):
                 ],
                 "row_examples": [
                     {"text": "Этап работ монтажных", "features": {"text_only": 1.0}, "label": "section_header"},
-                    {"text": "Кабель ВВГ", "features": {"has_qty": 1.0, "has_price": 1.0, "has_total": 1.0}, "label": "item"},
+                    {
+                        "text": "Кабель ВВГ",
+                        "features": {"has_qty": 1.0, "has_price": 1.0, "has_total": 1.0},
+                        "label": "item",
+                    },
                 ],
                 "total_examples": [
                     {"text": "Итогово к перечислению", "has_rate": False, "label": "grand_total"},
@@ -194,7 +233,11 @@ class EstimatesPipelineTests(unittest.TestCase):
                 ],
                 "row_examples": [
                     {"text": "Этап работ пусковых", "features": {"text_only": 1.0}, "label": "section_header"},
-                    {"text": "Провод ПВС", "features": {"has_qty": 1.0, "has_price": 1.0, "has_total": 1.0}, "label": "item"},
+                    {
+                        "text": "Провод ПВС",
+                        "features": {"has_qty": 1.0, "has_price": 1.0, "has_total": 1.0},
+                        "label": "item",
+                    },
                 ],
                 "total_examples": [
                     {"text": "Итогово по договору", "has_rate": False, "label": "grand_total"},

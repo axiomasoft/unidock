@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from decimal import Decimal
 import hashlib
 import json
-from pathlib import Path
 import sys
+from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from adapters.ocr.cascade.calibration import (
@@ -16,8 +16,8 @@ from adapters.ocr.cascade.calibration import (
     CalibrationObservation,
     MondrianCalibrator,
 )
-from adapters.ocr.cascade.risk_bounds import to_decimal
 from adapters.ocr.cascade.post_calibration import BetaCalibrator, InductiveVennAbers
+from adapters.ocr.cascade.risk_bounds import to_decimal
 from adapters.ocr.cascade.scoring import META_FEATURE_NAMES
 from tools.eval.calibration_metrics import (
     adaptive_calibration_error,
@@ -164,14 +164,25 @@ def fit_and_certify_calibrator(
     weights = cluster_family_weights(family_ids)
 
     oof_raw = _compute_oof_scores(
-        rows, feature_rows, labels, weights,
-        n_splits=n_splits, max_depth=max_depth, min_child_samples=min_child_samples, n_estimators=n_estimators,
+        rows,
+        feature_rows,
+        labels,
+        weights,
+        n_splits=n_splits,
+        max_depth=max_depth,
+        min_child_samples=min_child_samples,
+        n_estimators=n_estimators,
     )
     post_cal, cal_kind = _fit_post_calibrator(oof_raw, labels, weights, n_families=len(unique_fams))
     oof_cal = [post_cal.predict(s) for s in oof_raw]
     final_scorer = train_meta_scorer(
-        feature_rows, labels, META_FEATURE_NAMES,
-        weights=weights, max_depth=max_depth, min_child_samples=min_child_samples, n_estimators=n_estimators,
+        feature_rows,
+        labels,
+        META_FEATURE_NAMES,
+        weights=weights,
+        max_depth=max_depth,
+        min_child_samples=min_child_samples,
+        n_estimators=n_estimators,
     )
     obs = [
         CalibrationObservation(

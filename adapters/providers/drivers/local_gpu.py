@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
 import time
-from typing import Any
 import urllib.error
+from collections.abc import Mapping
+from typing import Any
 
 from adapters.common.loopback_http import (
     LoopbackHttpClient,
@@ -64,7 +64,8 @@ class LocalGpuVlmDriver:
         avail = self.check_availability(profile)
         if not avail.available:
             return AgentResponse("GPU_UNAVAILABLE", gaps=(avail.reason or "gpu_unavailable",))
-        assert profile.endpoint is not None
+        if profile.endpoint is None:
+            raise RuntimeError("gpu_endpoint_missing")
 
         content: list[dict[str, Any]] = [{"type": "text", "text": rendered_prompt}]
         for raw_png in media.image_bytes_list:

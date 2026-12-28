@@ -35,7 +35,7 @@ class SmetaRuSheetPolicy:
     column_tokens: Mapping[str, tuple[str, ...]]
 
     @classmethod
-    def from_weights(cls, weights: Mapping[str, Any]) -> "SmetaRuSheetPolicy":
+    def from_weights(cls, weights: Mapping[str, Any]) -> SmetaRuSheetPolicy:
         svc = weights.get("service_sheets") or {}
         primary = frozenset(norm_text(s) for s in svc.get("smeta_ru_primary_sheets", ()))
         res = frozenset(norm_text(s) for s in svc.get("smeta_ru_resource_sheets", ()))
@@ -126,21 +126,27 @@ def _cell_four_state(
     return raw, "present", None
 
 
-def _build_columns(header_map: Mapping[int, str], header_texts: Mapping[int, str], table_id: str) -> list[dict[str, Any]]:
+def _build_columns(
+    header_map: Mapping[int, str], header_texts: Mapping[int, str], table_id: str
+) -> list[dict[str, Any]]:
     cols: list[dict[str, Any]] = []
     for col in sorted(set(header_map) | set(header_texts)):
         role = header_map.get(col)
-        cols.append({
-            "col_key": role or f"col_{col}",
-            "col_index": col,
-            "col_number": str(col + 1),
-            "header_text": header_texts.get(col, ""),
-            "role": role,
-            "value_type": "decimal" if role in _NUMERIC_ROLES else "text",
-            "price_level": "base" if role in ("price_base", "total_base") else ("current" if role in ("price", "total") else "none"),
-            "unit": None,
-            "table_id": table_id,
-        })
+        cols.append(
+            {
+                "col_key": role or f"col_{col}",
+                "col_index": col,
+                "col_number": str(col + 1),
+                "header_text": header_texts.get(col, ""),
+                "role": role,
+                "value_type": "decimal" if role in _NUMERIC_ROLES else "text",
+                "price_level": "base"
+                if role in ("price_base", "total_base")
+                else ("current" if role in ("price", "total") else "none"),
+                "unit": None,
+                "table_id": table_id,
+            }
+        )
     return cols
 
 
@@ -186,7 +192,11 @@ def _build_smeta_item(
         return None
     unit_raw = vals["unit"]
     u_base, u_mult, _ = normalize_unit(unit_raw, unit_aliases)
-    nr_sp = {k: row[rev_map[k]] for k in ("fot_curr", "nr_amount", "sp_amount") if k in rev_map and row.get(rev_map[k], "") != ""}
+    nr_sp = {
+        k: row[rev_map[k]]
+        for k in ("fot_curr", "nr_amount", "sp_amount")
+        if k in rev_map and row.get(rev_map[k], "") != ""
+    }
     active_sec_id, active_sec_title = active_sec
     item: dict[str, Any] = {
         "row_index": len(est["rows"]),
@@ -234,17 +244,24 @@ def _extract_primary_sheet(
     rows = table_rows(block.table or {})
     header_map, header_row, header_texts = _find_header_row(rows, policy)
     if not header_map or header_row is None:
-        return None, [{
-            "reason": "smeta_ru_unresolved_header",
-            "page": block.page,
-            "block_id": block.block_id,
-            "source_sheet_name": sheet_name,
-            "address": block.address,
-        }]
+        return None, [
+            {
+                "reason": "smeta_ru_unresolved_header",
+                "page": block.page,
+                "block_id": block.block_id,
+                "source_sheet_name": sheet_name,
+                "address": block.address,
+            }
+        ]
 
     est = new_estimate(
-        weights, ordinal, f"Smeta.ru ({sheet_name})", block.page,
-        _row_address(block, header_row), 0.95, source_sheet_name=sheet_name,
+        weights,
+        ordinal,
+        f"Smeta.ru ({sheet_name})",
+        block.page,
+        _row_address(block, header_row),
+        0.95,
+        source_sheet_name=sheet_name,
     )
     est["passport"]["source_format"] = "smeta_ru_structured"
     est["passport"]["analysis_track"] = "track2a_smeta_ru_structured"
@@ -266,13 +283,23 @@ def _extract_primary_sheet(
             if s_title not in sec_by_title:
                 sec_id = f"sec_{len(est['sections']) + 1}"
                 sec_by_title[s_title] = sec_id
-                est["sections"].append({
-                    "section_id": sec_id, "parent_id": None, "position": len(est["sections"]) + 1,
-                    "title": s_title, "number": None, "depth": 1, "heading_path": [s_title],
-                    "start_row": len(est["rows"]), "end_row": None,
-                    "declared_subtotal": None, "computed_subtotal": None,
-                    "source_sheet_name": sheet_name, "address": addr,
-                })
+                est["sections"].append(
+                    {
+                        "section_id": sec_id,
+                        "parent_id": None,
+                        "position": len(est["sections"]) + 1,
+                        "title": s_title,
+                        "number": None,
+                        "depth": 1,
+                        "heading_path": [s_title],
+                        "start_row": len(est["rows"]),
+                        "end_row": None,
+                        "declared_subtotal": None,
+                        "computed_subtotal": None,
+                        "source_sheet_name": sheet_name,
+                        "address": addr,
+                    }
+                )
             active_sec = (sec_by_title[s_title], s_title)
         item = _build_smeta_item(
             est, block, sheet_name, r_idx, row, rev_map, weights, unit_aliases, active_sec, addr, gaps
@@ -296,13 +323,15 @@ def _extract_resource_sheet(
     rows = table_rows(block.table or {})
     header_map, header_row, _ = _find_header_row(rows, policy)
     if not header_map or header_row is None:
-        return [], [{
-            "reason": "smeta_ru_unresolved_resource_header",
-            "page": block.page,
-            "block_id": block.block_id,
-            "source_sheet_name": sheet_name,
-            "address": block.address,
-        }]
+        return [], [
+            {
+                "reason": "smeta_ru_unresolved_resource_header",
+                "page": block.page,
+                "block_id": block.block_id,
+                "source_sheet_name": sheet_name,
+                "address": block.address,
+            }
+        ]
     rev_map = {role: col for col, role in header_map.items()}
     out: list[tuple[str | None, dict[str, Any]]] = []
     gaps: list[dict[str, Any]] = []
@@ -317,17 +346,21 @@ def _extract_resource_sheet(
             vals[role] = v
             states[role] = st
             if st == "gap":
-                gaps.append({
-                    "reason": f"smeta_ru_{reason or 'invalid_decimal'}",
-                    "page": block.page,
-                    "block_id": block.block_id,
-                    "source_sheet_name": sheet_name,
-                    "address": addr,
-                })
+                gaps.append(
+                    {
+                        "reason": f"smeta_ru_{reason or 'invalid_decimal'}",
+                        "page": block.page,
+                        "block_id": block.block_id,
+                        "source_sheet_name": sheet_name,
+                        "address": addr,
+                    }
+                )
         if all(states[k] in ("absent", "empty") for k in ("name", "code", "total", "total_base")):
             continue
         parent_col = rev_map.get("parent_pos")
-        parent_key = row[parent_col].strip() if (parent_col is not None and row.get(parent_col, "").strip()) else vals["pos"]
+        parent_key = (
+            row[parent_col].strip() if (parent_col is not None and row.get(parent_col, "").strip()) else vals["pos"]
+        )
         unit_raw = vals["unit"]
         u_base, u_mult, _ = normalize_unit(unit_raw, unit_aliases)
         res_type_col = rev_map.get("resource_type")

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-import threading
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
@@ -77,16 +77,26 @@ def _compact_digit_spaces(text: str) -> str:
     out: list[str] = []
     n = len(s)
     for i, ch in enumerate(s):
-        if ch == " " and 0 < i < n - 1 and s[i - 1].isascii() and s[i - 1].isdigit() and s[i + 1].isascii() and s[i + 1].isdigit():
+        if (
+            ch == " "
+            and 0 < i < n - 1
+            and s[i - 1].isascii()
+            and s[i - 1].isdigit()
+            and s[i + 1].isascii()
+            and s[i + 1].isdigit()
+        ):
             continue
         out.append(ch)
     return "".join(out)
 
 
+_DEFAULT_DUAL_VOICE_POLICY = DualVoiceConsensusPolicy()
+
+
 def evaluate_dual_voice_consensus(
     y_tess: str,
     paddle_res: Mapping[str, Any],
-    policy: DualVoiceConsensusPolicy = DualVoiceConsensusPolicy(),
+    policy: DualVoiceConsensusPolicy = _DEFAULT_DUAL_VOICE_POLICY,
 ) -> DualVoiceConsensusResult:
     """Accept dual-voice consensus only on exact match or exact Decimal equality with strong margin."""
     t_norm = _norm_ws(y_tess)

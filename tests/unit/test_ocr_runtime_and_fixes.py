@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
@@ -102,7 +102,9 @@ class ModelBundleLoaderTests(unittest.TestCase):
             "critic_v2.weights.bin": model.to_canonical_bytes(),
             "critic_v2.manifest.json": (json.dumps(model.metadata_dict(), sort_keys=True) + "\n").encode("utf-8"),
         }
-        v_critic = _publish_version(root, engine="multitask-critic", task="critic_v2", admission=admission, files=critic_files)
+        v_critic = _publish_version(
+            root, engine="multitask-critic", task="critic_v2", admission=admission, files=critic_files
+        )
         scorer_doc = TreeEnsembleMetaScorer(
             model_sha="a" * 64,
             backend="pure_python_gbdt",
@@ -140,15 +142,17 @@ class ModelBundleLoaderTests(unittest.TestCase):
                 root,
                 policy=ModelLoadPolicy(
                     min_catalog_epoch=3,
-                    required_artifacts=frozenset({
-                        "critic_v2.weights.bin",
-                        "critic_v2.manifest.json",
-                        "tsr_edge_model.json",
-                        "meta_scorer.json",
-                        "post_calibrator.json",
-                        "certificates.json",
-                        "cascade_calibration.json",
-                    }),
+                    required_artifacts=frozenset(
+                        {
+                            "critic_v2.weights.bin",
+                            "critic_v2.manifest.json",
+                            "tsr_edge_model.json",
+                            "meta_scorer.json",
+                            "post_calibrator.json",
+                            "certificates.json",
+                            "cascade_calibration.json",
+                        }
+                    ),
                 ),
             )
             bundle = loader.load_bundle()
@@ -205,9 +209,7 @@ class ModelBundleLoaderTests(unittest.TestCase):
             self._build_full_registry(root_syn, admission="synthetic-shadow", epoch=1)
             with self.assertRaisesRegex(ModelLoadError, "admission_rejected"):
                 ModelBundleLoader(root_syn).load_bundle()
-            syn_bundle = ModelBundleLoader(
-                root_syn, policy=ModelLoadPolicy(allow_synthetic_shadow=True)
-            ).load_bundle()
+            syn_bundle = ModelBundleLoader(root_syn, policy=ModelLoadPolicy(allow_synthetic_shadow=True)).load_bundle()
             self.assertIsNotNone(syn_bundle.critic_v2)
 
 
@@ -249,14 +251,16 @@ class HybridCascadeFixesTests(unittest.TestCase):
                 return AgentResponse(
                     status="OK",
                     data={
-                        "slots": [{
-                            "slot_id": targets[0],
-                            "visual_quality": "sharp",
-                            "cell_state": "value_present",
-                            "raw_lexeme": "20,00",
-                            "uncertainty_reason": "none",
-                            "decimal_check_str": "20.00",
-                        }]
+                        "slots": [
+                            {
+                                "slot_id": targets[0],
+                                "visual_quality": "sharp",
+                                "cell_state": "value_present",
+                                "raw_lexeme": "20,00",
+                                "uncertainty_reason": "none",
+                                "decimal_check_str": "20.00",
+                            }
+                        ]
                     },
                     provenance=AgentProvenance(
                         driver="mock",
@@ -309,7 +313,9 @@ class HybridCascadeFixesTests(unittest.TestCase):
                 return EngineResult("agy", "m", "OK", observations=({"answer": {"text": "20,00"}},), elapsed_ms=3)
 
         wallet_ok = USD8Wallet(100_000)
-        ex_unstruct = HybridCascadeExecutor(agents={"agy": _UnstructuredAgent()}, wallet=wallet_ok, default_call_cost_usd8=10_000)
+        ex_unstruct = HybridCascadeExecutor(
+            agents={"agy": _UnstructuredAgent()}, wallet=wallet_ok, default_call_cost_usd8=10_000
+        )
         rep = ex_unstruct.execute_page(
             _disputed_records(),
             page_image=img,
@@ -370,10 +376,25 @@ class PipelineAssemblySolverFixesTests(unittest.TestCase):
         rows = [
             {"kind": "region", "crop": [0, 0, 595, 842], "unit": "1", "rotate": 0, "gaps": [], "profiles": {}},
             {"kind": "table"},
-            {"kind": "cell", "rows": [0, 1], "columns": [0, 1], "pdf_mpt": [[0, 0], [100000, 0], [100000, 20000], [0, 20000]], "readings": {"prepared": {"words": [], "text": "1"}}},
-            {"kind": "cell", "rows": [0, 1], "columns": [1, 2], "pdf_mpt": [[100000, 0], [200000, 0], [200000, 20000], [100000, 20000]], "readings": {"prepared": {"words": [], "text": "2"}}},
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "pdf_mpt": [[0, 0], [100000, 0], [100000, 20000], [0, 20000]],
+                "readings": {"prepared": {"words": [], "text": "1"}},
+            },
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [1, 2],
+                "pdf_mpt": [[100000, 0], [200000, 0], [200000, 20000], [100000, 20000]],
+                "readings": {"prepared": {"words": [], "text": "2"}},
+            },
         ]
-        with patch("adapters.ocr.assembly.page_blocks_geom.device", wraps=__import__("adapters.ocr.geometry.affine", fromlist=["device"]).device) as spy_dev:
+        with patch(
+            "adapters.ocr.assembly.page_blocks_geom.device",
+            wraps=__import__("adapters.ocr.geometry.affine", fromlist=["device"]).device,
+        ) as spy_dev:
             assemble_pdf_page_blocks(rows, page_no=1, w_mpt=595000.0, h_mpt=842000.0)
         self.assertEqual(spy_dev.call_count, 1)
 
@@ -384,17 +405,21 @@ class PipelineAssemblySolverFixesTests(unittest.TestCase):
         anchors = [AnchorRecord("s", "a0", "p0", 0, {})]
         links: list[GraphLink] = []
         for i in range(layers):
-            anchors.extend([
-                AnchorRecord("s", f"b{i}", f"pb{i}", 0, {}),
-                AnchorRecord("s", f"c{i}", f"pc{i}", 0, {}),
-                AnchorRecord("s", f"a{i + 1}", f"pa{i + 1}", 0, {}),
-            ])
-            links.extend([
-                GraphLink("s", f"a{i}", "s", f"b{i}", "continuation_of", method, 1.0),
-                GraphLink("s", f"a{i}", "s", f"c{i}", "continuation_of", method, 1.0),
-                GraphLink("s", f"b{i}", "s", f"a{i + 1}", "continuation_of", method, 1.0),
-                GraphLink("s", f"c{i}", "s", f"a{i + 1}", "continuation_of", method, 1.0),
-            ])
+            anchors.extend(
+                [
+                    AnchorRecord("s", f"b{i}", f"pb{i}", 0, {}),
+                    AnchorRecord("s", f"c{i}", f"pc{i}", 0, {}),
+                    AnchorRecord("s", f"a{i + 1}", f"pa{i + 1}", 0, {}),
+                ]
+            )
+            links.extend(
+                [
+                    GraphLink("s", f"a{i}", "s", f"b{i}", "continuation_of", method, 1.0),
+                    GraphLink("s", f"a{i}", "s", f"c{i}", "continuation_of", method, 1.0),
+                    GraphLink("s", f"b{i}", "s", f"a{i + 1}", "continuation_of", method, 1.0),
+                    GraphLink("s", f"c{i}", "s", f"a{i + 1}", "continuation_of", method, 1.0),
+                ]
+            )
         store.register_anchors(anchors)
         store.commit_links(links)
         t0 = time.monotonic()

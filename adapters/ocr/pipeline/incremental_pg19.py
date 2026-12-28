@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-import hashlib
 from typing import Any
 
 
@@ -206,11 +206,7 @@ class InMemoryPageSummaryStore:
         self.part_gaps[(gap.snap, gap.part)] = gap
 
     def links_for_snap(self, snap: str, relation: str | None = None) -> list[GraphLink]:
-        return [
-            lk
-            for lk in self.links.values()
-            if lk.src == snap and (relation is None or lk.relation == relation)
-        ]
+        return [lk for lk in self.links.values() if lk.src == snap and (relation is None or lk.relation == relation)]
 
     def traverse_links_cycle_safe(
         self,

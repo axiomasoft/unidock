@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import io
-from xml.sax.saxutils import escape
 import zipfile
+from xml.sax.saxutils import escape
 
 from tools.chaos_gen.axes import AxisVector
 from tools.chaos_gen.ir import DocIR
@@ -46,48 +46,44 @@ def emit_xlsx_bytes(doc_ir: DocIR, axis_vec: AxisVector) -> bytes:
             ref = f"{col_ch}{r_idx}"
             if r_idx > 1 and c_idx == len(row) - 1 and len(row) >= 4:
                 cached = "999999.99" if stale_cache else val.replace(",", ".").replace(" ", "")
-                cells_xml.append(
-                    f'<c r="{ref}"><f>B{r_idx}*D{r_idx}</f><v>{escape(cached)}</v></c>'
-                )
+                cells_xml.append(f'<c r="{ref}"><f>B{r_idx}*D{r_idx}</f><v>{escape(cached)}</v></c>')
             else:
-                cells_xml.append(
-                    f'<c r="{ref}" t="inlineStr"><is><t>{escape(val)}</t></is></c>'
-                )
+                cells_xml.append(f'<c r="{ref}" t="inlineStr"><is><t>{escape(val)}</t></is></c>')
         row_xml.append(f'<row r="{r_idx}">{"".join(cells_xml)}</row>')
 
     sheet1 = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<sheetData>{"".join(row_xml)}</sheetData>'
-        '</worksheet>'
+        f"<sheetData>{''.join(row_xml)}</sheetData>"
+        "</worksheet>"
     )
     sheet2 = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>HIDDEN_CONTEXT</t></is></c></row></sheetData>'
-        '</worksheet>'
+        "</worksheet>"
     )
     workbook = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        '<sheets>'
+        "<sheets>"
         '<sheet name="Data" sheetId="1" r:id="rId1"/>'
         '<sheet name="HiddenTrap" sheetId="2" state="hidden" r:id="rId2"/>'
-        '</sheets></workbook>'
+        "</sheets></workbook>"
     )
     rels = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-        '</Relationships>'
+        "</Relationships>"
     )
     wb_rels = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
         '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'
-        '</Relationships>'
+        "</Relationships>"
     )
     ctypes = (
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -97,7 +93,7 @@ def emit_xlsx_bytes(doc_ir: DocIR, axis_vec: AxisVector) -> bytes:
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
         '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
         '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-        '</Types>'
+        "</Types>"
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -116,19 +112,21 @@ def emit_ods_bytes(doc_ir: DocIR, axis_vec: AxisVector) -> bytes:
     use_repeat = axis_vec.office_traps == "ods_repeated_1024"
     row_xml: list[str] = []
     for row in rows:
-        cells = [f'<table:table-cell office:value-type="string"><text:p>{escape(v)}</text:p></table:table-cell>' for v in row]
+        cells = [
+            f'<table:table-cell office:value-type="string"><text:p>{escape(v)}</text:p></table:table-cell>' for v in row
+        ]
         if use_repeat:
             cells.append('<table:table-cell table:number-columns-repeated="1024"/>')
-        row_xml.append(f'<table:table-row>{"".join(cells)}</table:table-row>')
+        row_xml.append(f"<table:table-row>{''.join(cells)}</table:table-row>")
     content = (
         '<?xml version="1.0" encoding="UTF-8"?>'
-        '<office:document-content '
+        "<office:document-content "
         'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
         'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
         'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
-        '<office:body><office:spreadsheet>'
+        "<office:body><office:spreadsheet>"
         f'<table:table table:name="Sheet1">{"".join(row_xml)}</table:table>'
-        '</office:spreadsheet></office:body></office:document-content>'
+        "</office:spreadsheet></office:body></office:document-content>"
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -145,21 +143,21 @@ def emit_docx_bytes(doc_ir: DocIR, axis_vec: AxisVector) -> bytes:
         tcs = "".join(f"<w:tc><w:p><w:r><w:t>{escape(v)}</w:t></w:r></w:p></w:tc>" for v in row)
         tr_xml.append(f"<w:tr>{tcs}</w:tr>")
     track_xml = (
-        '<w:p>'
+        "<w:p>"
         '<w:ins w:id="1" w:author="a"><w:r><w:t>INSERTED_VAL</w:t></w:r></w:ins>'
         '<w:del w:id="2" w:author="b"><w:r><w:delText>DELETED_VAL</w:delText></w:r></w:del>'
-        '<w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN_VANISH_TEXT</w:t></w:r>'
-        '</w:p>'
-        '<mc:AlternateContent>'
+        "<w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN_VANISH_TEXT</w:t></w:r>"
+        "</w:p>"
+        "<mc:AlternateContent>"
         '<mc:Choice Requires="wps"><w:p><w:r><w:t>ALT_CHOICE</w:t></w:r></w:p></mc:Choice>'
-        '<mc:Fallback><w:p><w:r><w:t>ALT_FALLBACK</w:t></w:r></w:p></mc:Fallback>'
-        '</mc:AlternateContent>'
+        "<mc:Fallback><w:p><w:r><w:t>ALT_FALLBACK</w:t></w:r></w:p></mc:Fallback>"
+        "</mc:AlternateContent>"
     )
     doc_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
         'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
-        f'<w:body><w:tbl>{"".join(tr_xml)}</w:tbl>{track_xml}</w:body></w:document>'
+        f"<w:body><w:tbl>{''.join(tr_xml)}</w:tbl>{track_xml}</w:body></w:document>"
     )
     if axis_vec.office_traps == "docx_track_changes":
         pass  # Always includes full track-changes/vanish/AlternateContent suite.

@@ -25,7 +25,9 @@ def _eval_dual_pair(qty: Decimal, price: Decimal, k: Decimal, addon: Decimal) ->
     return variant_a, variant_b
 
 
-def _eq_result(matched: bool, unit_mismatch: bool, expected: Decimal, actual: Decimal, delta: Decimal) -> dict[str, Any]:
+def _eq_result(
+    matched: bool, unit_mismatch: bool, expected: Decimal, actual: Decimal, delta: Decimal
+) -> dict[str, Any]:
     return {
         "matched": matched,
         "unit_multiplier_mismatch": unit_mismatch,
@@ -59,7 +61,11 @@ def _check_unit_multiplier_mismatch(
         return _eq_result(False, True, s_a, actual, actual - exp_a)
     if has_factors:
         s_direct = round_money(scaled_qty * price) + addon
-        d_tol = line_tolerance_rub if line_tolerance_pct == ZERO else max(line_tolerance_rub, abs(s_direct) * line_tolerance_pct)
+        d_tol = (
+            line_tolerance_rub
+            if line_tolerance_pct == ZERO
+            else max(line_tolerance_rub, abs(s_direct) * line_tolerance_pct)
+        )
         if abs(actual - s_direct) <= d_tol:
             return _eq_result(False, True, s_direct, actual, actual - exp_a)
     return None
@@ -201,7 +207,9 @@ def _find_best_bim_rim_scores(
             for c_c in col_set:
                 if c_c in (c_a, c_b):
                     continue
-                b_ok, r_ok = _score_bim_rim_triple(sample_rows, qty_col, p_base_col, t_curr_col, c_a, c_b, c_c, tolerance)
+                b_ok, r_ok = _score_bim_rim_triple(
+                    sample_rows, qty_col, p_base_col, t_curr_col, c_a, c_b, c_c, tolerance
+                )
                 if b_ok > bim_best[0]:
                     bim_best = (b_ok, c_a, c_b, c_c)
                 if r_ok > rim_best[0]:
@@ -283,7 +291,9 @@ def _check_bim_rim_header_conflict(
     first_hdr = norm_text(header_texts.get(col_set[0], ""))
     second_hdr = norm_text(header_texts.get(col_set[1], "")) if len(col_set) > 1 else ""
     hdr_says_bim = any(t and t in first_hdr for t in bim_col9_toks)
-    hdr_says_rim = any(t and t in first_hdr for t in rim_col9_toks) or any(t and t in second_hdr for t in rim_col10_toks)
+    hdr_says_rim = any(t and t in first_hdr for t in rim_col9_toks) or any(
+        t and t in second_hdr for t in rim_col10_toks
+    )
     if (chosen_mode == "base_index" and hdr_says_rim and not hdr_says_bim) or (
         chosen_mode == "resource_index" and hdr_says_bim and not hdr_says_rim
     ):
@@ -330,7 +340,13 @@ def inspect_mds_81_35_column_swap(
         return resolved, False, diagnostics
     qty_col = role_to_col.get("qty")
     tot_col = role_to_col.get("total_base") if "total_base" in role_to_col else role_to_col.get("total")
-    if qty_col is None or tot_col is None or qty_col in (5, 6) or tot_col in (5, 6) or max(resolved.keys(), default=0) > 12:
+    if (
+        qty_col is None
+        or tot_col is None
+        or qty_col in (5, 6)
+        or tot_col in (5, 6)
+        or max(resolved.keys(), default=0) > 12
+    ):
         return resolved, False, diagnostics
 
     skip = set(skip_rows)
@@ -338,7 +354,12 @@ def inspect_mds_81_35_column_swap(
     for r, row in rows:
         if r in skip:
             continue
-        q, c6, c7, tot = _primary_numeric(row.get(qty_col)), _primary_numeric(row.get(5)), _primary_numeric(row.get(6)), _primary_numeric(row.get(tot_col))
+        q, c6, c7, tot = (
+            _primary_numeric(row.get(qty_col)),
+            _primary_numeric(row.get(5)),
+            _primary_numeric(row.get(6)),
+            _primary_numeric(row.get(tot_col)),
+        )
         if q is None or c6 is None or c7 is None or tot is None:
             continue
         checked += 1

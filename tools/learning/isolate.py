@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 from adapters.wire import require
@@ -67,26 +67,56 @@ def _build_bwrap_cmd(
     use_system_py = resolved_env == Path("/usr")
     py_bin = "/usr/bin/python3" if use_system_py else "/env/bin/python"
     cmd = [
-        "bwrap", "--unshare-all", "--cap-drop", "ALL", "--hostname", "sandbox",
-        "--die-with-parent", "--new-session",
-        "--ro-bind", "/usr", "/usr",
-        "--symlink", "usr/bin", "/bin",
-        "--symlink", "usr/lib", "/lib",
-        "--symlink", "usr/lib64", "/lib64",
-        "--dev", "/dev", "--proc", "/proc",
+        "bwrap",
+        "--unshare-all",
+        "--cap-drop",
+        "ALL",
+        "--hostname",
+        "sandbox",
+        "--die-with-parent",
+        "--new-session",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--symlink",
+        "usr/lib64",
+        "/lib64",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
     ]
     if tmpfs_size_bytes > 0:
-        cmd.extend(["--size", str(int(tmpfs_size_bytes)), "--tmpfs", "/tmp"])
+        cmd.extend(["--size", str(int(tmpfs_size_bytes)), "--tmpfs", "/tmp"])  # noqa: S108  # bwrap container tmpfs
     else:
-        cmd.extend(["--tmpfs", "/tmp"])
-    cmd.extend([
-        "--ro-bind", str(ROOT / "adapters"), "/app/adapters",
-        "--ro-bind", str(ROOT / "schemas"), "/app/schemas",
-        "--ro-bind", str(ROOT / "tools"), "/app/tools",
-        "--ro-bind", str(ROOT / "engines"), "/app/engines",
-        "--bind", str(out), "/out",
-        "--chdir", "/app",
-    ])
+        cmd.extend(["--tmpfs", "/tmp"])  # noqa: S108  # bwrap container tmpfs
+    cmd.extend(
+        [
+            "--ro-bind",
+            str(ROOT / "adapters"),
+            "/app/adapters",
+            "--ro-bind",
+            str(ROOT / "schemas"),
+            "/app/schemas",
+            "--ro-bind",
+            str(ROOT / "tools"),
+            "/app/tools",
+            "--ro-bind",
+            str(ROOT / "engines"),
+            "/app/engines",
+            "--bind",
+            str(out),
+            "/out",
+            "--chdir",
+            "/app",
+        ]
+    )
     if not use_system_py:
         cmd.extend(["--ro-bind", str(resolved_env), "/env"])
     for src, dst in mounts:
@@ -140,22 +170,31 @@ def run_module(
         max_fsize_bytes=max_fsize_bytes,
     )
     env = {
-        "PATH": "/tess/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp",
-        "PYTHONPATH": "/app", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
-        "MKL_NUM_THREADS": "1", "OMP_THREAD_LIMIT": "1", "CUDA_VISIBLE_DEVICES": "-1",
+        "PATH": "/tess/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "HOME": "/tmp",  # noqa: S108  # bwrap container-internal HOME
+        "PYTHONPATH": "/app",
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "OMP_THREAD_LIMIT": "1",
+        "CUDA_VISIBLE_DEVICES": "-1",
         "PYTHONHASHSEED": "20261224",
     }
     start = time.monotonic()
     with (out / "log").open("wb") as log:
-        proc = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=False)
+        proc = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=False)  # noqa: S603
     if proc.returncode != 0:
         tail = (out / "log").read_text(encoding="utf-8", errors="replace")[-1200:].strip()
         raise ValueError(f"worker failed: {out / 'log'}" + (f"\n{tail}" if tail else ""))
     _wall, user, system, rss = (out / "resources").read_text(encoding="utf-8").split()
     return {
-        "contour": "A", "wall_s": round(time.monotonic() - start, 4),
-        "cpu_s": round(float(user) + float(system), 4), "peak_kib": int(rss),
-        "usd8": 0, "hardware_cost": None,
+        "contour": "A",
+        "wall_s": round(time.monotonic() - start, 4),
+        "cpu_s": round(float(user) + float(system), 4),
+        "peak_kib": int(rss),
+        "usd8": 0,
+        "hardware_cost": None,
     }
 
 

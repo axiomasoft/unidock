@@ -1,4 +1,5 @@
 """Unit tests for multivolume archive detection and member-name/duplicate policies."""
+
 import io
 import unittest
 import warnings
@@ -47,6 +48,7 @@ class ArchivePolicyTests(unittest.TestCase):
 
     def test_inventory_populates_multivolume_only_when_detected(self):
         from pathlib import Path
+
         from ops.scratch import Scratch
 
         with Scratch() as work:
@@ -60,22 +62,26 @@ class ArchivePolicyTests(unittest.TestCase):
             self.assertEqual(rows["dump.part1.rar"]["multivolume"]["volume_index"], 1)
 
     def test_group_multivolume_sets_reports_gaps(self):
-        groups = group_multivolume_sets([
-            "dir/a.part1.rar",
-            "dir/a.part3.rar",
-            "dir/b.7z.001",
-            "dir/b.7z.002",
-            "dir/single.zip",
-        ])
+        groups = group_multivolume_sets(
+            [
+                "dir/a.part1.rar",
+                "dir/a.part3.rar",
+                "dir/b.7z.001",
+                "dir/b.7z.002",
+                "dir/single.zip",
+            ]
+        )
         self.assertEqual(len(groups), 2)
         self.assertEqual(groups["dir/a"]["missing_volumes"], [2])
         self.assertFalse(groups["dir/a"]["complete"])
         self.assertTrue(groups["dir/b.7z"]["complete"])
 
     def test_decode_member_name_encodings_and_traversal(self):
-        utf = decode_member_name("смета.xlsx".encode("utf-8"), 0x0800)
-        self.assertEqual((utf["name"], utf["encoding"], utf["encoding_guessed"], utf["unsafe"]),
-                         ("смета.xlsx", "UTF-8", False, False))
+        utf = decode_member_name("смета.xlsx".encode(), 0x0800)
+        self.assertEqual(
+            (utf["name"], utf["encoding"], utf["encoding_guessed"], utf["unsafe"]),
+            ("смета.xlsx", "UTF-8", False, False),
+        )
         cp866 = decode_member_name("смета_итог.txt".encode("cp866"), 0)
         self.assertEqual(cp866["encoding"], "cp866")
         self.assertTrue(cp866["encoding_guessed"])

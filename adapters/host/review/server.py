@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import hmac
-from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import socketserver
 import stat
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -149,7 +149,15 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             self._handle_ui()
             return True
         if path == "/v1/review/documents":
-            self._send_json(HTTPStatus.OK, store.list_documents(status=(qs.get("status") or [None])[0], fmt=(qs.get("fmt") or [None])[0]))
+            status_vals = qs.get("status")
+            fmt_vals = qs.get("fmt")
+            self._send_json(
+                HTTPStatus.OK,
+                store.list_documents(
+                    status=status_vals[0] if status_vals else None,
+                    fmt=fmt_vals[0] if fmt_vals else None,
+                ),
+            )
             return True
         static_ctrl = {
             "/v1/control/audit": control.get_audit_summary,
@@ -194,7 +202,9 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
         control: ControlStore = srv.control_store
         if m := _AMEND_RE.match(path):
             body = self._read_json()
-            res = store.apply_amendments(unquote(m.group(1)), body.get("edits") or (), reviewer=str(body.get("reviewer") or ""))
+            res = store.apply_amendments(
+                unquote(m.group(1)), body.get("edits") or (), reviewer=str(body.get("reviewer") or "")
+            )
             self._send_json(HTTPStatus.OK, res)
             return True
         if m := _STATUS_RE.match(path):
@@ -254,7 +264,7 @@ class ThreadingUnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStre
     allow_reuse_address = True
 
     def finish_request(self, request: Any, client_address: Any) -> None:
-        self.RequestHandlerClass(request, ("127.0.0.1", 0), self)
+        super().finish_request(request, ("127.0.0.1", 0))
 
 
 def _prepare_unix_socket(sock_path: Path) -> None:

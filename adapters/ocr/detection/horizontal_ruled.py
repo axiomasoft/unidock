@@ -27,7 +27,11 @@ def _cluster_wide_rules(
     policy: HorizontalRuledTablePolicy,
 ) -> list[float]:
     min_w = policy.min_rule_width_ratio * max(1.0, width)
-    segs = [s for s in getattr(ev_full, "segments", ()) if getattr(s, "orientation", None) == "H" and (float(s.x1) - float(s.x0)) >= min_w]
+    segs = [
+        s
+        for s in getattr(ev_full, "segments", ())
+        if getattr(s, "orientation", None) == "H" and (float(s.x1) - float(s.x0)) >= min_w
+    ]
     raw_axes = [float(y) for y in getattr(ev_full, "y_axes", ())]
     if raw_axes and segs:
         ys = sorted({y for y in raw_axes if any(abs(0.5 * (float(s.y0) + float(s.y1)) - y) <= 8.0 for s in segs)})
@@ -117,7 +121,7 @@ def _build_candidate_grid(
     first_river = rivers[0]
     river_x = 0.5 * (first_river[0] + first_river[1])
     both_indices: list[int] = []
-    for ri, (r0, r1) in enumerate(zip(y_axes, y_axes[1:])):
+    for ri, (r0, r1) in enumerate(zip(y_axes, y_axes[1:], strict=False)):
         r_toks = [t for t in band if r0 <= 0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) < r1]
         has_l = any(0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) < river_x for t in r_toks)
         has_r = any(0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) >= river_x for t in r_toks)
@@ -135,14 +139,35 @@ def _build_candidate_grid(
     n_rows, n_cols = len(ys) - 1, len(xs) - 1
     h_probs = tuple(tuple(0.92 for _ in range(n_cols)) for _ in range(n_rows + 1))
     v_probs = tuple(tuple([0.85] + [0.76] * max(0, n_cols - 1) + [0.85]) for _ in range(n_rows))
-    h_s, v_s = score_grid_edges([float(x) for x in xs], [float(y) for y in ys], cv_h_probs=h_probs, cv_v_probs=v_probs, tokens=band)
+    h_s, v_s = score_grid_edges(
+        [float(x) for x in xs], [float(y) for y in ys], cv_h_probs=h_probs, cv_v_probs=v_probs, tokens=band
+    )
     tiling = solve_rectangular_tiling(h_s, v_s)
     if not passes_table_quality_gate(tiling.rectangles, xs, ys, band, v_probs=v_probs, policy=quality_policy):
         return None
     if not passes_borderless_row_density(tiling.rectangles, xs, ys, band, quality_policy):
         return None
-    cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-    return (xs, ys, cells, dict(vertical=v_probs, horizontal=h_probs, recovered=[], solver=f"hruled_{tiling.backend}", degraded_grid=tiling.degraded_grid, branch_b={}))
+    cells = [
+        dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[xs[c0], ys[r0], xs[c1], ys[r1]])
+        for r0, r1, c0, c1 in tiling.rectangles
+    ]
+    return (
+        xs,
+        ys,
+        cells,
+        dict(
+            vertical=v_probs,
+            horizontal=h_probs,
+            recovered=[],
+            solver=f"hruled_{tiling.backend}",
+            degraded_grid=tiling.degraded_grid,
+            branch_b={},
+        ),
+    )
+
+
+_DEFAULT_HORIZONTAL_RULED_POLICY = HorizontalRuledTablePolicy()
+_DEFAULT_QUALITY_GATE_POLICY = QualityGatePolicy()
 
 
 def detect_horizontal_ruled_table(
@@ -151,8 +176,8 @@ def detect_horizontal_ruled_table(
     width: int,
     height: int,
     *,
-    policy: HorizontalRuledTablePolicy = HorizontalRuledTablePolicy(),
-    quality_policy: QualityGatePolicy = QualityGatePolicy(),
+    policy: HorizontalRuledTablePolicy = _DEFAULT_HORIZONTAL_RULED_POLICY,
+    quality_policy: QualityGatePolicy = _DEFAULT_QUALITY_GATE_POLICY,
 ) -> list[tuple[Any, ...]]:
     """Detect borderless-column tables separated by repeated full-width horizontal rules."""
     if len(getattr(ev_full, "x_axes", ())) >= 2 or len(getattr(ev_full, "y_axes", ())) < policy.min_rules:

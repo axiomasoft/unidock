@@ -1,7 +1,7 @@
 """Reporting helpers for consolidated PDF/OCR benchmark summaries."""
 
-from decimal import Decimal
 import json
+from decimal import Decimal
 
 from adapters.host.projections.tables import decimal
 
@@ -63,7 +63,14 @@ def _classify_error(predicted_text, expected_text, state, *, kind=None):
                 return "zero"
             if dp != 0 and de != 0:
                 ratio = abs(dp / de)
-                if ratio in (Decimal(10), Decimal(100), Decimal(1000), Decimal("0.1"), Decimal("0.01"), Decimal("0.001")):
+                if ratio in (
+                    Decimal(10),
+                    Decimal(100),
+                    Decimal(1000),
+                    Decimal("0.1"),
+                    Decimal("0.01"),
+                    Decimal("0.001"),
+                ):
                     return "comma"
         pred_digits = "".join(c for c in pred if c.isdigit())
         exp_digits = "".join(c for c in exp if c.isdigit())
@@ -122,9 +129,13 @@ def _render_markdown(summary_data):
     if summary_data.get("agy_escalation"):
         esc = summary_data["agy_escalation"]
         lines.extend(["", "## Живая эскалация спорного хвоста в `agy` (`EvidenceBundle` 300 DPI)", ""])
-        lines.append(f"- **Попыток эскалации**: `{esc['attempted']}` (успешных ответов: `{esc['succeeded']}`, исправлено в `pair`: `{esc['recovered_pairs']}`)")
+        lines.append(
+            f"- **Попыток эскалации**: `{esc['attempted']}` (успешных ответов: `{esc['succeeded']}`, исправлено в `pair`: `{esc['recovered_pairs']}`)"
+        )
         if esc.get("offloading"):
-            lines.append(f"- **Gradual Offloading**: `{json.dumps(esc['offloading'], ensure_ascii=False, sort_keys=True)}`")
+            lines.append(
+                f"- **Gradual Offloading**: `{json.dumps(esc['offloading'], ensure_ascii=False, sort_keys=True)}`"
+            )
         lines.append("")
         lines.append("| Документ | Стр. | Роль | Статус | Кандидат OCR | Ответ `agy` | Верно | Сек. |")
         lines.append("|---|---:|---|---|---|---|---|---:|")

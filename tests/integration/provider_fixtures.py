@@ -1,14 +1,15 @@
 """Synthetic provider profiles, authorization stub, and isolated CLI double runner."""
 
-from contextlib import contextmanager
 import hmac
-from pathlib import Path
 import secrets
+import shutil
 import struct
 import subprocess
 import tempfile
 import time
 import zlib
+from contextlib import contextmanager
+from pathlib import Path
 
 from adapters.providers.attempt import Profile
 from adapters.providers.protocol import Hub, encode, sha
@@ -16,12 +17,7 @@ from adapters.providers.protocol import Hub, encode, sha
 
 def marker(n):
     def chunk(name, data):
-        return (
-            struct.pack(">I", len(data))
-            + name
-            + data
-            + struct.pack(">I", zlib.crc32(name + data))
-        )
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
 
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -55,9 +51,7 @@ class Authority:
         self.key = key
 
     def bind(self, p, packet, uploads):
-        public = dict(
-            route=p.route, model=p.model, account=p.account, revision=p.revision
-        )
+        public = dict(route=p.route, model=p.model, account=p.account, revision=p.revision)
         self.scope = dict(
             space="trial",
             source="demo",
@@ -79,9 +73,7 @@ class Authority:
 
     @contextmanager
     def section(self, request):
-        token = dict(
-            request=request, nonce=secrets.token_hex(16), expires=time.time() + 3
-        )
+        token = dict(request=request, nonce=secrets.token_hex(16), expires=time.time() + 3)
         if self.fail == "expired":
             token["expires"] -= 6
         signature = hmac.digest(self.key, encode(token), "sha256")
@@ -102,9 +94,12 @@ def cli(request, png, work):
         (src / "schema.json").write_bytes(encode(request["schema"]))
         if "task" in request:
             (src / "task.json").write_text(request["task"])
-        result = subprocess.run(
+        bwrap_bin = shutil.which("bwrap")
+        if bwrap_bin is None:
+            raise FileNotFoundError("bwrap executable not found on PATH")
+        result = subprocess.run(  # noqa: S603
             [
-                "bwrap",
+                bwrap_bin,
                 "--unshare-all",
                 "--die-with-parent",
                 "--new-session",

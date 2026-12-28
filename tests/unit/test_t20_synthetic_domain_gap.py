@@ -15,7 +15,7 @@ class TestSyntheticDegradationPolicy(unittest.TestCase):
         s1 = SyntheticCellGenerator(seed=20261224, policy=pol).generate(8)
         s2 = SyntheticCellGenerator(seed=20261224, policy=pol).generate(8)
         self.assertEqual(len(s1), 8)
-        for a, b in zip(s1, s2):
+        for a, b in zip(s1, s2, strict=False):
             self.assertEqual(a.cohort, "synthetic")
             self.assertEqual(a.image.size, (192, 48))
             self.assertEqual(a.text, b.text)

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
-from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from PIL import Image
@@ -75,7 +77,7 @@ def _load_tsr_edges(model_dir: Path = MODEL):
         feats = [float(v) for v in (meta or {}).get("features", ())]
         if len(feats) != len(weights):
             raise ValueError(f"tsr_feature_len_mismatch:{len(feats)}!={len(weights)}")
-        z = bias + sum(w * x for w, x in zip(weights, feats))
+        z = bias + sum(w * x for w, x in zip(weights, feats, strict=False))
         prob = sigmoid(z)
         return {"p_edge": round(prob, 6), "label": int(prob >= 0.5)}
 
@@ -131,14 +133,15 @@ def _load_pp_ocrv6_rec(model_dir: Path = MODEL):
 
 
 def _load_tesseract_v2(model_dir: Path = MODEL):
-    import io
-
     def ocr(im: Image.Image) -> str | None:
         buf = io.BytesIO()
         im.convert("RGB").save(buf, format="PPM")
-        proc = subprocess.run(
+        tess_bin = shutil.which("tesseract")
+        if tess_bin is None:
+            raise FileNotFoundError("tesseract executable not found on PATH")
+        proc = subprocess.run(  # noqa: S603
             [
-                "tesseract",
+                tess_bin,
                 "stdin",
                 "stdout",
                 "--tessdata-dir",
@@ -180,7 +183,9 @@ def handler(op: str, *, model_dir: Path = MODEL):
     raise ValueError(f"unsupported_infer_op:{op}")
 
 
-def run_infer_dir(op: str, *, model_dir: Path = MODEL, inputs_dir: Path = Path("/inputs"), out_dir: Path = Path("/out")) -> dict[str, list[Any]]:
+def run_infer_dir(
+    op: str, *, model_dir: Path = MODEL, inputs_dir: Path = Path("/inputs"), out_dir: Path = Path("/out")
+) -> dict[str, list[Any]]:
     predict = handler(op, model_dir=model_dir)
     meta_path = inputs_dir / "metadata.json"
     crop_meta: dict[str, dict[str, Any]] = (

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
-from pathlib import Path
 import shutil
 import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from adapters.wire import require
@@ -107,7 +107,7 @@ class SisaPartitioner:
         return int(hashlib.sha256(family_id.encode("utf-8")).hexdigest()[:8], 16) % self.num_shards
 
     def _assign_slice(self, family_id: str) -> int:
-        return int(hashlib.sha256(f"slice:{family_id}".encode("utf-8")).hexdigest()[:8], 16) % self.num_slices
+        return int(hashlib.sha256(f"slice:{family_id}".encode()).hexdigest()[:8], 16) % self.num_slices
 
     def add_rows(self, rows: Sequence[Mapping[str, Any]]) -> None:
         for row in rows:

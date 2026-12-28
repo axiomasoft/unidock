@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from dataclasses import dataclass
 import io
-from pathlib import Path
 import re
 import stat
 import unicodedata
 import zipfile
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
 
 ZIP_SPLIT_MAGIC = b"PK\x07\x08"
 RAR4_MAGIC = b"Rar!\x1a\x07\x00"

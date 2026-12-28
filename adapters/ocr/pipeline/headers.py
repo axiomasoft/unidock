@@ -5,12 +5,12 @@ Zero regex imports: uses deterministic finite-state tokenization (`tokenize_num_
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-import hashlib
-import json
 from typing import Any
 
 from adapters.ocr.pipeline.incremental import GraphLink
@@ -97,7 +97,7 @@ def text_similarity(a: str, b: str) -> float:
     if sa == sb:
         return 1.0
     try:
-        from rapidfuzz import fuzz  # type: ignore[import-not-found]
+        from rapidfuzz import fuzz
 
         return float(fuzz.ratio(sa, sb)) / 100.0
     except Exception:
@@ -113,7 +113,7 @@ def is_column_number_progression(row: Sequence[str]) -> bool:
             nums.append(int(s))
     if len(nums) < 3:
         return False
-    sequential = sum(1 for a, b in zip(nums, nums[1:]) if b == a + 1)
+    sequential = sum(1 for a, b in zip(nums, nums[1:], strict=False) if b == a + 1)
     return sequential >= max(2, int(0.6 * (len(nums) - 1))) and nums[0] >= 1
 
 
@@ -192,11 +192,7 @@ class HeaderAnalysisResult:
 
 
 def _flatten_header(rows: Sequence[Sequence[str]]) -> str:
-    return " | ".join(
-        " ".join(c.strip() for c in r if c.strip())
-        for r in rows
-        if any(c.strip() for c in r)
-    )
+    return " | ".join(" ".join(c.strip() for c in r if c.strip()) for r in rows if any(c.strip() for c in r))
 
 
 def _collect_running_templates(
@@ -252,27 +248,47 @@ def _track_header_epochs(
             page_epochs[s.page_no] = epoch
             continue
         sim = text_similarity(active_hdr_text, hdr_text)
-        col_count_same = not active_col_types or not s.table_col_types or len(active_col_types) == len(s.table_col_types)
+        col_count_same = (
+            not active_col_types or not s.table_col_types or len(active_col_types) == len(s.table_col_types)
+        )
         if sim >= header_sim_threshold or (has_num_prog and col_count_same):
             if active_hdr_anchor is not None and active_hdr_anchor != s.anchor_ref:
-                links.append(GraphLink(
-                    src=snap, a=s.anchor_ref, dst=snap, b=active_hdr_anchor,
-                    relation="repeats_header_of", method=_METHOD_HEADERS,
-                    certainty=max(sim, 0.85 if has_num_prog else sim),
-                ))
+                links.append(
+                    GraphLink(
+                        src=snap,
+                        a=s.anchor_ref,
+                        dst=snap,
+                        b=active_hdr_anchor,
+                        relation="repeats_header_of",
+                        method=_METHOD_HEADERS,
+                        certainty=max(sim, 0.85 if has_num_prog else sim),
+                    )
+                )
         else:
             prev_epoch = epoch
             epoch += 1
-            mutations.append(SchemaMutation(
-                page_no=s.page_no, anchor_ref=s.anchor_ref, previous_epoch=prev_epoch,
-                new_epoch=epoch, reason="header_column_shift" if not col_count_same else "header_text_mutation",
-                similarity=round(sim, 4),
-            ))
+            mutations.append(
+                SchemaMutation(
+                    page_no=s.page_no,
+                    anchor_ref=s.anchor_ref,
+                    previous_epoch=prev_epoch,
+                    new_epoch=epoch,
+                    reason="header_column_shift" if not col_count_same else "header_text_mutation",
+                    similarity=round(sim, 4),
+                )
+            )
             if active_hdr_anchor is not None and active_hdr_anchor != s.anchor_ref:
-                links.append(GraphLink(
-                    src=snap, a=s.anchor_ref, dst=snap, b=active_hdr_anchor,
-                    relation="schema_mutation_at", method=_METHOD_HEADERS, certainty=round(1.0 - sim, 6),
-                ))
+                links.append(
+                    GraphLink(
+                        src=snap,
+                        a=s.anchor_ref,
+                        dst=snap,
+                        b=active_hdr_anchor,
+                        relation="schema_mutation_at",
+                        method=_METHOD_HEADERS,
+                        certainty=round(1.0 - sim, 6),
+                    )
+                )
             active_hdr_text, active_hdr_anchor, active_col_types = hdr_text, s.anchor_ref, s.table_col_types
         page_epochs[s.page_no] = epoch
     return page_epochs, tuple(mutations), tuple(links)

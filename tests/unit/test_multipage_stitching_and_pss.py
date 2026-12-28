@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import hashlib
 import json
-from pathlib import Path
 import unittest
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 import jsonschema
 from PIL import Image, ImageDraw
 
 from adapters.extensions import DomainBlock, DomainDocument
 from adapters.ocr.assembly.stitching.column_align import align_columns_vertical
-from adapters.ocr.detection.grid import continuation
 from adapters.ocr.assembly.stitching.horizontal_stitch import stitch_horizontal_pair, stitch_wide_table_pages
+from adapters.ocr.detection.grid import continuation
 from adapters.ocr.pipeline.dedup import deduplicate_pages, verify_decimal_duplicate
 from adapters.ocr.pipeline.document import track_schema_epoch_drift
 from adapters.ocr.pipeline.headers import (
@@ -30,8 +29,8 @@ from adapters.ocr.pipeline.headers import (
 from adapters.ocr.pipeline.incremental import (
     AnchorRecord,
     GraphLink,
-    InMemoryPageSummaryStore,
     IncrementalGraphPipeline,
+    InMemoryPageSummaryStore,
     PartGapRecord,
     Pg19BatchSqlBuilder,
 )
@@ -77,22 +76,22 @@ class _MockHighsVar:
     def __hash__(self) -> int:
         return object.__hash__(self)
 
-    def __mul__(self, other: object) -> "_MockHighsExpr":
+    def __mul__(self, other: object) -> _MockHighsExpr:
         return _MockHighsExpr()
 
-    def __rmul__(self, other: object) -> "_MockHighsExpr":
+    def __rmul__(self, other: object) -> _MockHighsExpr:
         return _MockHighsExpr()
 
-    def __add__(self, other: object) -> "_MockHighsExpr":
+    def __add__(self, other: object) -> _MockHighsExpr:
         return _MockHighsExpr()
 
-    def __radd__(self, other: object) -> "_MockHighsExpr":
+    def __radd__(self, other: object) -> _MockHighsExpr:
         return _MockHighsExpr()
 
-    def __sub__(self, other: object) -> "_MockHighsExpr":
+    def __sub__(self, other: object) -> _MockHighsExpr:
         return _MockHighsExpr()
 
-    def __le__(self, other: object) -> "_MockHighsExpr":
+    def __le__(self, other: object) -> _MockHighsExpr:
         return _MockHighsExpr()
 
     def __eq__(self, other: object) -> object:
@@ -100,16 +99,16 @@ class _MockHighsVar:
 
 
 class _MockHighsExpr:
-    def __add__(self, other: object) -> "_MockHighsExpr":
+    def __add__(self, other: object) -> _MockHighsExpr:
         return self
 
-    def __radd__(self, other: object) -> "_MockHighsExpr":
+    def __radd__(self, other: object) -> _MockHighsExpr:
         return self
 
-    def __sub__(self, other: object) -> "_MockHighsExpr":
+    def __sub__(self, other: object) -> _MockHighsExpr:
         return self
 
-    def __le__(self, other: object) -> "_MockHighsExpr":
+    def __le__(self, other: object) -> _MockHighsExpr:
         return self
 
     def __eq__(self, other: object) -> object:
@@ -196,20 +195,35 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         self.assertEqual(hamming_hex(ph, ph), 0)
         self.assertEqual(hamming_hex(dh, dh), 0)
 
-        p1 = build_page_summary({
-            "page_no": 1, "image": img, "declared_total": "100,00", "code_tokens": ["A-100"],
-            "rows": [["1", "Work", "40,00"], ["2", "Part", "60,00"]],
-        })
+        p1 = build_page_summary(
+            {
+                "page_no": 1,
+                "image": img,
+                "declared_total": "100,00",
+                "code_tokens": ["A-100"],
+                "rows": [["1", "Work", "40,00"], ["2", "Part", "60,00"]],
+            }
+        )
         # Exact SHA-256 + Decimal Jaccard 1.00 duplicate.
-        p2 = build_page_summary({
-            "page_no": 2, "image": img, "declared_total": "100.00", "code_tokens": ["A-100"],
-            "rows": [["1", "Work", "40.00"], ["2", "Part", "60.00"]],
-        })
+        p2 = build_page_summary(
+            {
+                "page_no": 2,
+                "image": img,
+                "declared_total": "100.00",
+                "code_tokens": ["A-100"],
+                "rows": [["1", "Work", "40.00"], ["2", "Part", "60.00"]],
+            }
+        )
         # Visually identical raster with 1 mutated number -> MUST BE REJECTED.
-        p3 = build_page_summary({
-            "page_no": 3, "image": img, "declared_total": "100,00", "code_tokens": ["A-100"],
-            "rows": [["1", "Work", "40,00"], ["2", "Part", "61,00"]],
-        })
+        p3 = build_page_summary(
+            {
+                "page_no": 3,
+                "image": img,
+                "declared_total": "100,00",
+                "code_tokens": ["A-100"],
+                "rows": [["1", "Work", "40,00"], ["2", "Part", "61,00"]],
+            }
+        )
         res = deduplicate_pages([p1, p2, p3], snap="s_dup")
         self.assertEqual(res.kept_pages, (1, 2, 3))  # keep policy
         self.assertEqual(res.duplicate_of, {2: 1})
@@ -244,9 +258,30 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         self.assertIn("hdr <NUM>", mg.frequent(3))
 
         pages = [
-            build_page_summary({"page_no": 1, "top_lines": ["Top 1"], "table_header_rows": [["No", "Name", "Qty", "Sum"]], "table_col_types": ["int", "txt", "dec", "dec"]}),
-            build_page_summary({"page_no": 2, "top_lines": ["Top 2"], "table_header_rows": [["1", "2", "3", "4"]], "table_col_types": ["int", "txt", "dec", "dec"]}),
-            build_page_summary({"page_no": 3, "top_lines": ["Top 3"], "table_header_rows": [["Code", "Title", "Unit", "Rate", "Base", "Curr"]], "table_col_types": ["txt", "txt", "txt", "dec", "dec", "dec"]}),
+            build_page_summary(
+                {
+                    "page_no": 1,
+                    "top_lines": ["Top 1"],
+                    "table_header_rows": [["No", "Name", "Qty", "Sum"]],
+                    "table_col_types": ["int", "txt", "dec", "dec"],
+                }
+            ),
+            build_page_summary(
+                {
+                    "page_no": 2,
+                    "top_lines": ["Top 2"],
+                    "table_header_rows": [["1", "2", "3", "4"]],
+                    "table_col_types": ["int", "txt", "dec", "dec"],
+                }
+            ),
+            build_page_summary(
+                {
+                    "page_no": 3,
+                    "top_lines": ["Top 3"],
+                    "table_header_rows": [["Code", "Title", "Unit", "Rate", "Base", "Curr"]],
+                    "table_col_types": ["txt", "txt", "txt", "dec", "dec", "dec"],
+                }
+            ),
         ]
         hr = analyze_headers_and_epochs(pages, snap="s_hdr")
         self.assertEqual(hr.page_epochs[1], 0)
@@ -279,9 +314,21 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
     def test_mp04_hodgerank_mwfas_open_path_milp_and_order_conflict(self) -> None:
         # Scrambled pages [3, 1, 2] -> recovered [1, 2, 3] via mock HiGHS Open-Path MILP.
         scrambled = [
-            build_page_summary({"page_no": 10, "top_lines": ["H", "3 of 3"], "brought_forward": "200", "x_axes": [0, 0.3, 1]}),
-            build_page_summary({"page_no": 11, "top_lines": ["H", "1 of 3"], "carry_forward": "100", "x_axes": [0, 0.3, 1]}),
-            build_page_summary({"page_no": 12, "top_lines": ["H", "2 of 3"], "brought_forward": "100", "carry_forward": "200", "x_axes": [0, 0.3, 1]}),
+            build_page_summary(
+                {"page_no": 10, "top_lines": ["H", "3 of 3"], "brought_forward": "200", "x_axes": [0, 0.3, 1]}
+            ),
+            build_page_summary(
+                {"page_no": 11, "top_lines": ["H", "1 of 3"], "carry_forward": "100", "x_axes": [0, 0.3, 1]}
+            ),
+            build_page_summary(
+                {
+                    "page_no": 12,
+                    "top_lines": ["H", "2 of 3"],
+                    "brought_forward": "100",
+                    "carry_forward": "200",
+                    "x_axes": [0, 0.3, 1],
+                }
+            ),
         ]
         ord_res = recover_page_order(scrambled, snap="s_ord", highspy_module=_MockHighsModule())
         self.assertEqual(ord_res.solver_backend, "highs_open_path_milp")
@@ -302,14 +349,24 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         self.assertEqual(dp_backend, "exact_dp_fallback")
 
     def test_mp05_missing_page_gap_barrier_forbids_all_stitching(self) -> None:
-        p1 = build_page_summary({
-            "page_no": 1, "top_lines": ["H", "1 of 5"], "carry_forward": "100",
-            "last_row_index": 5, "x_axes": [0, 0.2, 1],
-        })
-        p3 = build_page_summary({
-            "page_no": 2, "top_lines": ["H", "3 of 5"], "brought_forward": "350",
-            "first_row_index": 15, "x_axes": [0, 0.2, 1],
-        })
+        p1 = build_page_summary(
+            {
+                "page_no": 1,
+                "top_lines": ["H", "1 of 5"],
+                "carry_forward": "100",
+                "last_row_index": 5,
+                "x_axes": [0, 0.2, 1],
+            }
+        )
+        p3 = build_page_summary(
+            {
+                "page_no": 2,
+                "top_lines": ["H", "3 of 5"],
+                "brought_forward": "350",
+                "first_row_index": 15,
+                "x_axes": [0, 0.2, 1],
+            }
+        )
         prob, feats = missing_page_probability(p1, p3)
         self.assertGreaterEqual(prob, 0.50)
         self.assertEqual(feats["page_num_jump"], 1.0)
@@ -369,18 +426,31 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         # Build 250 boundaries (125 true new-doc via outline/title/reset, 125 continuations).
         stream = []
         for doc_i in range(125):
-            stream.append(build_page_summary({
-                "page_no": doc_i * 2 + 1, "outline_titles": [f"Doc-{doc_i}"],
-                "has_title_block": True, "page_number_label": [1, 2],
-                "top_lines": [f"Hdr-{doc_i}"], "table_col_types": ["int", "txt", "dec"],
-                "carry_forward": "100",
-            }))
-            stream.append(build_page_summary({
-                "page_no": doc_i * 2 + 2, "outline_titles": [f"Doc-{doc_i}"],
-                "page_number_label": [2, 2],
-                "top_lines": [f"Hdr-{doc_i}"], "table_col_types": ["int", "txt", "dec"],
-                "brought_forward": "100",
-            }))
+            stream.append(
+                build_page_summary(
+                    {
+                        "page_no": doc_i * 2 + 1,
+                        "outline_titles": [f"Doc-{doc_i}"],
+                        "has_title_block": True,
+                        "page_number_label": [1, 2],
+                        "top_lines": [f"Hdr-{doc_i}"],
+                        "table_col_types": ["int", "txt", "dec"],
+                        "carry_forward": "100",
+                    }
+                )
+            )
+            stream.append(
+                build_page_summary(
+                    {
+                        "page_no": doc_i * 2 + 2,
+                        "outline_titles": [f"Doc-{doc_i}"],
+                        "page_number_label": [2, 2],
+                        "top_lines": [f"Hdr-{doc_i}"],
+                        "table_col_types": ["int", "txt", "dec"],
+                        "brought_forward": "100",
+                    }
+                )
+            )
         pss_res = segment_page_stream(stream, snap="s_pss", calibrator=cal, hg_crc=crc)
         self.assertEqual(len(pss_res.segments), 125)
         false_merges = sum(1 for seg in pss_res.segments if len(seg) > 2)
@@ -429,7 +499,11 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
 
         # 100 negative distinct-table pairs.
         for k in range(100):
-            other = [0.0, 0.25 + (k % 5) * 0.03, 0.58, 0.91, 1.0] if k % 2 == 0 else [0.0, 0.14, 0.27, 0.39, 0.52, 0.63, 0.74, 0.88, 1.0]
+            other = (
+                [0.0, 0.25 + (k % 5) * 0.03, 0.58, 0.91, 1.0]
+                if k % 2 == 0
+                else [0.0, 0.14, 0.27, 0.39, 0.52, 0.63, 0.74, 0.88, 1.0]
+            )
             res = align_columns_vertical(base, other)
             if res.is_continuation:
                 fp += 1
@@ -455,15 +529,35 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
             ly = [0.0, 0.15, 0.30, 0.55, 0.75, 1.0]
             ry = [0.0, 0.42, 0.46, 0.91, 0.95, 1.0] if bad_y else [scale * y for y in ly]
             lp = {
-                "page_no": 1, "band_id": 0, "anchor_ref": "p1-h", "y_axes": ly,
+                "page_no": 1,
+                "band_id": 0,
+                "anchor_ref": "p1-h",
+                "y_axes": ly,
                 "header_numbers": [str(i) for i in range(1, n_left + 1)],
-                "rows": [{"address": a1, "cells": [{"text": f"ID-{r}" if c == 0 else f"L{r}C{c}", "address": a1} for c in range(n_left)]} for r in range(5)],
+                "rows": [
+                    {
+                        "address": a1,
+                        "cells": [{"text": f"ID-{r}" if c == 0 else f"L{r}C{c}", "address": a1} for c in range(n_left)],
+                    }
+                    for r in range(5)
+                ],
             }
             r_hdr = [str(i) for i in range(1, rep + 1)] + [str(i) for i in range(n_left + 1, n_left + n_right + 1)]
             rp = {
-                "page_no": 2, "band_id": 0, "anchor_ref": "p2-h", "y_axes": ry,
+                "page_no": 2,
+                "band_id": 0,
+                "anchor_ref": "p2-h",
+                "y_axes": ry,
                 "header_numbers": r_hdr,
-                "rows": [{"address": a2, "cells": [{"text": f"ID-{r}" if c == 0 else f"R{r}C{c}", "address": a2} for c in range(rep + n_right)]} for r in range(5)],
+                "rows": [
+                    {
+                        "address": a2,
+                        "cells": [
+                            {"text": f"ID-{r}" if c == 0 else f"R{r}C{c}", "address": a2} for c in range(rep + n_right)
+                        ],
+                    }
+                    for r in range(5)
+                ],
             }
             return lp, rp, a1, a2
 
@@ -502,25 +596,39 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         m = hashlib.sha256(b"test-method").hexdigest()
 
         def mk_link(a, b):
-            return [GraphLink(src="sn1", a=a.anchor_ref, dst="sn1", b=b.anchor_ref, relation="continuation_of", method=m, certainty=0.95)]
+            return [
+                GraphLink(
+                    src="sn1",
+                    a=a.anchor_ref,
+                    dst="sn1",
+                    b=b.anchor_ref,
+                    relation="continuation_of",
+                    method=m,
+                    certainty=0.95,
+                )
+            ]
 
         rev1 = [
-            build_page_summary({
-                "page_no": 1,
-                "top_lines": ["Header A"],
-                "bottom_lines": ["Footer 1"],
-                "text": "Header A\nCell 100\nFooter 1",
-                "rows": [["1", "A", "100"], ["2", "Mid", "100"], ["3", "End", "50"]],
-                "x_axes": [0, 0.2, 1],
-            }),
-            build_page_summary({
-                "page_no": 2,
-                "top_lines": ["Header A"],
-                "bottom_lines": ["Footer 2"],
-                "text": "Header A\nCell 200\nFooter 2",
-                "rows": [["4", "B", "200"], ["5", "End", "60"]],
-                "x_axes": [0, 0.2, 1],
-            }),
+            build_page_summary(
+                {
+                    "page_no": 1,
+                    "top_lines": ["Header A"],
+                    "bottom_lines": ["Footer 1"],
+                    "text": "Header A\nCell 100\nFooter 1",
+                    "rows": [["1", "A", "100"], ["2", "Mid", "100"], ["3", "End", "50"]],
+                    "x_axes": [0, 0.2, 1],
+                }
+            ),
+            build_page_summary(
+                {
+                    "page_no": 2,
+                    "top_lines": ["Header A"],
+                    "bottom_lines": ["Footer 2"],
+                    "text": "Header A\nCell 200\nFooter 2",
+                    "rows": [["4", "B", "200"], ["5", "End", "60"]],
+                    "x_axes": [0, 0.2, 1],
+                }
+            ),
         ]
         u1 = pipe.sync_and_link("sn1", rev1, epoch=1, link_pair_fn=mk_link)
         self.assertEqual(len(u1.recomputed_links), 1)
@@ -528,20 +636,24 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
 
         # Rev 2 changes internal middle cell value ONLY -> summary_sha unchanged -> 0 recomputed lib_link!
         rev2 = [
-            build_page_summary({
-                "page_no": 1,
-                "top_lines": ["Header A"],
-                "bottom_lines": ["Footer 1"],
-                "text": "Header A\nCell 101\nFooter 1",
-                "rows": [["1", "A", "100"], ["2", "Mid", "101"], ["3", "End", "50"]],
-                "x_axes": [0, 0.2, 1],
-            }),
+            build_page_summary(
+                {
+                    "page_no": 1,
+                    "top_lines": ["Header A"],
+                    "bottom_lines": ["Footer 1"],
+                    "text": "Header A\nCell 101\nFooter 1",
+                    "rows": [["1", "A", "100"], ["2", "Mid", "101"], ["3", "End", "50"]],
+                    "x_axes": [0, 0.2, 1],
+                }
+            ),
             rev1[1],
         ]
         u2 = pipe.sync_and_link("sn1", rev2, epoch=2, link_pair_fn=mk_link)
         self.assertEqual(len(u2.recomputed_links), 0)
         self.assertIn(1, u2.early_cutoff_pages)
-        self.assertEqual(set(u2.reused_links[0].to_fs_link_row()), {"src", "a", "dst", "b", "relation", "method", "certainty"})
+        self.assertEqual(
+            set(u2.reused_links[0].to_fs_link_row()), {"src", "a", "dst", "b", "relation", "method", "certainty"}
+        )
 
         # Missing anchor fails closed.
         with self.assertRaisesRegex(ValueError, "missing_lib_anchor"):
@@ -550,10 +662,12 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         # Gap constraint + PG 19 SQL templates + cycle-safe traversal.
         store.record_part_gap(PartGapRecord("sn1", "gap-1", 9, {"kind": "gap"}, "acl", "missing_page_gap", m))
         store.register_anchors([AnchorRecord("sn1", "c1", "p1", 0, {}), AnchorRecord("sn1", "c2", "p2", 0, {})])
-        store.commit_links([
-            GraphLink("sn1", "c1", "sn1", "c2", "continuation_of", m, 0.9),
-            GraphLink("sn1", "c2", "sn1", "c1", "continuation_of", m, 0.9),
-        ])
+        store.commit_links(
+            [
+                GraphLink("sn1", "c1", "sn1", "c2", "continuation_of", m, 0.9),
+                GraphLink("sn1", "c2", "sn1", "c1", "continuation_of", m, 0.9),
+            ]
+        )
         walk = store.traverse_links_cycle_safe("sn1", "c1", "continuation_of", max_depth=2048)
         self.assertTrue(any(ref == "c1" and cyc for ref, _, cyc in walk))
         self.assertIn("ON CONFLICT (summary_sha) DO SELECT", Pg19BatchSqlBuilder.UPSERT_SUMMARY_BLOB)
@@ -568,14 +682,77 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
             "sections": [{"section_id": "sec_1", "position": 1, "title": "S1", "declared_subtotal": "100.00"}],
             "rows": [
                 {"row_index": 0, "row_type": "section_header", "section_id": "sec_1", "page": 1, "name": "S1"},
-                {"row_index": 1, "row_type": "item", "section_id": "sec_1", "page": 1, "code": "C1", "name": "Main work", "total_price_curr": "100.00", "address": a1},
-                {"row_index": 2, "row_type": "item", "section_id": "sec_1", "page": 1, "name": "Итого по странице", "total_price_curr": "100.00"},
-                {"row_index": 3, "row_type": "item", "section_id": "sec_1", "page": 2, "name": "Перенесено с предыдущей страницы", "total_price_curr": "100.00"},
-                {"row_index": 4, "row_type": "item", "section_id": "sec_1", "page": 2, "name": "ОЗП рабочих", "total_price_curr": "20.00", "address": a2},
-                {"row_index": 5, "row_type": "item", "section_id": "sec_1", "page": 2, "name": "ЭМ машины", "total_price_curr": "15.00", "address": a2},
-                {"row_index": 6, "row_type": "item", "section_id": "sec_1", "page": 2, "name": "В т.ч. ЗПМ", "total_price_curr": "5.00", "address": a2},
-                {"row_index": 7, "row_type": "item", "section_id": "sec_1", "page": 2, "name": "Мат ресурс", "total_price_curr": "30.00", "address": a2},
-                {"row_index": 8, "row_type": "item", "section_id": "sec_1", "page": 2, "name": "Коэффициент стесненности", "total_price_curr": "1.15", "address": a2},
+                {
+                    "row_index": 1,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 1,
+                    "code": "C1",
+                    "name": "Main work",
+                    "total_price_curr": "100.00",
+                    "address": a1,
+                },
+                {
+                    "row_index": 2,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 1,
+                    "name": "Итого по странице",
+                    "total_price_curr": "100.00",
+                },
+                {
+                    "row_index": 3,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 2,
+                    "name": "Перенесено с предыдущей страницы",
+                    "total_price_curr": "100.00",
+                },
+                {
+                    "row_index": 4,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 2,
+                    "name": "ОЗП рабочих",
+                    "total_price_curr": "20.00",
+                    "address": a2,
+                },
+                {
+                    "row_index": 5,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 2,
+                    "name": "ЭМ машины",
+                    "total_price_curr": "15.00",
+                    "address": a2,
+                },
+                {
+                    "row_index": 6,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 2,
+                    "name": "В т.ч. ЗПМ",
+                    "total_price_curr": "5.00",
+                    "address": a2,
+                },
+                {
+                    "row_index": 7,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 2,
+                    "name": "Мат ресурс",
+                    "total_price_curr": "30.00",
+                    "address": a2,
+                },
+                {
+                    "row_index": 8,
+                    "row_type": "item",
+                    "section_id": "sec_1",
+                    "page": 2,
+                    "name": "Коэффициент стесненности",
+                    "total_price_curr": "1.15",
+                    "address": a2,
+                },
             ],
             "items": [],
             "totals": [{"node_id": "t1", "position": 1, "label": "Итого", "kind": "grand_total", "amount": "100.00"}],
@@ -590,24 +767,48 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
 
     def test_mp11_tablevision_gate_four_statuses_and_omit1_dup1(self) -> None:
         # EXACT
-        ok_est = {"items": [{"row_index": 0, "total_price_curr": "10.00"}, {"row_index": 1, "total_price_curr": "20.00"}], "sections": [], "totals": [{"kind": "grand_total", "amount": "30.00"}]}
+        ok_est = {
+            "items": [{"row_index": 0, "total_price_curr": "10.00"}, {"row_index": 1, "total_price_curr": "20.00"}],
+            "sections": [],
+            "totals": [{"kind": "grand_total", "amount": "30.00"}],
+        }
         self.assertEqual(evaluate_tablevision_gate(ok_est)["status"], "EXACT")
 
         # SOURCE_DISCREPANCY + Omit1
-        omit_est = {"items": [{"row_index": 0, "total_price_curr": "10.00"}], "sections": [], "totals": [{"kind": "grand_total", "amount": "35.00"}]}
-        g_omit = evaluate_tablevision_gate(omit_est, excluded_candidates=[{"row_index": 9, "page": 2, "total_price_curr": "25.00", "reason": "orphan_numbers_unmatched"}])
+        omit_est = {
+            "items": [{"row_index": 0, "total_price_curr": "10.00"}],
+            "sections": [],
+            "totals": [{"kind": "grand_total", "amount": "35.00"}],
+        }
+        g_omit = evaluate_tablevision_gate(
+            omit_est,
+            excluded_candidates=[
+                {"row_index": 9, "page": 2, "total_price_curr": "25.00", "reason": "orphan_numbers_unmatched"}
+            ],
+        )
         self.assertEqual(g_omit["status"], "SOURCE_DISCREPANCY")
         self.assertEqual(g_omit["diagnostics"][0]["diagnosis"], "Omit1")
         self.assertEqual(omit_est["items"][0]["total_price_curr"], "10.00")  # zero silent edit
 
         # SOURCE_DISCREPANCY + Dup1
-        dup_est = {"items": [{"row_index": 0, "total_price_curr": "10.00"}, {"row_index": 1, "total_price_curr": "20.00"}, {"row_index": 2, "total_price_curr": "20.00"}], "sections": [], "totals": [{"kind": "grand_total", "amount": "30.00"}]}
+        dup_est = {
+            "items": [
+                {"row_index": 0, "total_price_curr": "10.00"},
+                {"row_index": 1, "total_price_curr": "20.00"},
+                {"row_index": 2, "total_price_curr": "20.00"},
+            ],
+            "sections": [],
+            "totals": [{"kind": "grand_total", "amount": "30.00"}],
+        }
         g_dup = evaluate_tablevision_gate(dup_est)
         self.assertEqual(g_dup["status"], "SOURCE_DISCREPANCY")
         self.assertEqual(g_dup["diagnostics"][0]["diagnosis"], "Dup1")
 
         # WITHHELD (CF != BF)
-        g_cf = evaluate_tablevision_gate(ok_est, cf_bf_pairs=[{"left_page": 1, "right_page": 2, "carry_forward": "10.00", "brought_forward": "12.00"}])
+        g_cf = evaluate_tablevision_gate(
+            ok_est,
+            cf_bf_pairs=[{"left_page": 1, "right_page": 2, "carry_forward": "10.00", "brought_forward": "12.00"}],
+        )
         self.assertEqual(g_cf["status"], "WITHHELD")
 
         # UNVERIFIED (no declared totals)
@@ -619,7 +820,11 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         self.assertEqual(len(verified), 3)
         pkg_doc = json.loads((ROOT / "engines/stitching/packages.json").read_text(encoding="utf-8"))
         self.assertEqual(audit_package_licenses(pkg_doc), [])
-        self.assertTrue(audit_package_licenses({"packages": {"evil": {"license": "AGPL-3.0-only", "pth_allowed": False, "in_git": False}}}))
+        self.assertTrue(
+            audit_package_licenses(
+                {"packages": {"evil": {"license": "AGPL-3.0-only", "pth_allowed": False, "in_git": False}}}
+            )
+        )
 
         with Scratch() as folder:
             w_ok = Path(folder) / "clean-1.0.0-py3-none-any.whl"
@@ -640,7 +845,9 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
 
             w_agpl = Path(folder) / "copyleft-1.0.0-py3-none-any.whl"
             with zipfile.ZipFile(w_agpl, "w") as zf:
-                zf.writestr("copyleft-1.0.0.dist-info/METADATA", "Name: copyleft\nVersion: 1.0.0\nLicense: AGPL-3.0-or-later\n")
+                zf.writestr(
+                    "copyleft-1.0.0.dist-info/METADATA", "Name: copyleft\nVersion: 1.0.0\nLicense: AGPL-3.0-or-later\n"
+                )
             sha_agpl = hashlib.sha256(w_agpl.read_bytes()).hexdigest()
             res_agpl = audit_wheel_file(w_agpl, expected_sha256=sha_agpl)
             self.assertFalse(res_agpl.passed)
@@ -653,16 +860,41 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         tz_val = jsonschema.Draft202012Validator(tz_schema)
 
         est_doc = DomainDocument(
-            doc_id="mp13_est", family_id="fam_mp13", cohort="train",
+            doc_id="mp13_est",
+            family_id="fam_mp13",
+            cohort="train",
             blocks=(
                 DomainBlock("t0", page=1, role="title", text="Локальная смета № 13"),
                 DomainBlock(
-                    "tbl", page=1, role="table", text="",
-                    address={"v": 1, "space": "s", "rev": "r", "snap": "sn", "part": "p1", "ref": "r1", "selector": {"kind": "record", "path": ["1"]}},
-                    table={"rows": 2, "cols": 5, "cells": [
-                        {"row": 0, "col": 0, "text": "№"}, {"row": 0, "col": 1, "text": "Наименование"}, {"row": 0, "col": 2, "text": "Кол-во"}, {"row": 0, "col": 3, "text": "Цена"}, {"row": 0, "col": 4, "text": "Стоимость"},
-                        {"row": 1, "col": 0, "text": "1"}, {"row": 1, "col": 1, "text": "Позиция"}, {"row": 1, "col": 2, "text": "2"}, {"row": 1, "col": 3, "text": "50,00"}, {"row": 1, "col": 4, "text": "100,00"},
-                    ]},
+                    "tbl",
+                    page=1,
+                    role="table",
+                    text="",
+                    address={
+                        "v": 1,
+                        "space": "s",
+                        "rev": "r",
+                        "snap": "sn",
+                        "part": "p1",
+                        "ref": "r1",
+                        "selector": {"kind": "record", "path": ["1"]},
+                    },
+                    table={
+                        "rows": 2,
+                        "cols": 5,
+                        "cells": [
+                            {"row": 0, "col": 0, "text": "№"},
+                            {"row": 0, "col": 1, "text": "Наименование"},
+                            {"row": 0, "col": 2, "text": "Кол-во"},
+                            {"row": 0, "col": 3, "text": "Цена"},
+                            {"row": 0, "col": 4, "text": "Стоимость"},
+                            {"row": 1, "col": 0, "text": "1"},
+                            {"row": 1, "col": 1, "text": "Позиция"},
+                            {"row": 1, "col": 2, "text": "2"},
+                            {"row": 1, "col": 3, "text": "50,00"},
+                            {"row": 1, "col": 4, "text": "100,00"},
+                        ],
+                    },
                 ),
             ),
         )
@@ -671,10 +903,14 @@ class MultipageStitchingAndPssSuite(unittest.TestCase):
         self.assertIn("tablevision_gate", est_res.entities[0]["stitch_report"])
 
         tz_doc = DomainDocument(
-            doc_id="mp13_tz", family_id="fam_mp13", cohort="train",
+            doc_id="mp13_tz",
+            family_id="fam_mp13",
+            cohort="train",
             blocks=(
                 DomainBlock("t1", page=1, role="title", text="Техническое задание"),
-                DomainBlock("p1", page=1, role="paragraph", text="Обязательное требование к оборудованию: напряжение 220 В."),
+                DomainBlock(
+                    "p1", page=1, role="paragraph", text="Обязательное требование к оборудованию: напряжение 220 В."
+                ),
             ),
         )
         tz_res = TechnicalSpecExtension().analyze(tz_doc)

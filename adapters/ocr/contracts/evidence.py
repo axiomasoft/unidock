@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
 import hashlib
 import io
 import json
 import math
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from PIL import Image, ImageDraw
 
 from adapters.providers.protocol import (
-    AnchorLeakError,
     FORBIDDEN_KEYS,
-    Packet,
     SOM_ALPHABET,
+    AnchorLeakError,
+    Packet,
     assert_no_forbidden_keys,
     som_tag,
 )
@@ -115,7 +115,8 @@ def detect_border_ink_contact(
         return False
     band = max(1, min(int(strip_px), w))
     pixels = gray.load()
-    assert pixels is not None
+    if pixels is None:
+        return False
     left_dark = right_dark = 0
     for x in range(band):
         for y in range(h):
@@ -198,8 +199,13 @@ def crop_evidence_with_border_check(
         raise ValueError(f"evidence dpi must be in [{MIN_EVIDENCE_DPI}, {MAX_EVIDENCE_DPI}]")
     if glyph_height_px is not None:
         left, top, right, bottom = asymmetric_pad_box(
-            box, (page_image.width, page_image.height), glyph_height_px=glyph_height_px,
-            d_left_px=d_left_px, d_right_px=d_right_px, d_row_px=d_row_px, grid_lines=grid_lines,
+            box,
+            (page_image.width, page_image.height),
+            glyph_height_px=glyph_height_px,
+            d_left_px=d_left_px,
+            d_right_px=d_right_px,
+            d_row_px=d_row_px,
+            grid_lines=grid_lines,
         )
     else:
         x0, y0, x1, y1 = (int(v) for v in box)
@@ -235,9 +241,17 @@ def crop_evidence_png(
 ) -> tuple[bytes, tuple[int, int], str]:
     """Crop `box` with padding at 300-400 DPI and encode as a bounded PNG."""
     png, size, digest, _ = crop_evidence_with_border_check(
-        page_image, box, dpi=dpi, pad=pad, glyph_height_px=glyph_height_px,
-        d_left_px=d_left_px, d_right_px=d_right_px, d_row_px=d_row_px,
-        grid_lines=grid_lines, canvas_multiple=canvas_multiple, min_canvas_size=min_canvas_size,
+        page_image,
+        box,
+        dpi=dpi,
+        pad=pad,
+        glyph_height_px=glyph_height_px,
+        d_left_px=d_left_px,
+        d_right_px=d_right_px,
+        d_row_px=d_row_px,
+        grid_lines=grid_lines,
+        canvas_multiple=canvas_multiple,
+        min_canvas_size=min_canvas_size,
     )
     return png, size, digest
 
@@ -281,7 +295,7 @@ class EvidenceBundle:
         slot_map: dict[str, dict[str, Any]] | None = None,
         border_ink_contact: bool = False,
         media_resolutions: tuple[str, ...] = (),
-    ) -> "EvidenceBundle":
+    ) -> EvidenceBundle:
         if not (MIN_EVIDENCE_DPI <= dpi <= MAX_EVIDENCE_DPI):
             raise ValueError(f"evidence dpi must be in [{MIN_EVIDENCE_DPI}, {MAX_EVIDENCE_DPI}]")
         if len(png_bytes) > MAX_EVIDENCE_PNG_BYTES:
@@ -294,31 +308,55 @@ class EvidenceBundle:
         mpt = tuple((int(p[0]), int(p[1])) for p in pdf_mpt) if pdf_mpt else None
         key = json.dumps(
             dict(
-                address=address, png_sha=png_sha, extra_png_shas=extra_shas,
-                dpi=dpi, packing_mode=packing_mode, slot_map=slot_map,
+                address=address,
+                png_sha=png_sha,
+                extra_png_shas=extra_shas,
+                dpi=dpi,
+                packing_mode=packing_mode,
+                slot_map=slot_map,
             ),
-            sort_keys=True, ensure_ascii=False,
+            sort_keys=True,
+            ensure_ascii=False,
         ).encode("utf-8")
         return cls(
             bundle_id=hashlib.sha256(key).hexdigest()[:20],
-            address=address, pdf_mpt=mpt, dpi=dpi, png_bytes=png_bytes, png_sha=png_sha,
-            image_size=(int(image_size[0]), int(image_size[1])), header=header,
-            footnotes=tuple(footnotes), candidates=tuple(candidates), conflict_card=conflict_card,
-            neighbors=dict(neighbors) if neighbors else None, extra_pngs=tuple(extra_pngs),
-            packing_mode=packing_mode, slot_map=dict(slot_map) if slot_map else None,
-            border_ink_contact=bool(border_ink_contact), media_resolutions=tuple(media_resolutions),
+            address=address,
+            pdf_mpt=mpt,
+            dpi=dpi,
+            png_bytes=png_bytes,
+            png_sha=png_sha,
+            image_size=(int(image_size[0]), int(image_size[1])),
+            header=header,
+            footnotes=tuple(footnotes),
+            candidates=tuple(candidates),
+            conflict_card=conflict_card,
+            neighbors=dict(neighbors) if neighbors else None,
+            extra_pngs=tuple(extra_pngs),
+            packing_mode=packing_mode,
+            slot_map=dict(slot_map) if slot_map else None,
+            border_ink_contact=bool(border_ink_contact),
+            media_resolutions=tuple(media_resolutions),
         )
 
     def to_metadata_dict(self) -> dict[str, Any]:
         return dict(
-            bundle_id=self.bundle_id, address=self.address,
+            bundle_id=self.bundle_id,
+            address=self.address,
             pdf_mpt=[list(p) for p in self.pdf_mpt] if self.pdf_mpt else None,
-            dpi=self.dpi, png_sha=self.png_sha, png_bytes=len(self.png_bytes),
-            extra_png_count=len(self.extra_pngs), image_size=list(self.image_size),
-            packing_mode=self.packing_mode, border_ink_contact=self.border_ink_contact,
-            media_resolutions=list(self.media_resolutions), slot_map=self.slot_map,
-            header=self.header, footnotes=list(self.footnotes), candidates=list(self.candidates),
-            conflict_card=self.conflict_card, neighbors=self.neighbors,
+            dpi=self.dpi,
+            png_sha=self.png_sha,
+            png_bytes=len(self.png_bytes),
+            extra_png_count=len(self.extra_pngs),
+            image_size=list(self.image_size),
+            packing_mode=self.packing_mode,
+            border_ink_contact=self.border_ink_contact,
+            media_resolutions=list(self.media_resolutions),
+            slot_map=self.slot_map,
+            header=self.header,
+            footnotes=list(self.footnotes),
+            candidates=list(self.candidates),
+            conflict_card=self.conflict_card,
+            neighbors=self.neighbors,
         )
 
     def to_provider_packet(
@@ -333,8 +371,11 @@ class EvidenceBundle:
         names = (targets,) if isinstance(targets, str) else tuple(targets)
         context_keys: list[str] = []
         payload: dict[str, Any] = {
-            "bundle_id": self.bundle_id, "address": self.address,
-            "packing_mode": self.packing_mode, "blind_pixels_only": True, "max_retries": 0,
+            "bundle_id": self.bundle_id,
+            "address": self.address,
+            "packing_mode": self.packing_mode,
+            "blind_pixels_only": True,
+            "max_retries": 0,
         }
         if self.slot_map:
             payload["slots"] = [
@@ -349,10 +390,13 @@ class EvidenceBundle:
             payload["footnotes"] = list(self.footnotes)
         assert_no_forbidden_keys(payload, context_keys=context_keys)
         return Packet(
-            targets=names, context=tuple(context_keys),
+            targets=names,
+            context=tuple(context_keys),
             text=json.dumps(payload, sort_keys=True, ensure_ascii=False),
-            png=self.png_bytes, images=self.extra_pngs,
-            media_resolutions=self.media_resolutions, response_mode=response_mode,
+            png=self.png_bytes,
+            images=self.extra_pngs,
+            media_resolutions=self.media_resolutions,
+            response_mode=response_mode,
         )
 
     def to_artifact(self) -> Any:
@@ -363,7 +407,14 @@ class EvidenceBundle:
             for i, raw in enumerate(self.extra_pngs, 1)
         )
         return MediaArtifact.from_image_bytes(
-            self.png_bytes, size=self.image_size, address=self.address, dpi=self.dpi,
-            packing_mode=self.packing_mode, extra_images=extras, slot_map=self.slot_map,
-            header=self.header, footnotes=self.footnotes, artifact_id=self.bundle_id,
+            self.png_bytes,
+            size=self.image_size,
+            address=self.address,
+            dpi=self.dpi,
+            packing_mode=self.packing_mode,
+            extra_images=extras,
+            slot_map=self.slot_map,
+            header=self.header,
+            footnotes=self.footnotes,
+            artifact_id=self.bundle_id,
         )

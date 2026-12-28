@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
-from pathlib import Path
 import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from adapters.ocr.engines import worker
@@ -34,11 +34,8 @@ from adapters.ocr.verification.text_trust import text_layer_trustworthy
 ROOT = Path(__file__).resolve().parents[3]
 VECTOR_OPERATORS = frozenset({"m", "l", "c", "v", "y", "re", "S", "s", "f", "f*", "B", "B*"})
 
-STATUS_OK = "OK"
-STATUS_NATIVE_ONLY = "NATIVE_ONLY"
-STATUS_EMPTY_RENDER = "EMPTY_RENDER"
-STATUS_RENDER_FAILED = "RENDER_FAILED"
-STATUS_OCR_EMPTY = "OCR_EMPTY"
+STATUS_OK, STATUS_NATIVE_ONLY, STATUS_EMPTY_RENDER = "OK", "NATIVE_ONLY", "EMPTY_RENDER"
+STATUS_RENDER_FAILED, STATUS_OCR_EMPTY = "RENDER_FAILED", "OCR_EMPTY"
 
 
 class RenderFailedError(RuntimeError):
@@ -151,10 +148,7 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
 
 
 def _reliable_ocr_score(ws: list[dict[str, Any]]) -> tuple[float, float, int]:
-    rel = [
-        w for w in ws
-        if float(w.get("confidence", 0.0)) >= 55.0 and any(c.isalnum() for c in w.get("text", ""))
-    ]
+    rel = [w for w in ws if float(w.get("confidence", 0.0)) >= 55.0 and any(c.isalnum() for c in w.get("text", ""))]
     mass = sum(float(w["confidence"]) * sum(c.isalnum() for c in w["text"]) for w in rel)
     mean_c = (sum(float(w["confidence"]) for w in rel) / len(rel)) if rel else 0.0
     return mass, mean_c, len(rel)
@@ -186,9 +180,13 @@ def _run_prepared_ocr_with_reprobe(prep: PreparedPage, *, paragraphs: bool) -> l
                     prep.q_eff = prep.turn_cw = alt_q
                     prep.out_size = (h, w)
                     prep.fused_m = chain(prep.deskew_m, clockwise(prep.deskewed.size, alt_q))
-                    prep.rectified = fused_remap_single_pass(prep.branch_b.ocr_gray, Affine2D(prep.fused_m), prep.out_size, fill=255)
+                    prep.rectified = fused_remap_single_pass(
+                        prep.branch_b.ocr_gray, Affine2D(prep.fused_m), prep.out_size, fill=255
+                    )
                     if prep.retain_rgb:
-                        prep.rectified_rgb = fused_remap_single_pass(prep.source_rgb.convert("RGB"), Affine2D(prep.fused_m), prep.out_size, fill=(255, 255, 255))
+                        prep.rectified_rgb = fused_remap_single_pass(
+                            prep.source_rgb.convert("RGB"), Affine2D(prep.fused_m), prep.out_size, fill=(255, 255, 255)
+                        )
                     words = worker.tesseract(prep.rectified, prep.dpi, psm=3, paragraphs=paragraphs)
     return words
 
@@ -219,14 +217,25 @@ def _acquire_source_raster(
                 word["pdf_pt"] = [pt(back, p) for p in word["quad"]]
                 worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
             tiled_doc = dict(
-                page=page, status=STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY,
-                geometry=g, images=meta["raster"], native=meta["native"], scores={}, correction_cw=0,
-                dpi=dpi, inverse=back, words=words, trust=trust.to_dict(),
-                suspicious_text_layer=trust.suspicious_text_layer, tiling=plan.to_dict(),
+                page=page,
+                status=STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY,
+                geometry=g,
+                images=meta["raster"],
+                native=meta["native"],
+                scores={},
+                correction_cw=0,
+                dpi=dpi,
+                inverse=back,
+                words=words,
+                trust=trust.to_dict(),
+                suspicious_text_layer=trust.suspicious_text_layer,
+                tiling=plan.to_dict(),
             )
             return None, dpi, None, tiled_doc
         except RenderFailedError:
-            source_rgb, memory_capped_dpi = _render_memory_safe_fallback(path, page, width_pt, height_pt, user_unit, plan.dpi)
+            source_rgb, memory_capped_dpi = _render_memory_safe_fallback(
+                path, page, width_pt, height_pt, user_unit, plan.dpi
+            )
             return source_rgb, memory_capped_dpi, memory_capped_dpi, None
     if not prepared:
         return thumb, dpi, None, None
@@ -263,28 +272,61 @@ def prepare_page_raster(
     trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=vec_flag)
     if trust.trustworthy:
         return None, dict(
-            page=page, status=STATUS_NATIVE_ONLY, geometry=g, images=[], native=meta["native"],
-            scores={}, correction_cw=None, dpi=preview_dpi, inverse=None, words=[],
-            trust=trust.to_dict(), suspicious_text_layer=False, tiling=plan.to_dict(),
+            page=page,
+            status=STATUS_NATIVE_ONLY,
+            geometry=g,
+            images=[],
+            native=meta["native"],
+            scores={},
+            correction_cw=None,
+            dpi=preview_dpi,
+            inverse=None,
+            words=[],
+            trust=trust.to_dict(),
+            suspicious_text_layer=False,
+            tiling=plan.to_dict(),
         )
     if not meta["native"]["visible"] and is_blank_image(thumb):
         return None, dict(
-            page=page, status=STATUS_EMPTY_RENDER, geometry=g, images=meta["raster"], native=meta["native"],
-            scores={}, correction_cw=None, dpi=preview_dpi, inverse=None, words=[],
-            trust=trust.to_dict(), suspicious_text_layer=False, tiling=plan.to_dict(),
+            page=page,
+            status=STATUS_EMPTY_RENDER,
+            geometry=g,
+            images=meta["raster"],
+            native=meta["native"],
+            scores={},
+            correction_cw=None,
+            dpi=preview_dpi,
+            inverse=None,
+            words=[],
+            trust=trust.to_dict(),
+            suspicious_text_layer=False,
+            tiling=plan.to_dict(),
         )
 
     source_rgb, dpi, memory_capped_dpi, tiled_doc = _acquire_source_raster(
-        path, page, prepared, plan, g, meta, thumb, trust,
-        width_pt=width_pt, height_pt=height_pt, user_unit=user_unit,
-        dpi=plan.dpi if prepared else preview_dpi, paragraphs=preview is not None,
+        path,
+        page,
+        prepared,
+        plan,
+        g,
+        meta,
+        thumb,
+        trust,
+        width_pt=width_pt,
+        height_pt=height_pt,
+        user_unit=user_unit,
+        dpi=plan.dpi if prepared else preview_dpi,
+        paragraphs=preview is not None,
     )
     if tiled_doc is not None:
         return None, tiled_doc
 
     branch_a, branch_b, skew_est, deskewed, deskew_m, quad = _orient_rgb_two_branch(
-        source_rgb, pdf_rotate_hint_cw=0, four_view_probs=meta.get("doc_ori_probs"),
-        volume_consensus_cw=meta.get("volume_consensus_cw"), allow_orientation_probe=prepared,
+        source_rgb,
+        pdf_rotate_hint_cw=0,
+        four_view_probs=meta.get("doc_ori_probs"),
+        volume_consensus_cw=meta.get("volume_consensus_cw"),
+        allow_orientation_probe=prepared,
     )
     turn_cw = quad.quadrant_cw
     q_eff = turn_cw or 0
@@ -292,11 +334,7 @@ def prepare_page_raster(
     out_size = (h, w) if q_eff in (90, 270) else (w, h)
     fused_m = chain(deskew_m, clockwise(deskewed.size, q_eff))
     retain_rgb = bool(meta.get("retain_rectified_rgb"))
-    rectified = (
-        fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255)
-        if q_eff
-        else deskewed
-    )
+    rectified = fused_remap_single_pass(branch_b.ocr_gray, Affine2D(fused_m), out_size, fill=255) if q_eff else deskewed
     rectified_rgb = (
         fused_remap_single_pass(source_rgb.convert("RGB"), Affine2D(fused_m), out_size, fill=(255, 255, 255))
         if retain_rgb and (skew_est.angle_deg or q_eff)
@@ -308,17 +346,45 @@ def prepare_page_raster(
 
     if is_blank_image(rectified):
         return None, dict(
-            page=page, status=STATUS_EMPTY_RENDER, geometry=g, images=meta["raster"], native=meta["native"],
-            scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, quad.probabilities)},
-            correction_cw=turn_cw, dpi=dpi, inverse=None, words=[], trust=trust.to_dict(),
-            suspicious_text_layer=trust.suspicious_text_layer, tiling=tiling_info,
+            page=page,
+            status=STATUS_EMPTY_RENDER,
+            geometry=g,
+            images=meta["raster"],
+            native=meta["native"],
+            scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, quad.probabilities, strict=False)},
+            correction_cw=turn_cw,
+            dpi=dpi,
+            inverse=None,
+            words=[],
+            trust=trust.to_dict(),
+            suspicious_text_layer=trust.suspicious_text_layer,
+            tiling=tiling_info,
         )
     return PreparedPage(
-        page=page, meta=meta, geometry=g, crop=crop, width_pt=width_pt, height_pt=height_pt,
-        user_unit=user_unit, dpi=dpi, source_rgb=source_rgb, branch_a=branch_a, branch_b=branch_b,
-        skew_est=skew_est, deskewed=deskewed, deskew_m=deskew_m, quad=quad, turn_cw=turn_cw,
-        q_eff=q_eff, out_size=out_size, fused_m=fused_m, rectified=rectified,
-        rectified_rgb=rectified_rgb, retain_rgb=retain_rgb, trust=trust, tiling_info=tiling_info,
+        page=page,
+        meta=meta,
+        geometry=g,
+        crop=crop,
+        width_pt=width_pt,
+        height_pt=height_pt,
+        user_unit=user_unit,
+        dpi=dpi,
+        source_rgb=source_rgb,
+        branch_a=branch_a,
+        branch_b=branch_b,
+        skew_est=skew_est,
+        deskewed=deskewed,
+        deskew_m=deskew_m,
+        quad=quad,
+        turn_cw=turn_cw,
+        q_eff=q_eff,
+        out_size=out_size,
+        fused_m=fused_m,
+        rectified=rectified,
+        rectified_rgb=rectified_rgb,
+        retain_rgb=retain_rgb,
+        trust=trust,
+        tiling_info=tiling_info,
         is_vector=vec_flag,
     ), None
 
@@ -340,21 +406,50 @@ def ocr_prepared_page(prep: PreparedPage, mode: str, *, paragraphs: bool) -> dic
         worker.require(all(math.isfinite(v) for p in word["pdf_pt"] for v in p), "coordinate")
 
     dag_doc = build_page_transform_dag(
-        page=prep.page, crop=prep.crop, user_unit=prep.user_unit, rotate=prep.geometry.get("rotate", 0),
-        dpi=prep.dpi, out_size=prep.out_size, branch_a=prep.branch_a, branch_b=prep.branch_b,
-        skew_est=prep.skew_est, quad=prep.quad, turn_cw=prep.turn_cw, q_eff=prep.q_eff,
-        matrix=matrix, fused_m=prep.fused_m, width_pt=prep.width_pt, height_pt=prep.height_pt,
+        page=prep.page,
+        crop=prep.crop,
+        user_unit=prep.user_unit,
+        rotate=prep.geometry.get("rotate", 0),
+        dpi=prep.dpi,
+        out_size=prep.out_size,
+        branch_a=prep.branch_a,
+        branch_b=prep.branch_b,
+        skew_est=prep.skew_est,
+        quad=prep.quad,
+        turn_cw=prep.turn_cw,
+        q_eff=prep.q_eff,
+        matrix=matrix,
+        fused_m=prep.fused_m,
+        width_pt=prep.width_pt,
+        height_pt=prep.height_pt,
     )
     status = STATUS_OK if any(w["text"].strip() for w in words) else STATUS_OCR_EMPTY
     return dict(
-        page=prep.page, status=status, geometry=prep.geometry, images=prep.meta["raster"],
-        native=prep.meta["native"], scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, prep.quad.probabilities)},
-        correction_cw=prep.turn_cw, skew_deg=prep.skew_est.angle_deg, orientation=dag_doc["orientation"],
-        branch_a=prep.branch_a.to_summary_dict(), branch_b=prep.branch_b.to_summary_dict(),
-        seal_candidates=prep.branch_a.seal_candidates, transform_dag=dag_doc, dpi=prep.dpi,
-        inverse=back, page_inverse=page_inv, _rectified_img=prep.rectified, _rectified_rgb=prep.rectified_rgb,
-        raw_size=prep.source_rgb.size, rectified_size=prep.out_size, fused_m=prep.fused_m, words=words,
-        trust=prep.trust.to_dict(), suspicious_text_layer=prep.trust.suspicious_text_layer, tiling=prep.tiling_info,
+        page=prep.page,
+        status=status,
+        geometry=prep.geometry,
+        images=prep.meta["raster"],
+        native=prep.meta["native"],
+        scores={a: round(p * 100.0, 3) for a, p in zip(ANGLES, prep.quad.probabilities, strict=False)},
+        correction_cw=prep.turn_cw,
+        skew_deg=prep.skew_est.angle_deg,
+        orientation=dag_doc["orientation"],
+        branch_a=prep.branch_a.to_summary_dict(),
+        branch_b=prep.branch_b.to_summary_dict(),
+        seal_candidates=prep.branch_a.seal_candidates,
+        transform_dag=dag_doc,
+        dpi=prep.dpi,
+        inverse=back,
+        page_inverse=page_inv,
+        _rectified_img=prep.rectified,
+        _rectified_rgb=prep.rectified_rgb,
+        raw_size=prep.source_rgb.size,
+        rectified_size=prep.out_size,
+        fused_m=prep.fused_m,
+        words=words,
+        trust=prep.trust.to_dict(),
+        suspicious_text_layer=prep.trust.suspicious_text_layer,
+        tiling=prep.tiling_info,
         pure_vector_no_text=bool(
             prep.is_vector
             and not prep.meta.get("raster")
@@ -368,7 +463,8 @@ def read(path, page: int, mode: str, preview=None) -> dict[str, Any]:
     prep, early = prepare_page_raster(path, page, mode, preview)
     if early is not None:
         return early
-    assert prep is not None
+    if prep is None:
+        raise RuntimeError("prepare_page_raster_missing_output")
     return ocr_prepared_page(prep, mode, paragraphs=preview is not None)
 
 

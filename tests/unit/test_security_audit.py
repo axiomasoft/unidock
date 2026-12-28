@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.security.audit import (
@@ -64,27 +64,27 @@ class SecurityAuditTests(unittest.TestCase):
             adv_dir = db / "crates" / "demo-crate"
             adv_dir.mkdir(parents=True)
             (adv_dir / "RUSTSEC-2026-9999.md").write_text(
-                '```toml\n'
-                '[advisory]\n'
+                "```toml\n"
+                "[advisory]\n"
                 'id = "RUSTSEC-2026-9999"\n'
                 'package = "demo-crate"\n'
                 'title = "Memory unsoundness"\n'
                 'informational = "unsound"\n'
-                '[versions]\n'
+                "[versions]\n"
                 'patched = [">= 1.2.0"]\n'
-                '```\n',
+                "```\n",
                 encoding="utf-8",
             )
             (adv_dir / "RUSTSEC-2026-9998.md").write_text(
-                '```toml\n'
-                '[advisory]\n'
+                "```toml\n"
+                "[advisory]\n"
                 'id = "RUSTSEC-2026-9998"\n'
                 'package = "demo-crate"\n'
                 'title = "Unmaintained notice"\n'
                 'informational = "unmaintained"\n'
-                '[versions]\n'
-                'patched = []\n'
-                '```\n',
+                "[versions]\n"
+                "patched = []\n"
+                "```\n",
                 encoding="utf-8",
             )
             scanned, vuln, info, checked = _check_offline_advisories({"demo-crate": {"1.1.0"}}, db)

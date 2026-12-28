@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 import io
 import json
-from pathlib import Path
 import socket
 import stat
 import struct
@@ -15,6 +13,8 @@ import subprocess
 import sys
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import patch
 
 from adapters.host.review import ControlStore, SnapshotArchiveReviewStore, create_review_server
@@ -73,7 +73,9 @@ def _sample_snap(doc_id: str, family_id: str = "fam_sec", cohort: str = "validat
     }
 
 
-def _raw_http(port: int, method: str, path: str, headers: dict[str, str], body: bytes | None = None) -> tuple[int, dict[str, str], bytes]:
+def _raw_http(
+    port: int, method: str, path: str, headers: dict[str, str], body: bytes | None = None
+) -> tuple[int, dict[str, str], bytes]:
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
         conn.putrequest(method, path, skip_host="Host" in headers)
@@ -92,11 +94,11 @@ def _raw_http(port: int, method: str, path: str, headers: dict[str, str], body: 
 
 class ReviewStudioSecurityTests(unittest.TestCase):
     def test_ui_html_has_zero_innerhtml_and_escapes_token(self) -> None:
-        html_doc = render_review_ui_html(auth_token='tok"<script>', csp_nonce="nonce123")
+        html_doc = render_review_ui_html(auth_token='tok"<script>', csp_nonce="nonce123")  # noqa: S106  # test token
         self.assertNotIn("innerHTML", html_doc)
         self.assertIn('content="tok&quot;&lt;script&gt;"', html_doc)
         self.assertIn('nonce="nonce123"', html_doc)
-        self.assertEqual(sanitize_download_filename('ok_1.pdf'), "ok_1.pdf")
+        self.assertEqual(sanitize_download_filename("ok_1.pdf"), "ok_1.pdf")
         cleaned = sanitize_download_filename('evil"\r\nX-Injected: 1.pdf')
         self.assertNotIn("\r", cleaned)
         self.assertNotIn("\n", cleaned)
@@ -124,7 +126,7 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsafe_doc_id"):
                     store.get_document(bad_id)
 
-            token = "secret-token-xyz-999"
+            token = "secret-token-xyz-999"  # noqa: S105  # fake test token
             srv = create_review_server(store, control=control, host="127.0.0.1", port=0, auth_token=token)
             port = srv.server_port
             th = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -140,20 +142,31 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                 self.assertIn(token.encode("utf-8"), body)
 
                 # DNS rebinding blocked (403).
-                code, _, _ = _raw_http(port, "GET", "/v1/review/documents", {"Host": "evil.attacker.com", "X-Unidock-Token": token})
+                code, _, _ = _raw_http(
+                    port, "GET", "/v1/review/documents", {"Host": "evil.attacker.com", "X-Unidock-Token": token}
+                )
                 self.assertEqual(code, 403)
 
                 # Cross-site Sec-Fetch-Site blocked (403).
                 code, _, _ = _raw_http(
-                    port, "GET", "/v1/review/documents",
+                    port,
+                    "GET",
+                    "/v1/review/documents",
                     {"Host": f"127.0.0.1:{port}", "Sec-Fetch-Site": "cross-site", "X-Unidock-Token": token},
                 )
                 self.assertEqual(code, 403)
 
                 # Cross-origin Origin blocked (403).
                 code, _, _ = _raw_http(
-                    port, "POST", "/v1/review/documents/DOC-1/status",
-                    {"Host": f"127.0.0.1:{port}", "Origin": "https://evil.example", "Content-Type": "application/json", "X-Unidock-Token": token},
+                    port,
+                    "POST",
+                    "/v1/review/documents/DOC-1/status",
+                    {
+                        "Host": f"127.0.0.1:{port}",
+                        "Origin": "https://evil.example",
+                        "Content-Type": "application/json",
+                        "X-Unidock-Token": token,
+                    },
                     body=b'{"status":"disputed","reviewer":"bob"}',
                 )
                 self.assertEqual(code, 403)
@@ -161,12 +174,16 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                 # Missing or invalid X-Unidock-Token rejected (401).
                 code, _, _ = _raw_http(port, "GET", "/v1/review/documents", {"Host": f"127.0.0.1:{port}"})
                 self.assertEqual(code, 401)
-                code, _, _ = _raw_http(port, "GET", "/v1/review/documents", {"Host": f"127.0.0.1:{port}", "X-Unidock-Token": "wrong"})
+                code, _, _ = _raw_http(
+                    port, "GET", "/v1/review/documents", {"Host": f"127.0.0.1:{port}", "X-Unidock-Token": "wrong"}
+                )
                 self.assertEqual(code, 401)
 
                 # Simple-request form/text CSRF POST without application/json rejected (415).
                 code, _, _ = _raw_http(
-                    port, "POST", "/v1/review/documents/DOC-1/status",
+                    port,
+                    "POST",
+                    "/v1/review/documents/DOC-1/status",
                     {"Host": f"127.0.0.1:{port}", "Content-Type": "text/plain", "X-Unidock-Token": token},
                     body=b'{"status":"disputed","reviewer":"bob"}',
                 )
@@ -174,7 +191,9 @@ class ReviewStudioSecurityTests(unittest.TestCase):
 
                 # Valid authenticated API calls succeed & do NOT leak raw host source_path.
                 code, _, raw = _raw_http(
-                    port, "GET", "/v1/control/providers",
+                    port,
+                    "GET",
+                    "/v1/control/providers",
                     {"Host": f"127.0.0.1:{port}", "X-Unidock-Token": token},
                 )
                 self.assertEqual(code, 200)
@@ -182,9 +201,13 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                 self.assertFalse(prov["source_path"].startswith("/"), prov["source_path"])
 
                 # Unexpected 500 never leaks exception details or host paths.
-                with patch.object(store, "list_documents", side_effect=RuntimeError("/secret/host/path/db.sqlite exploded")):
+                with patch.object(
+                    store, "list_documents", side_effect=RuntimeError("/secret/host/path/db.sqlite exploded")
+                ):
                     code, _, raw500 = _raw_http(
-                        port, "GET", "/v1/review/documents",
+                        port,
+                        "GET",
+                        "/v1/review/documents",
                         {"Host": f"127.0.0.1:{port}", "X-Unidock-Token": token},
                     )
                 self.assertEqual(code, 500)
@@ -200,7 +223,13 @@ class ReviewStudioSecurityTests(unittest.TestCase):
             snaps_dir, unpacked_dir = root / "snapshots", root / "unpacked"
             unpacked_dir.mkdir(parents=True)
             for idx in range(4):
-                save_snapshot(snaps_dir, _sample_snap(f"DOC-{idx}", f"fam_{idx}"), compressed=True, subdir="common", update_manifest=True)
+                save_snapshot(
+                    snaps_dir,
+                    _sample_snap(f"DOC-{idx}", f"fam_{idx}"),
+                    compressed=True,
+                    subdir="common",
+                    update_manifest=True,
+                )
             store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir)
             control = ControlStore(
                 store,
@@ -243,7 +272,9 @@ class ReviewStudioSecurityTests(unittest.TestCase):
             # Control mutations append structured audit records.
             control.update_profile("codex-tera", {"actor": "alice", "enabled": True})
             control.update_settings({"actor": "alice", "agent_grant": True})
-            audit_lines = [json.loads(ln) for ln in control.audit_log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            audit_lines = [
+                json.loads(ln) for ln in control.audit_log_path.read_text(encoding="utf-8").splitlines() if ln.strip()
+            ]
             self.assertEqual([r["action"] for r in audit_lines], ["update_profile", "update_settings"])
             self.assertEqual(audit_lines[0]["actor"], "alice")
 
@@ -258,20 +289,35 @@ class ReviewStudioSecurityTests(unittest.TestCase):
             "import sys; import adapters.host.projections.tables; "
             "assert 'jsonschema' not in sys.modules, 'eager jsonschema import!'; print('LAZY_OK')"
         )
-        res = subprocess.run([sys.executable, "-B", "-c", probe], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
+        res = subprocess.run(  # noqa: S603
+            [sys.executable, "-B", "-c", probe], cwd=str(ROOT), capture_output=True, text=True, timeout=15
+        )
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("LAZY_OK", res.stdout)
 
         # Streamed host.read validates response ONCE across UnixSocketTransport + HostClient.
         page_data = {
-            "state": "page", "space": "sp1", "snap": "sn1", "rev": "r1",
-            "reader": "a" * 64, "inventory": "complete", "reason": None, "expected": 1,
+            "state": "page",
+            "space": "sp1",
+            "snap": "sn1",
+            "rev": "r1",
+            "reader": "a" * 64,
+            "inventory": "complete",
+            "reason": None,
+            "expected": 1,
             "part": {
-                "id": "p1", "ordinal": 0, "state": "empty", "blocks": 0,
-                "reason": "verified_empty", "name": "S1", "visibility": "visible",
-                "format": "xlsx", "date1904": False,
+                "id": "p1",
+                "ordinal": 0,
+                "state": "empty",
+                "blocks": 0,
+                "reason": "verified_empty",
+                "name": "S1",
+                "visibility": "visible",
+                "format": "xlsx",
+                "date1904": False,
             },
-            "items": [], "next": None,
+            "items": [],
+            "next": None,
         }
         stream_bytes = encode(page_data)
         with Scratch() as tmp:
@@ -285,12 +331,44 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                 with conn:
                     _, raw_hello = _recv_frame(conn)
                     hello = json.loads(raw_hello.decode("utf-8"))
-                    _send_frame(conn, 4, encode({"v": 1, "id": "hello", "epoch": 1, "status": "ok", "retry": "none", "error": None, "data": hello["payload"]}))
+                    _send_frame(
+                        conn,
+                        4,
+                        encode(
+                            {
+                                "v": 1,
+                                "id": "hello",
+                                "epoch": 1,
+                                "status": "ok",
+                                "retry": "none",
+                                "error": None,
+                                "data": hello["payload"],
+                            }
+                        ),
+                    )
                     _, _raw_req = _recv_frame(conn)
                     _send_frame(conn, 2, stream_bytes)
                     _send_frame(conn, 3, struct.pack(">Q", len(stream_bytes)) + hashlib.sha256(stream_bytes).digest())
-                    meta = {"state": "stream", "bytes": len(stream_bytes), "sha": hashlib.sha256(stream_bytes).hexdigest()}
-                    _send_frame(conn, 4, encode({"v": 1, "id": "read", "epoch": 1, "status": "ok", "retry": "none", "error": None, "data": meta}))
+                    meta = {
+                        "state": "stream",
+                        "bytes": len(stream_bytes),
+                        "sha": hashlib.sha256(stream_bytes).hexdigest(),
+                    }
+                    _send_frame(
+                        conn,
+                        4,
+                        encode(
+                            {
+                                "v": 1,
+                                "id": "read",
+                                "epoch": 1,
+                                "status": "ok",
+                                "retry": "none",
+                                "error": None,
+                                "data": meta,
+                            }
+                        ),
+                    )
 
             th = threading.Thread(target=serve_once, daemon=True)
             th.start()
@@ -308,7 +386,13 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                         return real_validator.iter_errors(instance)
 
                 spy = _SpyValidator()
-                receipt = {"state": "accepted", "doc": "d1", "rev": "r1", "request_sha": "a" * 64, "replica_alive": True}
+                receipt = {
+                    "state": "accepted",
+                    "doc": "d1",
+                    "rev": "r1",
+                    "request_sha": "a" * 64,
+                    "replica_alive": True,
+                }
                 client = HostClient(UnixSocketTransport(sock_path, timeout_s=5.0), policy=AllowAllPolicyHook())
                 with (
                     patch.object(sdk_unix, "_READ_VALIDATOR", spy),
@@ -325,9 +409,8 @@ class ReviewStudioSecurityTests(unittest.TestCase):
 
             # Bridge rejects oversized stdin and symlink files.
             big_stdin = io.StringIO('{"a":"' + ("x" * ((1 << 20) + 100)) + '"}')
-            with patch.object(sys, "stdin", big_stdin):
-                with self.assertRaisesRegex(SchemaError, "stdin_payload_too_large"):
-                    host_bridge._read_json_input(None)
+            with patch.object(sys, "stdin", big_stdin), self.assertRaisesRegex(SchemaError, "stdin_payload_too_large"):
+                host_bridge._read_json_input(None)
 
             real_f = Path(tmp) / "real.json"
             real_f.write_text("{}", encoding="utf-8")

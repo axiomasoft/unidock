@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-import json
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,9 +22,7 @@ from adapters.ocr.verification.grid_metrics import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-TSR_GRID_SCHEMA = Draft202012Validator(
-    json.loads((ROOT / "schemas/ocr/v1/tsr-grid.json").read_text(encoding="utf-8"))
-)
+TSR_GRID_SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/ocr/v1/tsr-grid.json").read_text(encoding="utf-8")))
 
 AXIS_MIN_SPACING_PT = 4.0
 UIR_GLOBAL_MAX = 0.08
@@ -80,7 +78,9 @@ def validate_tsr_grid_schema(doc: dict[str, Any]) -> None:
     TSR_GRID_SCHEMA.validate(doc)
 
 
-def _max_cc_area_dark(gray: Image.Image, box: tuple[int, int, int, int], *, threshold: int = DARK_INK_THRESHOLD) -> tuple[float, int]:
+def _max_cc_area_dark(
+    gray: Image.Image, box: tuple[int, int, int, int], *, threshold: int = DARK_INK_THRESHOLD
+) -> tuple[float, int]:
     x0, y0, x1, y1 = (int(round(v)) for v in box)
     ix0, iy0 = max(0, x0 + 3), max(0, y0 + 3)
     ix1, iy1 = min(gray.width, x1 - 3), min(gray.height, y1 - 3)
@@ -172,12 +172,12 @@ class MonotonicAxesCheck:
         ok = (
             len(ctx.x_axes) >= 2
             and len(ctx.y_axes) >= 2
-            and all((b - a) >= min_px for a, b in zip(ctx.x_axes, ctx.x_axes[1:]))
-            and all((b - a) >= min_px for a, b in zip(ctx.y_axes, ctx.y_axes[1:]))
+            and all((b - a) >= min_px for a, b in zip(ctx.x_axes, ctx.x_axes[1:], strict=False))
+            and all((b - a) >= min_px for a, b in zip(ctx.y_axes, ctx.y_axes[1:], strict=False))
             and len(ctx.x_mpt) == len(ctx.x_axes)
             and len(ctx.y_mpt) == len(ctx.y_axes)
-            and all((b - a) >= 4000 for a, b in zip(ctx.x_mpt, ctx.x_mpt[1:]))
-            and all((b - a) >= 4000 for a, b in zip(ctx.y_mpt, ctx.y_mpt[1:]))
+            and all((b - a) >= 4000 for a, b in zip(ctx.x_mpt, ctx.x_mpt[1:], strict=False))
+            and all((b - a) >= 4000 for a, b in zip(ctx.y_mpt, ctx.y_mpt[1:], strict=False))
         )
         return GridCheckOutcome(self.name, ok, () if ok else ("monotonic_axes_invalid",))
 
@@ -234,7 +234,12 @@ class UirAndEmptyInkCheck:
                 continue
             eff_dpi = max(300, min(400, int(ctx.dpi)))
             bx0, by0, bx1, by1 = (int(round(v)) for v in cell["box_px"])
-            crop_box = (max(0, bx0), max(0, by0), min(gray.width, max(bx0 + 1, bx1)), min(gray.height, max(by0 + 1, by1)))
+            crop_box = (
+                max(0, bx0),
+                max(0, by0),
+                min(gray.width, max(bx0 + 1, bx1)),
+                min(gray.height, max(by0 + 1, by1)),
+            )
             png, size, _ = crop_evidence_png(gray, crop_box, dpi=eff_dpi)
             bundle = EvidenceBundle.create(
                 address=cell.get("address") or dict(ctx.address_base or {"page": 1, "layer": "tsr"}),

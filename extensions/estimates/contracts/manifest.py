@@ -54,7 +54,7 @@ class ManifestWindow:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ManifestWindow":
+    def from_dict(cls, data: Mapping[str, Any]) -> ManifestWindow:
         return cls(
             window_id=str(data["window_id"]),
             start_row=int(data["start_row"]),
@@ -106,7 +106,7 @@ class PositionManifest:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PositionManifest":
+    def from_dict(cls, data: Mapping[str, Any]) -> PositionManifest:
         return cls(
             mode=str(data["mode"]),
             expected_count=int(data["expected_count"]) if data.get("expected_count") is not None else None,
@@ -150,10 +150,7 @@ def _chunk_windows(
         r_start = int(chunk[0].get("row_index", start))
         r_end = int(chunk[-1].get("row_index", start + len(chunk) - 1))
         pages = tuple(sorted({int(it["page"]) for it in chunk if isinstance(it.get("page"), int)}))
-        expected = tuple(
-            str(it.get("source_position_number") or it.get("row_index"))
-            for it in chunk
-        )
+        expected = tuple(str(it.get("source_position_number") or it.get("row_index")) for it in chunk)
         pos_ints = [p for p in (_parse_int_pos(it.get("source_position_number")) for it in chunk) if p is not None]
         lo = min(pos_ints) if pos_ints else 0
         hi = max(pos_ints) if pos_ints else -1
@@ -182,7 +179,8 @@ def build_position_manifest(
     items = [it for it in (estimate.get("items") or ()) if isinstance(it, Mapping)]
     gaps_raw = [g for g in (estimate.get("gaps") or ()) if isinstance(g, Mapping)]
     gap_reasons = tuple(str(g.get("reason") or "gap") for g in gaps_raw)
-    passport = estimate.get("passport") if isinstance(estimate.get("passport"), Mapping) else {}
+    raw_passport = estimate.get("passport")
+    passport = raw_passport if isinstance(raw_passport, Mapping) else {}
     src_kind = source_kind or str(passport.get("source_format") or "table_extracted")
     rows_expected = estimate.get("rows_expected")
     has_blocking_gap = any(r in _GAP_REASONS_UNKNOWN for r in gap_reasons)

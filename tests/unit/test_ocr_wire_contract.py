@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
@@ -16,9 +16,7 @@ from adapters.ocr.contracts import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-OBS_V2_SCHEMA = Draft202012Validator(
-    json.loads((ROOT / "schemas/ocr/v2/observation.json").read_text(encoding="utf-8"))
-)
+OBS_V2_SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/ocr/v2/observation.json").read_text(encoding="utf-8")))
 
 
 def _sample_records() -> list[dict]:
@@ -56,7 +54,16 @@ def _sample_records() -> list[dict]:
         {"kind": "word", "profile": "ocr", "text": "10,05", "confidence": 0.91, "px": pt, "pdf_mpt": pt},
         {"kind": "word", "profile": "prepared", "text": "10,0?", "confidence": 0.60, "px": pt, "pdf_mpt": pt},
         {"kind": "seal", "pdf_mpt": pt, "chromatic_ratio": 0.28, "confidence": 0.92},
-        {"kind": "table", "table_id": 0, "x": [0, 100], "y": [0, 50], "inverse": ["1", "0", "0", "1", "0", "0"], "deskew_ccw": "0", "row_groups": [], "products": []},
+        {
+            "kind": "table",
+            "table_id": 0,
+            "x": [0, 100],
+            "y": [0, 50],
+            "inverse": ["1", "0", "0", "1", "0", "0"],
+            "deskew_ccw": "0",
+            "row_groups": [],
+            "products": [],
+        },
         {
             "kind": "cell",
             "table_id": 0,
@@ -74,7 +81,16 @@ def _sample_records() -> list[dict]:
             "alternatives": [],
             "conflict": False,
         },
-        {"kind": "table", "table_id": 1, "x": [0, 100], "y": [60, 110], "inverse": ["1", "0", "0", "1", "0", "0"], "deskew_ccw": "0", "row_groups": [], "products": []},
+        {
+            "kind": "table",
+            "table_id": 1,
+            "x": [0, 100],
+            "y": [60, 110],
+            "inverse": ["1", "0", "0", "1", "0", "0"],
+            "deskew_ccw": "0",
+            "row_groups": [],
+            "products": [],
+        },
         {
             "kind": "cell",
             "table_id": 1,

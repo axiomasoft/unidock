@@ -10,6 +10,21 @@ from extensions.estimates.verification.audit_rules import (
     verify_nmck,
     verify_regulatory_2026,
 )
+from extensions.estimates.verification.formula_eval import (
+    QuantityFormulaResult,
+    evaluate_quantity_formula,
+)
+from extensions.estimates.verification.graph_compiler import (
+    DEFAULT_INCLUSIVE_VAT_TOKENS,
+    DEFAULT_VAT_RATIO_CATALOG,
+    INCLUSIVE_VAT_DENOMINATORS,
+    compile_estimate_to_math_graph,
+    is_inclusive_vat_label,
+)
+from extensions.estimates.verification.ks_acts import (
+    verify_ks2_against_lsr,
+    verify_ks3,
+)
 from extensions.estimates.verification.models import (
     VerificationDiagnostic,
     detect_whole_ruble_mode,
@@ -31,21 +46,6 @@ from extensions.estimates.verification.rules_registry import (
 from extensions.estimates.verification.taxes import (
     classify_tax_regime,
     resolve_authoritative_grand_total,
-)
-from extensions.estimates.verification.formula_eval import (
-    QuantityFormulaResult,
-    evaluate_quantity_formula,
-)
-from extensions.estimates.verification.graph_compiler import (
-    DEFAULT_INCLUSIVE_VAT_TOKENS,
-    DEFAULT_VAT_RATIO_CATALOG,
-    INCLUSIVE_VAT_DENOMINATORS,
-    compile_estimate_to_math_graph,
-    is_inclusive_vat_label,
-)
-from extensions.estimates.verification.ks_acts import (
-    verify_ks2_against_lsr,
-    verify_ks3,
 )
 from extensions.estimates.verification.triage import (
     DEFAULT_NON_REASKABLE_CODES,

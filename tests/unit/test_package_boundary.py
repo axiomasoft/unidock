@@ -1,11 +1,12 @@
 """Consumer-specific comparison code must remain optional."""
+
 import ast
 import hashlib
 import os
 import re
-from unittest.mock import patch
-from pathlib import Path
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from tests.unit.test_package_boundary_ocr import OcrArchitectureGatesMixin
 
@@ -39,11 +40,11 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
             "schemas/v1/address.json": "7f36131573bc5b2e27920835f9d3b07cfe4b38a8134b2bf886b3dd68749e285b",
             "schemas/v1/cell.json": "d5b43db96cd186d4fea429d7a4617df3385b6e4b684e5142d5a5e677554bbe48",
         }.items():
-            self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(), digest, path)
+            self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
 
     def test_no_consumer_dependency(self):
         for name in ("adapters", "ops", "benchmarks"):
-            for path in (ROOT/name).rglob("*.py"):
+            for path in (ROOT / name).rglob("*.py"):
                 for node in ast.walk(ast.parse(path.read_bytes())):
                     if isinstance(node, ast.ImportFrom):
                         self.assertNotEqual((node.module or "").split(".")[0], "integrations", path)
@@ -51,7 +52,7 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
                         for alias in node.names:
                             self.assertNotEqual(alias.name.split(".")[0], "integrations", path)
         for directory in ("crates", "bins"):
-            for path in (ROOT/directory).rglob("*"):
+            for path in (ROOT / directory).rglob("*"):
                 if path.suffix in (".rs", ".toml"):
                     content = path.read_text()
                     self.assertNotIn("integrations/", content, path)
@@ -64,8 +65,17 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
         self.assertFalse((ROOT / "plan").exists(), "legacy plan/ must not exist; use backlog/")
         self.assertFalse((ROOT / "experiments").exists(), "legacy experiments/ must not exist")
         self.assertFalse((ROOT / "examples").exists(), "legacy examples/ must not exist")
-        self.assertNotIn("integrations/", (ROOT/"ops/build.sh").read_text())
-        for directory in ("crates", "bins", "adapters", "ops", "tools", "benchmarks", "migrations/pg19", "migrations/seeds"):
+        self.assertNotIn("integrations/", (ROOT / "ops/build.sh").read_text())
+        for directory in (
+            "crates",
+            "bins",
+            "adapters",
+            "ops",
+            "tools",
+            "benchmarks",
+            "migrations/pg19",
+            "migrations/seeds",
+        ):
             base = ROOT / directory
             if not base.exists():
                 continue
@@ -123,12 +133,22 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
                 for node in ast.walk(tree):
                     if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                         parts = node.module.split(".")
-                        if len(parts) >= 2 and parts[0] == "extensions" and parts[1] in ext_names and parts[1] != ext_name:
+                        if (
+                            len(parts) >= 2
+                            and parts[0] == "extensions"
+                            and parts[1] in ext_names
+                            and parts[1] != ext_name
+                        ):
                             self.fail(f"cross-extension import in {path.relative_to(ROOT)}: from {node.module}")
                     elif isinstance(node, ast.Import):
                         for alias in node.names:
                             parts = alias.name.split(".")
-                            if len(parts) >= 2 and parts[0] == "extensions" and parts[1] in ext_names and parts[1] != ext_name:
+                            if (
+                                len(parts) >= 2
+                                and parts[0] == "extensions"
+                                and parts[1] in ext_names
+                                and parts[1] != ext_name
+                            ):
                                 self.fail(f"cross-extension import in {path.relative_to(ROOT)}: import {alias.name}")
 
     def test_method_lock_clean_and_valid(self):
@@ -202,7 +222,15 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
             self.assertNotIn("detect_gge_profile", prod, path)
             self.assertNotIn("gge_minstroy", prod, path)
         gsfx_prod = (ROOT / "crates/readers/src/office/gsfx.rs").read_text(encoding="utf-8").split("#[cfg(test)]", 1)[0]
-        for tok in ("PriceBase", "PriceCurr", "Tzr", "Tzm", "ItogRes", "Koefficients", "2B0470FD-477C-4359-9F34-EEBE36B7D340"):
+        for tok in (
+            "PriceBase",
+            "PriceCurr",
+            "Tzr",
+            "Tzm",
+            "ItogRes",
+            "Koefficients",
+            "2B0470FD-477C-4359-9F34-EEBE36B7D340",
+        ):
             self.assertNotIn(tok, gsfx_prod, f"domain token {tok!r} in core gsfx.rs")
         for ocr_rel in ("adapters/ocr/detection/ruled.py", "adapters/ocr/pipeline/document.py"):
             ocr_text = (ROOT / ocr_rel).read_text(encoding="utf-8")
@@ -224,9 +252,7 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
                 self.assertLessEqual(lines, 500, f"{path.relative_to(ROOT)} has {lines} lines (>500)")
 
     def test_no_hardcoded_doc_ids_or_coordinate_tables_in_code(self):
-        doc_id_re = re.compile(
-            r"\b(?:EST|NEG|MIX|SPEC|RATE|ARC)-(?:PDF|XLSX|XLS|DOCX|DOC|GSFX|ZIP|RTF)-[A-Z0-9-]+\b"
-        )
+        doc_id_re = re.compile(r"\b(?:EST|NEG|MIX|SPEC|RATE|ARC)-(?:PDF|XLSX|XLS|DOCX|DOC|GSFX|ZIP|RTF)-[A-Z0-9-]+\b")
         coord_table_re = re.compile(r"^\s*(?:CONTROLS|CANVAS_SIZES|COLUMNS)\s*=\s*\{", re.M)
         for top in ("adapters", "tools", "ops", "benchmarks", "extensions"):
             base = ROOT / top
@@ -270,14 +296,14 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
                             f"forbidden regex/parser import {node.module!r} in {rel}",
                         )
                     elif isinstance(node, ast.Call) and node.args:
-                        is_dyn_import = (
-                            (isinstance(node.func, ast.Name) and node.func.id == "__import__")
-                            or (
-                                isinstance(node.func, ast.Attribute)
-                                and node.func.attr == "import_module"
-                            )
+                        is_dyn_import = (isinstance(node.func, ast.Name) and node.func.id == "__import__") or (
+                            isinstance(node.func, ast.Attribute) and node.func.attr == "import_module"
                         )
-                        if is_dyn_import and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                        if (
+                            is_dyn_import
+                            and isinstance(node.args[0], ast.Constant)
+                            and isinstance(node.args[0].value, str)
+                        ):
                             top = node.args[0].value.split(".")[0]
                             self.assertNotIn(
                                 top,
@@ -289,7 +315,7 @@ class PackageBoundary(OcrArchitectureGatesMixin, unittest.TestCase):
         import subprocess
         import sys
 
-        probe = r'''
+        probe = r"""
 import importlib, pathlib, sys
 root = pathlib.Path(".").resolve()
 ext_roots = (str(root / "extensions") + "/", str(root / "adapters" / "extensions") + "/")
@@ -366,8 +392,8 @@ if (root / "extensions" / "procurement_reconcile" / "__init__.py").is_file():
     ProcurementReconcileExtension().analyze(tz_doc)
 assert not violations, violations
 print("AUDITHOOK_OK")
-'''
-        res = subprocess.run(
+"""
+        res = subprocess.run(  # noqa: S603
             [sys.executable, "-B", "-c", probe],
             cwd=str(ROOT),
             capture_output=True,
@@ -389,14 +415,8 @@ print("AUDITHOOK_OK")
                 for node in ast.walk(tree):
                     if not isinstance(node, ast.Dict):
                         continue
-                    str_keys = {
-                        k.value
-                        for k in node.keys
-                        if isinstance(k, ast.Constant) and isinstance(k.value, str)
-                    }
-                    if "$schema" in str_keys or (
-                        "additionalProperties" in str_keys and "properties" in str_keys
-                    ):
+                    str_keys = {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+                    if "$schema" in str_keys or ("additionalProperties" in str_keys and "properties" in str_keys):
                         violations.append(f"{rel}:{node.lineno}")
         self.assertEqual(
             violations,
@@ -411,11 +431,17 @@ print("AUDITHOOK_OK")
             tree = ast.parse(path.read_bytes(), filename=str(path))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom) and node.module:
-                    if node.module.startswith("adapters.ocr.cascade") or node.module == "adapters.ocr.engines.tools_config":
+                    if (
+                        node.module.startswith("adapters.ocr.cascade")
+                        or node.module == "adapters.ocr.engines.tools_config"
+                    ):
                         violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{node.module}")
                 elif isinstance(node, ast.Import):
                     for alias in node.names:
-                        if alias.name.startswith("adapters.ocr.cascade") or alias.name == "adapters.ocr.engines.tools_config":
+                        if (
+                            alias.name.startswith("adapters.ocr.cascade")
+                            or alias.name == "adapters.ocr.engines.tools_config"
+                        ):
                             violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{alias.name}")
         self.assertEqual(violations, [], f"circular import in adapters/providers/: {violations}")
 
@@ -499,9 +525,13 @@ print("AUDITHOOK_OK")
                     if isinstance(node, ast.Import):
                         if any(alias.name == "subprocess" for alias in node.names):
                             uses_subprocess = True
-                    elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
-                        uses_subprocess = True
-                    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "subprocess":
+                    elif (
+                        isinstance(node, ast.ImportFrom)
+                        and node.module == "subprocess"
+                        or isinstance(node, ast.Attribute)
+                        and isinstance(node.value, ast.Name)
+                        and node.value.id == "subprocess"
+                    ):
                         uses_subprocess = True
                     elif isinstance(node, (ast.List, ast.Tuple)) and node.elts:
                         first = node.elts[0]

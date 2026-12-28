@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 import copy
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
 import gzip
 import hashlib
 import io
 import json
 import os
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
 
@@ -65,9 +65,7 @@ def reserved_families(snapshots: Iterable[Mapping[str, Any]]) -> frozenset[str]:
     """Returns families assigned to validation or holdout cohorts (must never enter training)."""
     items = list(snapshots)
     validate_family_splits(items)
-    return frozenset(
-        str(s["family_id"]) for s in items if s.get("cohort") in ("validation", "holdout")
-    )
+    return frozenset(str(s["family_id"]) for s in items if s.get("cohort") in ("validation", "holdout"))
 
 
 def _safe_snapshot_name(snapshot_id: str) -> str:
@@ -155,9 +153,7 @@ def _is_safe_manifest_entry(name: str, *, recursive: bool) -> bool:
     parts = name.split("/")
     if any(part in ("", ".", "..") for part in parts):
         return False
-    if not recursive and len(parts) != 1:
-        return False
-    return True
+    return recursive or len(parts) == 1
 
 
 def _verify_and_read_archive(directory: Path, *, recursive: bool = False) -> list[tuple[Path, bytes]]:
@@ -186,10 +182,7 @@ def _verify_and_read_archive(directory: Path, *, recursive: bool = False) -> lis
         if actual != expected:
             raise ValueError(f"snapshot SHA mismatch: {name}")
         listed[name] = (target, raw)
-    actual_files = {
-        p.relative_to(directory).as_posix()
-        for p in _iter_snapshot_files(directory, recursive=recursive)
-    }
+    actual_files = {p.relative_to(directory).as_posix() for p in _iter_snapshot_files(directory, recursive=recursive)}
     if actual_files != set(listed):
         raise ValueError(f"snapshot manifest mismatch: {sorted(actual_files ^ set(listed))}")
     return [listed[name] for name in sorted(listed)]
@@ -275,7 +268,7 @@ class VerificationVisa:
 
 
 def _parse_confidence(raw: Decimal | str | int) -> Decimal:
-    if isinstance(raw, bool) or isinstance(raw, float):
+    if isinstance(raw, (bool, float)):
         raise ValueError("confidence_must_be_exact_decimal")
     try:
         value = raw if isinstance(raw, Decimal) else Decimal(str(raw))
@@ -327,7 +320,7 @@ def stamp_model_visa(
         confidence=conf,
         part_scope=scope,
         discrepancy_count=len(discs),
-        verified_at=datetime.now(timezone.utc).isoformat(),
+        verified_at=datetime.now(UTC).isoformat(),
         notes=notes.strip(),
     )
     _attach_visa(prov, visa)
@@ -353,7 +346,7 @@ def approve_snapshot(
     discs = list(prov.get("discrepancies") or [])
     if discs and not (allow_with_discrepancies and notes.strip()):
         raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     prov["reviewer"] = rev
     prov["human_verified"] = True
     prov["reviewed_at"] = now_iso
@@ -380,13 +373,10 @@ def filter_approved_gold(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[st
     """Return ONLY human-approved gold_verified snapshots eligible for training/calibration."""
     approved: list[dict[str, Any]] = []
     for snap in snapshots:
-        prov = snap.get("provenance") if isinstance(snap.get("provenance"), Mapping) else {}
+        raw_prov = snap.get("provenance")
+        prov = raw_prov if isinstance(raw_prov, Mapping) else {}
         reviewer = str(prov.get("reviewer") or "").strip()
-        if (
-            snap.get("status") == "gold_verified"
-            and prov.get("human_verified") is True
-            and bool(reviewer)
-        ):
+        if snap.get("status") == "gold_verified" and prov.get("human_verified") is True and bool(reviewer):
             approved.append(validate_snapshot(snap))
     return approved
 
@@ -394,8 +384,10 @@ def filter_approved_gold(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[st
 def _has_valid_model_visa(snap: Mapping[str, Any], policy: ModelVisaPolicy) -> bool:
     if snap.get("status") != "silver":
         return False
-    prov = snap.get("provenance") if isinstance(snap.get("provenance"), Mapping) else {}
-    visa = prov.get("verification_visa") if isinstance(prov.get("verification_visa"), Mapping) else {}
+    raw_prov = snap.get("provenance")
+    prov = raw_prov if isinstance(raw_prov, Mapping) else {}
+    raw_visa = prov.get("verification_visa")
+    visa = raw_visa if isinstance(raw_visa, Mapping) else {}
     if visa.get("verifier_kind") != "model":
         return False
     model_id = str(visa.get("verifier_id") or "").strip()

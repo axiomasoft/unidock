@@ -25,9 +25,12 @@ def fixture(test, case, root):
     env = dict(os.environ, FS_PITR_DIR=str(root))
     if test == "migration":
         env["FS_SOCKET"] += "/new"
-    subprocess.run(
+    cargo_bin = shutil.which("cargo")
+    if cargo_bin is None:
+        raise FileNotFoundError("cargo executable not found on PATH")
+    subprocess.run(  # noqa: S603
         [
-            "cargo",
+            cargo_bin,
             "test",
             "--offline",
             "--locked",
@@ -86,18 +89,15 @@ def capacity(pg):
     seconds = elapsed(start)
     size, wal = map(
         int,
-        pg.sql(
-            f"SELECT pg_total_relation_size('arrivals'),pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'{lsn}')"
-        ).split("|"),
+        pg.sql(f"SELECT pg_total_relation_size('arrivals'),pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'{lsn}')").split(
+            "|"
+        ),
     )
     start = time.monotonic()
     pg.sql("UPDATE arrivals SET revoked=true WHERE owner=7")
     revoke = elapsed(start)
     require(
-        pg.sql(
-            "SELECT count(*),count(*) filter(where revoked),bool_and(hold) FROM arrivals"
-        )
-        == "2000000|2000|t",
+        pg.sql("SELECT count(*),count(*) filter(where revoked),bool_and(hold) FROM arrivals") == "2000000|2000|t",
         "hold lost",
     )
     return {
@@ -122,16 +122,12 @@ def failures(root, space, original):
     shutil.copytree(versions.path, altered)
     shutil.copyfile(altered / "edition1", altered / "edition2")
     denied = [
-        unavailable(
-            "lost key", lambda: versions.verify(manifest, Fernet.generate_key())
-        ),
+        unavailable("lost key", lambda: versions.verify(manifest, Fernet.generate_key())),
         unavailable(
             "missing held version",
             lambda: versions.verify(manifest, versions.key, early),
         ),
-        unavailable(
-            "wrong version", lambda: versions.verify(manifest, versions.key, altered)
-        ),
+        unavailable("wrong version", lambda: versions.verify(manifest, versions.key, altered)),
         unavailable("orphan", lambda: versions.verify([v1], versions.key)),
     ]
     versions.verify(manifest, versions.key)
@@ -151,17 +147,11 @@ def failures(root, space, original):
         [
             unavailable("stale journal", lambda: journal.verify(old)),
             unavailable("journal digest", lambda: journal.verify(torn)),
-            unavailable(
-                "journal unavailable", lambda: journal.verify(root / "missing")
-            ),
+            unavailable("journal unavailable", lambda: journal.verify(root / "missing")),
         ]
     )
     for key in ("channel/send/call/1", "channel/other/call/1"):
-        denied.append(
-            unavailable(
-                "reconcile only", lambda key=key: Effects(journal).arm(key, item)
-            )
-        )
+        denied.append(unavailable("reconcile only", lambda key=key: Effects(journal).arm(key, item)))
     frozen = effect.frozen({"channel/send/call/1": item})
     require(
         sum(frozen.values()) == 10 and (root / "mock").read_bytes() == encode(item),
@@ -178,8 +168,7 @@ def run(pg, root):
     info = root
     pair = (info / "pair").read_text().split()
     require(
-        len(pair) == 2
-        and all(re.fullmatch("(fs|recipient)[a-f0-9]+", d) for d in pair),
+        len(pair) == 2 and all(re.fullmatch("(fs|recipient)[a-f0-9]+", d) for d in pair),
         "db pair",
     )
     fs, sink = pair
@@ -217,9 +206,7 @@ def run(pg, root):
     source = audit(pg, "ipc", dbs)
     start = time.monotonic()
     old = pg.restore("before_denial")
-    require(
-        pg.sql("SELECT ready FROM fs.lib_gate", fs, old) == "t", "test requires stale ready"
-    )
+    require(pg.sql("SELECT ready FROM fs.lib_gate", fs, old) == "t", "test requires stale ready")
     require(
         pg.sql(
             "SET search_path=fs,pg_catalog; SELECT count(*) FROM fs.eligible_amendment WHERE grant_id='g'",
@@ -232,9 +219,7 @@ def run(pg, root):
     stale = audit(pg, old, dbs)
     for outdated in ((fs,), (sink,), (fs, sink)):
         mixed = {db: stale[db] if db in outdated else source[db] for db in dbs}
-        denied.append(
-            unavailable("projection mismatch", lambda mixed=mixed: same(source, mixed))
-        )
+        denied.append(unavailable("projection mismatch", lambda mixed=mixed: same(source, mixed)))
     for db in pair:
         require(
             pg.sql("SELECT to_regclass('public.pending') IS NULL", db, old) == "t",
@@ -247,9 +232,7 @@ def run(pg, root):
     )
     grant = journal.verify()[0]
     require(grant["kind"] == "grant.revoked" and grant["key"] == "g", "revocation")
-    pg.sql(
-        "INSERT INTO fs.rev_training_revocation VALUES('g','owner',sha256('stop'))", fs, old
-    )
+    pg.sql("INSERT INTO fs.rev_training_revocation VALUES('g','owner',sha256('stop'))", fs, old)
     require(
         pg.sql(
             "SET search_path=fs,pg_catalog; SELECT count(*) FROM fs.eligible_amendment WHERE grant_id='g'",
@@ -264,14 +247,12 @@ def run(pg, root):
     new = pg.restore("after_denial")
     for db in pair:
         require(
-            pg.sql("SELECT string_agg(k,',' ORDER BY k) FROM public.pending", db, new)
-            == "frozen,mock_tombstone",
+            pg.sql("SELECT string_agg(k,',' ORDER BY k) FROM public.pending", db, new) == "frozen,mock_tombstone",
             "lost effect",
         )
     same(source, audit(pg, new, dbs))
     require(
-        pg.sql("SELECT encode(sha256(body),'hex') FROM held", node=new)
-        == sha(original),
+        pg.sql("SELECT encode(sha256(body),'hex') FROM held", node=new) == sha(original),
         "PG original",
     )
     require(
@@ -338,11 +319,7 @@ def run(pg, root):
         )
         positions[db] = int(cut)
         require(
-            all(
-                count == 0
-                for key, (count, _) in source[db].items()
-                if not key.startswith("shadow.")
-            ),
+            all(count == 0 for key, (count, _) in source[db].items() if not key.startswith("shadow.")),
             "nonempty seed",
         )
         pg.sql(
@@ -358,17 +335,9 @@ def run(pg, root):
             == {f.name: sha(f.read_bytes()) for f in (root / directory).iterdir()},
             "external delta",
         )
-    receipts = {
-        json.loads(f.read_bytes())["request_sha"]
-        for f in (root / "back-host").iterdir()
-    }
+    receipts = {json.loads(f.read_bytes())["request_sha"] for f in (root / "back-host").iterdir()}
     require(
-        set(
-            pg.sql(
-                "SELECT encode(request_sha,'hex') FROM fs.lib_acquisition", "fs", back
-            ).splitlines()
-        )
-        == receipts
+        set(pg.sql("SELECT encode(request_sha,'hex') FROM fs.lib_acquisition", "fs", back).splitlines()) == receipts
         and len(receipts) == 3,
         "D18",
     )
@@ -408,7 +377,7 @@ def run(pg, root):
          SELECT count(*) FROM x, lib_gate g, lib_snapshot s JOIN lib_anchor t USING(snap) JOIN lib_block b USING(snap,part,n)
          WHERE g.space::text=a->>'space' AND s.rev=a->>'rev' AND s.snap=a->>'snap'
          AND t.part=a->>'part' AND t.ref=a->>'ref' AND readable(s.snap,t.ref)
-         AND b.packed_sha=sha256(b.body) AND (b.codec<>'json1' OR b.raw_sha=sha256(b.body)) AND t.locator=b.bounds""",
+         AND b.packed_sha=sha256(b.body) AND (b.codec<>'json1' OR b.raw_sha=sha256(b.body)) AND t.locator=b.bounds""",  # noqa: S608
             "fs",
             back,
         )

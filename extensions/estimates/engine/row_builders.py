@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
+
 from extensions.estimates.engine.cell_parsers import (
     parse_multiplier,
     split_quantity_and_unit,
@@ -84,24 +85,26 @@ def record_resource_row(
         "address": address,
     }
     est["items"][-1].setdefault("resources", []).append(res_rec)
-    est["rows"].append({
-        "row_index": len(est["rows"]),
-        "row_type": "resource_row",
-        "section_id": sec_stack[-1][0] if sec_stack else None,
-        "section_title": sec_stack[-1][3] if sec_stack else None,
-        "heading_path": [entry[3] for entry in sec_stack],
-        "code": mapped_vals.get("code"),
-        "name": label,
-        "unit": raw_unit,
-        "quantity": mapped_vals.get("qty"),
-        "unit_price_curr": mapped_vals.get("price"),
-        "total_price_curr": mapped_vals.get("total"),
-        "page": logical_page,
-        "row": r,
-        "source_location": src_loc,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["rows"].append(
+        {
+            "row_index": len(est["rows"]),
+            "row_type": "resource_row",
+            "section_id": sec_stack[-1][0] if sec_stack else None,
+            "section_title": sec_stack[-1][3] if sec_stack else None,
+            "heading_path": [entry[3] for entry in sec_stack],
+            "code": mapped_vals.get("code"),
+            "name": label,
+            "unit": raw_unit,
+            "quantity": mapped_vals.get("qty"),
+            "unit_price_curr": mapped_vals.get("price"),
+            "total_price_curr": mapped_vals.get("total"),
+            "page": logical_page,
+            "row": r,
+            "source_location": src_loc,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )
 
 
 _EXTRA_ATTR_PAIRS = (
@@ -138,7 +141,9 @@ def _extract_item_fields_and_states(
             elif raw.strip() == "":
                 cell_states[role] = "empty"
             else:
-                parsed = parse_decimal_exact(raw) if role in ("qty", "price_base", "price", "total_base", "total") else None
+                parsed = (
+                    parse_decimal_exact(raw) if role in ("qty", "price_base", "price", "total_base", "total") else None
+                )
                 cell_states[role] = "zero" if (parsed is not None and parsed == Decimal("0")) else "present"
 
     raw_unit = field_vals["unit"]
@@ -166,7 +171,9 @@ def _build_item_attributes(mapped_vals: Mapping[str, str]) -> dict[str, Any]:
         if m_raw:
             pm = parse_multiplier(m_raw)
             if pm.state == "present" and pm.product is not None and len(pm.factors) >= 1:
-                modifiers.append({"code": m_role, "value": format(pm.product, "f"), "factors": [format(f, "f") for f in pm.factors]})
+                modifiers.append(
+                    {"code": m_role, "value": format(pm.product, "f"), "factors": [format(f, "f") for f in pm.factors]}
+                )
     if modifiers:
         item_attrs["modifiers"] = modifiers
     cb_dict = {k: mapped_vals[k] for k in COST_BREAKDOWN_ROLES if k in mapped_vals}
@@ -187,18 +194,20 @@ def _build_item_attributes(mapped_vals: Mapping[str, str]) -> dict[str, Any]:
 def _register_work_type(est: dict[str, Any], wt_name: str | None) -> None:
     if not wt_name or any(w["title"] == wt_name for w in est["work_types"]):
         return
-    est["work_types"].append({
-        "work_type_id": f"wt_{len(est['work_types']) + 1}",
-        "parent_id": None,
-        "position": len(est["work_types"]) + 1,
-        "title": wt_name,
-        "overhead_code": None,
-        "overhead_rate": None,
-        "overhead_rate_curr": None,
-        "profit_code": None,
-        "profit_rate": None,
-        "profit_rate_curr": None,
-    })
+    est["work_types"].append(
+        {
+            "work_type_id": f"wt_{len(est['work_types']) + 1}",
+            "parent_id": None,
+            "position": len(est["work_types"]) + 1,
+            "title": wt_name,
+            "overhead_code": None,
+            "overhead_rate": None,
+            "overhead_rate_curr": None,
+            "profit_code": None,
+            "profit_rate": None,
+            "profit_rate_curr": None,
+        }
+    )
 
 
 def record_item_row(
@@ -219,7 +228,9 @@ def record_item_row(
     header_map: Mapping[int, str] | None = None,
     source_sheet_name: str | None = None,
 ) -> None:
-    field_vals, cell_states, raw_unit = _extract_item_fields_and_states(mapped_vals, row_cells, header_map, unit_aliases)
+    field_vals, cell_states, raw_unit = _extract_item_fields_and_states(
+        mapped_vals, row_cells, header_map, unit_aliases
+    )
     unit_base, unit_mult, _ = normalize_unit(raw_unit, unit_aliases)
     item_attrs = _build_item_attributes(mapped_vals)
     sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")

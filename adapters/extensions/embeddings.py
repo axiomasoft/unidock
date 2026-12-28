@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
 import hashlib
 import math
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from adapters.extensions.lexers import norm_text
@@ -17,13 +17,13 @@ def dot_product(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
     """Fast dot product for already L2-normalized unit vectors (avoids redundant sqrt)."""
     if not vec_a or len(vec_a) != len(vec_b):
         return 0.0
-    return sum(a * b for a, b in zip(vec_a, vec_b))
+    return sum(a * b for a, b in zip(vec_a, vec_b, strict=False))
 
 
 def cosine_similarity(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
     if not vec_a or len(vec_a) != len(vec_b):
         return 0.0
-    dot = sum(a * b for a, b in zip(vec_a, vec_b))
+    dot = sum(a * b for a, b in zip(vec_a, vec_b, strict=False))
     na = math.sqrt(sum(a * a for a in vec_a))
     nb = math.sqrt(sum(b * b for b in vec_b))
     if na == 0.0 or nb == 0.0:
@@ -74,7 +74,8 @@ class OnnxTextEncoder:
 
     def _init_onnx_session(self, onnx_path: str) -> None:
         try:
-            import onnxruntime as ort  # type: ignore[import-not-found]
+            import onnxruntime as ort
+
             from adapters.common.onnx_factory import create_deterministic_session
 
             session = create_deterministic_session(ort, onnx_path, use_gpu=False)
@@ -107,7 +108,8 @@ class OnnxTextEncoder:
         return None if self.backend == "onnxruntime_cpu" else self._fallback_reason
 
     def _encode_onnx(self, clean: str) -> tuple[float, ...]:
-        assert self._session is not None
+        if self._session is None:
+            raise RuntimeError("onnx_session_unavailable")
         if self._tokenizer is not None:
             feeds = dict(self._tokenizer(clean))
         elif self._string_input_name is not None:

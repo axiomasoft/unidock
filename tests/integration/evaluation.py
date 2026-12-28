@@ -24,9 +24,7 @@ def align(expected, actual):
                     continue
                 prev = cells[i - di, j - dj]
                 same = op == "pair" and key(expected[i - 1]) == key(actual[j - 1])
-                candidates.append(
-                    (prev[0] + int(not same), prev[1] - int(same), prev[2], op)
-                )
+                candidates.append((prev[0] + int(not same), prev[1] - int(same), prev[2], op))
             best = min(candidates, key=lambda x: x[:2])
             cells[i, j] = (
                 *best[:2],
@@ -55,9 +53,7 @@ def same_value(left, right):
 
 def score(slot, gold, version):
     require(version in ("literal/1", "decimal/1"), "scoring version")
-    require(
-        slot["status"] in ("ok", "partial") or slot["answer"] is None, "blocked answer"
-    )
+    require(slot["status"] in ("ok", "partial") or slot["answer"] is None, "blocked answer")
     data = slot["answer"] or []
     counts = Counter()
     mask = {}
@@ -70,9 +66,7 @@ def score(slot, gold, version):
         if row["state"] in ("unknown", "illegible"):
             mask[row["state"]] = mask.get(row["state"], 0) + 1
         key = (row["estimate"], row["address"])
-        matches = [
-            i for i, r in remaining.items() if (r["estimate"], r["address"]) == key
-        ]
+        matches = [i for i, r in remaining.items() if (r["estimate"], r["address"]) == key]
         if len(matches) > 1:
             counts["ambiguous"] += 1
         if not matches:
@@ -109,9 +103,7 @@ def score(slot, gold, version):
         counts["critical"] += sum(int(r["confirmed"]) for r in remaining.values())
     aligned = 0
     for estimate in {r["estimate"] for r in rows}:
-        matched, ambiguous = align(
-            *[[r for r in group if r["estimate"] == estimate] for group in (rows, data)]
-        )
+        matched, ambiguous = align(*[[r for r in group if r["estimate"] == estimate] for group in (rows, data)])
         aligned += matched
         counts["ambiguous"] += int(ambiguous)
     counts.update(

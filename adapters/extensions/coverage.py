@@ -27,24 +27,28 @@ def compress_ignored_intervals(
             if run_count == 1:
                 out.append({"address": run_start, "reason": run_reason})
             else:
-                out.append({
-                    "start_address": run_start,
-                    "end_address": run_end,
-                    "count": run_count,
-                    "reason": run_reason,
-                })
+                out.append(
+                    {
+                        "start_address": run_start,
+                        "end_address": run_end,
+                        "count": run_count,
+                        "reason": run_reason,
+                    }
+                )
             run_start = run_end = addr
             run_reason = reason
             run_count = 1
     if run_count == 1:
         out.append({"address": run_start, "reason": run_reason})
     else:
-        out.append({
-            "start_address": run_start,
-            "end_address": run_end,
-            "count": run_count,
-            "reason": run_reason,
-        })
+        out.append(
+            {
+                "start_address": run_start,
+                "end_address": run_end,
+                "count": run_count,
+                "reason": run_reason,
+            }
+        )
     return out
 
 
@@ -85,12 +89,7 @@ class CoverageAccountant:
         duplicates = sorted(a for a, count in self._seen.items() if count > 1)
         foreign = list(self._foreign)
         total_partition = len(self._accepted) + len(self._ignored) + len(self._gaps)
-        balanced = (
-            not missing
-            and not duplicates
-            and not foreign
-            and total_partition == len(self._source_order)
-        )
+        balanced = not missing and not duplicates and not foreign and total_partition == len(self._source_order)
         if compress:
             ignored_entries = compress_ignored_intervals(self._ignored)
         else:

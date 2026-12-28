@@ -41,7 +41,7 @@ class VerificationPolicy:
     nmck_variance_ratio: Decimal = Decimal("0.10")
 
     @classmethod
-    def from_mapping(cls, cfg: Mapping[str, Any] | None) -> "VerificationPolicy":
+    def from_mapping(cls, cfg: Mapping[str, Any] | None) -> VerificationPolicy:
         if not cfg:
             return cls()
         return cls(
@@ -61,7 +61,9 @@ class VerificationPolicy:
                 str(t) for t in cfg.get("inclusive_vat_tokens", ("в т.ч. ндс", "в том числе ндс", "включая ндс"))
             ),
             order_209_effective_date=str(cfg.get("order_209_effective_date", "2026-10-20")),
-            order_209_banned_nr_items=frozenset(int(x) for x in cfg.get("order_209_banned_nr_items", (109, 110, 112, 113))),
+            order_209_banned_nr_items=frozenset(
+                int(x) for x in cfg.get("order_209_banned_nr_items", (109, 110, 112, 113))
+            ),
             order_209_banned_coeffs=frozenset(
                 Decimal(str(x)) for x in cfg.get("order_209_banned_coeffs", ("1.03", "1.15"))
             ),

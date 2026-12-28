@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import threading
+from dataclasses import dataclass
 
 from adapters.providers.config import AgentConfigBundle
 from adapters.providers.drivers.registry import DriverRegistry

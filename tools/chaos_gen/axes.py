@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import random
+from dataclasses import dataclass
 from typing import Any
 
 AXIS_NAMES: tuple[str, ...] = (
@@ -109,11 +109,11 @@ def latin_hypercube_sample(
     if profile not in ("ci_daily", "nightly_500p"):
         raise ValueError(f"unsupported profile: {profile}")
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic LHS seed, non-crypto
     columns: dict[str, list[Any]] = {}
     for axis_idx, name in enumerate(AXIS_NAMES):
         domain = NIGHTLY_PAGE_TIERS if (name == "page_count_tier" and profile == "nightly_500p") else AXIS_DOMAINS[name]
-        axis_rng = random.Random(seed ^ ((axis_idx + 1) * 0x9E3779B1))
+        axis_rng = random.Random(seed ^ ((axis_idx + 1) * 0x9E3779B1))  # noqa: S311  # deterministic LHS axis seed
         strata_perm = list(range(count))
         axis_rng.shuffle(strata_perm)
         values: list[Any] = []
@@ -134,7 +134,4 @@ def latin_hypercube_sample(
             columns["format_family"][idx] = fam
 
     rng.shuffle(columns["format_family"])
-    return [
-        AxisVector(**{name: columns[name][i] for name in AXIS_NAMES})
-        for i in range(count)
-    ]
+    return [AxisVector(**{name: columns[name][i] for name in AXIS_NAMES}) for i in range(count)]

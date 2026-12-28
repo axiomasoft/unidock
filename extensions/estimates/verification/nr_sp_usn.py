@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
@@ -72,8 +72,10 @@ def verify_item_nr_sp(
     for it in items:
         if it.get("row_type", "item") != "item":
             continue
-        attrs = it.get("attributes") if isinstance(it.get("attributes"), Mapping) else {}
-        nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else {}
+        raw_attrs = it.get("attributes")
+        attrs = raw_attrs if isinstance(raw_attrs, Mapping) else {}
+        raw_nr_sp = attrs.get("nr_sp")
+        nr_sp = raw_nr_sp if isinstance(raw_nr_sp, Mapping) else {}
         if not nr_sp:
             continue
         fot = _dec(nr_sp.get("fot_curr"))
@@ -120,8 +122,10 @@ def verify_item_cost_breakdown(
     for it in items:
         if it.get("row_type", "item") != "item":
             continue
-        attrs = it.get("attributes") if isinstance(it.get("attributes"), Mapping) else {}
-        cb = attrs.get("cost_breakdown") if isinstance(attrs.get("cost_breakdown"), Mapping) else {}
+        raw_attrs = it.get("attributes")
+        attrs = raw_attrs if isinstance(raw_attrs, Mapping) else {}
+        raw_cb = attrs.get("cost_breakdown")
+        cb = raw_cb if isinstance(raw_cb, Mapping) else {}
         if not cb:
             continue
         ridx = it.get("row_index") if isinstance(it.get("row_index"), int) else None
@@ -160,7 +164,8 @@ def verify_item_cost_breakdown(
                         delta=str(round_money(dc) - exp_dc),
                     )
                 )
-        nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else {}
+        raw_nr_sp = attrs.get("nr_sp")
+        nr_sp = raw_nr_sp if isinstance(raw_nr_sp, Mapping) else {}
         nr_amt = _dec(nr_sp.get("nr_amount"))
         sp_amt = _dec(nr_sp.get("sp_amount"))
         tot = _dec(it.get("total_price_curr"))
@@ -360,10 +365,7 @@ def verify_usn_compensation(
     )
     tol = max(policy.line_rounding_tolerance_rub, Decimal("0.05"))
     decl_r = round_money(declared)
-    if (
-        abs(decl_r - with_eq.computed_compensation) <= tol
-        or abs(decl_r - without_eq.computed_compensation) <= tol
-    ):
+    if abs(decl_r - with_eq.computed_compensation) <= tol or abs(decl_r - without_eq.computed_compensation) <= tol:
         return []
     return [
         VerificationDiagnostic(

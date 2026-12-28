@@ -1,9 +1,10 @@
 """Tests for reference-snapshot/1, silver->gold, and two-level comparator."""
+
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.eval.comparator import TwoLevelComparator
@@ -54,7 +55,14 @@ def _sample_snapshot(snapshot_id: str = "snap_1", family_id: str = "fam_a", coho
                             "rows": 1,
                             "cols": 2,
                             "cells": [
-                                {"row": 0, "col": 0, "rowspan": 1, "colspan": 1, "text": "Щит 600×400", "critical": False},
+                                {
+                                    "row": 0,
+                                    "col": 0,
+                                    "rowspan": 1,
+                                    "colspan": 1,
+                                    "text": "Щит 600×400",
+                                    "critical": False,
+                                },
                                 {"row": 0, "col": 1, "rowspan": 1, "colspan": 1, "text": "1200,50", "critical": True},
                             ],
                         },
@@ -75,10 +83,12 @@ class ReferenceSnapshotsTests(unittest.TestCase):
             loaded = load_archive(archive)
             self.assertEqual(len(loaded), 2)
             with self.assertRaisesRegex(ValueError, "family_split_leak"):
-                validate_family_splits([
-                    _sample_snapshot("s1", "fam_a", "train"),
-                    _sample_snapshot("s3", "fam_a", "holdout"),
-                ])
+                validate_family_splits(
+                    [
+                        _sample_snapshot("s1", "fam_a", "train"),
+                        _sample_snapshot("s3", "fam_a", "holdout"),
+                    ]
+                )
 
     def test_silver_to_gold_promotion_and_discrepancy_blocking(self) -> None:
         pipeline = SilverToGoldPipeline()
@@ -181,9 +191,7 @@ class ReferenceSnapshotsTests(unittest.TestCase):
                 "blocks": [
                     {
                         "block_id": "t1",
-                        "numeric_checks": [
-                            {"kind": "sum", "terms": ["0.004", "0.004"], "total": "0.009"}
-                        ],
+                        "numeric_checks": [{"kind": "sum", "terms": ["0.004", "0.004"], "total": "0.009"}],
                     }
                 ],
             }

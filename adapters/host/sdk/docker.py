@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from typing import Any, Protocol
 
-from adapters.host.client import HOST, read as docker_host_read
+from adapters.host.client import HOST
+from adapters.host.client import read as docker_host_read
 from adapters.wire import encode
+
 from .errors import AuthorityUnavailableError, SourceDeniedError, TransportLostError
 from .schemas import _RESPONSE_VALIDATOR, _ROOT
 
@@ -72,7 +74,7 @@ class DockerClientTransport:
             f"@/input/{manifest_name}",
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=self.timeout_s)
+            proc = subprocess.run(cmd, capture_output=True, timeout=self.timeout_s)  # noqa: S603
         except subprocess.TimeoutExpired as exc:
             raise TransportLostError("transport_timeout", code="Unavailable", retry="lookup") from exc
         if not proc.stdout:

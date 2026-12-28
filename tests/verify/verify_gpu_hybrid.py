@@ -18,13 +18,13 @@ import hashlib
 import importlib.util
 import json
 import math
-from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
-from typing import Any
 import urllib.request
+from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageDraw
 
@@ -91,12 +91,22 @@ def _make_page(text: str) -> tuple[Image.Image, list[dict[str, Any]]]:
         {"kind": "word", "id": "w0", "text": "100,00", "confidence": 99.0},
         {"kind": "word", "id": "w1", "text": "???", "confidence": 40.0},
         {
-            "kind": "cell", "box": [10, 10, 120, 70], "rows": [0, 1], "columns": [0, 1],
-            "confidence": 0.99, "readings": {"best": {"text": "100,00", "words": [1]}}, "layer": "ocr",
+            "kind": "cell",
+            "box": [10, 10, 120, 70],
+            "rows": [0, 1],
+            "columns": [0, 1],
+            "confidence": 0.99,
+            "readings": {"best": {"text": "100,00", "words": [1]}},
+            "layer": "ocr",
         },
         {
-            "kind": "cell", "box": [155, 10, 360, 70], "rows": [0, 1], "columns": [1, 2],
-            "confidence": 0.40, "readings": {"best": {"text": "???", "words": [2]}, "control": {"text": "999"}}, "layer": "ocr",
+            "kind": "cell",
+            "box": [155, 10, 360, 70],
+            "rows": [0, 1],
+            "columns": [1, 2],
+            "confidence": 0.40,
+            "readings": {"best": {"text": "???", "words": [2]}, "control": {"text": "999"}},
+            "layer": "ocr",
         },
     ]
     return img, records
@@ -111,13 +121,13 @@ def _percentile(values: list[int], pct: float) -> int | None:
 
 
 def _post_json(url: str, payload: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310  # loopback test URL
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # loopback test URL
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -129,21 +139,19 @@ def run_probe_loopback_check() -> dict[str, Any]:
     try:
         endpoint = f"http://127.0.0.1:{server.server_port}/v1/ocr"
         health_url = f"http://127.0.0.1:{server.server_port}/health"
-        with urllib.request.urlopen(health_url, timeout=5) as resp:
+        with urllib.request.urlopen(health_url, timeout=5) as resp:  # noqa: S310  # loopback test URL
             health = json.loads(resp.read().decode("utf-8"))
         img, _ = _make_page("PROBE 12,34")
         eng = VlmGpuEngine(gpu_available=True, endpoint=endpoint, enabled=True)
         res = eng.run(EngineRequest("0" * 64, 1, (155, 10, 360, 70), 300, None, img))
         thinking_resp = _post_json(endpoint, {"model": "Qwen/Qwen3-VL-8B-Thinking", "probe_text": "bad"})
-        thinking_blocked = (
-            thinking_resp.get("status") == "ENGINE_UNAVAILABLE"
-            and "thinking_model_forbidden" in (thinking_resp.get("gaps") or [])
+        thinking_blocked = thinking_resp.get("status") == "ENGINE_UNAVAILABLE" and "thinking_model_forbidden" in (
+            thinking_resp.get("gaps") or []
         )
         loop_text = " ".join(["повтор слово тут да"] * 4)
         loop_resp = _post_json(endpoint, {"probe_text": loop_text})
-        loop_blocked = (
-            loop_resp.get("status") == "ENGINE_UNAVAILABLE"
-            and "vlm_repetition_loop" in (loop_resp.get("gaps") or [])
+        loop_blocked = loop_resp.get("status") == "ENGINE_UNAVAILABLE" and "vlm_repetition_loop" in (
+            loop_resp.get("gaps") or []
         )
         has_image_sha = bool(res.observations and res.observations[0].get("image_sha"))
         ok = (
@@ -170,7 +178,7 @@ def run_probe_loopback_check() -> dict[str, Any]:
 
 def run_live_gpu(endpoint: str, timeout_s: float, *, engine_id: str, model: str, role: str) -> dict[str, Any]:
     health_url = endpoint.rsplit("/v1/ocr", 1)[0].rstrip("/") + "/health"
-    with urllib.request.urlopen(health_url, timeout=timeout_s) as resp:
+    with urllib.request.urlopen(health_url, timeout=timeout_s) as resp:  # noqa: S310  # loopback/configured GPU URL
         health = json.loads(resp.read().decode("utf-8"))
     if health.get("status") != "gpu_ready":
         raise RuntimeError(f"gpu_endpoint_not_ready:{health}")
@@ -202,7 +210,15 @@ def run_live_gpu(endpoint: str, timeout_s: float, *, engine_id: str, model: str,
             hits += 1
         if isinstance(obs.get("vram_peak_mib"), int):
             vram_peaks.append(int(obs["vram_peak_mib"]))
-        samples.append({"label": label, "status": res.status, "matched": matched, "latency_ms": wall_ms, "vram_peak_mib": obs.get("vram_peak_mib")})
+        samples.append(
+            {
+                "label": label,
+                "status": res.status,
+                "matched": matched,
+                "latency_ms": wall_ms,
+                "vram_peak_mib": obs.get("vram_peak_mib"),
+            }
+        )
     return {
         "ok": hits == len(canaries),
         "health": health,
@@ -232,7 +248,9 @@ def _select_live_switch(cfg: ToolsConfig) -> tuple[str, str, str, str, float]:
             cfg.paddleocr_vl.endpoint or "http://127.0.0.1:8092/v1/ocr",
             cfg.paddleocr_vl.timeout_s,
         )
-    raise SystemExit("Refused: set FS_TOOL_VLM_GPU_ENABLED=true or FS_TOOL_PADDLEOCR_VL_ENABLED=true (or enable in FS_TOOLS_CONFIG).")
+    raise SystemExit(
+        "Refused: set FS_TOOL_VLM_GPU_ENABLED=true or FS_TOOL_PADDLEOCR_VL_ENABLED=true (or enable in FS_TOOLS_CONFIG)."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -243,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = ToolsConfig.from_env()
     bundle = verify_vlm_gpu_bundle()
-    preflight = json.loads(subprocess.check_output([str(VLM_GPU_DIR / "check_gpu.sh")], text=True))
+    preflight = json.loads(subprocess.check_output([str(VLM_GPU_DIR / "check_gpu.sh")], text=True))  # noqa: S603
 
     img, records = _make_page("777,00 GPUFB")
     fallback_rep = HybridCascadeExecutor().execute_page(
@@ -297,15 +315,19 @@ def main(argv: list[str] | None = None) -> int:
     report_path = ROOT / args.report
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({
-        "ok": overall_ok,
-        "mode": report["mode"],
-        "bundle_ok": bundle["ok"],
-        "gpu_status": preflight["status"],
-        "fallback_ok": fallback_ok,
-        "probe_ok": probe["ok"],
-        "live_gpu_ok": live_res["ok"] if live_res else None,
-    }))
+    print(
+        json.dumps(
+            {
+                "ok": overall_ok,
+                "mode": report["mode"],
+                "bundle_ok": bundle["ok"],
+                "gpu_status": preflight["status"],
+                "fallback_ok": fallback_ok,
+                "probe_ok": probe["ok"],
+                "live_gpu_ok": live_res["ok"] if live_res else None,
+            }
+        )
+    )
     return 0 if overall_ok else 1
 
 

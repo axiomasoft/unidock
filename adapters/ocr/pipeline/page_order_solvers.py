@@ -51,7 +51,7 @@ def compute_hodgerank(
     idx = {u: i for i, u in enumerate(nodes)}
     pairs: list[tuple[int, int, float, float]] = []
     seen: set[tuple[int, int]] = set()
-    for (u, v) in edges:
+    for u, v in edges:
         if u not in idx or v not in idx or u == v:
             continue
         i, j = idx[u], idx[v]
@@ -93,7 +93,7 @@ def compute_hodgerank(
             sol = nxt
 
     num = sum(cap * (yij - (sol[j] - sol[i])) ** 2 for i, j, cap, yij in pairs)
-    den = sum(cap * (yij ** 2) for _, _, cap, yij in pairs)
+    den = sum(cap * (yij**2) for _, _, cap, yij in pairs)
     kappa = (num / den) if den > 1e-12 else 0.0
     return HodgeRankResult(
         scores={nodes[i]: sol[i] for i in range(n)},
@@ -180,14 +180,14 @@ def _solve_open_path_dp(nodes: Sequence[int], edges: Mapping[tuple[int, int], fl
     parent: dict[tuple[int, int], int] = {}
     for mask in range(1, full + 1):
         for last in range(n):
-            val = dp.get((mask, last))
-            if val is None:
+            cur_val = dp.get((mask, last))
+            if cur_val is None:
                 continue
             for nxt in range(n):
                 if mask & (1 << nxt):
                     continue
                 nmask = mask | (1 << nxt)
-                cand = val + w[last][nxt]
+                cand = cur_val + w[last][nxt]
                 key = (nmask, nxt)
                 if key not in dp or cand > dp[key]:
                     dp[key] = cand
@@ -245,12 +245,7 @@ def _solve_highs_open_path(
         solver.setOptionValue("threads", 1)
         solver.setOptionValue("time_limit", float(time_limit_s))
         solver.setOptionValue("output_flag", False)
-        x_var = {
-            (u, v): solver.addBinary(name=f"x_{u}_{v}")
-            for u in ordered_nodes
-            for v in ordered_nodes
-            if u != v
-        }
+        x_var = {(u, v): solver.addBinary(name=f"x_{u}_{v}") for u in ordered_nodes for v in ordered_nodes if u != v}
         u_var = {u: solver.addVariable(lb=0.0, ub=float(n - 1), name=f"u_{u}") for u in ordered_nodes}
         obj = [float(edges.get((u, v), 0.0)) * var for (u, v), var in x_var.items()]
         for u in ordered_nodes:
@@ -292,7 +287,7 @@ def solve_open_path_milp(
     mod = highspy_module
     if mod is None and n <= DEFAULT_MILP_MAX_NODES:
         try:
-            import highspy  # type: ignore[import-not-found]
+            import highspy
 
             mod = highspy
         except Exception:

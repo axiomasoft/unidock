@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import json
 import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 _NAN = math.nan
@@ -75,7 +75,7 @@ class TreeEnsembleMetaScorer:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "TreeEnsembleMetaScorer":
+    def from_dict(cls, data: Mapping[str, Any]) -> TreeEnsembleMetaScorer:
         if data.get("schema") != "lightgbm_trees/1":
             raise ValueError("unsupported_meta_scorer_schema")
         raw_trees = list(data.get("trees") or ())
@@ -119,7 +119,7 @@ class BetaCalibrator:
         epochs: int = 120,
         lr: float = 0.25,
         l2: float = 1e-3,
-    ) -> "BetaCalibrator":
+    ) -> BetaCalibrator:
         if not scores or len(scores) != len(labels):
             return cls(1.0, 1.0, 0.0)
         n = len(scores)
@@ -131,7 +131,7 @@ class BetaCalibrator:
         a, b, c = 1.0, 1.0, 0.0
         for _ in range(max(1, epochs)):
             ga = gb = gc = 0.0
-            for x, y, w in zip(xs, ys, ws):
+            for x, y, w in zip(xs, ys, ws, strict=False):
                 lx = math.log(x)
                 l1x = -math.log(1.0 - x)
                 err = (sigmoid(a * lx + b * l1x + c) - y) * w
@@ -147,7 +147,7 @@ class BetaCalibrator:
         return {"kind": "beta", "a": self.a, "b": self.b, "c": self.c}
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "BetaCalibrator":
+    def from_dict(cls, data: Mapping[str, Any]) -> BetaCalibrator:
         return cls(a=float(data["a"]), b=float(data["b"]), c=float(data["c"]))
 
 
@@ -193,12 +193,12 @@ class InductiveVennAbers:
         *,
         weights: Sequence[float] | None = None,
         max_knots: int = 256,
-    ) -> "InductiveVennAbers":
+    ) -> InductiveVennAbers:
         if not scores or len(scores) != len(labels):
             return cls(knots=((1.0, 0.0, 1.0),))
         n = len(scores)
         ws = [max(1e-9, float(w)) for w in weights] if weights is not None else [1.0] * n
-        data = sorted((clamp01(s), 1.0 if int(y) else 0.0, w) for s, y, w in zip(scores, labels, ws))
+        data = sorted((clamp01(s), 1.0 if int(y) else 0.0, w) for s, y, w in zip(scores, labels, ws, strict=False))
         base_blocks = _pava_isotonic(data)
         grid: list[float] = [b[0] for b in base_blocks]
         if len(grid) > max_knots:
@@ -219,5 +219,5 @@ class InductiveVennAbers:
         return {"kind": "ivap", "knots": [list(k) for k in self.knots]}
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "InductiveVennAbers":
+    def from_dict(cls, data: Mapping[str, Any]) -> InductiveVennAbers:
         return cls(knots=tuple((float(k[0]), float(k[1]), float(k[2])) for k in data["knots"]))

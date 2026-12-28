@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
@@ -76,13 +76,15 @@ def _check_cf_bf_pairs(cf_bf_pairs: Sequence[Mapping[str, Any]]) -> list[dict[st
         cf = _d(pair.get("carry_forward"))
         bf = _d(pair.get("brought_forward"))
         if cf is not None and bf is not None and cf != bf:
-            mismatches.append({
-                "left_page": pair.get("left_page"),
-                "right_page": pair.get("right_page"),
-                "carry_forward": str(_q2(cf)),
-                "brought_forward": str(_q2(bf)),
-                "delta": str(_q2(bf - cf)),
-            })
+            mismatches.append(
+                {
+                    "left_page": pair.get("left_page"),
+                    "right_page": pair.get("right_page"),
+                    "carry_forward": str(_q2(cf)),
+                    "brought_forward": str(_q2(bf)),
+                    "delta": str(_q2(bf - cf)),
+                }
+            )
     return mismatches
 
 

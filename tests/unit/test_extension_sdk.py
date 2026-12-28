@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import unittest
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-import json
 from pathlib import Path
 from typing import Any
-import unittest
 
 import jsonschema
 
@@ -73,7 +73,9 @@ class _SampleCustomExtension(BaseDomainModule):
         for block, bkey in work.iter_visible_blocks():
             if any(k in block.text.casefold() for k in kws):
                 entity = {"label": "" if self._emit_invalid else block.text.strip(), "page": block.page}
-                work.accept_block(bkey, entity, entity_id=f"custom:{block.block_id}", kind="widget", address=block.address)
+                work.accept_block(
+                    bkey, entity, entity_id=f"custom:{block.block_id}", kind="widget", address=block.address
+                )
         work.stats["matched"] = len(work.entities)
 
     def _fit_weights(self, examples: Sequence[Mapping[str, Any]], options: TuneOptions) -> Mapping[str, Any]:
@@ -146,13 +148,24 @@ class ExtensionSdkTests(unittest.TestCase):
             cohort="validation",
             source_sha="rev_good",
             blocks=(
-                DomainBlock("b1", page=1, role="paragraph", text="Industrial widget A", address={"part": "p1", "ref": "r1"}),
+                DomainBlock(
+                    "b1", page=1, role="paragraph", text="Industrial widget A", address={"part": "p1", "ref": "r1"}
+                ),
                 DomainBlock("b2", page=1, role="paragraph", text="Unrelated note", address={"part": "p1", "ref": "r2"}),
-                DomainBlock("b3", page=1, role="paragraph", text="Hidden widget", visibility="hidden", address={"part": "p1", "ref": "r3"}),
+                DomainBlock(
+                    "b3",
+                    page=1,
+                    role="paragraph",
+                    text="Hidden widget",
+                    visibility="hidden",
+                    address={"part": "p1", "ref": "r3"},
+                ),
                 DomainBlock("b4", page=1, role="unreadable", text="gap", address={"part": "p1", "ref": "r4"}),
             ),
         )
-        res = orch.run("sample_custom_domain", doc, ctx=ExecutionContext(gate_epoch=2, expected_epoch=2, validate_outputs=True))
+        res = orch.run(
+            "sample_custom_domain", doc, ctx=ExecutionContext(gate_epoch=2, expected_epoch=2, validate_outputs=True)
+        )
         self.assertFalse(res.invalidated)
         self.assertEqual(len(res.entities), 1)
         self.assertEqual(res.entities[0]["label"], "Industrial widget A")
@@ -210,9 +223,14 @@ class ExtensionSdkTests(unittest.TestCase):
             source_sha="rev_est_1",
             blocks=(
                 DomainBlock(
-                    "t1", page=1, role="table", text="", address={"part": "p1", "ref": "t1"},
+                    "t1",
+                    page=1,
+                    role="table",
+                    text="",
+                    address={"part": "p1", "ref": "t1"},
                     table={
-                        "rows": 2, "cols": 4,
+                        "rows": 2,
+                        "cols": 4,
                         "cells": [
                             {"row": 0, "col": 0, "text": "Наименование"},
                             {"row": 0, "col": 1, "text": "Кол-во"},
@@ -234,7 +252,10 @@ class ExtensionSdkTests(unittest.TestCase):
             source_sha="rev_tz_1",
             blocks=(
                 DomainBlock(
-                    "p1", page=1, role="paragraph", text="Шкаф управления ВРУ-1 IP54",
+                    "p1",
+                    page=1,
+                    role="paragraph",
+                    text="Шкаф управления ВРУ-1 IP54",
                     address={"part": "p1", "ref": "p1"},
                     numbers=(NumericObservation("10", Decimal("10"), "кВт"),),
                 ),
@@ -246,14 +267,34 @@ class ExtensionSdkTests(unittest.TestCase):
             cohort="validation",
             blocks=(
                 DomainBlock(
-                    "lsr1", page=1, role="row", text="Монтаж шкафа ВРУ-1",
+                    "lsr1",
+                    page=1,
+                    role="row",
+                    text="Монтаж шкафа ВРУ-1",
                     address={"part": "p1", "ref": "lsr1"},
-                    metadata={"doc_type": "LSR", "source_rev": "rev_rec_1", "item_id": "L1", "unit": "шт", "quantity": "1", "amount": "500.00"},
+                    metadata={
+                        "doc_type": "LSR",
+                        "source_rev": "rev_rec_1",
+                        "item_id": "L1",
+                        "unit": "шт",
+                        "quantity": "1",
+                        "amount": "500.00",
+                    },
                 ),
                 DomainBlock(
-                    "tz1", page=2, role="row", text="Шкаф ВРУ-1",
+                    "tz1",
+                    page=2,
+                    role="row",
+                    text="Шкаф ВРУ-1",
                     address={"part": "p2", "ref": "tz1"},
-                    metadata={"doc_type": "TZ", "source_rev": "rev_rec_2", "item_id": "T1", "unit": "шт", "quantity": "1", "amount": "500.00"},
+                    metadata={
+                        "doc_type": "TZ",
+                        "source_rev": "rev_rec_2",
+                        "item_id": "T1",
+                        "unit": "шт",
+                        "quantity": "1",
+                        "amount": "500.00",
+                    },
                 ),
             ),
         )
@@ -283,7 +324,13 @@ class ExtensionSdkTests(unittest.TestCase):
             wdir = Path(folder) / "orch_weights"
             tuned = orch.tune(
                 "estimates_domain",
-                [{"family_id": "fam_orch_t", "cohort": "train", "column_examples": [{"text": "Шифровка", "col_type": "text", "label": "code"}]}],
+                [
+                    {
+                        "family_id": "fam_orch_t",
+                        "cohort": "train",
+                        "column_examples": [{"text": "Шифровка", "col_type": "text", "label": "code"}],
+                    }
+                ],
                 new_version="2.3.0",
                 options=TuneOptions(weights_dir=wdir),
             )
@@ -314,8 +361,7 @@ class ExtensionSdkTests(unittest.TestCase):
 
     def test_merkle_root_rust_byte_for_byte_parity_and_collision_resistance(self) -> None:
         edges = [
-            ProvEdge(f"src_{i}", f"tgt_{i}", "primary_value", {"part": "p1", "ref": f"r{i}"}, "rev_a")
-            for i in range(5)
+            ProvEdge(f"src_{i}", f"tgt_{i}", "primary_value", {"part": "p1", "ref": f"r{i}"}, "rev_a") for i in range(5)
         ]
         # Exact golden vectors verified by Rust `crates/core/src/extensions/gate/mod.rs::merkle_golden_vectors_match_python_sdk`.
         rust_vectors = (
@@ -392,7 +438,11 @@ class ExtensionSdkTests(unittest.TestCase):
             doc_id="tz_honest",
             family_id="fam_h",
             cohort="validation",
-            blocks=(DomainBlock("p1", page=1, role="paragraph", text="Шкаф управления IP65", address={"part": "p1", "ref": "r1"}),),
+            blocks=(
+                DomainBlock(
+                    "p1", page=1, role="paragraph", text="Шкаф управления IP65", address={"part": "p1", "ref": "r1"}
+                ),
+            ),
         )
         res_off = TechnicalSpecExtension().analyze(tz_doc)
         self.assertFalse(res_off.stats["gliner_invoked"])
@@ -422,10 +472,14 @@ class ExtensionSdkTests(unittest.TestCase):
         self.assertEqual(lazy.to_dict(), ref.to_dict())
 
         # Pre-quantized discover_arithmetic_triples and two-pointer _numeric_overlap.
-        rows = [(r, {0: str(r + 1), 1: "10,50", 2: str(Decimal(r + 1) * Decimal("10.50")), 3: "999"}) for r in range(40)]
+        rows = [
+            (r, {0: str(r + 1), 1: "10,50", 2: str(Decimal(r + 1) * Decimal("10.50")), 3: "999"}) for r in range(40)
+        ]
         triples = discover_arithmetic_triples(rows)
         self.assertTrue(triples and triples[0][:3] == (0, 1, 2) and triples[0][3] == 1.0)
-        self.assertAlmostEqual(_numeric_overlap([Decimal("10.00"), Decimal("50.00")], [Decimal("50.01"), Decimal("99.00")]), 0.5)
+        self.assertAlmostEqual(
+            _numeric_overlap([Decimal("10.00"), Decimal("50.00")], [Decimal("50.01"), Decimal("99.00")]), 0.5
+        )
 
         # verify_tax_totals safely handles None VAT rate without raising InvalidOperation/TypeError.
         diags: list[Any] = []

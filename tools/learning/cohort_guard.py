@@ -68,10 +68,7 @@ def guard_training_rows(
     normalized: list[dict[str, str]] = []
     for idx, row in enumerate(rows):
         raw_fam = str(row.get("family_id") or row.get("family") or "").strip()
-        if require_family_id:
-            fam = extract_family_id(row)
-        else:
-            fam = raw_fam or f"__row_{idx}"
+        fam = extract_family_id(row) if require_family_id else (raw_fam or f"__row_{idx}")
         if fam in reserved_set:
             raise ValueError(f"{reserved_prefix}:{fam}")
         cohort = str(row.get("cohort") or default_cohort or "").strip().lower()

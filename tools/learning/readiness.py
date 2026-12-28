@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
+import random
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
-import random
 from typing import Any
 
 from tools.learning.cohort_guard import (
     ALLOWED_TRAINING_COHORTS,
-    extract_family_id as _family_id,
     guard_training_rows,
+)
+from tools.learning.cohort_guard import (
+    extract_family_id as _family_id,
 )
 
 ALLOWED_COHORTS = ALLOWED_TRAINING_COHORTS
@@ -172,7 +174,7 @@ def split_by_family_id(
     threshold = int(round(train_ratio * 10_000))
     for row in rows:
         fam = _family_id(row)
-        bucket = int(hashlib.sha256(f"{seed}:{fam}".encode("utf-8")).hexdigest()[:8], 16) % 10_000
+        bucket = int(hashlib.sha256(f"{seed}:{fam}".encode()).hexdigest()[:8], 16) % 10_000
         if bucket < threshold:
             train_rows.append(dict(row))
         else:
@@ -199,7 +201,7 @@ def build_replay_buffer(
         raise ValueError("m_max_must_be_positive")
     _check_cohorts(synthetic_rows)
     _check_cohorts(real_rows)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic replay sampling seed, non-crypto
 
     # Cap real rows strictly at m_max per family_id.
     by_family: dict[str, list[dict[str, Any]]] = {}
@@ -244,7 +246,7 @@ def l2_sp_penalty(
     """L2-SP regularization penalty `0.5 * alpha * ||w - w_0||_2^2` against frozen base `v0`."""
     if len(weights) != len(v0_weights):
         raise ValueError("l2_sp_shape_mismatch")
-    return 0.5 * alpha * sum((w - w0) * (w - w0) for w, w0 in zip(weights, v0_weights))
+    return 0.5 * alpha * sum((w - w0) * (w - w0) for w, w0 in zip(weights, v0_weights, strict=False))
 
 
 def l2_sp_gradient(
@@ -256,7 +258,7 @@ def l2_sp_gradient(
     """Gradient of L2-SP penalty with respect to `weights`."""
     if len(weights) != len(v0_weights):
         raise ValueError("l2_sp_shape_mismatch")
-    return [alpha * (w - w0) for w, w0 in zip(weights, v0_weights)]
+    return [alpha * (w - w0) for w, w0 in zip(weights, v0_weights, strict=False)]
 
 
 @dataclass(frozen=True)

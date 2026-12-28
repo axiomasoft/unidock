@@ -5,6 +5,7 @@ recovery via host.status, paginated host.read + point/cell read, safe replay
 vs conflict, revocation isolation, version replacement with historical pinning,
 and idempotent feedback registration.
 """
+
 from __future__ import annotations
 
 import unittest
@@ -127,9 +128,7 @@ class IndependentClientE2ETests(unittest.TestCase):
         )
         v2_consumer = CollectingResultConsumer()
         self.host.read_all(v2_receipt, v2_consumer, poll_interval_s=0.0)
-        self.assertEqual(
-            v2_consumer.items[0]["value"]["cells"]["A1"]["cache"]["lexeme"], "archive-v2"
-        )
+        self.assertEqual(v2_consumer.items[0]["value"]["cells"]["A1"]["cache"]["lexeme"], "archive-v2")
 
         # 8. Feedback / amendment registration, idempotent replay, and conflict detection.
         fb_payload = {

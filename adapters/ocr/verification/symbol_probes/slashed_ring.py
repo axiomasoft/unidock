@@ -10,9 +10,12 @@ from adapters.ocr.verification.symbol_probes.config import SymbolProbePolicy
 from adapters.ocr.verification.symbol_probes.superscript import ink_components
 
 _DIAM_ESLAV_RE = re.compile(r"(?<![A-Za-zА-Яа-яЁё0-9])[фФØø](\d+)")
+_DEFAULT_SYMBOL_PROBE_POLICY = SymbolProbePolicy()
 
 
-def has_slashed_diameter_cc(clean_crop: Image.Image, *, policy: SymbolProbePolicy = SymbolProbePolicy()) -> bool:
+def has_slashed_diameter_cc(
+    clean_crop: Image.Image, *, policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY
+) -> bool:
     """Verify anti-diagonal slash asymmetry on tall ring CCs (distinguishes 'Ø' from Cyrillic 'ф')."""
     for x0, y0, x1, y1, _n, pts in ink_components(clean_crop, thr=policy.dark_threshold, min_pixels=8):
         gw, gh = x1 - x0, y1 - y0
@@ -32,7 +35,7 @@ def restore_slashed_diameter(
     tess_text: str,
     eslav_text: str | None,
     *,
-    policy: SymbolProbePolicy = SymbolProbePolicy(),
+    policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY,
 ) -> str | None:
     """Replace @<d>/#<d>/ф<d>/0<d>/<d> with Ø<d> when geometrically verified."""
     if not eslav_text:

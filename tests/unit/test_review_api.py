@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from adapters.host.review import (
     SnapshotArchiveReviewStore,
@@ -121,61 +121,70 @@ class ReviewApiTests(unittest.TestCase):
             try:
                 base = f"http://127.0.0.1:{port}"
                 # UI HTML
-                with urllib.request.urlopen(f"{base}/", timeout=5) as r:
+                with urllib.request.urlopen(f"{base}/", timeout=5) as r:  # noqa: S310  # loopback test URL
                     html = r.read().decode("utf-8")
                 self.assertIn("unidock Review Studio", html)
 
                 # List
-                with urllib.request.urlopen(f"{base}/v1/review/documents", timeout=5) as r:
+                with urllib.request.urlopen(f"{base}/v1/review/documents", timeout=5) as r:  # noqa: S310
                     listing = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(listing["total"], 1)
                 self.assertEqual(listing["approved"], 0)
 
                 # Get
-                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:  # noqa: S310
                     doc = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(doc["has_original"])
 
                 # Download original
-                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1/original", timeout=5) as r:
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1/original", timeout=5) as r:  # noqa: S310
                     self.assertEqual(r.read(), b"original content")
 
                 # Amendments
-                req = urllib.request.Request(
+                req = urllib.request.Request(  # noqa: S310  # loopback test URL
                     f"{base}/v1/review/documents/DOC-1/amendments",
-                    data=json.dumps({
-                        "reviewer": "ivan",
-                        "edits": [
-                            {"page": 1, "block_id": "p1:b1", "field": "text", "value": "New Title"},
-                            {"page": 1, "block_id": "p1:b2", "field": "cell_text", "row": 0, "col": 1, "value": "105,50"},
-                        ],
-                    }).encode("utf-8"),
+                    data=json.dumps(
+                        {
+                            "reviewer": "ivan",
+                            "edits": [
+                                {"page": 1, "block_id": "p1:b1", "field": "text", "value": "New Title"},
+                                {
+                                    "page": 1,
+                                    "block_id": "p1:b2",
+                                    "field": "cell_text",
+                                    "row": 0,
+                                    "col": 1,
+                                    "value": "105,50",
+                                },
+                            ],
+                        }
+                    ).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=5) as r:
+                with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310  # loopback test URL
                     ares = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(ares["count"], 2)
 
                 # Approve without reviewer fails 400
-                bad_req = urllib.request.Request(
+                bad_req = urllib.request.Request(  # noqa: S310  # loopback test URL
                     f"{base}/v1/review/documents/DOC-1/status",
                     data=json.dumps({"status": "gold_verified", "reviewer": "  "}).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    urllib.request.urlopen(bad_req, timeout=5)
+                    urllib.request.urlopen(bad_req, timeout=5)  # noqa: S310  # loopback test URL
                 self.assertEqual(ctx.exception.code, 400)
 
                 # Approve with reviewer succeeds and updates SHA256SUMS
-                ok_req = urllib.request.Request(
+                ok_req = urllib.request.Request(  # noqa: S310  # loopback test URL
                     f"{base}/v1/review/documents/DOC-1/status",
                     data=json.dumps({"status": "gold_verified", "reviewer": "ivan"}).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(ok_req, timeout=5) as r:
+                with urllib.request.urlopen(ok_req, timeout=5) as r:  # noqa: S310  # loopback test URL
                     sres = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(sres["status"], "gold_verified")
                 self.assertTrue(sres["human_verified"])

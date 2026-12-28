@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import threading
+from pathlib import Path
 from typing import Any
 
 from adapters.common.onnx_factory import (
@@ -67,7 +67,7 @@ class ManifestOnnxRuntime:
         if self.ort_module is not None:
             return self.ort_module
         try:
-            import onnxruntime  # type: ignore[import-not-found]
+            import onnxruntime
         except Exception:
             return None
         return onnxruntime

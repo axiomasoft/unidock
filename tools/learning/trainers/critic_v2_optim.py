@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import math
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +64,9 @@ def prepare_samples(
         with Image.open(base_dir / r["file"]) as im:
             resized, visual = preprocess_rgb_crop(im)
             meta = extract_meta_features(
-                im, y1, y2,
+                im,
+                y1,
+                y2,
                 ctc_stats=r.get("ctc_stats"),
                 mixed_script=bool(r.get("mixed_script", False)),
                 resized_rgb=resized,
@@ -91,10 +93,9 @@ def prepare_samples(
 
 
 def compose_fused(model: MultiTaskCellCriticV2Model, s: PreparedSample) -> list[float]:
-    mod_scale = sum(w * m for w, m in zip(model.film_scale_w, s.meta))
+    mod_scale = sum(w * m for w, m in zip(model.film_scale_w, s.meta, strict=False))
     modulated = [
-        (model.film_gamma_b[i] + mod_scale) * s.visual[i] + model.film_beta_b[i]
-        for i in range(VISUAL_EMBED_DIM)
+        (model.film_gamma_b[i] + mod_scale) * s.visual[i] + model.film_beta_b[i] for i in range(VISUAL_EMBED_DIM)
     ]
     return [*modulated, *s.meta, *s.cand_tail]
 
@@ -121,19 +122,29 @@ def _apply_updates(
     model.b_a -= lr * (g_ba / n)
     for h_idx in range(len(DEFECT_HEAD_NAMES)):
         for j in range(d):
-            model.w_b[h_idx][j] -= lr * ((g_wb[h_idx][j] / n) + l2_sp_alpha * (model.w_b[h_idx][j] - base_model.w_b[h_idx][j]))
+            model.w_b[h_idx][j] -= lr * (
+                (g_wb[h_idx][j] / n) + l2_sp_alpha * (model.w_b[h_idx][j] - base_model.w_b[h_idx][j])
+            )
         model.b_b[h_idx] -= lr * (g_bb[h_idx] / n)
     for c_idx in range(3):
         for j in range(d):
-            model.w_c[c_idx][j] -= lr * ((g_wc[c_idx][j] / n) + l2_sp_alpha * (model.w_c[c_idx][j] - base_model.w_c[c_idx][j]))
+            model.w_c[c_idx][j] -= lr * (
+                (g_wc[c_idx][j] / n) + l2_sp_alpha * (model.w_c[c_idx][j] - base_model.w_c[c_idx][j])
+            )
         model.b_c[c_idx] -= lr * (g_bc[c_idx] / n)
 
     lr_film = lr * 0.5
     for k in range(VISUAL_EMBED_DIM):
-        model.film_gamma_b[k] -= lr_film * ((g_fg[k] / n) + l2_sp_alpha * (model.film_gamma_b[k] - base_model.film_gamma_b[k]))
-        model.film_beta_b[k] -= lr_film * ((g_fb[k] / n) + l2_sp_alpha * (model.film_beta_b[k] - base_model.film_beta_b[k]))
+        model.film_gamma_b[k] -= lr_film * (
+            (g_fg[k] / n) + l2_sp_alpha * (model.film_gamma_b[k] - base_model.film_gamma_b[k])
+        )
+        model.film_beta_b[k] -= lr_film * (
+            (g_fb[k] / n) + l2_sp_alpha * (model.film_beta_b[k] - base_model.film_beta_b[k])
+        )
     for m in range(NUM_META_FEATURES):
-        model.film_scale_w[m] -= lr_film * ((g_fs[m] / n) + l2_sp_alpha * (model.film_scale_w[m] - base_model.film_scale_w[m]))
+        model.film_scale_w[m] -= lr_film * (
+            (g_fs[m] / n) + l2_sp_alpha * (model.film_scale_w[m] - base_model.film_scale_w[m])
+        )
 
     lr_logvar = lr * 0.25
     for t in range(3):
@@ -165,7 +176,7 @@ def _step_epoch_python(
     for s in samples:
         feat = compose_fused(model, s)
         d_vis = [0.0] * VISUAL_EMBED_DIM
-        p_a = sigmoid(model.b_a + sum(w * x for w, x in zip(model.w_a, feat)))
+        p_a = sigmoid(model.b_a + sum(w * x for w, x in zip(model.w_a, feat, strict=False)))
         cls_w = pos_w if s.y_err == 1 else neg_w
         loss_a += cls_w * focal_bce_loss(p_a, float(s.y_err), gamma=focal_gamma)
         p_t = p_a if s.y_err == 1 else (1.0 - p_a)
@@ -177,7 +188,7 @@ def _step_epoch_python(
             d_vis[k] += err_a * model.w_a[k]
 
         for h_idx in range(n_def):
-            p_b = sigmoid(model.b_b[h_idx] + sum(w * x for w, x in zip(model.w_b[h_idx], feat)))
+            p_b = sigmoid(model.b_b[h_idx] + sum(w * x for w, x in zip(model.w_b[h_idx], feat, strict=False)))
             yt = float(s.defects[h_idx])
             loss_b += focal_bce_loss(p_b, yt, gamma=focal_gamma) / n_def
             err_b = (w_task[1] / n_def) * (p_b - yt)
@@ -188,7 +199,7 @@ def _step_epoch_python(
                 d_vis[k] += err_b * model.w_b[h_idx][k]
 
         for c_idx in range(3):
-            p_c = sigmoid(model.b_c[c_idx] + sum(w * x for w, x in zip(model.w_c[c_idx], feat)))
+            p_c = sigmoid(model.b_c[c_idx] + sum(w * x for w, x in zip(model.w_c[c_idx], feat, strict=False)))
             yt = float(s.verifier[c_idx])
             loss_c += focal_bce_loss(p_c, yt, gamma=0.0) / 3.0
             err_c = (w_task[2] / 3.0) * (p_c - yt)
@@ -209,9 +220,24 @@ def _step_epoch_python(
 
     mean_losses = (loss_a / n, loss_b / n, loss_c / n)
     _apply_updates(
-        model, base_model, n=n, lr=lr, l2_sp_alpha=l2_sp_alpha,
-        grads={"wa": g_wa, "ba": g_ba, "wb": g_wb, "bb": g_bb, "wc": g_wc, "bc": g_bc, "fg": g_fg, "fb": g_fb, "fs": g_fs},
-        mean_losses=mean_losses, s_clamped=s_clamped,
+        model,
+        base_model,
+        n=n,
+        lr=lr,
+        l2_sp_alpha=l2_sp_alpha,
+        grads={
+            "wa": g_wa,
+            "ba": g_ba,
+            "wb": g_wb,
+            "bb": g_bb,
+            "wc": g_wc,
+            "bc": g_bc,
+            "fg": g_fg,
+            "fb": g_fb,
+            "fs": g_fs,
+        },
+        mean_losses=mean_losses,
+        s_clamped=s_clamped,
     )
     return mean_losses
 
@@ -229,7 +255,7 @@ def _try_run_numpy_epochs(
     l2_sp_alpha: float,
 ) -> tuple[float, float, float] | None:
     try:
-        import numpy as np  # type: ignore[import-not-found]
+        import numpy as np
     except ImportError:
         return None
 
@@ -281,16 +307,24 @@ def _try_run_numpy_epochs(
             + err_c @ wc[:, :VISUAL_EMBED_DIM]
         )
         _apply_updates(
-            model, base_model, n=n, lr=lr, l2_sp_alpha=l2_sp_alpha,
+            model,
+            base_model,
+            n=n,
+            lr=lr,
+            l2_sp_alpha=l2_sp_alpha,
             grads={
-                "wa": (err_a @ feat).tolist(), "ba": float(np.sum(err_a)),
-                "wb": (err_b.T @ feat).tolist(), "bb": np.sum(err_b, axis=0).tolist(),
-                "wc": (err_c.T @ feat).tolist(), "bc": np.sum(err_c, axis=0).tolist(),
+                "wa": (err_a @ feat).tolist(),
+                "ba": float(np.sum(err_a)),
+                "wb": (err_b.T @ feat).tolist(),
+                "bb": np.sum(err_b, axis=0).tolist(),
+                "wc": (err_c.T @ feat).tolist(),
+                "bc": np.sum(err_c, axis=0).tolist(),
                 "fg": np.sum(d_vis * vis, axis=0).tolist(),
                 "fb": np.sum(d_vis, axis=0).tolist(),
                 "fs": (np.sum(d_vis * vis, axis=1) @ meta).tolist(),
             },
-            mean_losses=mean_losses, s_clamped=s_clamped,
+            mean_losses=mean_losses,
+            s_clamped=s_clamped,
         )
     return mean_losses
 
@@ -309,16 +343,29 @@ def run_training_epochs(
 ) -> tuple[float, float, float]:
     """Run deterministic FiLM + Kendall-Gal-Cipolla epochs (NumPy fast path if available)."""
     res = _try_run_numpy_epochs(
-        model, base_model, samples,
-        epochs=epochs, pos_w=pos_w, neg_w=neg_w, focal_gamma=focal_gamma, lr=lr, l2_sp_alpha=l2_sp_alpha,
+        model,
+        base_model,
+        samples,
+        epochs=epochs,
+        pos_w=pos_w,
+        neg_w=neg_w,
+        focal_gamma=focal_gamma,
+        lr=lr,
+        l2_sp_alpha=l2_sp_alpha,
     )
     if res is not None:
         return res
     mean_losses = (0.0, 0.0, 0.0)
     for _ in range(max(1, epochs)):
         mean_losses = _step_epoch_python(
-            model, base_model, samples,
-            pos_w=pos_w, neg_w=neg_w, focal_gamma=focal_gamma, lr=lr, l2_sp_alpha=l2_sp_alpha,
+            model,
+            base_model,
+            samples,
+            pos_w=pos_w,
+            neg_w=neg_w,
+            focal_gamma=focal_gamma,
+            lr=lr,
+            l2_sp_alpha=l2_sp_alpha,
         )
     return mean_losses
 
@@ -336,8 +383,8 @@ def polish_head_a(
     d, n = len(model.w_a), float(len(feats))
     for _ in range(max(0, steps)):
         g_wa, g_ba = [0.0] * d, 0.0
-        for feat, y_err in zip(feats, labels):
-            err_a = sigmoid(model.b_a + sum(w * x for w, x in zip(model.w_a, feat))) - float(y_err)
+        for feat, y_err in zip(feats, labels, strict=False):
+            err_a = sigmoid(model.b_a + sum(w * x for w, x in zip(model.w_a, feat, strict=False))) - float(y_err)
             for j in range(d):
                 g_wa[j] += err_a * feat[j]
             g_ba += err_a

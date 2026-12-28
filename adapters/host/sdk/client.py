@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from adapters.wire import encode
+
 from .consumers import ResultConsumer
 from .docker import HostTransport
 from .errors import (
@@ -28,7 +29,6 @@ from .schemas import (
     validate_feedback,
     validate_manifest,
 )
-
 
 DEFAULT_POLL_ATTEMPTS = 300
 DEFAULT_POLL_INTERVAL_S = 0.1

@@ -94,7 +94,7 @@ class SynthesisConfig:
         }
 
     @classmethod
-    def from_dict(cls, raw: Any) -> "SynthesisConfig":
+    def from_dict(cls, raw: Any) -> SynthesisConfig:
         if not isinstance(raw, Mapping):
             raise ValueError("synthesis_config_must_be_object")
         unknown = set(raw) - _SYNTHESIS_FIELDS
@@ -122,7 +122,7 @@ class SynthesisConfig:
         )
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str], base: "SynthesisConfig | None" = None) -> "SynthesisConfig":
+    def from_env(cls, env: Mapping[str, str], base: SynthesisConfig | None = None) -> SynthesisConfig:
         cur = base if base is not None else cls()
         budget = cur.budget_usd8
         if "FS_SYNTHESIS_BUDGET_USD8" in env:
@@ -147,9 +147,7 @@ class SynthesisConfig:
             max_escalations_per_page=int(env["FS_MAX_ESCALATIONS_PER_PAGE"])
             if env.get("FS_MAX_ESCALATIONS_PER_PAGE", "").strip()
             else cur.max_escalations_per_page,
-            evidence_dpi=int(env["FS_EVIDENCE_DPI"])
-            if env.get("FS_EVIDENCE_DPI", "").strip()
-            else cur.evidence_dpi,
+            evidence_dpi=int(env["FS_EVIDENCE_DPI"]) if env.get("FS_EVIDENCE_DPI", "").strip() else cur.evidence_dpi,
             budget_usd8=budget,
             disabled_tools=parse_csv_tokens(env["FS_DISABLED_TOOLS"])
             if "FS_DISABLED_TOOLS" in env

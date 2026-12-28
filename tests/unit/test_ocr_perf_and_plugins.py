@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
@@ -122,7 +122,14 @@ class StatCachingAndSinglePassTests(unittest.TestCase):
             "operators": {},
         }
         fake_words = [
-            {"text": "100,00", "confidence": 92.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[20, 20], [80, 20], [80, 40], [20, 40]]}
+            {
+                "text": "100,00",
+                "confidence": 92.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[20, 20], [80, 20], [80, 40], [20, 40]],
+            }
         ]
         branch_calls = {"n": 0}
         orig_branch_a = page_prep.run_branch_a
@@ -140,7 +147,9 @@ class StatCachingAndSinglePassTests(unittest.TestCase):
             patch("adapters.ocr.geometry.page_orient.run_branch_a", side_effect=_counting_branch_a),
             patch.object(page_pipeline, "table", return_value=[]),
         ):
-            res = page_pipeline.observe_page(Path("dummy.pdf"), {"page": 1, "object": [1, 0], "rotate": 0, "images": []})
+            res = page_pipeline.observe_page(
+                Path("dummy.pdf"), {"page": 1, "object": [1, 0], "rotate": 0, "images": []}
+            )
         self.assertEqual(res.status, "OK")
         self.assertEqual(branch_calls["n"], 1)
         self.assertIn("prepared", res.records[0]["profiles"])
@@ -201,11 +210,16 @@ class PluginRegistryAndSpatialDedupTests(unittest.TestCase):
             for col in range(20):
                 x0 = col * 90.0
                 y0 = row * 35.0
-                words.append({
-                    "block": row, "paragraph": 0, "line": 0,
-                    "text": f"w{row}_{col}", "confidence": 92.0,
-                    "quad": [[x0, y0], [x0 + 60.0, y0], [x0 + 60.0, y0 + 20.0], [x0, y0 + 20.0]],
-                })
+                words.append(
+                    {
+                        "block": row,
+                        "paragraph": 0,
+                        "line": 0,
+                        "text": f"w{row}_{col}",
+                        "confidence": 92.0,
+                        "quad": [[x0, y0], [x0 + 60.0, y0], [x0 + 60.0, y0 + 20.0], [x0, y0 + 20.0]],
+                    }
+                )
         # Add 100 exact/near duplicates along tile seams.
         for i in range(100):
             dup = dict(words[i])

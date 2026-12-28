@@ -47,8 +47,8 @@ class Authority:
         for key, grant in self.permissions.items():
             if key not in tainted_keys and grant.get("grant_id") not in tainted_grant_ids:
                 continue
-            scope = grant.get("scope") or ()
-            if len(scope) < 3:
+            scope = grant.get("scope")
+            if not isinstance(scope, (list, tuple)) or len(scope) < 3:
                 continue
             rec = self.records.get(scope[0])
             if rec is not None and rec.get("purpose") == scope[1] and rec.get("family"):
@@ -61,10 +61,7 @@ class Authority:
         require(
             record["state"] == "fixed"
             and record["author"] != record["reviewer"]
-            and record["proof"]
-            == sha(
-                [record["reviewer"], record["target"], record["basis"], record["label"]]
-            ),
+            and record["proof"] == sha([record["reviewer"], record["target"], record["basis"], record["label"]]),
             "unverified",
         )
         key = sha([issue, purpose, processor])
@@ -78,9 +75,7 @@ class Authority:
         )
         tainted_fams = self.revoked_families() if revoked_fams is None else revoked_fams
         require(
-            key not in revoked
-            and record["family"] not in tainted_fams
-            and self.clock() < grant["expires"],
+            key not in revoked and record["family"] not in tainted_fams and self.clock() < grant["expires"],
             "expired or revoked",
         )
         for b in record["basis"]:
@@ -95,9 +90,7 @@ class Authority:
             )
             require(b["original"] not in self.denied, "access")
             original = self.originals / component(b["original"]) / "page.png"
-            require(
-                original.resolve() == original and original.is_file(), "missing basis"
-            )
+            require(original.resolve() == original and original.is_file(), "missing basis")
             verified(original, b["original"])
         require(record["target"] in record["basis"], "target")
         return key
@@ -119,16 +112,13 @@ class Authority:
             )
             seen.add(issue)
             require(
-                row["grant"]
-                == self.check(
-                    issue, manifest["purpose"], manifest["processor"], revoked, revoked_fams
-                )
+                row["grant"] == self.check(issue, manifest["purpose"], manifest["processor"], revoked, revoked_fams)
                 and row["record"] == sha(self.records[issue]),
                 "changed basis",
             )
 
     def export(self, root, purpose, processor, resolve, *, interrupt=False):
-        skipped = Counter()
+        skipped: Counter[str] = Counter()
         rows = []
         files = {}
         revoked = self.revoked()
@@ -150,16 +140,12 @@ class Authority:
                 rows.append(row_entry)
             except (ValueError, FileNotFoundError) as e:
                 files.pop(issue + ".png", None)
-                skipped[
-                    "missing basis" if isinstance(e, FileNotFoundError) else str(e)
-                ] += 1
+                skipped["missing basis" if isinstance(e, FileNotFoundError) else str(e)] += 1
         meta = {
             "v": 1,
             "purpose": purpose,
             "processor": processor,
-            "cohorts": sorted(
-                {self.origins[b["original"]]["cohort"] for r in rows for b in r["basis"]}
-            ),
+            "cohorts": sorted({self.origins[b["original"]]["cohort"] for r in rows for b in r["basis"]}),
             "rows": rows,
             "seed": 20261224,
         }
@@ -177,8 +163,7 @@ class Authority:
         manifest = json.loads(raw)
         self.recheck(manifest)
         require(
-            manifest["files"]
-            == {r["file"]: r["target"]["crop_sha"] for r in manifest["rows"]},
+            manifest["files"] == {r["file"]: r["target"]["crop_sha"] for r in manifest["rows"]},
             "crop inventory",
         )
         require(
@@ -192,12 +177,11 @@ class Authority:
 
 def partition(origins):
     """An entire family, including versions and template siblings, has exactly one owner."""
-    groups = {}
+    groups: dict[str, tuple[str, str]] = {}
     for source in origins.values():
         assignment = source["cohort"], source["split"]
         require(
-            source["family"]
-            and groups.setdefault(source["family"], assignment) == assignment,
+            source["family"] and groups.setdefault(source["family"], assignment) == assignment,
             "family overlap",
         )
     return Counter(split for _, split in groups.values())

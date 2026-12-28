@@ -1,11 +1,12 @@
 """Evaluator only. Independent physical inventory and XML pass over already prepared inputs."""
-from collections import Counter
+
 import json
-from itertools import groupby, zip_longest
-from pathlib import Path
 import posixpath
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
+from itertools import groupby, zip_longest
+from pathlib import Path
 
 from benchmarks.corpus import check, documents, sha
 
@@ -27,13 +28,14 @@ def coord(a):
 
 
 def string(node):
-    return "".join(x.text or "" for x in node.iter(MAIN + "t")
-                   if not any(x in phon for phon in node.findall(MAIN + "rPh")))
+    return "".join(
+        x.text or "" for x in node.iter(MAIN + "t") if not any(x in phon for phon in node.findall(MAIN + "rPh"))
+    )
 
 
 def rows(z, locator, sst, observed, counts):
     raw = z.read(locator["path"])
-    sheet = ET.fromstring(raw)
+    sheet = ET.fromstring(raw)  # noqa: S314  # local corpus fixture XML
     hidden = set()
     for col in sheet.findall(f"{MAIN}cols/{MAIN}col"):
         cols = range(int(col.get("min")), int(col.get("max")) + 1)
@@ -57,31 +59,43 @@ def rows(z, locator, sst, observed, counts):
             x, y = coord(ref)
             cell = block["cells"][ref]
             start, end = block["ranges"][ref]
-            check(y == r and cell["cell"] == ref and raw[start:end] == block["raw"][ref].encode(),
-                  "source range")
-            check(cell["visibility"] == dict(row=block["hidden"], col=x in hidden,
-                                              sheet=locator["visibility"]), "visibility")
+            check(y == r and cell["cell"] == ref and raw[start:end] == block["raw"][ref].encode(), "source range")
+            check(
+                cell["visibility"] == dict(row=block["hidden"], col=x in hidden, sheet=locator["visibility"]),
+                "visibility",
+            )
             check(cell["style"] == (int(c.get("s")) if "s" in c.attrib else None), "style")
             counts["styled"] += cell["style"] is not None
             f = c.find(MAIN + "f")
             counts["formulas"] += f is not None
-            check(cell["formula"] == (None if f is None else
-                  dict(attributes=f.attrib, source=f.text or "")), "formula")
+            check(cell["formula"] == (None if f is None else dict(attributes=f.attrib, source=f.text or "")), "formula")
             t = c.get("t", "n")
             v = c.find(MAIN + "v")
             value = None if v is None else v.text or ""
             if t == "inlineStr" and c.find(".//" + MAIN + "t") is not None:
                 value = string(c)
             if t == "s":
-                check(sst[int(value)] == block["strings"][ref] and cell["sst_index"] == int(value),
-                      f"shared string {locator['part']} {ref} {int(value)}")
+                check(
+                    sst[int(value)] == block["strings"][ref] and cell["sst_index"] == int(value),
+                    f"shared string {locator['part']} {ref} {int(value)}",
+                )
                 counts["sst_refs"] += 1
-            state = "absent" if value is None else (
-                ("empty_string" if t in ("str", "inlineStr") else "empty") if value == ""
-                else ("error" if t == "e" else "present"))
+            state = (
+                "absent"
+                if value is None
+                else (
+                    ("empty_string" if t in ("str", "inlineStr") else "empty")
+                    if value == ""
+                    else ("error" if t == "e" else "present")
+                )
+            )
             counts[state] += 1
-            check(t == cell["type"] and cell["cache"]["state"] == state
-                  and cell["cache"].get("lexeme") == (value or None), "lexeme")
+            check(
+                t == cell["type"]
+                and cell["cache"]["state"] == state
+                and cell["cache"].get("lexeme") == (value or None),
+                "lexeme",
+            )
             counts["cells"] += 1
 
 
@@ -110,14 +124,22 @@ def verify(run, index):
             with zipfile.ZipFile(p) as z:
                 physical = sorted(loc[0]["package"], key=lambda item: item["index"])
                 for member, evidence in zip(z.infolist(), physical, strict=True):
-                    check((member.filename, member.file_size, member.CRC, member.header_offset,
-                           member.compress_size, sha(z.read(member))) ==
-                          tuple(evidence[k] for k in ("name", "bytes", "crc", "offset", "packed", "sha")),
-                          "ZIP directory")
+                    check(
+                        (
+                            member.filename,
+                            member.file_size,
+                            member.CRC,
+                            member.header_offset,
+                            member.compress_size,
+                            sha(z.read(member)),
+                        )
+                        == tuple(evidence[k] for k in ("name", "bytes", "crc", "offset", "packed", "sha")),
+                        "ZIP directory",
+                    )
                     count["members"] += 1
-                rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+                rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))  # noqa: S314  # local corpus fixture XML
                 targets = {r.get("Id"): posixpath.join("xl", r.get("Target")).lstrip("/") for r in rels}
-                book = ET.fromstring(z.read("xl/workbook.xml"))
+                book = ET.fromstring(z.read("xl/workbook.xml"))  # noqa: S314  # local corpus fixture XML
                 sheets = book.findall(f"{MAIN}sheets/{MAIN}sheet")
                 actual = [s for s in loc if s["kind"] == "worksheet"]
                 sst = []
@@ -126,18 +148,26 @@ def verify(run, index):
                     if kind == "styles":
                         check(z.read(targets[rel.get("Id")]) == loc[0]["style_xml"].encode(), "style table")
                     if kind == "sharedStrings":
-                        sst = [string(i) for i in ET.fromstring(z.read(targets[rel.get("Id")]))]
+                        sst = [string(i) for i in ET.fromstring(z.read(targets[rel.get("Id")]))]  # noqa: S314
                 by_part = {}
                 for s, got in zip(sheets, actual, strict=True):
                     rid = s.get(REL + "id")
-                    check((targets[rid], rid, s.get("name"), s.get("state", "visible"), int(s.get("sheetId"))) ==
-                          tuple(got[k] for k in ("path", "id", "name", "visibility", "sheetId")), "sheet")
+                    check(
+                        (targets[rid], rid, s.get("name"), s.get("state", "visible"), int(s.get("sheetId")))
+                        == tuple(got[k] for k in ("path", "id", "name", "visibility", "sheetId")),
+                        "sheet",
+                    )
                     by_part[got["part"]] = got
                     count["sheets"] += 1
                 for part, blocks in groupby(items, lambda item: item[1]):
                     if part in by_part:
-                        rows(z, by_part.pop(part), sst,
-                             (rec for _, _, b in blocks for rec in b.get("records", [b])), count)
+                        rows(
+                            z,
+                            by_part.pop(part),
+                            sst,
+                            (rec for _, _, b in blocks for rec in b.get("records", [b])),
+                            count,
+                        )
                 for empty in by_part.values():
                     rows(z, empty, sst, [], count)
             result[row["code"]] = count

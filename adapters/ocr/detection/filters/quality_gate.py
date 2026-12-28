@@ -8,6 +8,8 @@ from typing import Any
 from adapters.common.bbox import tok_box as _tok_box
 from adapters.ocr.detection.config import QualityGatePolicy
 
+_DEFAULT_QUALITY_GATE_POLICY = QualityGatePolicy()
+
 
 def _tok_center(tok: Any) -> tuple[float, float]:
     b = _tok_box(tok)
@@ -23,7 +25,9 @@ def _is_collapsed_mega_grid(rects: Sequence[tuple[int, int, int, int]], n_rows: 
     return max_rs > policy.mega_rowspan_frac * n_rows and len(rects) <= policy.mega_max_rects
 
 
-def _is_two_row_phantom(xs: Sequence[int], v_probs: Sequence[Sequence[float]] | None, policy: QualityGatePolicy) -> bool:
+def _is_two_row_phantom(
+    xs: Sequence[int], v_probs: Sequence[Sequence[float]] | None, policy: QualityGatePolicy
+) -> bool:
     if not v_probs or len(xs) < 2:
         return False
     total_w = max(1.0, float(xs[-1] - xs[0]))
@@ -41,7 +45,7 @@ def passes_table_quality_gate(
     tokens: Sequence[Any],
     *,
     v_probs: Sequence[Sequence[float]] | None = None,
-    policy: QualityGatePolicy = QualityGatePolicy(),
+    policy: QualityGatePolicy = _DEFAULT_QUALITY_GATE_POLICY,
 ) -> bool:
     """Reject degenerate 1-cell grids, collapsed mega-grids, 2-row stamp artifacts, and empty grids."""
     if len(rects) <= 1:
@@ -58,8 +62,7 @@ def passes_table_quality_gate(
         return True
     centers = [_tok_center(t) for t in tokens]
     pop_cells = sum(
-        1 for r0, r1, c0, c1 in rects
-        if any(xs[c0] <= cx <= xs[c1] and ys[r0] <= cy <= ys[r1] for cx, cy in centers)
+        1 for r0, r1, c0, c1 in rects if any(xs[c0] <= cx <= xs[c1] and ys[r0] <= cy <= ys[r1] for cx, cy in centers)
     )
     if len(ys) == 2:
         if pop_cells < policy.min_single_row_pop:
@@ -78,12 +81,16 @@ def passes_borderless_row_density(
     xs: Sequence[int],
     ys: Sequence[int],
     band: Sequence[Any],
-    policy: QualityGatePolicy = QualityGatePolicy(),
+    policy: QualityGatePolicy = _DEFAULT_QUALITY_GATE_POLICY,
 ) -> bool:
     """Reject title-page bands where most rows populate only a single column."""
     row_pop_cols: dict[int, set[int]] = {}
     for r0, r1, c0, c1 in rects:
-        if any(xs[c0] <= 0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) <= xs[c1] and ys[r0] <= 0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) <= ys[r1] for t in band):
+        if any(
+            xs[c0] <= 0.5 * (_tok_box(t)[0] + _tok_box(t)[2]) <= xs[c1]
+            and ys[r0] <= 0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) <= ys[r1]
+            for t in band
+        ):
             row_pop_cols.setdefault(r0, set()).add(c0)
     if not row_pop_cols:
         return False

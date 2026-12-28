@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from adapters.wire import parse_decimal as decimal
 
@@ -32,7 +33,7 @@ def key(text):
 
 class Table:
     def __init__(self, items):
-        self.items = {}
+        self.items: dict[int, dict[str, Any]] = {}
         self.tables: dict[int, dict] = {}
         self.cells_by_table: dict[int, dict] = {}
         self.seals: list[dict] = []
@@ -69,7 +70,7 @@ class Table:
                     self.layout = obs
                     self.cells = self.cells_by_table[tid]
             elif obs["kind"] == "cell":
-                tid = obs["table_id"] if "table_id" in obs else current_tid
+                tid = obs.get("table_id", current_tid)
                 if tid is None or tid not in self.cells_by_table:
                     raise ValueError("ambiguous cell")
                 origin = obs["rows"][0], obs["columns"][0]
@@ -104,8 +105,7 @@ class Table:
             data = variants[chosen]
             words = tuple(self.items[i] for i in data["words"])
             if not words or any(
-                w["value"]["observation"]["kind"] != "word"
-                or w["value"]["observation"]["profile"] != chosen
+                w["value"]["observation"]["kind"] != "word" or w["value"]["observation"]["profile"] != chosen
                 for w in words
             ):
                 raise ValueError("foreign word")
@@ -169,7 +169,7 @@ class Table:
         if not boxes:
             return None
         boxes.sort(key=lambda b: (b[0] + b[1]) / 2)
-        hrows = []
+        hrows: list[list[Any]] = []
         for b in boxes:
             yc = (b[0] + b[1]) / 2
             if hrows and abs(yc - hrows[-1][0]) < row_tol:
@@ -186,15 +186,15 @@ class Table:
                 if all(cs[i] < cs[i + 1] for i in range(len(cs) - 1)):
                     hdr_idx, centers = ri, cs
                     break
-        if hdr_idx is None:
+        if hdr_idx is None or centers is None:
             return None
         k = len(centers)
         bounds = [0.0, *((centers[i] + centers[i + 1]) / 2 for i in range(k - 1)), cw]
         above_text = " ".join(w[4] for _, rws in hrows[:hdr_idx] for w in sorted(rws, key=lambda b: b[2]))
         rows = []
-        for ri, (_, rws) in enumerate(hrows[hdr_idx + 1:], hdr_idx + 1):
+        for ri, (_, rws) in enumerate(hrows[hdr_idx + 1 :], hdr_idx + 1):
             rws.sort(key=lambda b: b[2])
-            by_col = {}
+            by_col: dict[int, list[Any]] = {}
             for b in rws:
                 xc = (b[2] + b[3]) / 2
                 col = next((c for c in range(k) if bounds[c] <= xc < bounds[c + 1]), k - 1)

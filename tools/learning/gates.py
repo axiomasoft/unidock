@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from tools.learning import repro
 from tools.learning.amendments import load_workspace_state, save_workspace_state
 from tools.learning.contracts import GateReceipt, PromotionDecision, TrainingSpec
 from tools.learning.domain_gap import evaluate_domain_gap_gate
@@ -19,7 +20,6 @@ from tools.learning.offload import (
     holm_bonferroni_gate,
 )
 from tools.learning.readiness import evaluate_canary_non_forgetting, evaluate_readiness
-from tools.learning import repro
 
 __all__ = [
     "CanaryNonForgettingGate",
@@ -184,7 +184,11 @@ class PersistedRolloutManager:
         state = load_workspace_state(workspace)
         raw = (state.get("rollouts") or {}).get(model_family)
         mgr = OffloadRolloutManager(candidate_sha=candidate_sha, stable_sha=stable_sha)
-        if isinstance(raw, Mapping) and raw.get("candidate_sha") == candidate_sha and raw.get("stable_sha") == stable_sha:
+        if (
+            isinstance(raw, Mapping)
+            and raw.get("candidate_sha") == candidate_sha
+            and raw.get("stable_sha") == stable_sha
+        ):
             stage = str(raw.get("stage") or "shadow")
             if stage in ("shadow", "canary_5", "canary_20", "promoted", "rolled_back"):
                 mgr.stage = stage

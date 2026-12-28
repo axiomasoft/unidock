@@ -6,12 +6,12 @@ Concrete modules live outside the core package in top-level `extensions/<name>/`
 
 from __future__ import annotations
 
+import hashlib
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,7 @@ class NumericObservation:
     dimension_group: int | None = None
 
     @classmethod
-    def from_mapping(cls, raw: Mapping[str, Any]) -> "NumericObservation":
+    def from_mapping(cls, raw: Mapping[str, Any]) -> NumericObservation:
         return cls(
             raw_lexeme=str(raw["raw_lexeme"]),
             value=Decimal(str(raw["value"])),
@@ -69,7 +69,7 @@ class DomainDocument:
     source_sha: str | None = None
 
     @classmethod
-    def from_reference_snapshot(cls, snapshot: Mapping[str, Any]) -> "DomainDocument":
+    def from_reference_snapshot(cls, snapshot: Mapping[str, Any]) -> DomainDocument:
         blocks: list[DomainBlock] = []
         for page in snapshot.get("pages", []):
             pno = int(page["page"])
@@ -106,7 +106,7 @@ class DomainDocument:
         *,
         family_id: str = "unknown",
         cohort: str = "unknown",
-    ) -> "DomainDocument":
+    ) -> DomainDocument:
         blocks: list[DomainBlock] = []
         for idx, item in enumerate(items, 1):
             addr = _checked_address(item.get("address"))
@@ -149,7 +149,7 @@ class DomainModelArtifact:
         weights: Mapping[str, Any],
         *,
         weights_dir: str | None = None,
-    ) -> "DomainModelArtifact":
+    ) -> DomainModelArtifact:
         raw = json.dumps(dict(weights), sort_keys=True, ensure_ascii=False).encode("utf-8")
         return cls(
             module_family=module_family,
@@ -160,7 +160,7 @@ class DomainModelArtifact:
         )
 
     @classmethod
-    def from_json_file(cls, path: Path | str) -> "DomainModelArtifact":
+    def from_json_file(cls, path: Path | str) -> DomainModelArtifact:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         return cls.create(
             module_family=str(data["module_family"]),

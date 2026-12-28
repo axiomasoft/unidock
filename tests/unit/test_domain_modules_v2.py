@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import json
-from pathlib import Path
 import resource
 import time
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 import jsonschema
 
@@ -192,8 +192,12 @@ class DomainModulesV2Tests(unittest.TestCase):
         self.assertIn("баз. ценах", leaves[3].composite_label)
 
         # K_schema excludes numeric literals and doc IDs.
-        k1 = compute_k_schema(["№", "ООО Ромашка Д-101 2026", "Сумма"], ["index", "text", "numeric"], org_markers=["ромашка"])
-        k2 = compute_k_schema(["№", "ООО Ромашка Д-999 2027", "Сумма"], ["index", "text", "numeric"], org_markers=["ромашка"])
+        k1 = compute_k_schema(
+            ["№", "ООО Ромашка Д-101 2026", "Сумма"], ["index", "text", "numeric"], org_markers=["ромашка"]
+        )
+        k2 = compute_k_schema(
+            ["№", "ООО Ромашка Д-999 2027", "Сумма"], ["index", "text", "numeric"], org_markers=["ромашка"]
+        )
         self.assertEqual(k1, k2)
         self.assertIn("<ORG>", delexicalize_tokens("Ромашка 123", org_markers=["ромашка"]))
 
@@ -227,7 +231,10 @@ class DomainModulesV2Tests(unittest.TestCase):
         inducer = CachedSchemaInducer(cache)
         rows = [(0, {0: "2", 1: "50", 2: "100"})]
         bad_map, _, bad_hit = inducer.induce(
-            ["a", "b", "c"], ["numeric", "numeric", "numeric"], ["qty", "price", "total"], rows,
+            ["a", "b", "c"],
+            ["numeric", "numeric", "numeric"],
+            ["qty", "price", "total"],
+            rows,
             llm_callback=lambda _req: {0: "qty", 1: "total", 2: "price"},
         )
         self.assertIsNone(bad_map)
@@ -243,7 +250,10 @@ class DomainModulesV2Tests(unittest.TestCase):
             return {0: "qty", 1: "price", 2: "total"}
 
         good_map, _, hit1 = inducer.induce(
-            ["a", "b", "c"], ["numeric", "numeric", "numeric"], ["qty", "price", "total"], rows,
+            ["a", "b", "c"],
+            ["numeric", "numeric", "numeric"],
+            ["qty", "price", "total"],
+            rows,
             llm_callback=ok_llm,
         )
         self.assertEqual(good_map, {0: "qty", 1: "price", 2: "total"})
@@ -251,7 +261,10 @@ class DomainModulesV2Tests(unittest.TestCase):
         t_hit = time.perf_counter()
         for _ in range(100):
             cached_map, _, hit2 = inducer.induce(
-                ["a", "b", "c"], ["numeric", "numeric", "numeric"], ["qty", "price", "total"], rows,
+                ["a", "b", "c"],
+                ["numeric", "numeric", "numeric"],
+                ["qty", "price", "total"],
+                rows,
                 llm_callback=ok_llm,
             )
             self.assertEqual(cached_map, good_map)
@@ -307,8 +320,20 @@ class DomainModulesV2Tests(unittest.TestCase):
 
         # GOST R 21.101-2026 (SPDS) and GOST 2.104-2023 (ESKD) stamps.
         blocks = (
-            DomainBlock("s_spds", page=1, role="stamp", text="Изм. Кол.уч. Лист № док. Стадия ГИП Н.контр. Утв.", address={"part": "p1", "ref": "s1"}),
-            DomainBlock("s_eskd", page=2, role="stamp", text="Изм. Лист № докум. Т.контр. Лит. Масса Масштаб", address={"part": "p2", "ref": "s2"}),
+            DomainBlock(
+                "s_spds",
+                page=1,
+                role="stamp",
+                text="Изм. Кол.уч. Лист № док. Стадия ГИП Н.контр. Утв.",
+                address={"part": "p1", "ref": "s1"},
+            ),
+            DomainBlock(
+                "s_eskd",
+                page=2,
+                role="stamp",
+                text="Изм. Лист № докум. Т.контр. Лит. Масса Масштаб",
+                address={"part": "p2", "ref": "s2"},
+            ),
         )
         stamps = classify_gost_stamp(blocks, lexicon)
         self.assertEqual({s["stamp_kind"] for s in stamps}, {"gost_r_21_101_2026", "gost_2_104_2023"})
@@ -318,7 +343,11 @@ class DomainModulesV2Tests(unittest.TestCase):
             doc_id="tz_ground",
             family_id="fam_tz_g",
             cohort="validation",
-            blocks=(DomainBlock("b1", page=1, role="paragraph", text="Шкаф управления ВРУ", address={"part": "p1", "ref": "r1"}),),
+            blocks=(
+                DomainBlock(
+                    "b1", page=1, role="paragraph", text="Шкаф управления ВРУ", address={"part": "p1", "ref": "r1"}
+                ),
+            ),
         )
         tz_ext = TechnicalSpecExtension()
         res_bad = tz_ext.analyze(
@@ -341,40 +370,94 @@ class DomainModulesV2Tests(unittest.TestCase):
             cohort="validation",
             blocks=(
                 DomainBlock(
-                    "lsr_1", page=1, role="row",
+                    "lsr_1",
+                    page=1,
+                    role="row",
                     text="Монтаж шкафа управления ВРУ-1",
                     address={"part": "p1", "ref": "lsr_1"},
-                    metadata={"doc_type": "LSR", "source_rev": "rev_LSR", "item_id": "L1", "unit": "шт", "quantity": "2", "amount": "20000.00"},
+                    metadata={
+                        "doc_type": "LSR",
+                        "source_rev": "rev_LSR",
+                        "item_id": "L1",
+                        "unit": "шт",
+                        "quantity": "2",
+                        "amount": "20000.00",
+                    },
                 ),
                 DomainBlock(
-                    "tz_1", page=2, role="row",
+                    "tz_1",
+                    page=2,
+                    role="row",
                     text="Шкаф управления ВРУ-1 IP54",
                     address={"part": "p2", "ref": "tz_1"},
-                    metadata={"doc_type": "TZ", "source_rev": "rev_TZ", "item_id": "T1", "unit": "шт", "quantity": "2", "amount": "20000.00"},
+                    metadata={
+                        "doc_type": "TZ",
+                        "source_rev": "rev_TZ",
+                        "item_id": "T1",
+                        "unit": "шт",
+                        "quantity": "2",
+                        "amount": "20000.00",
+                    },
                 ),
                 DomainBlock(
-                    "vor_1", page=3, role="row",
+                    "vor_1",
+                    page=3,
+                    role="row",
                     text="Монтаж шкафа управления ВРУ-1",
                     address={"part": "p3", "ref": "vor_1"},
-                    metadata={"doc_type": "VOR", "source_rev": "rev_VOR", "item_id": "V1", "unit": "шт", "quantity": "2", "amount": "19500.00"},
+                    metadata={
+                        "doc_type": "VOR",
+                        "source_rev": "rev_VOR",
+                        "item_id": "V1",
+                        "unit": "шт",
+                        "quantity": "2",
+                        "amount": "19500.00",
+                    },
                 ),
                 DomainBlock(
-                    "ks2_1", page=4, role="row",
+                    "ks2_1",
+                    page=4,
+                    role="row",
                     text="Монтаж шкафа управления ВРУ-1",
                     address={"part": "p4", "ref": "ks2_1"},
-                    metadata={"doc_type": "KS2", "source_rev": "rev_KS2", "item_id": "K2_1", "unit": "шт", "quantity": "2", "amount": "20000.00"},
+                    metadata={
+                        "doc_type": "KS2",
+                        "source_rev": "rev_KS2",
+                        "item_id": "K2_1",
+                        "unit": "шт",
+                        "quantity": "2",
+                        "amount": "20000.00",
+                    },
                 ),
                 DomainBlock(
-                    "ks3_1", page=5, role="row",
+                    "ks3_1",
+                    page=5,
+                    role="row",
                     text="Монтаж шкафа управления ВРУ-1",
                     address={"part": "p5", "ref": "ks3_1"},
-                    metadata={"doc_type": "KS3", "source_rev": "rev_KS3", "item_id": "K3_1", "unit": "шт", "quantity": "2", "amount": "20000.00"},
+                    metadata={
+                        "doc_type": "KS3",
+                        "source_rev": "rev_KS3",
+                        "item_id": "K3_1",
+                        "unit": "шт",
+                        "quantity": "2",
+                        "amount": "20000.00",
+                    },
                 ),
                 DomainBlock(
-                    "kp_1", page=6, role="row",
+                    "kp_1",
+                    page=6,
+                    role="row",
                     text="Шкаф управления ВРУ-1",
                     address={"part": "p6", "ref": "kp_1"},
-                    metadata={"doc_type": "KP", "source_rev": "rev_KP", "item_id": "KP1", "unit": "шт", "quantity": "2", "amount": "20000.00"},
+                    metadata={
+                        "doc_type": "KP",
+                        "source_rev": "rev_KP",
+                        "item_id": "KP1",
+                        "unit": "шт",
+                        "quantity": "2",
+                        "amount": "20000.00",
+                    },
                 ),
             ),
         )

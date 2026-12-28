@@ -82,8 +82,7 @@ def math_graph_from_dict(data: Mapping[str, Any]):
             for s in (data.get("sequence_groups") or ())
         ),
         page_subtotals=tuple(
-            PageSubtotal(int(p["page"]), str(p["node_id"]), str(p["value"]))
-            for p in (data.get("page_subtotals") or ())
+            PageSubtotal(int(p["page"]), str(p["node_id"]), str(p["value"])) for p in (data.get("page_subtotals") or ())
         ),
         column_role_hypotheses=tuple(
             ColumnRoleHypothesis(

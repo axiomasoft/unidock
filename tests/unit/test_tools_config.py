@@ -1,10 +1,11 @@
 """Unit tests for unified per-tool ON/OFF ToolsConfig and loopback GPU worker."""
+
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 import threading
 import unittest
+from pathlib import Path
 
 from PIL import Image
 
@@ -17,9 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load_serve():
-    spec = importlib.util.spec_from_file_location(
-        "deepseek_ocr_serve_test", ROOT / "engines/deepseek-ocr/serve.py"
-    )
+    spec = importlib.util.spec_from_file_location("deepseek_ocr_serve_test", ROOT / "engines/deepseek-ocr/serve.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -27,9 +26,7 @@ def _load_serve():
 
 
 def _load_vlm_gpu_serve():
-    spec = importlib.util.spec_from_file_location(
-        "vlm_gpu_serve_test", ROOT / "engines/vlm-gpu/serve.py"
-    )
+    spec = importlib.util.spec_from_file_location("vlm_gpu_serve_test", ROOT / "engines/vlm-gpu/serve.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -118,7 +115,7 @@ class ToolsConfigTests(unittest.TestCase):
     def test_loopback_serve_rejects_public_bind_and_handles_probe(self) -> None:
         serve = _load_serve()
         with self.assertRaisesRegex(ValueError, "non_loopback_bind_forbidden"):
-            serve.make_server("0.0.0.0", 0, backend="probe")
+            serve.make_server("0.0.0.0", 0, backend="probe")  # noqa: S104  # asserting public bind rejection
 
         with Scratch() as tmp:
             ok, reason = serve.verify_weights_dir(Path(tmp))
@@ -143,7 +140,7 @@ class ToolsConfigTests(unittest.TestCase):
     def test_vlm_gpu_loopback_serve_probe_and_rejections(self) -> None:
         vlm_serve = _load_vlm_gpu_serve()
         with self.assertRaisesRegex(ValueError, "non_loopback_bind_forbidden"):
-            vlm_serve.make_server("0.0.0.0", 0, backend="probe")
+            vlm_serve.make_server("0.0.0.0", 0, backend="probe")  # noqa: S104  # asserting public bind rejection
         with self.assertRaisesRegex(ValueError, "thinking_model_forbidden"):
             vlm_serve.make_server("127.0.0.1", 0, backend="probe", model_id="Qwen/Qwen3-VL-8B-Thinking")
         server = vlm_serve.make_server("127.0.0.1", 0, backend="probe", probe_echo=True)

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -160,6 +160,7 @@ class PaddleRunnerAndDictTests(unittest.TestCase):
 
     def test_multiline_crop_splitter_and_aggregation(self) -> None:
         from unittest.mock import patch
+
         from adapters.ocr.engines.paddle_onnx import (
             MultilineCropPolicy,
             PaddleOnnxSessions,
@@ -183,13 +184,25 @@ class PaddleRunnerAndDictTests(unittest.TestCase):
         sess = PaddleOnnxSessions(layout)
         fake_outputs = [
             {
-                "text": "12,34", "confidence": 0.90, "min_margin": 0.70, "mean_margin": 0.80,
-                "mean_entropy": 0.10, "mixed_script": False, "timesteps": 10, "vocab_size": 100,
+                "text": "12,34",
+                "confidence": 0.90,
+                "min_margin": 0.70,
+                "mean_margin": 0.80,
+                "mean_entropy": 0.10,
+                "mixed_script": False,
+                "timesteps": 10,
+                "vocab_size": 100,
                 "model_id": "eslav_pp_ocrv5_mobile_rec",
             },
             {
-                "text": "56,78", "confidence": 0.80, "min_margin": 0.50, "mean_margin": 0.60,
-                "mean_entropy": 0.30, "mixed_script": False, "timesteps": 12, "vocab_size": 100,
+                "text": "56,78",
+                "confidence": 0.80,
+                "min_margin": 0.50,
+                "mean_margin": 0.60,
+                "mean_entropy": 0.30,
+                "mixed_script": False,
+                "timesteps": 12,
+                "vocab_size": 100,
                 "model_id": "eslav_pp_ocrv5_mobile_rec",
             },
         ]
@@ -249,6 +262,7 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
         temp = fit_temperature_a(logits, labels)
         self.assertGreater(temp, 0.2)
         import math
+
         probs = [1.0 / (1.0 + math.exp(-z / temp)) for z in logits]
         self.assertGreaterEqual(compute_auroc(probs, labels), 0.85)
         self.assertLessEqual(compute_ece(probs, labels), 0.25)
@@ -259,7 +273,17 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
         reg = default_registry(critic_model=model)
         self.assertIsNotNone(reg.get("multitask_critic_v2"))
         eng = reg.require("multitask_critic_v2")
-        res = eng.run(EngineRequest("s" * 64, 1, (0, 0, 100, 40), 300, None, img, metadata={"readings": {"a": {"text": "12,34"}, "b": {"text": "12.34"}}}))
+        res = eng.run(
+            EngineRequest(
+                "s" * 64,
+                1,
+                (0, 0, 100, 40),
+                300,
+                None,
+                img,
+                metadata={"readings": {"a": {"text": "12,34"}, "b": {"text": "12.34"}}},
+            )
+        )
         self.assertEqual(res.status, "OK")
         self.assertIn("defects", res.observations[0])
         self.assertIn("verifier", res.observations[0])
@@ -268,7 +292,13 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
         recs = [
             {"kind": "region", "status": "OK", "gaps": []},
             {"kind": "word", "profile": "prepared", "text": "12,34", "confidence": "90"},
-            {"kind": "cell", "rows": [0, 1], "columns": [0, 1], "box": [10, 10, 120, 35], "readings": {"prepared": {"words": [2], "text": "12,34"}}},
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "box": [10, 10, 120, 35],
+                "readings": {"prepared": {"words": [2], "text": "12,34"}},
+            },
         ]
         rep = CascadeRouter().route_page(
             recs,
@@ -288,6 +318,7 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
 
     def test_critic_metadata_propagates_word_conf_ctc_and_ignores_ocr_preview_noise(self) -> None:
         from unittest.mock import patch
+
         from adapters.ocr.cascade.cascade import _cell_critic_metadata
         from benchmarks.ocr import matrix as ocr_matrix
 
@@ -306,7 +337,16 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
         cell_ctc = {
             "readings": {
                 "prepared": {"text": "12,34", "words": [2]},
-                "eslav": {"text": "12,34", "words": [], "ctc_stats": {"min_margin": 0.77, "mean_margin": 0.88, "mean_entropy": 0.12, "mean_confidence": 0.91}},
+                "eslav": {
+                    "text": "12,34",
+                    "words": [],
+                    "ctc_stats": {
+                        "min_margin": 0.77,
+                        "mean_margin": 0.88,
+                        "mean_entropy": 0.12,
+                        "mean_confidence": 0.91,
+                    },
+                },
             }
         }
         meta_ctc = _cell_critic_metadata(cell_ctc, {2: 50.0})
@@ -322,7 +362,17 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
                 return MultiTaskCellCriticV2Model().predict(_im, y1, y2, ctc_stats=ctc_stats)
 
         eng = MultiTaskCriticV2Engine(model=_SpyModel())
-        res = eng.run(EngineRequest("s" * 64, 1, None, 300, None, _make_crop(), metadata={"readings": cell["readings"], "word_confidences": [96.0]}))
+        res = eng.run(
+            EngineRequest(
+                "s" * 64,
+                1,
+                None,
+                300,
+                None,
+                _make_crop(),
+                metadata={"readings": cell["readings"], "word_confidences": [96.0]},
+            )
+        )
         self.assertEqual(res.status, "OK")
         self.assertEqual((captured[0][0], captured[0][1]), ("12,34", ""))
         self.assertIsNotNone(captured[0][2])
@@ -335,7 +385,15 @@ class MultiTaskCriticV2Tests(unittest.TestCase):
             cons = args[6]
             seen_consensus.append((pno, cons))
             eff = 270 if (pno in (2, 3) or cons == 270) else 0
-            return pno, eff, {"page": pno, "width_mpt": 100.0, "height_mpt": 100.0, "rotation": 0, "blocks": []}, 1, 1, [], 0
+            return (
+                pno,
+                eff,
+                {"page": pno, "width_mpt": 100.0, "height_mpt": 100.0, "rotation": 0, "blocks": []},
+                1,
+                1,
+                [],
+                0,
+            )
 
         fake_docs = [{"code": "SYN-DOC", "file": "syn.pdf"}]
         fake_reqs = [{"page": p, "object": [p, 0], "rotate": 0, "images": []} for p in (1, 2, 3)]

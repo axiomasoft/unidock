@@ -5,11 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -114,7 +114,7 @@ def _check_cargo_tree(package: str, feature_args: list[str]) -> dict:
         "none",
         *feature_args,
     ]
-    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=60)  # noqa: S603
     if res.returncode != 0:
         return {"ok": False, "package": package, "args": feature_args, "error": res.stderr.strip(), "forbidden": []}
     crates = sorted({ln.split()[0] for ln in res.stdout.splitlines() if ln.strip()})
@@ -153,7 +153,7 @@ def _check_shared_libs(binary: Path, *, require_binary: bool = False) -> dict:
             "needed_libs": [],
             "forbidden_libs": [],
         }
-    res = subprocess.run([readelf, "-d", str(binary)], capture_output=True, text=True, timeout=30)
+    res = subprocess.run([readelf, "-d", str(binary)], capture_output=True, text=True, timeout=30)  # noqa: S603
     if res.returncode != 0:
         return {
             "status": "readelf_failed",
@@ -214,8 +214,8 @@ def _check_binary_symbols(
             "needed_libs": [],
             "forbidden_libs": [],
         }
-    dyn_u = subprocess.run([nm, "-D", "-u", "-C", str(binary)], capture_output=True, text=True, timeout=30)
-    sym_u = subprocess.run([nm, "-u", "-C", str(binary)], capture_output=True, text=True, timeout=30)
+    dyn_u = subprocess.run([nm, "-D", "-u", "-C", str(binary)], capture_output=True, text=True, timeout=30)  # noqa: S603
+    sym_u = subprocess.run([nm, "-u", "-C", str(binary)], capture_output=True, text=True, timeout=30)  # noqa: S603
     if dyn_u.returncode != 0 and sym_u.returncode != 0:
         return {
             "status": "nm_failed",
@@ -229,19 +229,15 @@ def _check_binary_symbols(
         }
     # Statically linked Rust stdlib items (e.g. std::process::Command, std::net::*) are DEFINED
     # symbols, never undefined imports. Inspect both full and dynamic defined symbol tables.
-    def_sym = subprocess.run([nm, "-C", "--defined-only", str(binary)], capture_output=True, text=True, timeout=30)
-    def_dyn = subprocess.run(
+    def_sym = subprocess.run([nm, "-C", "--defined-only", str(binary)], capture_output=True, text=True, timeout=30)  # noqa: S603
+    def_dyn = subprocess.run(  # noqa: S603
         [nm, "-D", "-C", "--defined-only", str(binary)], capture_output=True, text=True, timeout=30
     )
     undef_out = (dyn_u.stdout if dyn_u.returncode == 0 else "") + "\n" + (sym_u.stdout if sym_u.returncode == 0 else "")
     defined_out = (
-        (def_sym.stdout if def_sym.returncode == 0 else "")
-        + "\n"
-        + (def_dyn.stdout if def_dyn.returncode == 0 else "")
+        (def_sym.stdout if def_sym.returncode == 0 else "") + "\n" + (def_dyn.stdout if def_dyn.returncode == 0 else "")
     )
-    forbidden_found, required_missing = _scan_nm_outputs(
-        undef_out, defined_out, required_symbols=required_symbols
-    )
+    forbidden_found, required_missing = _scan_nm_outputs(undef_out, defined_out, required_symbols=required_symbols)
     libs = _check_shared_libs(binary, require_binary=require_binary)
     return {
         "status": "ok" if libs["ok"] else libs["status"],

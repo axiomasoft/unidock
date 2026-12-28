@@ -14,8 +14,8 @@ from adapters.ocr.detection.milp.milp_tiling import (
     score_grid_edges,
     solve_rectangular_tiling,
 )
-from adapters.ocr.geometry.config import OrientationProbePolicy
 from adapters.ocr.geometry import page_orient
+from adapters.ocr.geometry.config import OrientationProbePolicy
 from adapters.ocr.service import page_prep
 
 
@@ -79,7 +79,9 @@ class TestWaveBMilpAndStackedSplit(unittest.TestCase):
         v_same[3] = [0.98, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.98]
         # Give banner a token so empty-gutter check does not fire either.
         tok = (1, (100.0, 95.0, 200.0, 115.0), "SectionBanner")
-        same_chunks = split_stacked_tables(xs, ys_same, h_probs, v_same, [], tol=4.0, tokens=[tok], policy=StackedSplitPolicy())
+        same_chunks = split_stacked_tables(
+            xs, ys_same, h_probs, v_same, [], tol=4.0, tokens=[tok], policy=StackedSplitPolicy()
+        )
         self.assertEqual(len(same_chunks), 1)
 
 

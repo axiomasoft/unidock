@@ -1,10 +1,11 @@
 """Unit tests for the universal estimates D12 schema, unit math, and 4-level verifier."""
+
 from __future__ import annotations
 
-from decimal import Decimal
 import json
-from pathlib import Path
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 import jsonschema
 

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import math
+from collections.abc import Sequence
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from adapters.common.numeric import parse_decimal_flexible
 
@@ -71,7 +71,11 @@ def cell_loss_decimal(
         p_dec = predicted if isinstance(predicted, Decimal) else _parse_numeric_decimal(predicted)
         t_dec = truth if isinstance(truth, Decimal) else _parse_numeric_decimal(truth)
         if p_dec is None or t_dec is None:
-            return LOSS_MATRIX_DECIMAL["exact"] if (predicted is None and truth is None) else LOSS_MATRIX_DECIMAL["critical_error"]
+            return (
+                LOSS_MATRIX_DECIMAL["exact"]
+                if (predicted is None and truth is None)
+                else LOSS_MATRIX_DECIMAL["critical_error"]
+            )
         return LOSS_MATRIX_DECIMAL["exact"] if p_dec == t_dec else LOSS_MATRIX_DECIMAL["critical_error"]
     p_str = "" if predicted is None else str(predicted)
     t_str = "" if truth is None else str(truth)
@@ -173,7 +177,9 @@ def clopper_pearson_ucb(k: int, n: int, delta: float) -> Decimal:
     return min(Decimal("1.000000"), _ceil6(Decimal(str(hi))))
 
 
-def hoeffding_bentkus_ucb(losses: Sequence[Decimal | float], delta: float, bound: Decimal | float = Decimal("1.0")) -> Decimal:
+def hoeffding_bentkus_ucb(
+    losses: Sequence[Decimal | float], delta: float, bound: Decimal | float = Decimal("1.0")
+) -> Decimal:
     """Invert Hoeffding-Bentkus p-value to return a conservative UCB in [0, bound]."""
     b = _dec(bound)
     if b <= Decimal("0"):
@@ -223,7 +229,7 @@ def wsr_ucb(losses: Sequence[Decimal | float], delta: float, bound: Decimal | fl
         if mu <= 0.0:
             return False
         log_k = 0.0
-        for x, lam in zip(xs, lambdas):
+        for x, lam in zip(xs, lambdas, strict=False):
             # Strict positivity 1 - cap * (x - mu) > 0 for all x in [0, 1] requires cap < 1 / (1 - mu).
             cap = min(lam, 0.99 / max(1.0 - mu, 1e-6))
             factor = 1.0 - cap * (x - mu)
@@ -246,7 +252,9 @@ def wsr_ucb(losses: Sequence[Decimal | float], delta: float, bound: Decimal | fl
     return min(_ceil6(b), _ceil6(Decimal(str(hi)) * b))
 
 
-def min_families_for_crc(alpha: Decimal | float, *, bound: Decimal | float = Decimal("1.0"), assumed_risk: Decimal | float = Decimal("0.0")) -> int:
+def min_families_for_crc(
+    alpha: Decimal | float, *, bound: Decimal | float = Decimal("1.0"), assumed_risk: Decimal | float = Decimal("0.0")
+) -> int:
     """Exact minimum families F so (F * assumed_risk + bound) <= alpha * (F + 1)."""
     a, b, r = _dec(alpha), _dec(bound), _dec(assumed_risk)
     if not (Decimal("0") < a < Decimal("1")) or b <= Decimal("0") or r >= a:
@@ -254,7 +262,9 @@ def min_families_for_crc(alpha: Decimal | float, *, bound: Decimal | float = Dec
     return max(1, int(((b - a) / (a - r)).to_integral_value(rounding=ROUND_CEILING)))
 
 
-def min_families_for_ltt(alpha: Decimal | float, *, delta: Decimal | float = Decimal("0.05"), strata_count: int = 1) -> int:
+def min_families_for_ltt(
+    alpha: Decimal | float, *, delta: Decimal | float = Decimal("0.05"), strata_count: int = 1
+) -> int:
     """Exact minimum families F for Cluster-LTT under Bonferroni δ/S at zero errors."""
     a, d = float(_dec(alpha)), float(_dec(delta))
     if not (0.0 < a < 1.0) or not (0.0 < d < 1.0) or strata_count < 1:

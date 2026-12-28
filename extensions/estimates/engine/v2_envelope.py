@@ -11,16 +11,18 @@ from adapters.extensions.coverage import CoverageAccountant
 from adapters.extensions.provenance import ProvDagBuilder, classify_discrepancy
 from adapters.extensions.structural import parse_decimal_exact
 
-_ARITHMETIC_DISCREPANCY_CODES = frozenset({
-    "row_product_mismatch",
-    "section_subtotal_mismatch",
-    "grand_total_mismatch",
-    "vat_mismatch",
-    "grand_total_with_vat_mismatch",
-    "usn_grand_total_mismatch",
-    "usn_compensation_base_mismatch",
-    "returnable_subtracted_from_vat_base",
-})
+_ARITHMETIC_DISCREPANCY_CODES = frozenset(
+    {
+        "row_product_mismatch",
+        "section_subtotal_mismatch",
+        "grand_total_mismatch",
+        "vat_mismatch",
+        "grand_total_with_vat_mismatch",
+        "usn_grand_total_mismatch",
+        "usn_compensation_base_mismatch",
+        "returnable_subtracted_from_vat_base",
+    }
+)
 
 
 def block_addr_key(block: DomainBlock) -> str:

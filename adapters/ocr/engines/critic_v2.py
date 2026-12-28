@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
 import math
 import struct
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from PIL import Image
@@ -119,15 +119,12 @@ class MultiTaskCellCriticV2Model:
     ) -> list[float]:
         """Compute FiLM-conditioned fused 32-dim vector from RGB 48x192x3, (y1, y2), and 16 meta."""
         resized, visual = preprocess_rgb_crop(image)
-        meta = extract_meta_features(
-            image, y1, y2, ctc_stats=ctc_stats, mixed_script=mixed_script, resized_rgb=resized
-        )
+        meta = extract_meta_features(image, y1, y2, ctc_stats=ctc_stats, mixed_script=mixed_script, resized_rgb=resized)
         e1 = encode_candidate_1d_cnn(y1)
         e2 = encode_candidate_1d_cnn(y2)
-        mod_scale = sum(w * m for w, m in zip(self.film_scale_w, meta))
+        mod_scale = sum(w * m for w, m in zip(self.film_scale_w, meta, strict=False))
         modulated = [
-            (self.film_gamma_b[i] + mod_scale) * visual[i] + self.film_beta_b[i]
-            for i in range(VISUAL_EMBED_DIM)
+            (self.film_gamma_b[i] + mod_scale) * visual[i] + self.film_beta_b[i] for i in range(VISUAL_EMBED_DIM)
         ]
         return [*modulated, *meta, *e1, *e2]
 
@@ -142,13 +139,13 @@ class MultiTaskCellCriticV2Model:
     ) -> CriticV2Prediction:
         start = time.perf_counter_ns()
         feat = self.fuse_features(image, y1, y2, ctc_stats=ctc_stats, mixed_script=mixed_script)
-        logit_a = self.b_a + sum(w * x for w, x in zip(self.w_a, feat))
+        logit_a = self.b_a + sum(w * x for w, x in zip(self.w_a, feat, strict=False))
         p_err = _sigmoid(logit_a / self.temperature_a)
         defects: dict[str, float] = {}
         for idx, name in enumerate(DEFECT_HEAD_NAMES):
-            z = self.b_b[idx] + sum(w * x for w, x in zip(self.w_b[idx], feat))
+            z = self.b_b[idx] + sum(w * x for w, x in zip(self.w_b[idx], feat, strict=False))
             defects[name] = _sigmoid(z)
-        z_c = [self.b_c[k] + sum(w * x for w, x in zip(self.w_c[k], feat)) for k in range(3)]
+        z_c = [self.b_c[k] + sum(w * x for w, x in zip(self.w_c[k], feat, strict=False)) for k in range(3)]
         p_ok_1, p_ok_2, p_y1_gt_y2 = (_sigmoid(z) for z in z_c)
         elapsed_ms = (time.perf_counter_ns() - start) / 1_000_000.0
         gaps = tuple(name for name, val in defects.items() if val >= 0.5)
@@ -182,7 +179,7 @@ class MultiTaskCellCriticV2Model:
         return struct.pack(f"<{len(vals)}f", *vals)
 
     @classmethod
-    def from_canonical_bytes(cls, data: bytes, *, precision: str = "fp32") -> "MultiTaskCellCriticV2Model":
+    def from_canonical_bytes(cls, data: bytes, *, precision: str = "fp32") -> MultiTaskCellCriticV2Model:
         model = cls(precision=precision)
         expected = len(model.flat_weights())
         if len(data) != expected * 4:

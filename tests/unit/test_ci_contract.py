@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 import yaml
 
@@ -18,7 +18,7 @@ def _load(path: Path) -> dict:
     raw = path.read_text(encoding="utf-8")
     # Ensure strict YAML validity as well as literal string preservation via BaseLoader.
     yaml.safe_load(raw)
-    return yaml.load(raw, Loader=yaml.BaseLoader)
+    return yaml.load(raw, Loader=yaml.BaseLoader)  # noqa: S506  # BaseLoader cannot instantiate arbitrary objects
 
 
 def _iter_steps(steps_list: list, actions: dict):
@@ -36,9 +36,7 @@ class WorkflowContractTests(unittest.TestCase):
         cls.workflow_paths = sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml"))
         cls.action_paths = sorted((REPO_ROOT / ".github" / "actions").glob("*/action.y*ml"))
         cls.workflows = {path.stem: _load(path) for path in cls.workflow_paths}
-        cls.actions = {
-            str(path.parent.relative_to(REPO_ROOT)): _load(path) for path in cls.action_paths
-        }
+        cls.actions = {str(path.parent.relative_to(REPO_ROOT)): _load(path) for path in cls.action_paths}
 
     def test_workflows_and_actions_parse_cleanly(self) -> None:
         self.assertIn("ci", self.workflows)

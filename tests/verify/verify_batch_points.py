@@ -1,14 +1,22 @@
 """Re-read one exact cell per selected document with the standalone host-read client."""
+
 import argparse
 import json
 from pathlib import Path
+
+from adapters.host.client import LOCAL, read
 from benchmarks.corpus import check
 from tests.verify.verify_batch import rows
-from adapters.host.client import LOCAL, read
 
-POINTS = {"MIX-XLSX-001": "F3", "EST-XLSX-LSR-001": "A45", "EST-XLSX-COM-002": "G14",
-          "EST-XLSX-SSR-001": "D36", "EST-XLS-LSR-001": "P64", "EST-XLS-SSR-002": "F13",
-          "EST-DOC-LSR-001": "G301"}
+POINTS = {
+    "MIX-XLSX-001": "F3",
+    "EST-XLSX-LSR-001": "A45",
+    "EST-XLSX-COM-002": "G14",
+    "EST-XLSX-SSR-001": "D36",
+    "EST-XLS-LSR-001": "P64",
+    "EST-XLS-SSR-002": "F13",
+    "EST-DOC-LSR-001": "G301",
+}
 
 
 def verify(folder, project):
@@ -19,8 +27,12 @@ def verify(folder, project):
             continue
         key = POINTS[code]
         with (folder / row["details"]).open("rb") as stream:
-            item = next(i for line in stream for i in json.loads(line)["items"]
-                        if i["address"]["part"] == "sheet1" and key in i["value"]["cells"])
+            item = next(
+                i
+                for line in stream
+                for i in json.loads(line)["items"]
+                if i["address"]["part"] == "sheet1" and key in i["value"]["cells"]
+            )
         addr = dict(item["address"], selector={"cell": key})
         cell = item["value"]["cells"][key]
         actual = read(LOCAL, row["receipt"], {"address": addr}, project=project)

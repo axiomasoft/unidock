@@ -64,9 +64,7 @@ class VectorChannelDetector:
     name = "vector"
 
     def detect(self, inp: ChannelDetectionInput) -> ChannelEvidence:
-        ch_a = normalize_channel_a_segments(
-            inp.operators, pdf_to_px=inp.pdf_to_px, dpi=inp.dpi, crop_box=inp.crop_box
-        )
+        ch_a = normalize_channel_a_segments(inp.operators, pdf_to_px=inp.pdf_to_px, dpi=inp.dpi, crop_box=inp.crop_box)
         return ChannelEvidence(
             channel=self.name,
             status=ch_a.status,
@@ -184,12 +182,14 @@ class ChannelDetectorRegistry:
 
 
 def default_channel_registry() -> ChannelDetectorRegistry:
-    return ChannelDetectorRegistry((
-        VectorChannelDetector(),
-        CvMorphLineDetector(),
-        NeuralTsrDetector(),
-        BorderlessWhitespaceDetector(),
-    ))
+    return ChannelDetectorRegistry(
+        (
+            VectorChannelDetector(),
+            CvMorphLineDetector(),
+            NeuralTsrDetector(),
+            BorderlessWhitespaceDetector(),
+        )
+    )
 
 
 __all__ = [

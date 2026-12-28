@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import unicodedata
+from dataclasses import dataclass
 
 _BIDI_AND_INVISIBLE = frozenset(
     {
         "\u00ad",
-        "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
-        "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
-        "\u2060", "\u2066", "\u2067", "\u2068", "\u2069",
+        "\u200b",
+        "\u200c",
+        "\u200d",
+        "\u200e",
+        "\u200f",
+        "\u202a",
+        "\u202b",
+        "\u202c",
+        "\u202d",
+        "\u202e",
+        "\u2060",
+        "\u2066",
+        "\u2067",
+        "\u2068",
+        "\u2069",
         "\ufeff",
     }
 )
@@ -123,9 +135,7 @@ class UntrustedDocumentSanitizer:
         cleaned = "".join(cleaned_buf)
 
         low_cleaned = cleaned.casefold()
-        signals = tuple(
-            marker for marker in self.policy.injection_markers if marker.casefold() in low_cleaned
-        )
+        signals = tuple(marker for marker in self.policy.injection_markers if marker.casefold() in low_cleaned)
 
         escaped_count = 0
         for needle, repl in self.policy.delimiters_to_escape:
@@ -139,7 +149,7 @@ class UntrustedDocumentSanitizer:
 
         sanitized_sha = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
         tag = self.policy.fence_tag
-        framed = f"<{tag} sha256=\"{sanitized_sha}\">\n{cleaned}\n</{tag}>"
+        framed = f'<{tag} sha256="{sanitized_sha}">\n{cleaned}\n</{tag}>'
         receipt = SanitizationReceipt(
             raw_sha256=raw_sha,
             sanitized_sha256=sanitized_sha,

@@ -69,7 +69,7 @@ def _group_lines(tokens: Sequence[Any], h_med: float) -> list[list[Any]]:
 def _compute_word_gap(lines: Sequence[Sequence[Any]]) -> float:
     gaps: list[float] = []
     for line in lines:
-        for a, b in zip(line, line[1:]):
+        for a, b in zip(line, line[1:], strict=False):
             gap = _tok_box(b)[0] - _tok_box(a)[2]
             if 0.5 <= gap <= 80.0:
                 gaps.append(gap)
@@ -86,7 +86,7 @@ def _is_banner_line(line: Sequence[Any], table_width: float, s_word: float) -> b
     span = _tok_box(line[-1])[2] - _tok_box(line[0])[0]
     if span <= BANNER_WIDTH_RATIO * table_width:
         return False
-    max_gap = max(_tok_box(b)[0] - _tok_box(a)[2] for a, b in zip(line, line[1:]))
+    max_gap = max(_tok_box(b)[0] - _tok_box(a)[2] for a, b in zip(line, line[1:], strict=False))
     return max_gap <= max(2.2 * s_word, 0.08 * table_width)
 
 
@@ -107,12 +107,14 @@ def _find_breuel_rivers(
             merged[-1][1] = max(merged[-1][1], hi)
         else:
             merged.append([lo, hi])
-    return [(a_hi, b_lo) for (_, a_hi), (b_lo, _) in zip(merged, merged[1:]) if b_lo - a_hi >= min_river_width]
+    return [
+        (a_hi, b_lo) for (_, a_hi), (b_lo, _) in zip(merged, merged[1:], strict=False) if b_lo - a_hi >= min_river_width
+    ]
 
 
 def _column_alignment_mad(lines: Sequence[Sequence[Any]], x_axes: Sequence[float]) -> float:
     mads: list[float] = []
-    for col_lo, col_hi in zip(x_axes, x_axes[1:]):
+    for col_lo, col_hi in zip(x_axes, x_axes[1:], strict=False):
         lefts: list[float] = []
         centers: list[float] = []
         rights: list[float] = []
@@ -141,7 +143,7 @@ def _merge_wrapped_lines(
     out_lines: list[list[Any]] = [list(lines[0])]
     out_banners: list[bool] = [banner_flags[0]]
     col0_hi = x_axes[1]
-    for line, is_ban in zip(lines[1:], banner_flags[1:]):
+    for line, is_ban in zip(lines[1:], banner_flags[1:], strict=False):
         if is_ban or out_banners[-1]:
             out_lines.append(list(line))
             out_banners.append(is_ban)
@@ -183,10 +185,10 @@ def detect_borderless_grid(
 
     s_word = _compute_word_gap(lines)
     ys_center = [_median([0.5 * (_tok_box(t)[1] + _tok_box(t)[3]) for t in ln]) for ln in lines]
-    dy_line = _median([b - a for a, b in zip(ys_center, ys_center[1:]) if b > a], default=h_med * 1.4)
+    dy_line = _median([b - a for a, b in zip(ys_center, ys_center[1:], strict=False) if b > a], default=h_med * 1.4)
 
     banner_flags = [_is_banner_line(ln, table_w, s_word) for ln in lines]
-    body_lines = [ln for ln, is_ban in zip(lines, banner_flags) if not is_ban]
+    body_lines = [ln for ln, is_ban in zip(lines, banner_flags, strict=False) if not is_ban]
     if len(body_lines) < 2:
         body_lines = list(lines)
         banner_flags = [False] * len(lines)
@@ -205,7 +207,7 @@ def detect_borderless_grid(
 
     merged_lines, merged_banners = _merge_wrapped_lines(lines, banner_flags, x_axes, dy_line)
     y_axes: list[float] = [min(y_min, min(_tok_box(t)[1] for t in merged_lines[0]) - 2.0)]
-    for prev_ln, cur_ln in zip(merged_lines, merged_lines[1:]):
+    for prev_ln, cur_ln in zip(merged_lines, merged_lines[1:], strict=False):
         y_axes.append(0.5 * (max(_tok_box(t)[3] for t in prev_ln) + min(_tok_box(t)[1] for t in cur_ln)))
     y_axes.append(max(y_max, max(_tok_box(t)[3] for t in merged_lines[-1]) + 2.0))
 
@@ -214,8 +216,7 @@ def detect_borderless_grid(
     banner_rows = tuple(r for r, flag in enumerate(merged_banners) if flag)
     h_probs = tuple(tuple(0.78 for _ in range(n_cols)) for _ in range(n_rows + 1))
     v_probs = tuple(
-        tuple([0.85] + ([0.05] if is_ban else [0.76]) * max(0, n_cols - 1) + [0.85])
-        for is_ban in merged_banners
+        tuple([0.85] + ([0.05] if is_ban else [0.76]) * max(0, n_cols - 1) + [0.85]) for is_ban in merged_banners
     )
 
     return BorderlessGridResult(

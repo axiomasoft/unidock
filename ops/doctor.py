@@ -6,10 +6,10 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,9 +17,22 @@ SCHEMA = "unidock-doctor/1"
 SETUP_HINT = "./engines/learning/setup_cpu_env.sh"
 
 KEY_MODULES: tuple[str, ...] = (
-    "numpy", "scipy", "onnxruntime", "highspy", "lightgbm", "openvino", "torch",
-    "rapidocr_onnxruntime", "cv2", "PIL", "jsonschema", "augraphy",
-    "albumentations", "sklearn", "peft", "timm",
+    "numpy",
+    "scipy",
+    "onnxruntime",
+    "highspy",
+    "lightgbm",
+    "openvino",
+    "torch",
+    "rapidocr_onnxruntime",
+    "cv2",
+    "PIL",
+    "jsonschema",
+    "augraphy",
+    "albumentations",
+    "sklearn",
+    "peft",
+    "timm",
 )
 
 _ML_PROBE_SCRIPT = (
@@ -102,15 +115,27 @@ def _verify_sums(base_dir: Path) -> bool:
 
 def _check_bwrap() -> bool:
     cmd = [
-        "bwrap", "--unshare-all", "--cap-drop", "ALL",
-        "--ro-bind", "/usr", "/usr",
-        "--symlink", "usr/bin", "/bin",
-        "--symlink", "usr/lib", "/lib",
-        "--symlink", "usr/lib64", "/lib64",
-        "--", "/usr/bin/true",
+        "bwrap",
+        "--unshare-all",
+        "--cap-drop",
+        "ALL",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--symlink",
+        "usr/lib64",
+        "/lib64",
+        "--",
+        "/usr/bin/true",
     ]
     try:
-        return subprocess.run(cmd, capture_output=True, timeout=15, check=False).returncode == 0
+        return subprocess.run(cmd, capture_output=True, timeout=15, check=False).returncode == 0  # noqa: S603
     except FileNotFoundError:
         return False
 
@@ -130,14 +155,25 @@ def _check_pins(installed_raw: dict[str, str], req_file: Path) -> dict[str, Any]
         for pkg, ver in sorted(pins.items())
         if not _ver_ok(installed.get(pkg), ver)
     }
-    return {"ok": bool(pins) and not mismatches, "matched": len(pins) - len(mismatches), "total": len(pins), "mismatches": mismatches}
+    return {
+        "ok": bool(pins) and not mismatches,
+        "matched": len(pins) - len(mismatches),
+        "total": len(pins),
+        "mismatches": mismatches,
+    }
 
 
 def _check_toolchain() -> dict[str, Any]:
     tools = {name: shutil.which(name) for name in ("python3", "rustc", "cargo", "docker", "bwrap", "uv", "xdg-open")}
     missing_req = [k for k in ("python3", "rustc", "cargo", "bwrap") if not tools[k]]
     missing_opt = [k for k in ("docker", "uv", "xdg-open") if not tools[k]]
-    return {"ok": not missing_req, "cpu_count": os.cpu_count() or 1, "tools": tools, "missing_required": missing_req, "missing_optional": missing_opt}
+    return {
+        "ok": not missing_req,
+        "cpu_count": os.cpu_count() or 1,
+        "tools": tools,
+        "missing_required": missing_req,
+        "missing_optional": missing_opt,
+    }
 
 
 def _check_binaries(root: Path) -> dict[str, Any]:
@@ -175,19 +211,35 @@ def _check_ml_runtime(root: Path, env_dir: Path) -> dict[str, Any]:
     paddle_ok = _verify_sums(root / "engines/paddle-ocr")
     if not py_bin.is_file():
         return {
-            "ok": False, "env_dir": str(env_dir), "present": False, "reason": "env_missing",
-            "hint": SETUP_HINT, "versions": {m: None for m in KEY_MODULES}, "probes": {},
-            "pins": {"ok": False, "matched": 0, "total": 0}, "bwrap_ok": bwrap_ok,
-            "learning_manifests_ok": learn_ok, "paddle_manifests_ok": paddle_ok,
+            "ok": False,
+            "env_dir": str(env_dir),
+            "present": False,
+            "reason": "env_missing",
+            "hint": SETUP_HINT,
+            "versions": {m: None for m in KEY_MODULES},
+            "probes": {},
+            "pins": {"ok": False, "matched": 0, "total": 0},
+            "bwrap_ok": bwrap_ok,
+            "learning_manifests_ok": learn_ok,
+            "paddle_manifests_ok": paddle_ok,
         }
-    proc = subprocess.run([str(py_bin), "-B", "-c", _ML_PROBE_SCRIPT], capture_output=True, text=True, timeout=60, check=False)
+    proc = subprocess.run(  # noqa: S603
+        [str(py_bin), "-B", "-c", _ML_PROBE_SCRIPT], capture_output=True, text=True, timeout=60, check=False
+    )
     if proc.returncode != 0:
         return {
-            "ok": False, "env_dir": str(env_dir), "present": True, "reason": f"probe_exit_{proc.returncode}",
-            "stderr_tail": proc.stderr.strip()[-400:], "hint": SETUP_HINT,
-            "versions": {m: None for m in KEY_MODULES}, "probes": {},
-            "pins": {"ok": False, "matched": 0, "total": 0}, "bwrap_ok": bwrap_ok,
-            "learning_manifests_ok": learn_ok, "paddle_manifests_ok": paddle_ok,
+            "ok": False,
+            "env_dir": str(env_dir),
+            "present": True,
+            "reason": f"probe_exit_{proc.returncode}",
+            "stderr_tail": proc.stderr.strip()[-400:],
+            "hint": SETUP_HINT,
+            "versions": {m: None for m in KEY_MODULES},
+            "probes": {},
+            "pins": {"ok": False, "matched": 0, "total": 0},
+            "bwrap_ok": bwrap_ok,
+            "learning_manifests_ok": learn_ok,
+            "paddle_manifests_ok": paddle_ok,
         }
     payload = json.loads(proc.stdout)
     versions: dict[str, str | None] = payload["versions"]
@@ -196,16 +248,27 @@ def _check_ml_runtime(root: Path, env_dir: Path) -> dict[str, Any]:
     pins = _check_pins(payload["installed"], root / "engines/learning/requirements-cpu.txt")
     ok = not missing_mods and bool(probes.get("highspy_milp")) and pins["ok"] and learn_ok and paddle_ok and bwrap_ok
     return {
-        "ok": ok, "env_dir": str(env_dir), "present": True, "missing_modules": missing_mods,
-        "versions": versions, "probes": probes, "pins": pins,
-        "learning_manifests_ok": learn_ok, "paddle_manifests_ok": paddle_ok,
-        "bwrap_ok": bwrap_ok, "hint": None if ok else SETUP_HINT,
+        "ok": ok,
+        "env_dir": str(env_dir),
+        "present": True,
+        "missing_modules": missing_mods,
+        "versions": versions,
+        "probes": probes,
+        "pins": pins,
+        "learning_manifests_ok": learn_ok,
+        "paddle_manifests_ok": paddle_ok,
+        "bwrap_ok": bwrap_ok,
+        "hint": None if ok else SETUP_HINT,
     }
 
 
 def _check_data_and_safety(root: Path) -> dict[str, Any]:
     snap_sums = root / "corpus/snapshots/SHA256SUMS"
-    snap_count = len([ln for ln in snap_sums.read_text(encoding="utf-8").splitlines() if ln.strip()]) if snap_sums.is_file() else 0
+    snap_count = (
+        len([ln for ln in snap_sums.read_text(encoding="utf-8").splitlines() if ln.strip()])
+        if snap_sums.is_file()
+        else 0
+    )
     syn_manifest = root / "target/learning/synthetic/manifest.json"
     syn_count = 0
     if syn_manifest.is_file():
@@ -238,10 +301,14 @@ def _check_data_and_safety(root: Path) -> dict[str, Any]:
     if active_tmp:
         warnings.append(f"tmp_active:{len(active_tmp)}")
     return {
-        "ok": snap_count == 71 and fail_closed_ok, "snapshots_manifest_count": snap_count,
-        "synthetic_count": syn_count, "dev_cohort_initialized": dev_ok,
-        "tools_example_fail_closed": fail_closed_ok, "scratch_clean": not active_tmp,
-        "scratch_active": active_tmp, "warnings": warnings,
+        "ok": snap_count == 71 and fail_closed_ok,
+        "snapshots_manifest_count": snap_count,
+        "synthetic_count": syn_count,
+        "dev_cohort_initialized": dev_ok,
+        "tools_example_fail_closed": fail_closed_ok,
+        "scratch_clean": not active_tmp,
+        "scratch_active": active_tmp,
+        "warnings": warnings,
     }
 
 
@@ -254,7 +321,16 @@ def run_doctor(*, root: Path = ROOT, env_dir: Path | None = None, strict: bool =
     safety = _check_data_and_safety(root)
     warnings = [*toolchain["missing_optional"], *binaries["warnings"], *safety["warnings"]]
     ok = toolchain["ok"] and binaries["ok"] and ml_runtime["ok"] and safety["ok"] and (not warnings if strict else True)
-    return {"schema": SCHEMA, "ok": ok, "strict": strict, "warnings": warnings, "toolchain": toolchain, "binaries": binaries, "ml_runtime": ml_runtime, "data_and_safety": safety}
+    return {
+        "schema": SCHEMA,
+        "ok": ok,
+        "strict": strict,
+        "warnings": warnings,
+        "toolchain": toolchain,
+        "binaries": binaries,
+        "ml_runtime": ml_runtime,
+        "data_and_safety": safety,
+    }
 
 
 def _format_human(report: dict[str, Any]) -> str:
@@ -267,9 +343,23 @@ def _format_human(report: dict[str, Any]) -> str:
         f"[ml_env]    {'OK' if ml['ok'] else 'FAIL'} | path={ml['env_dir']} pins={pins.get('matched', 0)}/{pins.get('total', 0)} highspy_milp={probes.get('highspy_milp')} bwrap={ml.get('bwrap_ok')}",
     ]
     if ml.get("present"):
-        vers = ", ".join(f"{k}={ml['versions'].get(k) or 'MISSING'}" for k in ("numpy", "scipy", "onnxruntime", "highspy", "lightgbm", "openvino", "torch", "rapidocr_onnxruntime"))
+        vers = ", ".join(
+            f"{k}={ml['versions'].get(k) or 'MISSING'}"
+            for k in (
+                "numpy",
+                "scipy",
+                "onnxruntime",
+                "highspy",
+                "lightgbm",
+                "openvino",
+                "torch",
+                "rapidocr_onnxruntime",
+            )
+        )
         lines.append(f"            {vers}")
-        lines.append(f"            ort={probes.get('ort_providers')} ov={probes.get('openvino_devices')} torch_cuda={probes.get('torch_cuda_available')}")
+        lines.append(
+            f"            ort={probes.get('ort_providers')} ov={probes.get('openvino_devices')} torch_cuda={probes.get('torch_cuda_available')}"
+        )
     if ml.get("hint"):
         lines.append(f"            hint: run {ml['hint']}")
     lines.append(
@@ -283,7 +373,9 @@ def _format_human(report: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ops.doctor", description=__doc__)
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
-    parser.add_argument("--env-dir", type=Path, default=None, help="Path to CPU ML/TSR venv (default: target/learning/env)")
+    parser.add_argument(
+        "--env-dir", type=Path, default=None, help="Path to CPU ML/TSR venv (default: target/learning/env)"
+    )
     parser.add_argument("--strict", action="store_true", help="Treat warnings as failures")
     args = parser.parse_args(argv)
     report = run_doctor(env_dir=args.env_dir, strict=args.strict)

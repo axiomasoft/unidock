@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Sequential backlog queue and preflight helper for the unidock supervisor."""
+
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKLOG_DIR = REPO_ROOT / "backlog"
@@ -230,7 +231,10 @@ def _task_payload(state: dict[str, dict[str, object]], task: TaskSpec) -> dict[s
 
 
 def _git_out(*args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(REPO_ROOT), *args], text=True).strip()
+    git_bin = shutil.which("git")
+    if git_bin is None:
+        raise FileNotFoundError("git executable not found on PATH")
+    return subprocess.check_output([git_bin, "-C", str(REPO_ROOT), *args], text=True).strip()  # noqa: S603
 
 
 def cmd_preflight(_args: argparse.Namespace) -> int:
@@ -240,7 +244,7 @@ def cmd_preflight(_args: argparse.Namespace) -> int:
     free_gb = shutil.disk_usage(STATE_DIR).free // (1024**3)
     branch = _git_out("branch", "--show-current")
     dirty_lines = [ln for ln in _git_out("status", "--porcelain").splitlines() if ln.strip()]
-    scratch_rc = subprocess.run(
+    scratch_rc = subprocess.run(  # noqa: S603
         [sys.executable, "-B", "ops/scratch.py", "status"],
         cwd=REPO_ROOT,
         capture_output=True,
@@ -339,7 +343,8 @@ def cmd_mark(args: argparse.Namespace) -> int:
         raise SystemExit(f"unknown task slug: {args.slug}")
     state = _load_state()
     tasks = state.setdefault("tasks", {})
-    assert isinstance(tasks, dict)
+    if not isinstance(tasks, dict):
+        raise ValueError("state['tasks'] must be a dict")
     entry = dict(_task_entry(state, args.slug))
     entry["status"] = args.status
     if args.sha is not None:

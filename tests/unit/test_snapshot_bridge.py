@@ -1,4 +1,5 @@
 """Unit tests for all 4 snapshot_bridge fixes (zero regex inside adapters/extensions/)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -71,7 +72,12 @@ class SnapshotBridgeTests(unittest.TestCase):
                     "strings": {"A2": "Header"},
                     "cells": {
                         "A2": {"cell": "A2", "type": "s", "visibility": {"row": False, "col": False}},
-                        "B2": {"cell": "B2", "type": "n", "cache": {"state": "present", "lexeme": "10.5"}, "visibility": {"row": False, "col": True}},
+                        "B2": {
+                            "cell": "B2",
+                            "type": "n",
+                            "cache": {"state": "present", "lexeme": "10.5"},
+                            "visibility": {"row": False, "col": True},
+                        },
                     },
                 },
             },
@@ -80,7 +86,12 @@ class SnapshotBridgeTests(unittest.TestCase):
                 "value": {
                     "row": 10,
                     "cells": {
-                        "A10": {"cell": "A10", "type": "n", "cache": {"state": "present", "lexeme": "42"}, "visibility": {"row": True, "col": False}},
+                        "A10": {
+                            "cell": "A10",
+                            "type": "n",
+                            "cache": {"state": "present", "lexeme": "42"},
+                            "visibility": {"row": True, "col": False},
+                        },
                     },
                 },
             },
@@ -110,7 +121,9 @@ class SnapshotBridgeTests(unittest.TestCase):
 
     def test_reassembles_segments_over_1_mib_and_fails_closed_on_corrupt_tail(self) -> None:
         long_text = "x" * 1_100_000
-        parts = [{"id": "sheet1", "ordinal": 0, "state": "stored", "name": "Big", "visibility": "visible", "format": "xlsx"}]
+        parts = [
+            {"id": "sheet1", "ordinal": 0, "state": "stored", "name": "Big", "visibility": "visible", "format": "xlsx"}
+        ]
         row_payload = {
             "row": 5,
             "strings": {"A5": long_text},
@@ -139,7 +152,9 @@ class SnapshotBridgeTests(unittest.TestCase):
         self.assertEqual(bad_doc.blocks[0].text, "corrupt_segment")
 
     def test_reconstructs_docx_tables_interleaved_with_paragraphs(self) -> None:
-        parts = [{"id": "part1", "ordinal": 0, "state": "stored", "name": "Doc", "visibility": "visible", "format": "docx"}]
+        parts = [
+            {"id": "part1", "ordinal": 0, "state": "stored", "name": "Doc", "visibility": "visible", "format": "docx"}
+        ]
 
         def rec(row: int, path: str, text: str, tag: str = "t") -> dict:
             return {
@@ -197,7 +212,9 @@ doc = snapshot_to_domain_document("d", parts, items)
 assert doc.blocks[0].role == "table"
 print("BRIDGE_AUDIT_OK")
 """
-        res = subprocess.run([sys.executable, "-B", "-c", probe], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
+        res = subprocess.run(  # noqa: S603
+            [sys.executable, "-B", "-c", probe], cwd=str(ROOT), capture_output=True, text=True, timeout=30
+        )
         self.assertEqual(res.returncode, 0, f"stdout={res.stdout}\nstderr={res.stderr}")
         self.assertIn("BRIDGE_AUDIT_OK", res.stdout)
 

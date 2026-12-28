@@ -7,8 +7,8 @@ optional per-module trainable `weights_dir`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -97,24 +97,28 @@ class TechnicalSpecExtension(BaseDomainModule):
         if not clean_name:
             return
         conf = 0.9 if params else 0.55
-        work.entities.append({
-            "name": clean_name,
-            "page": page,
-            "confidence": conf,
-            "parameters": {k: v[0] for k, v in params.items()},
-            "all_values": params,
-            "source_address": address,
-        })
+        work.entities.append(
+            {
+                "name": clean_name,
+                "page": page,
+                "confidence": conf,
+                "parameters": {k: v[0] for k, v in params.items()},
+                "all_values": params,
+                "source_address": address,
+            }
+        )
         for key, vals in params.items():
             if len(vals) > 1:
-                work.conflicts.append({
-                    "kind": "ambiguous_parameter",
-                    "equipment": clean_name,
-                    "parameter": key,
-                    "values": vals,
-                    "page": page,
-                    "address": address,
-                })
+                work.conflicts.append(
+                    {
+                        "kind": "ambiguous_parameter",
+                        "equipment": clean_name,
+                        "parameter": key,
+                        "values": vals,
+                        "page": page,
+                        "address": address,
+                    }
+                )
 
     def _attach_block_numbers(
         self,
@@ -142,7 +146,8 @@ class TechnicalSpecExtension(BaseDomainModule):
         unit_map: Mapping[str, str],
         stamp_blocks: set[str],
     ) -> None:
-        assert block.table is not None
+        if block.table is None:
+            raise RuntimeError("expected_table_block")
         before_cnt = len(work.entities)
         for _r, row in table_rows(block.table):
             row_vals = [row[c] for c in sorted(row) if row[c]]
@@ -207,12 +212,14 @@ class TechnicalSpecExtension(BaseDomainModule):
         ver = GroundedVerifier.verify_quote(resolved, block_texts)
         if ver["ok"]:
             return {str(k): [str(v)] for k, v in resolved["parameters"].items()}, 0
-        work.gaps.append({
-            "reason": "ungrounded_llm_reject",
-            "page": block.page,
-            "block_id": block.block_id,
-            "address": block.address,
-        })
+        work.gaps.append(
+            {
+                "reason": "ungrounded_llm_reject",
+                "page": block.page,
+                "block_id": block.block_id,
+                "address": block.address,
+            }
+        )
         return {}, 1
 
     def _process_text_block(
@@ -255,23 +262,23 @@ class TechnicalSpecExtension(BaseDomainModule):
             if block.table:
                 self._process_table_block(block, bkey, work, unit_map, stamp_blocks)
             else:
-                rejects, used = self._process_text_block(
-                    block, bkey, work, block_texts, stamp_blocks, threshold
-                )
+                rejects, used = self._process_text_block(block, bkey, work, block_texts, stamp_blocks, threshold)
                 ungrounded_rejects += rejects
                 gliner_invoked = gliner_invoked or used
 
-        work.stats.update({
-            "equipment_count": len(work.entities),
-            "parameters_extracted": sum(len(e["parameters"]) for e in work.entities),
-            "conflicts": len(work.conflicts),
-            "escalations": len(work.escalations),
-            "gost_stamps": gost_stamps,
-            "ungrounded_llm_rejects": ungrounded_rejects,
-            "aho_backend": self._eq_matcher.backend,
-            "gliner_invoked": gliner_invoked,
-            "gliner_backend": self._gliner.backend if gliner_invoked else "lexicon_dfa_only",
-        })
+        work.stats.update(
+            {
+                "equipment_count": len(work.entities),
+                "parameters_extracted": sum(len(e["parameters"]) for e in work.entities),
+                "conflicts": len(work.conflicts),
+                "escalations": len(work.escalations),
+                "gost_stamps": gost_stamps,
+                "ungrounded_llm_rejects": ungrounded_rejects,
+                "aho_backend": self._eq_matcher.backend,
+                "gliner_invoked": gliner_invoked,
+                "gliner_backend": self._gliner.backend if gliner_invoked else "lexicon_dfa_only",
+            }
+        )
 
     def _fit_weights(
         self,

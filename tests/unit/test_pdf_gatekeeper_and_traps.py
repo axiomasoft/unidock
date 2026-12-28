@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 from PIL import Image
@@ -107,10 +107,12 @@ class PdfGatekeeperAndTrapsTests(unittest.TestCase):
         self.assertIn("G11", g11.failed_gates)
 
         # JBIG2 lossy substitution risk blocks native trust
-        jb2 = text_layer_trustworthy({
-            "native": {"visible": "Обычный чистый текст документа"},
-            "jbig2_lossy_substitution_risk": True,
-        })
+        jb2 = text_layer_trustworthy(
+            {
+                "native": {"visible": "Обычный чистый текст документа"},
+                "jbig2_lossy_substitution_risk": True,
+            }
+        )
         self.assertFalse(jb2.trustworthy)
 
     def test_smart_dpi_tiling_iou_mpt_and_obb(self) -> None:

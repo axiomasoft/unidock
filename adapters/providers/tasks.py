@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
 import json
 import string
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from typing import Any
 
 from adapters.providers.protocol import assert_no_forbidden_keys
@@ -184,8 +184,7 @@ def _builtin_tasks() -> dict[str, TaskSpec]:
             allowed_variables=frozenset(),
             required_variables=frozenset(),
             prompt_template=(
-                "Transcribe ONLY the exact characters visibly rendered in the canary image. "
-                "Do not infer or normalize."
+                "Transcribe ONLY the exact characters visibly rendered in the canary image. Do not infer or normalize."
             ),
         ),
     }

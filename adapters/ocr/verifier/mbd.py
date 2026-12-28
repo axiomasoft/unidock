@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import heapq
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
-import heapq
 
 from adapters.ocr.verifier.models import Assumption, Diagnosis, format_decimal
 
@@ -117,7 +117,7 @@ def hs_tree_unified_mbd(
 
     weights = _exact_softmax_weights([c for c, _ in solutions])
     diagnoses: list[Diagnosis] = []
-    for rank, ((cost, waived), weight) in enumerate(zip(solutions, weights), start=1):
+    for rank, ((cost, waived), weight) in enumerate(zip(solutions, weights, strict=False), start=1):
         items = tuple(
             Assumption(
                 kind=options[lbl].kind,
@@ -127,10 +127,12 @@ def hs_tree_unified_mbd(
             )
             for lbl in sorted(waived, key=lambda pair: (options[pair].cost, pair[0], pair[1]))
         )
-        diagnoses.append(Diagnosis(
-            rank=rank,
-            assumptions=items,
-            total_cost=format_decimal(cost),
-            posterior_weight=format_decimal(weight),
-        ))
+        diagnoses.append(
+            Diagnosis(
+                rank=rank,
+                assumptions=items,
+                total_cost=format_decimal(cost),
+                posterior_weight=format_decimal(weight),
+            )
+        )
     return tuple(diagnoses)

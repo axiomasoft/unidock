@@ -8,7 +8,11 @@ from PIL import Image
 
 from adapters.ocr.contracts.page import SealCandidate
 from adapters.ocr.geometry.config import SealPolicy
-from adapters.ocr.geometry.seals.chromatic import extract_chromatic_seals, is_cursive_signature_candidate, merge_nearby_seals
+from adapters.ocr.geometry.seals.chromatic import (
+    extract_chromatic_seals,
+    is_cursive_signature_candidate,
+    merge_nearby_seals,
+)
 from adapters.ocr.geometry.seals.filters import filter_chromatic_seals
 from adapters.ocr.geometry.seals.monochrome import detect_monochrome_circular_seals
 

@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import subprocess
 import time
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from adapters.ocr.engines.registry import EngineRequest, EngineResult, EngineSpec, EngineTier
 from adapters.providers.drivers.agy import _AGY_AUTH_RELPATHS
 from adapters.providers.drivers.base import (
     minimal_env as _minimal_env,
+)
+from adapters.providers.drivers.base import (
     read_bounded as _read_bounded,
+)
+from adapters.providers.drivers.base import (
     read_stderr_excerpt,
     stage_auth_files,
 )
@@ -25,6 +29,8 @@ from adapters.providers.models import validate_extra_args
 from adapters.providers.protocol import (
     assert_no_forbidden_keys,
     observation_first_batch_schema,
+)
+from adapters.providers.protocol import (
     schema as target_schema,
 )
 from ops.scratch import Scratch
@@ -184,7 +190,7 @@ class DirectCliAdapter:
         stdout_path = cwd / "stdout.bin"
         stderr_path = cwd / "stderr.bin"
         with stdout_path.open("xb") as out_fh, stderr_path.open("xb") as err_fh:
-            proc = subprocess.Popen(
+            proc = subprocess.Popen(  # noqa: S603
                 full_cmd,
                 stdin=subprocess.PIPE,
                 stdout=out_fh,
@@ -199,7 +205,11 @@ class DirectCliAdapter:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-        return proc.returncode, _read_bounded(stdout_path, self.config.max_output_bytes), read_stderr_excerpt(stderr_path)
+        return (
+            proc.returncode,
+            _read_bounded(stdout_path, self.config.max_output_bytes),
+            read_stderr_excerpt(stderr_path),
+        )
 
     def _base_obs(self, bundle: Any, elapsed: int) -> dict[str, Any]:
         return {
@@ -255,17 +265,29 @@ class DirectCliAdapter:
         }
         if reported_model is not None and self.config.verify_model_identity and reported_model != self.config.model:
             return EngineResult(
-                self.spec.engine_id, self.spec.version, "MODEL_MISMATCH",
-                gaps=("model_identity_mismatch",), observations=(obs,), elapsed_ms=elapsed,
+                self.spec.engine_id,
+                self.spec.version,
+                "MODEL_MISMATCH",
+                gaps=("model_identity_mismatch",),
+                observations=(obs,),
+                elapsed_ms=elapsed,
             )
         if reported_model is None and self.config.require_reported_model:
             return EngineResult(
-                self.spec.engine_id, self.spec.version, "MODEL_UNVERIFIED",
-                gaps=("model_identity_unreported",), observations=(obs,), elapsed_ms=elapsed,
+                self.spec.engine_id,
+                self.spec.version,
+                "MODEL_UNVERIFIED",
+                gaps=("model_identity_unreported",),
+                observations=(obs,),
+                elapsed_ms=elapsed,
             )
         return EngineResult(
-            self.spec.engine_id, self.spec.version, "OK",
-            observations=(obs,), confidence=0.0, elapsed_ms=elapsed,
+            self.spec.engine_id,
+            self.spec.version,
+            "OK",
+            observations=(obs,),
+            confidence=0.0,
+            elapsed_ms=elapsed,
         )
 
     def run_bundle(
@@ -285,10 +307,14 @@ class DirectCliAdapter:
             return EngineResult(self.spec.engine_id, self.spec.version, "QUOTA_EXCEEDED", gaps=("cli_quota_exceeded",))
         binary = self._resolve_binary()
         if binary is None:
-            return EngineResult(self.spec.engine_id, self.spec.version, "ENGINE_UNAVAILABLE", gaps=(f"{self.route}_binary_not_found",))
+            return EngineResult(
+                self.spec.engine_id, self.spec.version, "ENGINE_UNAVAILABLE", gaps=(f"{self.route}_binary_not_found",)
+            )
         schema_doc = _resolve_bundle_schema(response_mode, targets, schema_path)
         if schema_doc is None:
-            return EngineResult(self.spec.engine_id, self.spec.version, "INVALID_REQUEST", gaps=("invalid_json_schema",))
+            return EngineResult(
+                self.spec.engine_id, self.spec.version, "INVALID_REQUEST", gaps=("invalid_json_schema",)
+            )
 
         self.calls_used += 1
         instruction = (
@@ -315,35 +341,70 @@ class DirectCliAdapter:
                     root, bundle, schema_doc, task_payload
                 )
                 argv, stdin_bytes = self._build_command(
-                    binary, task_path=task_path, schema_path=staged_schema, image_path=img_path,
-                    out_path=out_path, work_dir=root, targets=targets, extra_image_paths=extra_paths,
-                    response_mode=response_mode, prompt_override=prompt_override,
+                    binary,
+                    task_path=task_path,
+                    schema_path=staged_schema,
+                    image_path=img_path,
+                    out_path=out_path,
+                    work_dir=root,
+                    targets=targets,
+                    extra_image_paths=extra_paths,
+                    response_mode=response_mode,
+                    prompt_override=prompt_override,
                 )
                 rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, self._prepare_env(root, binary))
                 elapsed = (time.monotonic_ns() - start) // 1_000_000
                 if rc != 0:
-                    obs = {**self._base_obs(bundle, elapsed), "stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256]}
-                    return EngineResult(self.spec.engine_id, self.spec.version, "CLI_ERROR",
-                                        gaps=(f"{self.route}_exit_{rc}",), observations=(obs,), elapsed_ms=elapsed)
+                    obs = {
+                        **self._base_obs(bundle, elapsed),
+                        "stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256],
+                    }
+                    return EngineResult(
+                        self.spec.engine_id,
+                        self.spec.version,
+                        "CLI_ERROR",
+                        gaps=(f"{self.route}_exit_{rc}",),
+                        observations=(obs,),
+                        elapsed_ms=elapsed,
+                    )
                 parsed, reported_model = self._parse_output(
                     stdout, out_path, targets, response_mode=response_mode, schema_doc=schema_doc
                 )
         except subprocess.TimeoutExpired:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
-            return EngineResult(self.spec.engine_id, self.spec.version, "TIMEOUT",
-                                gaps=(f"{self.route}_timeout",), observations=(self._base_obs(bundle, elapsed),), elapsed_ms=elapsed)
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "TIMEOUT",
+                gaps=(f"{self.route}_timeout",),
+                observations=(self._base_obs(bundle, elapsed),),
+                elapsed_ms=elapsed,
+            )
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             if isinstance(exc, RuntimeError) and str(exc) == "prlimit_unavailable":
-                return EngineResult(self.spec.engine_id, self.spec.version, "ENGINE_UNAVAILABLE", gaps=("prlimit_unavailable",), elapsed_ms=elapsed)
-            return EngineResult(self.spec.engine_id, self.spec.version, "INVALID_OUTPUT",
-                                gaps=(f"{self.route}_invalid_output:{type(exc).__name__}",),
-                                observations=(self._base_obs(bundle, elapsed),), elapsed_ms=elapsed)
+                return EngineResult(
+                    self.spec.engine_id,
+                    self.spec.version,
+                    "ENGINE_UNAVAILABLE",
+                    gaps=("prlimit_unavailable",),
+                    elapsed_ms=elapsed,
+                )
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "INVALID_OUTPUT",
+                gaps=(f"{self.route}_invalid_output:{type(exc).__name__}",),
+                observations=(self._base_obs(bundle, elapsed),),
+                elapsed_ms=elapsed,
+            )
         return self._finalize_bundle_result(bundle, parsed, reported_model, elapsed)
 
     def run(self, request: EngineRequest) -> EngineResult:
         bundle = _extract_bundle(request)
         if bundle is None:
-            return EngineResult(self.spec.engine_id, self.spec.version, "INVALID_REQUEST", gaps=("missing_evidence_bundle",))
+            return EngineResult(
+                self.spec.engine_id, self.spec.version, "INVALID_REQUEST", gaps=("missing_evidence_bundle",)
+            )
         targets = tuple(request.metadata.get("targets") or ("value",))
         return self.run_bundle(bundle, targets=targets)

@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
-from decimal import Decimal
 import json
 import math
-from pathlib import Path
 import threading
+from copy import deepcopy
+from decimal import Decimal
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
 from adapters.wire import encode, require, sha
 
 ROOT = Path(__file__).resolve().parents[3]
-SCHEMA = Draft202012Validator(
-    json.loads((ROOT / "schemas/v1/transform.json").read_text(encoding="utf-8"))
-)
+SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/v1/transform.json").read_text(encoding="utf-8")))
 IDENTITY = (1, 0, 0, 1, 0, 0)
 
 _CONTROL_LOCK_CACHE_LOCK = threading.Lock()
@@ -82,7 +80,7 @@ def corners(rect):
 
 
 def bounds(points):
-    xs, ys = zip(*points)
+    xs, ys = zip(*points, strict=False)
     return min(xs), min(ys), max(xs), max(ys)
 
 
@@ -159,8 +157,7 @@ def _placement_steps(meta, hit, u, m):
     ops = [a for a in meta["operators"] if a["op"] == "Image"]
     op = ops[i - 1]
     require(
-        hit["page0"] + 1 == hit["placement"]["page"] == meta["page"]
-        and " ".join(map(str, op["object"])) == h["id"],
+        hit["page0"] + 1 == hit["placement"]["page"] == meta["page"] and " ".join(map(str, op["object"])) == h["id"],
         "image_identity",
     )
     mats = [("image", (1 / h["width"], 0, 0, -1 / h["height"], 0, 1))]
@@ -177,7 +174,7 @@ def _placement_steps(meta, hit, u, m):
         for j, (name, mat) in enumerate(mats)
     ]
     full = chain(*(x[1] for x in mats), m)
-    for xy, q in zip(corners((0, 0, h["width"], h["height"])), hit["placement"]["quad"]):
+    for xy, q in zip(corners((0, 0, h["width"], h["height"])), hit["placement"]["quad"], strict=False):
         require(math.dist(pt(full, xy), pt(meta["device"], q)) <= 1, "ctm_conflict")
     return f"image-{i}", placement
 
@@ -190,7 +187,7 @@ def transform(meta, dpi, ink, hit=None, renderer=None):
     crop, m = device(g, dpi)
     pixels = [pt(m, (x * u, y * u)) for x, y in corners(crop)]
     require(
-        all(abs(a - b) < 1.001 for a, b in zip(bounds(pixels)[2:], meta["size"])),
+        all(abs(a - b) < 1.001 for a, b in zip(bounds(pixels)[2:], meta["size"], strict=False)),
         "buffer_mismatch",
     )
     region, placement = ("page", []) if hit is None else _placement_steps(meta, hit, u, m)
@@ -208,9 +205,7 @@ def transform(meta, dpi, ink, hit=None, renderer=None):
         "buffer_px": meta["size"],
         "rounding": "half-open-outward",
         "placement": placement,
-        "steps": [
-            step("pdf_pt", "page_px", "render", m, "CropBox intersect MediaBox, nominal DPI")
-        ],
+        "steps": [step("pdf_pt", "page_px", "render", m, "CropBox intersect MediaBox, nominal DPI")],
         "angle_basis": "PDF Rotate only",
         "ambiguous": False,
         "ink_check": ink,

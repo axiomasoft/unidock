@@ -9,12 +9,14 @@ from PIL import Image
 
 from adapters.ocr.assembly.config import AssemblyPolicy
 
+_DEFAULT_ASSEMBLY_POLICY = AssemblyPolicy()
+
 
 def is_non_document_photo(
     rgb: Image.Image,
     words: Sequence[Mapping[str, Any]],
     *,
-    policy: AssemblyPolicy = AssemblyPolicy(),
+    policy: AssemblyPolicy = _DEFAULT_ASSEMBLY_POLICY,
 ) -> bool:
     """Return True when an image resembles a natural photo rather than a document page."""
     thumb = rgb.resize((128, 128), Image.Resampling.BILINEAR)

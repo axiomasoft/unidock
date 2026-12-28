@@ -4,8 +4,8 @@ import os
 import subprocess
 from pathlib import Path
 
-from tests.cluster import isolated
 from adapters.wire import require, sha, strict
+from tests.cluster import isolated
 from tools.eval.study import ROOT, schedule
 
 
@@ -29,7 +29,7 @@ def reconcile(folder, manifest, versions, gold):
     ]
 
     def sql(text):
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603
             command,
             input=text,
             text=True,
@@ -47,14 +47,12 @@ def reconcile(folder, manifest, versions, gold):
     slots = list(schedule(manifest))
 
     def hashes(items):
-        return (
-            "ARRAY[" + ",".join(f"decode('{i}','hex')::fs.digest" for i in items) + "]"
-        )
+        return "ARRAY[" + ",".join(f"decode('{i}','hex')::fs.digest" for i in items) + "]"
 
     statement = f"""SET ROLE fs_evaluator;
         INSERT INTO bench.study VALUES(decode('{study}','hex'),{hashes(sources)},{hashes(routes)},
         1,decode('{sha(manifest["protocol"])}','hex'),'synthetic') ON CONFLICT DO NOTHING;
-        SELECT count(*) FROM bench.matrix WHERE status='pending';"""
+        SELECT count(*) FROM bench.matrix WHERE status='pending';"""  # noqa: S608  # trusted sha hashes
     for _ in range(2):
         require(int(sql(statement)) == len(slots), "matrix")
     rows = []
@@ -76,10 +74,7 @@ def reconcile(folder, manifest, versions, gold):
 
     def copy(data):
         require(
-            all(
-                all(x and x.isascii() and (x.isalnum() or x == "-") for x in row)
-                for row in data
-            ),
+            all(all(x and x.isascii() and (x.isalnum() or x == "-") for x in row) for row in data),
             "copy",
         )
         return "\n".join("\t".join(row) for row in data) + "\n\\.\n"
@@ -90,7 +85,7 @@ def reconcile(folder, manifest, versions, gold):
     SET LOCAL search_path=fs,pg_catalog;
     CREATE TEMP TABLE slot(k text,src text,r text,n int,status text,trace text,answer text,identity text);
     COPY slot FROM STDIN;
-    """.rstrip()
+    """.rstrip()  # noqa: S608  # integration test SQL with validated copy() rows
         + "\n"
         + copy(rows)
         + """
@@ -120,18 +115,14 @@ def reconcile(folder, manifest, versions, gold):
         for r in results:
             v = r["result"]
             verdict = (
-                "unscorable"
-                if v["mask"]
-                else (
-                    "unsafe" if v["critical"] else ("exact" if v["exact"] else "loss")
-                )
+                "unscorable" if v["mask"] else ("unsafe" if v["critical"] else ("exact" if v["exact"] else "loss"))
             )
             grades.append([r["trace"], sha(gold[r["source"]]), verdict, sha(v)])
         check = sql(
             """BEGIN;
             CREATE TEMP TABLE grade(t text,g text,v text,d text);
             COPY grade FROM STDIN;
-            """.rstrip()
+            """.rstrip()  # noqa: S608  # integration test SQL with trusted sha hashes
             + "\n"
             + copy(grades)
             + f"""
@@ -142,7 +133,7 @@ def reconcile(folder, manifest, versions, gold):
             SELECT count(*),count(s.verdict),count(*) FILTER(WHERE m.status='pending')
             FROM bench.matrix m LEFT JOIN bench.score s ON (m.study,m.source,m.route,m.rep)=
             (s.study,s.source,s.route,s.rep) AND s.scoring=decode('{scoring}','hex');
-            COMMIT;"""
+            COMMIT;"""  # noqa: S608  # integration test SQL with trusted sha hashes
         )
         require(check == f"{len(slots)}|{len(slots)}|0", "unscored")
         print("PG19", scoring, check)

@@ -1,16 +1,17 @@
 """Offline corruption and isolation checks. Only disposable copies are modified."""
+
 import gzip
 import io
 import os
-from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 import warnings
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
-from benchmarks.corpus.regression import evidence
 from benchmarks.corpus import ARCHIVE, CORPUS, PROFILE, prepare, publish, scan
+from benchmarks.corpus.regression import evidence
 from benchmarks.corpus.run import expand
 from benchmarks.corpus.score import compare
 
@@ -130,23 +131,35 @@ class ReportTests(unittest.TestCase):
         with patch.dict(PROFILE, entries=2):
             self.assertEqual(expand(outer, set(), staged)["entries"][0]["state"], "entry_limit")
         self.assertFalse(staged)
-        with patch.dict(PROFILE, expanded=len(inner)+3):
+        with patch.dict(PROFILE, expanded=len(inner) + 3):
             records = expand(outer, set(), staged)["entries"]
             self.assertEqual([r["state"] for r in records], ["nested", "read", "size_limit"])
         self.assertEqual(staged, {(0, 0): b"abc"})
 
     def test_biff_value_and_address(self):
         from benchmarks.office.biff_check import matches, number
+
         self.assertEqual(number(bytes.fromhex("0100f83f"), True), 0.015)
         raw = bytes.fromhex("7e020a00000000000000aa000000")
-        span = [0, len(raw), 0x27e, 0]
-        cell = dict(cell="A1", type="n", style=0, sst_index=None, merge_origin=None,
-                    formula=None, cache=dict(state="present", lexeme="42"))
+        span = [0, len(raw), 0x27E, 0]
+        cell = dict(
+            cell="A1",
+            type="n",
+            style=0,
+            sst_index=None,
+            merge_origin=None,
+            formula=None,
+            cache=dict(state="present", lexeme="42"),
+        )
         row = dict(row=1, cells={"A1": cell}, raw={"A1": raw.hex()}, ranges={"A1": span})
         expected = (0, 0, "n", 42, None, None, span)
         self.assertTrue(matches(row, "A1", expected, raw, []))
-        for field, value in [("cell", "B1"), ("style", 1), ("type", "d"),
-                             ("cache", dict(state="present", lexeme="41"))]:
+        for field, value in [
+            ("cell", "B1"),
+            ("style", 1),
+            ("type", "d"),
+            ("cache", dict(state="present", lexeme="41")),
+        ]:
             with patch.dict(cell, {field: value}):
                 self.assertFalse(matches(row, "A1", expected, raw, []))
         self.assertFalse(matches(row, "A1", expected, raw[:-1], []))
@@ -154,20 +167,29 @@ class ReportTests(unittest.TestCase):
     def test_addressed_values(self):
         def number(n):
             return dict(formula=None, type="n", cache=dict(state="present", lexeme=str(n))), None
+
         parts = [dict(address="sheet:1", rows={"1": [10, 20, None, 0, 9]})]
-        values = {("sheet1", k+"1"): number(v) for k, v in zip("ABCD", [20, 10, 9, 0])}
+        values = {("sheet1", k + "1"): number(v) for k, v in zip("ABCD", [20, 10, 9, 0], strict=False)}
         counts, _ = compare(parts, values)
         self.assertEqual(counts, dict(fields=4, wrong=2, correct=1, missing=1))
 
 
 class RegressionTests(unittest.TestCase):
     def test_equal_totals_do_not_hide_a_different_file(self):
-        rows = [dict(code=key, format="xls", sha=key, result="accepted",
-                     stats=dict(correct=i, sender_us_1=1, sender_us_2=2))
-                for i, key in enumerate(("a", "b"))]
-        report = dict(protocol="test", inventory={}, tools={}, rows=rows,
-                      totals={"all": {"correct": 1}},
-                      passes=[{"content": "same"}, {"content": "same"}])
+        rows = [
+            dict(
+                code=key, format="xls", sha=key, result="accepted", stats=dict(correct=i, sender_us_1=1, sender_us_2=2)
+            )
+            for i, key in enumerate(("a", "b"))
+        ]
+        report = dict(
+            protocol="test",
+            inventory={},
+            tools={},
+            rows=rows,
+            totals={"all": {"correct": 1}},
+            passes=[{"content": "same"}, {"content": "same"}],
+        )
         baseline = evidence(report)
         rows[0]["stats"]["sender_us_2"] += 1
         self.assertEqual(evidence(report), baseline)

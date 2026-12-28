@@ -12,8 +12,7 @@ from ops.scratch import Scratch
 
 def component(name):
     require(
-        isinstance(name, str)
-        and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", name),
+        isinstance(name, str) and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", name),
         "unsafe artifact key",
     )
     return name
@@ -89,6 +88,4 @@ def artifact(parent, meta, files, *, interrupt=False):
     manifest = dict(meta, files={k: sha(v) for k, v in files.items()})
     require("manifest.json" not in files, "reserved")
     raw = encode(manifest)
-    return publish(
-        parent, sha(raw), {**files, "manifest.json": raw}, interrupt=interrupt
-    )
+    return publish(parent, sha(raw), {**files, "manifest.json": raw}, interrupt=interrupt)

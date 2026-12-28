@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import jsonschema
 
@@ -49,9 +49,9 @@ def _sample_snap(doc_id: str, family_id: str) -> dict:
 def _http_json(url: str, *, method: str = "GET", body: dict | None = None) -> tuple[int, dict]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310  # loopback test URL
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310  # loopback test URL
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read().decode("utf-8"))
@@ -65,7 +65,9 @@ class ControlApiTests(unittest.TestCase):
             snaps_dir = root / "snapshots"
             unpacked_dir = root / "unpacked"
             unpacked_dir.mkdir(parents=True)
-            save_snapshot(snaps_dir, _sample_snap("DOC-1", "fam_1"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                snaps_dir, _sample_snap("DOC-1", "fam_1"), compressed=True, subdir="common", update_manifest=True
+            )
 
             audit_path = root / "audit.json"
             audit_path.write_text(
@@ -75,12 +77,52 @@ class ControlApiTests(unittest.TestCase):
                         "passed": 1,
                         "failed": 1,
                         "by_format": {
-                            "txt": {"total": 1, "passed": 1, "failed": 0, "missing_blocks": 0, "critical_mismatches": 0, "topology_diffs": 0, "native_gaps": 0},
-                            "pdf": {"total": 1, "passed": 0, "failed": 1, "missing_blocks": 5, "critical_mismatches": 1, "topology_diffs": 0, "native_gaps": 2},
+                            "txt": {
+                                "total": 1,
+                                "passed": 1,
+                                "failed": 0,
+                                "missing_blocks": 0,
+                                "critical_mismatches": 0,
+                                "topology_diffs": 0,
+                                "native_gaps": 0,
+                            },
+                            "pdf": {
+                                "total": 1,
+                                "passed": 0,
+                                "failed": 1,
+                                "missing_blocks": 5,
+                                "critical_mismatches": 1,
+                                "topology_diffs": 0,
+                                "native_gaps": 2,
+                            },
                         },
                         "rows": [
-                            {"code": "DOC-1", "format": "txt", "ref_status": "silver", "passed": True, "matched": 1, "missing_blocks": 0, "extra_blocks": 0, "critical_mismatches": 0, "topology_diffs": 0, "native_gaps": [], "diagnostics": {"page_set_iou": 1.0, "cdm": 1.0}},
-                            {"code": "DOC-2", "format": "pdf", "ref_status": "silver", "passed": False, "matched": 0, "missing_blocks": 5, "extra_blocks": 2, "critical_mismatches": 1, "topology_diffs": 0, "native_gaps": ["gap:test"], "diagnostics": {"page_set_iou": 0.4, "cdm": 0.0}},
+                            {
+                                "code": "DOC-1",
+                                "format": "txt",
+                                "ref_status": "silver",
+                                "passed": True,
+                                "matched": 1,
+                                "missing_blocks": 0,
+                                "extra_blocks": 0,
+                                "critical_mismatches": 0,
+                                "topology_diffs": 0,
+                                "native_gaps": [],
+                                "diagnostics": {"page_set_iou": 1.0, "cdm": 1.0},
+                            },
+                            {
+                                "code": "DOC-2",
+                                "format": "pdf",
+                                "ref_status": "silver",
+                                "passed": False,
+                                "matched": 0,
+                                "missing_blocks": 5,
+                                "extra_blocks": 2,
+                                "critical_mismatches": 1,
+                                "topology_diffs": 0,
+                                "native_gaps": ["gap:test"],
+                                "diagnostics": {"page_set_iou": 0.4, "cdm": 0.0},
+                            },
                         ],
                     }
                 ),
@@ -90,7 +132,9 @@ class ControlApiTests(unittest.TestCase):
             matrix_out = root / "reports/ocr-matrix.json"
             ws_dir = root / "learning_ws"
             ws_dir.mkdir()
-            (ws_dir / "state.json").write_text(json.dumps({"v": 1, "catalog_epoch": 3, "catalog": {"m1": {}}}), encoding="utf-8")
+            (ws_dir / "state.json").write_text(
+                json.dumps({"v": 1, "catalog_epoch": 3, "catalog": {"m1": {}}}), encoding="utf-8"
+            )
 
             review_store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir)
             control_store = ControlStore(
@@ -123,37 +167,59 @@ class ControlApiTests(unittest.TestCase):
                 self.assertFalse(prov["physical_deletion_enabled"])
 
                 # Missing actor rejected 400
-                code, _ = _http_json(f"{base}/v1/control/providers/profiles/codex-tera", method="POST", body={"actor": " ", "enabled": True})
+                code, _ = _http_json(
+                    f"{base}/v1/control/providers/profiles/codex-tera",
+                    method="POST",
+                    body={"actor": " ", "enabled": True},
+                )
                 self.assertEqual(code, 400)
 
                 # Unknown profile rejected 404
-                code, _ = _http_json(f"{base}/v1/control/providers/profiles/no-such", method="POST", body={"actor": "alice", "enabled": True})
+                code, _ = _http_json(
+                    f"{base}/v1/control/providers/profiles/no-such",
+                    method="POST",
+                    body={"actor": "alice", "enabled": True},
+                )
                 self.assertEqual(code, 404)
 
                 # Physical deletion locked off (400)
-                code, _ = _http_json(f"{base}/v1/control/providers/settings", method="POST", body={"actor": "alice", "physical_deletion_enabled": True})
+                code, _ = _http_json(
+                    f"{base}/v1/control/providers/settings",
+                    method="POST",
+                    body={"actor": "alice", "physical_deletion_enabled": True},
+                )
                 self.assertEqual(code, 400)
 
                 # Enable codex-tera & agent_grant in runtime override (template stays untouched)
-                code, prov2 = _http_json(f"{base}/v1/control/providers/profiles/codex-tera", method="POST", body={"actor": "alice", "enabled": True})
+                code, prov2 = _http_json(
+                    f"{base}/v1/control/providers/profiles/codex-tera",
+                    method="POST",
+                    body={"actor": "alice", "enabled": True},
+                )
                 self.assertEqual(code, 200)
                 _assert_matches_def(self, "providers_view", prov2)
                 self.assertTrue(prov2["is_runtime_override"])
                 self.assertTrue(next(p for p in prov2["profiles"] if p["profile_id"] == "codex-tera")["enabled"])
 
-                code, prov3 = _http_json(f"{base}/v1/control/providers/settings", method="POST", body={"actor": "alice", "agent_grant": True})
+                code, prov3 = _http_json(
+                    f"{base}/v1/control/providers/settings", method="POST", body={"actor": "alice", "agent_grant": True}
+                )
                 self.assertEqual(code, 200)
                 self.assertTrue(prov3["agent_grant"])
 
                 # Benchmark matrix dry-run writes report and matches schema
-                code, mat = _http_json(f"{base}/v1/control/benchmarks/matrix/run", method="POST", body={"actor": "alice", "dry_run": True})
+                code, mat = _http_json(
+                    f"{base}/v1/control/benchmarks/matrix/run", method="POST", body={"actor": "alice", "dry_run": True}
+                )
                 self.assertEqual(code, 200)
                 _assert_matches_def(self, "benchmark_matrix_view", mat)
                 self.assertFalse(mat["formal_eval_ready"])
                 self.assertTrue(matrix_out.is_file())
 
                 # Non-dry-run benchmark blocked with 0 approved gold
-                code, _ = _http_json(f"{base}/v1/control/benchmarks/matrix/run", method="POST", body={"actor": "alice", "dry_run": False})
+                code, _ = _http_json(
+                    f"{base}/v1/control/benchmarks/matrix/run", method="POST", body={"actor": "alice", "dry_run": False}
+                )
                 self.assertEqual(code, 400)
 
                 # Training status reports cohort isolation & blocked readiness

@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import io
+from dataclasses import dataclass, field
 from typing import Any
 
 from PIL import Image
 
 from adapters.ocr.cascade.batch_dispatcher import (
     dispatch_bundle,
-    invoke_bundle as _invoke_bundle,
     reconcile_wallet_outcome,
     resolve_paid_usd8,
     run_grc_agent_batch,
     try_arbitrate,
+)
+from adapters.ocr.cascade.batch_dispatcher import (
+    invoke_bundle as _invoke_bundle,
 )
 from adapters.ocr.cascade.cascade import (
     CascadeDecision,
@@ -168,7 +170,7 @@ class HybridCascadeExecutor:
         registry_root: Any = None,
         model_load_policy: Any = None,
         catalog_keys: Any = None,
-    ) -> tuple["HybridCascadeExecutor", EngineRegistry, CascadePolicy]:
+    ) -> tuple[HybridCascadeExecutor, EngineRegistry, CascadePolicy]:
         """Build executor, registry, and policy from ToolsConfig via AgentFacade (zero cli_live)."""
         eff_bundle = model_bundle
         if eff_bundle is None and registry_root is not None:
@@ -280,7 +282,8 @@ class HybridCascadeExecutor:
         arithmetic_status: str | None,
         equation_addresses: tuple[dict[str, Any], ...],
     ) -> tuple[CascadeDecision, AgentAttemptRecord | None, int, bool]:
-        assert dec.bundle is not None
+        if dec.bundle is None:
+            raise ValueError("grc_decision_missing_bundle")
         reserve_key = f"grc:{dec.target_id}:{dec.bundle.bundle_id}"
         if self.wallet is not None and not self.wallet.reserve(
             reserve_key, dec.grc_k * self.default_call_cost_usd8, pool="primary"
@@ -302,9 +305,16 @@ class HybridCascadeExecutor:
         )
         if st_str == "OK" and recon_dict is not None and recon_dict["action"] != "gap":
             resolved_dec = CascadeDecision(
-                dec.target_id, "escalate_agent", recon_dict["reason"], dec.confidence,
-                engine_used=route, bundle=dec.bundle, gaps=dec.gaps,
-                stratum=dec.stratum, zone=dec.zone, grc_k=dec.grc_k,
+                dec.target_id,
+                "escalate_agent",
+                recon_dict["reason"],
+                dec.confidence,
+                engine_used=route,
+                bundle=dec.bundle,
+                gaps=dec.gaps,
+                stratum=dec.stratum,
+                zone=dec.zone,
+                grc_k=dec.grc_k,
             )
             return resolved_dec, attempt, dec.grc_k, True
         reason = (
@@ -323,7 +333,8 @@ class HybridCascadeExecutor:
         arithmetic_status: str | None,
         equation_addresses: tuple[dict[str, Any], ...],
     ) -> tuple[CascadeDecision, AgentAttemptRecord | None, int, bool]:
-        assert dec.bundle is not None
+        if dec.bundle is None:
+            raise ValueError("single_decision_missing_bundle")
         reserve_key = f"pri:{dec.target_id}:{dec.bundle.bundle_id}"
         if self.wallet is not None and not self.wallet.reserve(
             reserve_key, self.default_call_cost_usd8, pool="primary"
@@ -356,9 +367,16 @@ class HybridCascadeExecutor:
         # Fail closed when structured observation_first slots are missing (never bypass arbitration).
         if r_status == "OK" and recon_dict is not None and recon_dict["action"] != "gap":
             resolved_dec = CascadeDecision(
-                dec.target_id, "escalate_agent", recon_dict["reason"], dec.confidence,
-                engine_used=route, bundle=dec.bundle, gaps=dec.gaps,
-                stratum=dec.stratum, zone=dec.zone, grc_k=1,
+                dec.target_id,
+                "escalate_agent",
+                recon_dict["reason"],
+                dec.confidence,
+                engine_used=route,
+                bundle=dec.bundle,
+                gaps=dec.gaps,
+                stratum=dec.stratum,
+                zone=dec.zone,
+                grc_k=1,
             )
             return resolved_dec, attempt, 1, True
         gap_reason = (
@@ -452,9 +470,7 @@ class HybridCascadeExecutor:
         wallet: USD8Wallet | None = None,
     ) -> DocumentCascadeReport:
         """Plan global 2-Pass VoI-MCKP (or ADP-HT streaming) routing across a document."""
-        return self.router.route_document(
-            regions, policy=policy, wallet=wallet if wallet is not None else self.wallet
-        )
+        return self.router.route_document(regions, policy=policy, wallet=wallet if wallet is not None else self.wallet)
 
     def execute_math_verification_loop(
         self,

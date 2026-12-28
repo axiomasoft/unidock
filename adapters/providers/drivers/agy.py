@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -79,22 +79,24 @@ class AgyDriver(CliDriverBase):
             argv.extend(["--model", profile.model])
         if profile.effort:
             argv.extend(["--effort", profile.effort])
-        argv.extend([
-            "--mode",
-            "plan",
-            "--sandbox",
-            "--no-server",
-            "--disable-slash-commands",
-            "--print-timeout",
-            timeout_arg,
-            "--output-format",
-            "json",
-            "--json-schema",
-            str(schema_path),
-            "--add-dir",
-            str(task_path.parent),
-            *profile.extra_args,
-        ])
+        argv.extend(
+            [
+                "--mode",
+                "plan",
+                "--sandbox",
+                "--no-server",
+                "--disable-slash-commands",
+                "--print-timeout",
+                timeout_arg,
+                "--output-format",
+                "json",
+                "--json-schema",
+                str(schema_path),
+                "--add-dir",
+                str(task_path.parent),
+                *profile.extra_args,
+            ]
+        )
         return argv, full_prompt.encode("utf-8")
 
     def _parse_output(
@@ -120,7 +122,8 @@ class AgyDriver(CliDriverBase):
         if task_spec.response_mode == "targets" and isinstance(raw_struct, dict):
             raw_struct = {k: unwrap_scalar_json(v) for k, v in raw_struct.items()}
         parsed = validate_driver_output(raw_struct, task_spec, schema_doc, targets)
-        usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+        raw_usage = event.get("usage")
+        usage = raw_usage if isinstance(raw_usage, dict) else {}
         raw_model = event.get("model") or event.get("model_id") or usage.get("model")
         reported = raw_model if isinstance(raw_model, str) and raw_model.strip() else None
         return parsed, reported

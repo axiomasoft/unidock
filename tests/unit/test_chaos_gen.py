@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import io
-from pathlib import Path
 import unittest
 import zipfile
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.chaos_gen import (
@@ -116,13 +116,27 @@ class ChaosGenTests(unittest.TestCase):
         self.assertEqual(states, {"zero", "empty", "absent", "gap"})
 
         # Nightly 500-page PDF
-        vec_500 = AxisVector(**{**vec_pdf.to_dict(), "format_family": "pdf_vector", "page_count_tier": 500, "pdf_adversarial_traps": "none"})
+        vec_500 = AxisVector(
+            **{
+                **vec_pdf.to_dict(),
+                "format_family": "pdf_vector",
+                "page_count_tier": 500,
+                "pdf_adversarial_traps": "none",
+            }
+        )
         art_500 = gen.emit_dual(2, 0, vec_500, render_artifact=True)
         self.assertEqual(len(art_500.reference_snapshot["pages"]), 500)
         self.assertTrue((art_500.artifact_bytes or b"").startswith(b"%PDF-1.7"))
 
         # XLSX broken formula cache
-        vec_xlsx = AxisVector(**{**vec_pdf.to_dict(), "format_family": "xlsx", "office_traps": "stale_formula_cache", "tetrad_density": "none"})
+        vec_xlsx = AxisVector(
+            **{
+                **vec_pdf.to_dict(),
+                "format_family": "xlsx",
+                "office_traps": "stale_formula_cache",
+                "tetrad_density": "none",
+            }
+        )
         art_xlsx = gen.emit_dual(3, 0, vec_xlsx, render_artifact=True)
         with zipfile.ZipFile(io.BytesIO(art_xlsx.artifact_bytes or b"")) as zf:
             sheet1 = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
@@ -149,7 +163,9 @@ class ChaosGenTests(unittest.TestCase):
             self.assertIn("<mc:AlternateContent>", dxml)
 
         # Nested ZIP container with inaccessible branch
-        vec_zip = AxisVector(**{**vec_pdf.to_dict(), "format_family": "container_zip", "container_encoding": "inaccessible_branch"})
+        vec_zip = AxisVector(
+            **{**vec_pdf.to_dict(), "format_family": "container_zip", "container_encoding": "inaccessible_branch"}
+        )
         art_zip = gen.emit_dual(6, 0, vec_zip, render_artifact=True)
         with zipfile.ZipFile(io.BytesIO(art_zip.artifact_bytes or b"")) as zf:
             names = set(zf.namelist())

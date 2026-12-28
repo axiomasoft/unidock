@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.eval.snapshots import approve_snapshot, save_snapshot
@@ -68,7 +68,13 @@ class DevCohortPipelineTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             val_dir = root / "val"
-            save_snapshot(val_dir, _snap("VAL-1", "fam_reserved", cohort="validation"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                val_dir,
+                _snap("VAL-1", "fam_reserved", cohort="validation"),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
 
             cohort_dir = root / "dev"
             init_info = init_dev_cohort(cohort_dir, validation_snapshots_dir=val_dir)
@@ -91,7 +97,9 @@ class DevCohortPipelineTests(unittest.TestCase):
             write_sha256sums(train_snaps, recursive=True)
 
             # With only 10 synthetic crops -> critic_v2 blocked on synthetic minimum.
-            rep_blocked = evaluate_gold_training_readiness(val_dir, train_snapshots_dir=train_snaps, synthetic_dir=syn_dir)
+            rep_blocked = evaluate_gold_training_readiness(
+                val_dir, train_snapshots_dir=train_snaps, synthetic_dir=syn_dir
+            )
             self.assertEqual(rep_blocked["training_eligible_gold"], 150)
             self.assertAlmostEqual(rep_blocked["training_n_eff"], 30.0, places=2)
             c_blocked = next(b for b in rep_blocked["branches"] if b["branch"] == "critic_v2")
@@ -110,7 +118,10 @@ class DevCohortPipelineTests(unittest.TestCase):
             # Patch verify_synthetic_dir only to simulate 5000 generated crops quickly in unit test.
             from unittest.mock import patch
 
-            with patch("tools.learning.dev_cohort.verify_synthetic_dir", return_value=(5000, {"available": True, "count": 5000})):
+            with patch(
+                "tools.learning.dev_cohort.verify_synthetic_dir",
+                return_value=(5000, {"available": True, "count": 5000}),
+            ):
                 exp = export_dev_bundle(train_snaps, syn_dir, bundle_dir, validation_snapshots_dir=val_dir)
             self.assertEqual(exp["real_records"], 150)
             auth, _j, _resolve, meta = load_amendment_bundle(bundle_dir)
@@ -119,6 +130,7 @@ class DevCohortPipelineTests(unittest.TestCase):
 
             # Verify export_dev_bundle extracts real crops from unpacked_dir images when provided.
             from PIL import Image
+
             unpacked = root / "unpacked"
             unpacked.mkdir(parents=True, exist_ok=True)
             for fi in range(30):
@@ -134,8 +146,13 @@ class DevCohortPipelineTests(unittest.TestCase):
                     save_snapshot(train_snaps, s, compressed=True, subdir="dev", update_manifest=False)
             write_sha256sums(train_snaps, recursive=True)
             bundle_real = root / "bundle_real"
-            with patch("tools.learning.dev_cohort.verify_synthetic_dir", return_value=(5000, {"available": True, "count": 5000})):
-                exp_real = export_dev_bundle(train_snaps, syn_dir, bundle_real, validation_snapshots_dir=val_dir, unpacked_dir=unpacked)
+            with patch(
+                "tools.learning.dev_cohort.verify_synthetic_dir",
+                return_value=(5000, {"available": True, "count": 5000}),
+            ):
+                exp_real = export_dev_bundle(
+                    train_snaps, syn_dir, bundle_real, validation_snapshots_dir=val_dir, unpacked_dir=unpacked
+                )
             self.assertEqual(exp_real["real_records"], 150)
             crop_png = next((bundle_real / "crops").glob("*.png"))
             with Image.open(crop_png) as cim:
@@ -150,7 +167,13 @@ class DevCohortPipelineTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             val_dir = root / "val"
-            save_snapshot(val_dir, _snap("VAL-1", "fam_reserved", cohort="validation"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                val_dir,
+                _snap("VAL-1", "fam_reserved", cohort="validation"),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
             cohort_dir = root / "dev"
             init_dev_cohort(cohort_dir, validation_snapshots_dir=val_dir)
 
@@ -177,6 +200,7 @@ class DevCohortPipelineTests(unittest.TestCase):
 
             # SHA overlap against validation archive MUST fail closed.
             import hashlib
+
             val_sha = hashlib.sha256(sample_pdf.read_bytes()).hexdigest()
             s_dup = _snap("VAL-2", "fam_other", cohort="validation")
             s_dup["source_sha"] = val_sha
@@ -192,12 +216,17 @@ class DevCohortPipelineTests(unittest.TestCase):
 
             # CLI returns 2 on SHA overlap and 0 on clean cohort.
             md_out = root / "tax.md"
-            rc_bad = cli_main.main([
-                "intake-dev-cohort",
-                "--dev-cohort", str(cohort_dir),
-                "--validation-snapshots", str(val_dir),
-                "--md-out", str(md_out),
-            ])
+            rc_bad = cli_main.main(
+                [
+                    "intake-dev-cohort",
+                    "--dev-cohort",
+                    str(cohort_dir),
+                    "--validation-snapshots",
+                    str(val_dir),
+                    "--md-out",
+                    str(md_out),
+                ]
+            )
             self.assertEqual(rc_bad, 2)
             self.assertTrue(md_out.is_file())
 
@@ -207,11 +236,15 @@ class DevCohortPipelineTests(unittest.TestCase):
             rep_clean = inspect_dev_cohort(clean_cohort, validation_snapshots_dir=val_dir, synthetic_dir=None)
             self.assertTrue(rep_clean["cohort_isolation_ok"])
             self.assertEqual(rep_clean["unique_dev_families"], 0)
-            rc_ok = cli_main.main([
-                "intake-dev-cohort",
-                "--dev-cohort", str(clean_cohort),
-                "--validation-snapshots", str(val_dir),
-            ])
+            rc_ok = cli_main.main(
+                [
+                    "intake-dev-cohort",
+                    "--dev-cohort",
+                    str(clean_cohort),
+                    "--validation-snapshots",
+                    str(val_dir),
+                ]
+            )
             self.assertEqual(rc_ok, 0)
 
 

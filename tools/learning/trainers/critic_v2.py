@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -138,9 +138,15 @@ def train_critic_v2(
     neg_w = (n / (2.0 * n_neg)) if (n_pos > 0 and n_neg > 0) else 1.0
 
     mean_losses = run_training_epochs(
-        model, base_model, samples,
-        epochs=eff_epochs, pos_w=pos_w, neg_w=neg_w,
-        focal_gamma=focal_gamma, lr=eff_lr, l2_sp_alpha=l2_sp_alpha,
+        model,
+        base_model,
+        samples,
+        epochs=eff_epochs,
+        pos_w=pos_w,
+        neg_w=neg_w,
+        focal_gamma=focal_gamma,
+        lr=eff_lr,
+        l2_sp_alpha=l2_sp_alpha,
     )
     last_loss = kendall_gal_cipolla_loss(*mean_losses, model.log_vars)
     last_loss += l2_sp_penalty(model.flat_weights(), v0_weights, alpha=l2_sp_alpha)
@@ -148,7 +154,7 @@ def train_critic_v2(
     final_feats = [compose_fused(model, s) for s in samples]
     labels_a = [s.y_err for s in samples]
     polish_head_a(model, base_model, final_feats, labels_a, steps=polish_steps, lr=eff_lr, l2_sp_alpha=l2_sp_alpha)
-    logits_a = [model.b_a + sum(w * x for w, x in zip(model.w_a, f)) for f in final_feats]
+    logits_a = [model.b_a + sum(w * x for w, x in zip(model.w_a, f, strict=False)) for f in final_feats]
     model.temperature_a = fit_temperature_a(logits_a, labels_a)
     probs_a = [sigmoid(z / model.temperature_a) for z in logits_a]
 
@@ -162,13 +168,21 @@ def train_critic_v2(
     (out_dir / "fingerprints.json").write_text(json.dumps([before_sha, after_sha]) + "\n", encoding="utf-8")
     (out_dir / "artifact.sha256").write_text(saved["weights_sha256"] + "\n", encoding="utf-8")
     metrics = {
-        "schema": "critic-v2-train-report/1", "contour": "A", "precision": "fp32",
-        "sample_count": len(samples), "positive_count": n_pos, "negative_count": n_neg,
-        "base_loaded_from_disk": base_loaded, "epochs": eff_epochs, "loss_final": round(last_loss, 6),
-        "log_vars": [round(v, 6) for v in model.log_vars], "temperature_a": model.temperature_a,
+        "schema": "critic-v2-train-report/1",
+        "contour": "A",
+        "precision": "fp32",
+        "sample_count": len(samples),
+        "positive_count": n_pos,
+        "negative_count": n_neg,
+        "base_loaded_from_disk": base_loaded,
+        "epochs": eff_epochs,
+        "loss_final": round(last_loss, 6),
+        "log_vars": [round(v, 6) for v in model.log_vars],
+        "temperature_a": model.temperature_a,
         "train_auroc": round(compute_auroc(probs_a, labels_a), 4),
         "train_ece": round(compute_ece(probs_a, labels_a), 4),
-        "weights_sha256": saved["weights_sha256"], "manifest_sha256": saved["manifest_sha256"],
+        "weights_sha256": saved["weights_sha256"],
+        "manifest_sha256": saved["manifest_sha256"],
         "canary": canary_report,
     }
     (out_dir / "train_metrics.json").write_text(json.dumps(metrics, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -191,17 +205,26 @@ class MultiTaskCellCriticV2Plugin:
     ) -> TrainMetrics:
         hp = dict(hyperparams or {})
         raw = train_critic_v2(
-            dataset_dir, out_dir,
-            epochs=int(hp.get("epochs", 100)), lr=float(hp.get("lr", 0.15)),
-            l2_sp_alpha=float(hp.get("l2_sp_alpha", 1e-3)), focal_gamma=float(hp.get("focal_gamma", 2.0)),
-            polish_steps=int(hp.get("polish_steps", 35)), seed=seed, base_model_dir=base_model_dir or Path("/base"),
+            dataset_dir,
+            out_dir,
+            epochs=int(hp.get("epochs", 100)),
+            lr=float(hp.get("lr", 0.15)),
+            l2_sp_alpha=float(hp.get("l2_sp_alpha", 1e-3)),
+            focal_gamma=float(hp.get("focal_gamma", 2.0)),
+            polish_steps=int(hp.get("polish_steps", 35)),
+            seed=seed,
+            base_model_dir=base_model_dir or Path("/base"),
         )
         files = self.validate_artifacts(out_dir, strict=True)
         return TrainMetrics(
-            model_family=self.spec.family_id, contour=self.spec.contour,
-            sample_count=int(raw["sample_count"]), primary_sha256=str(raw["weights_sha256"]),
-            artifact_shas={k: sha256_bytes(v) for k, v in files.items()}, metrics=raw,
-            implementation_status=self.spec.implementation_status, contract_stub=self.spec.contract_stub,
+            model_family=self.spec.family_id,
+            contour=self.spec.contour,
+            sample_count=int(raw["sample_count"]),
+            primary_sha256=str(raw["weights_sha256"]),
+            artifact_shas={k: sha256_bytes(v) for k, v in files.items()},
+            metrics=raw,
+            implementation_status=self.spec.implementation_status,
+            contract_stub=self.spec.contract_stub,
         )
 
     def infer(self, model_dir: Path, inputs_dir: Path, out_dir: Path) -> dict[str, Any]:
@@ -224,12 +247,20 @@ class MultiTaskCellCriticV2Plugin:
         b_reps, b_ok, b_wa, _b_det = evaluate_predictions("critic_v2", items, base_preds, threshold=threshold)
         t_reps, t_ok, t_wa, t_det = evaluate_predictions("critic_v2", items, tuned_preds, threshold=threshold)
         offload = measure_cascade_offloading(
-            b_reps, t_reps, baseline_correct=b_ok, tuned_correct=t_ok, baseline_wrong_address=b_wa, tuned_wrong_address=t_wa
+            b_reps,
+            t_reps,
+            baseline_correct=b_ok,
+            tuned_correct=t_ok,
+            baseline_wrong_address=b_wa,
+            tuned_wrong_address=t_wa,
         )
         return EvalMetrics(
-            model_family=self.spec.family_id, validation_count=len(items),
-            admitted=bool(offload["admitted"]), metrics={"baseline_correct": b_ok, "tuned_correct": t_ok},
-            offloading=offload, details=tuple(t_det),
+            model_family=self.spec.family_id,
+            validation_count=len(items),
+            admitted=bool(offload["admitted"]),
+            metrics={"baseline_correct": b_ok, "tuned_correct": t_ok},
+            offloading=offload,
+            details=tuple(t_det),
         )
 
     def validate_artifacts(self, artifact_dir: Path, *, strict: bool = False) -> dict[str, bytes]:

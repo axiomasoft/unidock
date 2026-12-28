@@ -30,17 +30,31 @@ from adapters.ocr.detection.filters.quality_gate import (
 from adapters.ocr.detection.filters.stacked_split import split_stacked_tables
 
 
-def _slice_probs(ev_probs: Sequence[Sequence[float]], r_idx: Sequence[int], c_idx: Sequence[int], *, is_h: bool) -> list[list[float]]:
+def _slice_probs(
+    ev_probs: Sequence[Sequence[float]], r_idx: Sequence[int], c_idx: Sequence[int], *, is_h: bool
+) -> list[list[float]]:
     if not ev_probs:
         return []
     if is_h:
         return [
-            [max((float(ev_probs[ri][c]) for c in range(c0, c1) if ri < len(ev_probs) and c < len(ev_probs[ri])), default=0.0) for c0, c1 in zip(c_idx, c_idx[1:])]
+            [
+                max(
+                    (float(ev_probs[ri][c]) for c in range(c0, c1) if ri < len(ev_probs) and c < len(ev_probs[ri])),
+                    default=0.0,
+                )
+                for c0, c1 in zip(c_idx, c_idx[1:], strict=False)
+            ]
             for ri in r_idx
         ]
     return [
-        [max((float(ev_probs[r][ci]) for r in range(r0, r1) if r < len(ev_probs) and ci < len(ev_probs[r])), default=0.0) for ci in c_idx]
-        for r0, r1 in zip(r_idx, r_idx[1:])
+        [
+            max(
+                (float(ev_probs[r][ci]) for r in range(r0, r1) if r < len(ev_probs) and ci < len(ev_probs[r])),
+                default=0.0,
+            )
+            for ci in c_idx
+        ]
+        for r0, r1 in zip(r_idx, r_idx[1:], strict=False)
     ]
 
 
@@ -86,23 +100,52 @@ class GridFilterPipeline:
             if len(p_xs) < 2 or len(p_ys) < 2 or is_outer_drawing_frame(p_xs, p_ys, width, height):
                 traces.append(StageTrace("outer_frame", "drop", "frame_or_empty"))
                 continue
-            h_s, v_s = score_fn([float(x) for x in p_xs], [float(y) for y in p_ys], cv_h_probs=p_hp, cv_v_probs=p_vp, tokens=tokens)
+            h_s, v_s = score_fn(
+                [float(x) for x in p_xs], [float(y) for y in p_ys], cv_h_probs=p_hp, cv_v_probs=p_vp, tokens=tokens
+            )
             tiling = solve_fn(h_s, v_s)
-            if not passes_table_quality_gate(tiling.rectangles, p_xs, p_ys, tokens, v_probs=p_vp, policy=self.quality_policy):
+            if not passes_table_quality_gate(
+                tiling.rectangles, p_xs, p_ys, tokens, v_probs=p_vp, policy=self.quality_policy
+            ):
                 traces.append(StageTrace("quality_gate", "drop", "rejected", len(tiling.rectangles), 0))
                 continue
             if is_cad_drawing_region(lines_bin, p_xs, p_ys, tiling.rectangles, tokens, policy=self.cad_policy):
                 traces.append(StageTrace("cad_region", "drop", "cad_diagram", len(tiling.rectangles), 0))
                 continue
-            cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[p_xs[c0], p_ys[r0], p_xs[c1], p_ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
+            cells = [
+                dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[p_xs[c0], p_ys[r0], p_xs[c1], p_ys[r1]])
+                for r0, r1, c0, c1 in tiling.rectangles
+            ]
             solver_tag = tiling.backend if comp_count == 1 else f"comp_{tiling.backend}"
             traces.append(StageTrace("accept", "keep", solver_tag, len(tiling.rectangles), len(cells)))
-            tables.append((p_xs, p_ys, cells, dict(vertical=p_vp, horizontal=p_hp, recovered=[], solver=solver_tag, degraded_grid=tiling.degraded_grid, branch_b=branch_b_summary)))
+            tables.append(
+                (
+                    p_xs,
+                    p_ys,
+                    cells,
+                    dict(
+                        vertical=p_vp,
+                        horizontal=p_hp,
+                        recovered=[],
+                        solver=solver_tag,
+                        degraded_grid=tiling.degraded_grid,
+                        branch_b=branch_b_summary,
+                    ),
+                )
+            )
         return tables, traces
 
 
+_DEFAULT_GRID_FILTER_PIPELINE = GridFilterPipeline()
+
+
 def ruled_component_tables(
-    ev: Any, width: int, height: int, tokens: Sequence[Any], *, pipeline: GridFilterPipeline = GridFilterPipeline(),
+    ev: Any,
+    width: int,
+    height: int,
+    tokens: Sequence[Any],
+    *,
+    pipeline: GridFilterPipeline = _DEFAULT_GRID_FILTER_PIPELINE,
 ):
     """Split ev.segments into independent filtered tables preserving clean CV/LSD axes."""
     from adapters.ocr.detection.channels.cv_lines import CV_MAX_COLS, CV_MAX_ROWS
@@ -132,9 +175,19 @@ def ruled_component_tables(
         if is_outer_drawing_frame(xs, ys, width, height):
             continue
         found, _traces = pipeline.filter_component(
-            xs, ys, _slice_probs(ev.h_probs, y_idx, x_idx, is_h=True), _slice_probs(ev.v_probs, y_idx, x_idx, is_h=False),
-            segs=segs, tol=tol, width=width, height=height, tokens=tokens, lines_bin=ev.lines_bin,
-            score_fn=score_grid_edges, solve_fn=solve_rectangular_tiling, comp_count=len(comps),
+            xs,
+            ys,
+            _slice_probs(ev.h_probs, y_idx, x_idx, is_h=True),
+            _slice_probs(ev.v_probs, y_idx, x_idx, is_h=False),
+            segs=segs,
+            tol=tol,
+            width=width,
+            height=height,
+            tokens=tokens,
+            lines_bin=ev.lines_bin,
+            score_fn=score_grid_edges,
+            solve_fn=solve_rectangular_tiling,
+            comp_count=len(comps),
             branch_b_summary=ev.branch_b_summary,
         )
         tables.extend(found)

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-import hashlib
-import io
 from pathlib import Path
-import re
 from typing import Any, Protocol, runtime_checkable
 
 _API_KEY_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
@@ -112,19 +112,19 @@ class AvailabilityStatus:
     reason: str | None = None
 
     @classmethod
-    def ok(cls) -> "AvailabilityStatus":
+    def ok(cls) -> AvailabilityStatus:
         return cls(available=True, state=AvailabilityState.AVAILABLE, reason=None)
 
     @classmethod
-    def unavailable(cls, reason: str) -> "AvailabilityStatus":
+    def unavailable(cls, reason: str) -> AvailabilityStatus:
         return cls(available=False, state=AvailabilityState.UNAVAILABLE, reason=reason)
 
     @classmethod
-    def misconfigured(cls, reason: str) -> "AvailabilityStatus":
+    def misconfigured(cls, reason: str) -> AvailabilityStatus:
         return cls(available=False, state=AvailabilityState.MISCONFIGURED, reason=reason)
 
     @classmethod
-    def forbidden(cls, reason: str) -> "AvailabilityStatus":
+    def forbidden(cls, reason: str) -> AvailabilityStatus:
         return cls(available=False, state=AvailabilityState.FORBIDDEN, reason=reason)
 
 
@@ -281,7 +281,7 @@ class MediaArtifact:
         header: str | None = None,
         footnotes: tuple[str, ...] = (),
         artifact_id: str | None = None,
-    ) -> "MediaArtifact":
+    ) -> MediaArtifact:
         aid = artifact_id or hashlib.sha256(png_bytes).hexdigest()[:16]
         primary = ImageInput(png_bytes=png_bytes, size=size, dpi=dpi, label="primary")
         return cls(
@@ -303,7 +303,7 @@ class MediaArtifact:
         dpi: int = 150,
         packing_mode: str = "full_page",
         artifact_id: str | None = None,
-    ) -> "MediaArtifact":
+    ) -> MediaArtifact:
         from PIL import Image
 
         with Image.open(image_path) as im:
@@ -331,9 +331,9 @@ class MediaArtifact:
         packing_mode: str = "full_page",
         crop_box: tuple[int, int, int, int] | None = None,
         artifact_id: str | None = None,
-    ) -> "MediaArtifact":
+    ) -> MediaArtifact:
         p = Path(pdf_path)
-        aid = artifact_id or hashlib.sha256(f"{p.name}:{page_no}:{crop_box}".encode("utf-8")).hexdigest()[:16]
+        aid = artifact_id or hashlib.sha256(f"{p.name}:{page_no}:{crop_box}".encode()).hexdigest()[:16]
         return cls(
             artifact_id=aid,
             address=dict(address),

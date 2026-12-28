@@ -31,9 +31,7 @@ class Controls(unittest.TestCase):
         self.assertTrue(missing["mask"])
         self.assertEqual(missing["fp"], 0)
         for state in ("unknown", "illegible"):
-            self.assertEqual(
-                self.evaluate([dict(self.rows[0], state=state)], [])["fn"], 0
-            )
+            self.assertEqual(self.evaluate([dict(self.rows[0], state=state)], [])["fn"], 0)
         row = self.rows[0]
         self.assertEqual(self.evaluate([row], [row, row])["fp"], 1)
         self.assertEqual(align([row, row], [row]), (1, True))
@@ -41,13 +39,9 @@ class Controls(unittest.TestCase):
 
     def test_decimals_and_address(self):
         a, b = self.rows
-        swapped = [
-            dict(r, value=t["value"], confirmed=True) for r, t in ((a, b), (b, a))
-        ]
+        swapped = [dict(r, value=t["value"], confirmed=True) for r, t in ((a, b), (b, a))]
         verdict = self.evaluate(self.rows, swapped)
-        self.assertEqual(
-            [verdict[k] for k in ("tp", "fp", "fn", "critical")], [0, 2, 2, 2]
-        )
+        self.assertEqual([verdict[k] for k in ("tp", "fp", "fn", "critical")], [0, 2, 2, 2])
         for change in (
             dict(value=1),
             dict(value="NaN"),
@@ -62,9 +56,7 @@ class Controls(unittest.TestCase):
             dict(basis=[]),
             dict(scale="1000"),
         ):
-            self.assertEqual(
-                self.evaluate([a], [dict(a, confirmed=True, **change)])["critical"], 1
-            )
+            self.assertEqual(self.evaluate([a], [dict(a, confirmed=True, **change)])["critical"], 1)
         alternate = dict(a, value="1,00", lexeme="1,00")
         self.assertFalse(self.evaluate([a], [alternate])["exact"])
         self.assertTrue(self.evaluate([a], [alternate], "decimal/1")["exact"])

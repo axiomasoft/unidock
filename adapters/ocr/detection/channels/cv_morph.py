@@ -108,9 +108,13 @@ def _extract_runs(mask: bytes | bytearray, w: int, h: int, orient: str, *, min_l
                     x += 1
                 if x - start >= min_run:
                     if orient == "H":
-                        segs.append(Segment("H", float(start), float(y), float(x), float(y), 1.0, "stroke", False, 0.9, "cv"))
+                        segs.append(
+                            Segment("H", float(start), float(y), float(x), float(y), 1.0, "stroke", False, 0.9, "cv")
+                        )
                     else:
-                        segs.append(Segment("V", float(y), float(start), float(y), float(x), 1.0, "stroke", False, 0.9, "cv"))
+                        segs.append(
+                            Segment("V", float(y), float(start), float(y), float(x), 1.0, "stroke", False, 0.9, "cv")
+                        )
             else:
                 x += 1
     return segs
@@ -150,20 +154,28 @@ def _detect_axis_candidates(
         is_sharp_rule = r_cnt >= max(6.0, 2.0 * max(a_avg, b_avg))
         is_strong_solid = r_cnt >= 0.65 * w and max(a_avg, b_avg) < 0.70 * r_cnt
         is_tilted_v = False
-        if orient == "V" and c_cnt >= max(min_px, int(0.25 * w)) and r_cnt >= 0.95 * c_cnt:
-            if r_cnt >= 1.50 * max(a_avg, b_avg):
-                c_abv = [closed_counts[ny] for ny in (y - 10, y - 9, y - 8) if 0 <= ny < h]
-                c_bel = [closed_counts[ny] for ny in (y + 8, y + 9, y + 10) if 0 <= ny < h]
-                c_wide = max(
-                    (sum(c_abv) / len(c_abv)) if c_abv else 0.0,
-                    (sum(c_bel) / len(c_bel)) if c_bel else 0.0,
-                )
-                if c_cnt >= 2.5 * c_wide:
-                    is_tilted_v = True
+        if (
+            orient == "V"
+            and c_cnt >= max(min_px, int(0.25 * w))
+            and r_cnt >= 0.95 * c_cnt
+            and r_cnt >= 1.50 * max(a_avg, b_avg)
+        ):
+            c_abv = [closed_counts[ny] for ny in (y - 10, y - 9, y - 8) if 0 <= ny < h]
+            c_bel = [closed_counts[ny] for ny in (y + 8, y + 9, y + 10) if 0 <= ny < h]
+            c_wide = max(
+                (sum(c_abv) / len(c_abv)) if c_abv else 0.0,
+                (sum(c_bel) / len(c_bel)) if c_bel else 0.0,
+            )
+            if c_cnt >= 2.5 * c_wide:
+                is_tilted_v = True
         if is_strong_solid or is_sharp_rule or is_tilted_v:
-            if orient == "H" and tokens and (r_cnt / max(1, w)) < 0.45:
-                if _token_cut_ratio("H", float(y), 0.0, float(w), tokens) > 0.30:
-                    continue
+            if (
+                orient == "H"
+                and tokens
+                and (r_cnt / max(1, w)) < 0.45
+                and _token_cut_ratio("H", float(y), 0.0, float(w), tokens) > 0.30
+            ):
+                continue
             raw_hits.append(float(y))
     return _cluster_coords(raw_hits, tol, max_count=max_axes)
 
@@ -199,7 +211,9 @@ def _segment_prob_along_axis(
             max_gap = span
         else:
             hit_pos = _np.flatnonzero(c_col)
-            max_gap = int(max(int(hit_pos[0]), int(span - 1 - hit_pos[-1]), int((_np.diff(hit_pos) - 1).max(initial=0))))
+            max_gap = int(
+                max(int(hit_pos[0]), int(span - 1 - hit_pos[-1]), int((_np.diff(hit_pos) - 1).max(initial=0)))
+            )
     else:
         band = range(y0, y1)
         raw_hits = closed_hits = max_gap = cur_gap = 0

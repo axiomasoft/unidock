@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import shutil
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-import hashlib
-import json
 from pathlib import Path
-import shutil
 from typing import Any
 
 from adapters.ocr.assembly.page_blocks import assemble_pdf_page_blocks
@@ -18,13 +18,13 @@ from adapters.ocr.assembly.volume_consensus import compute_volume_consensus
 from adapters.ocr.cascade.cascade import CascadeRouter
 from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
 from adapters.ocr.engines import worker
-from adapters.ocr.service import local
-from adapters.ocr.service.page_pipeline import build_pdf_requests, crop_dims_mpt, observe_page
 from adapters.ocr.engines.critic_v2 import MultiTaskCellCriticV2Model
 from adapters.ocr.engines.paddle_onnx import discover_paddle_weights
 from adapters.ocr.engines.paddle_runner import PaddleOcrV6Runner
 from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.engines.tools_config import ToolsConfig
+from adapters.ocr.service import local
+from adapters.ocr.service.page_pipeline import build_pdf_requests, crop_dims_mpt, observe_page
 from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
 from benchmarks.ocr.matrix_report import render_matrix_markdown
@@ -40,17 +40,24 @@ def inspect_gold_gate(snapshots_dir: Path = DEFAULT_SNAPSHOTS) -> tuple[list[dic
     """Audit snapshot archive strictly via filter_approved_gold() and validate_family_splits()."""
     if not snapshots_dir.is_dir():
         return [], {
-            "total_snapshots": 0, "gold_approved": 0, "silver": 0, "disputed": 0,
-            "cohort_isolation_ok": False, "eligible_for_formal_eval": False,
+            "total_snapshots": 0,
+            "gold_approved": 0,
+            "silver": 0,
+            "disputed": 0,
+            "cohort_isolation_ok": False,
+            "eligible_for_formal_eval": False,
         }
     all_snaps = load_archive(snapshots_dir, recursive=True)
     splits = validate_family_splits(all_snaps)
     approved = filter_approved_gold(all_snaps)
     counts = Counter(str(s.get("status") or "silver") for s in all_snaps)
     return approved, {
-        "total_snapshots": len(all_snaps), "gold_approved": len(approved),
-        "silver": counts["silver"], "disputed": counts["disputed"],
-        "splits": splits, "cohort_isolation_ok": True,
+        "total_snapshots": len(all_snaps),
+        "gold_approved": len(approved),
+        "silver": counts["silver"],
+        "disputed": counts["disputed"],
+        "splits": splits,
+        "cohort_isolation_ok": True,
         "eligible_for_formal_eval": len(approved) > 0,
     }
 
@@ -66,8 +73,11 @@ def _probe_local_engines() -> dict[str, dict[str, Any]]:
     paddle_info = PaddleOcrV6Runner().backend_info
     weights_layout = discover_paddle_weights()
     tess_entry: dict[str, Any] = {
-        "available": tess_ok, "fallback_fixed": True, "profile": "tesseract-best",
-        "system_tesseract": shutil.which("tesseract") is not None, "error": tess_err,
+        "available": tess_ok,
+        "fallback_fixed": True,
+        "profile": "tesseract-best",
+        "system_tesseract": shutil.which("tesseract") is not None,
+        "error": tess_err,
     }
     if tess_ok:
         tess_entry["binary"] = str(worker.TESS / "bin/tesseract")
@@ -92,7 +102,9 @@ def _load_critic(critic_weights: Path | None) -> tuple[EngineRegistry | None, di
     model = MultiTaskCellCriticV2Model.from_canonical_bytes(raw)
     sha = hashlib.sha256(raw).hexdigest()
     return default_registry(critic_model=model), {
-        "weights_loaded": True, "weights_path": str(critic_weights), "weights_sha256": sha,
+        "weights_loaded": True,
+        "weights_path": str(critic_weights),
+        "weights_sha256": sha,
     }
 
 
@@ -111,14 +123,21 @@ def build_matrix_plan(tools_config_path: Path = DEFAULT_TOOLS_CONFIG) -> list[di
             continue
         dummy = MediaArtifact(artifact_id="matrix-probe", address={"combo": combo.combo_id}, packing_mode="cell")
         decision = facade.select(combo.task_id, dummy, SelectionPolicy(preferred_profile=prof.profile_id))
-        plan.append({
-            **combo.to_dict(), "driver": prof.driver, "model": prof.model,
-            "model_family": prof.model_family, "effort": prof.effort,
-            "privacy_tier": prof.privacy_tier, "cost_tier": prof.cost_tier,
-            "enabled": prof.enabled, "eligible": decision.ok,
-            "failure_status": decision.failure_status,
-            "rejections": [list(r) for r in decision.rejections],
-        })
+        plan.append(
+            {
+                **combo.to_dict(),
+                "driver": prof.driver,
+                "model": prof.model,
+                "model_family": prof.model_family,
+                "effort": prof.effort,
+                "privacy_tier": prof.privacy_tier,
+                "cost_tier": prof.cost_tier,
+                "enabled": prof.enabled,
+                "eligible": decision.ok,
+                "failure_status": decision.failure_status,
+                "rejections": [list(r) for r in decision.rejections],
+            }
+        )
     return plan
 
 
@@ -161,8 +180,12 @@ def _observe_and_route_page(
         )
         critic_scored = len(critic_scores)
     rep = router.route_page(
-        rows, page_image=page_img, policy=policy, registry=registry,
-        address_base=addr, critic_scores=critic_scores,
+        rows,
+        page_image=page_img,
+        policy=policy,
+        registry=registry,
+        address_base=addr,
+        critic_scores=critic_scores,
     )
     total_t = local_ok = 0
     disputed: list[str] = []
@@ -195,9 +218,11 @@ def _run_pdf_pages_flat(
     else:
         raw_results = [_observe_and_route_page(t) for t in p_tasks]
 
-    grouped: dict[str, list[tuple[int, int | None, dict[str, Any], int, int, list[str], int]]] = {d["code"]: [] for d in pdf_docs}
+    grouped: dict[str, list[tuple[int, int | None, dict[str, Any], int, int, list[str], int]]] = {
+        d["code"]: [] for d in pdf_docs
+    }
     task_by_key: dict[tuple[str, int], tuple[str, dict[str, Any], str, str, str | None, float, int | None]] = {}
-    for task, res in zip(p_tasks, raw_results):
+    for task, res in zip(p_tasks, raw_results, strict=False):
         grouped[task[2]].append(res)
         task_by_key[(task[2], res[0])] = task
 
@@ -218,7 +243,7 @@ def _run_pdf_pages_flat(
                 retry_res = list(pool.map(_observe_and_route_page, retry_tasks))
         else:
             retry_res = [_observe_and_route_page(t) for t in retry_tasks]
-        for (code, pno), new_row in zip(retry_keys, retry_res):
+        for (code, pno), new_row in zip(retry_keys, retry_res, strict=False):
             grouped[code] = [new_row if r[0] == pno else r for r in grouped[code]]
 
     out: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
@@ -233,20 +258,31 @@ def _run_pdf_pages_flat(
             local_resolved += lr
             disputed_candidates.extend(disp)
             critic_scored_total += cs
-        out[code] = ({
-            "total_targets": total_targets, "local_resolved": local_resolved,
-            "disputed_tail_count": len(disputed_candidates),
-            "critic_scored_cells": critic_scored_total,
-            "blind_first_candidates": disputed_candidates[:20],
-        }, pages_out)
+        out[code] = (
+            {
+                "total_targets": total_targets,
+                "local_resolved": local_resolved,
+                "disputed_tail_count": len(disputed_candidates),
+                "critic_scored_cells": critic_scored_total,
+                "blind_first_candidates": disputed_candidates[:20],
+            },
+            pages_out,
+        )
     return out
 
 
 def run_comparative_eval(
-    plan: list[dict[str, Any]], *, tools_config_path: Path, snapshots_dir: Path,
-    gold_only: bool, allow_silver_preview: bool, codes: Sequence[str] | None,
-    max_calls: int, critic_weights: Path | None = None,
-    threshold: float = 0.85, workers: int = 1,
+    plan: list[dict[str, Any]],
+    *,
+    tools_config_path: Path,
+    snapshots_dir: Path,
+    gold_only: bool,
+    allow_silver_preview: bool,
+    codes: Sequence[str] | None,
+    max_calls: int,
+    critic_weights: Path | None = None,
+    threshold: float = 0.85,
+    workers: int = 1,
 ) -> list[dict[str, Any]]:
     """Run reproducible local-OCR vs agent-profile comparison on selected PDF documents."""
     approved, _ = inspect_gold_gate(snapshots_dir)
@@ -261,38 +297,57 @@ def run_comparative_eval(
     unpacked = prepare()
     wanted = set(codes) if codes else None
     pdf_docs = [
-        d for d in documents(index)
+        d
+        for d in documents(index)
         if d["format"].lower() == "pdf" and d["code"] in ref_by_id and (wanted is None or d["code"] in wanted)
     ]
     cw_str = str(critic_weights) if critic_weights is not None else None
     per_doc_pages = _run_pdf_pages_flat(
-        pdf_docs, unpacked, tools_cfg_str=str(tools_config_path),
-        cw_str=cw_str, threshold=threshold, workers=workers,
+        pdf_docs,
+        unpacked,
+        tools_cfg_str=str(tools_config_path),
+        cw_str=cw_str,
+        threshold=threshold,
+        workers=workers,
     )
     cmp = TwoLevelComparator()
     local_metrics: dict[str, dict[str, Any]] = {}
     for doc in pdf_docs:
         tail, pages = per_doc_pages[doc["code"]]
         actual = {
-            "schema": "reference-snapshot/1", "snapshot_id": doc["code"],
-            "source_sha": doc["sha"], "family_id": str(doc["family"]),
-            "cohort": "validation", "status": "silver",
-            "provenance": {"generator": "local-ocr/1", "model": "tesseract-best", "reviewer": None, "discrepancies": []},
+            "schema": "reference-snapshot/1",
+            "snapshot_id": doc["code"],
+            "source_sha": doc["sha"],
+            "family_id": str(doc["family"]),
+            "cohort": "validation",
+            "status": "silver",
+            "provenance": {
+                "generator": "local-ocr/1",
+                "model": "tesseract-best",
+                "reviewer": None,
+                "discrepancies": [],
+            },
             "pages": pages,
         }
         rep = cmp.compare(ref_by_id[doc["code"]], actual)
         gaps = sorted({b["text"] for pg in pages for b in pg["blocks"] if b.get("value_state") == "gap"})
         local_metrics[doc["code"]] = {
-            "passed": rep.passed, "matched": rep.matched,
-            "missing_blocks": len(rep.missing_blocks), "extra_blocks": len(rep.extra_blocks),
-            "critical_mismatches": len(rep.critical_mismatches), "topology_diffs": len(rep.topology_diffs),
+            "passed": rep.passed,
+            "matched": rep.matched,
+            "missing_blocks": len(rep.missing_blocks),
+            "extra_blocks": len(rep.extra_blocks),
+            "critical_mismatches": len(rep.critical_mismatches),
+            "topology_diffs": len(rep.topology_diffs),
             "page_set_iou": rep.diagnostics.get("page_set_iou"),
             "teds_struct": rep.diagnostics.get("teds_struct"),
-            "cdm": rep.diagnostics.get("cdm"), "native_gaps": gaps, "disputed_tail": tail,
+            "cdm": rep.diagnostics.get("cdm"),
+            "native_gaps": gaps,
+            "disputed_tail": tail,
         }
 
     cfg = ToolsConfig.from_file(tools_config_path)
-    assert cfg.agent_bundle is not None
+    if cfg.agent_bundle is None:
+        raise ValueError("tools config missing agent_bundle")
     results: list[dict[str, Any]] = []
     for row in plan:
         entry = dict(row)
@@ -301,14 +356,19 @@ def run_comparative_eval(
         prof = cfg.agent_bundle.profiles.get(pid)
         if prof is None or not prof.enabled or not cfg.agent_grant:
             entry["agent_probe"] = {
-                "executed": False, "reason": "profile_or_grant_disabled", "blind_first_only": True,
+                "executed": False,
+                "reason": "profile_or_grant_disabled",
+                "blind_first_only": True,
                 "disputed_tail_total": sum(m["disputed_tail"]["disputed_tail_count"] for m in local_metrics.values()),
                 "total_targets": sum(m["disputed_tail"]["total_targets"] for m in local_metrics.values()),
                 "critic_scored_cells": sum(m["disputed_tail"]["critic_scored_cells"] for m in local_metrics.values()),
             }
             results.append(entry)
             continue
-        bundle = replace(cfg.agent_bundle, profiles={**cfg.agent_bundle.profiles, pid: replace(prof, max_calls_per_run=max(1, max_calls))})
+        bundle = replace(
+            cfg.agent_bundle,
+            profiles={**cfg.agent_bundle.profiles, pid: replace(prof, max_calls_per_run=max(1, max_calls))},
+        )
         facade = AgentFacade(bundle, pdf_rasterizer=worker.rasterize)
         calls_ok = calls_total = 0
         latencies_ms: list[int] = []
@@ -319,11 +379,13 @@ def run_comparative_eval(
             if tail_info["disputed_tail_count"] == 0:
                 continue
             art = MediaArtifact.from_pdf_page(
-                unpacked / doc["file"], page_no=1,
+                unpacked / doc["file"],
+                page_no=1,
                 address={"code": doc["code"], "page": 1, "tail": tail_info["blind_first_candidates"][:4]},
             )
             resp = facade.execute(
-                "visual_page_extract", art,
+                "visual_page_extract",
+                art,
                 variables={"doc_code": doc["code"], "page_no": 1, "total_pages": 1},
                 constraints=SelectionPolicy(preferred_profile=pid),
             )
@@ -331,7 +393,13 @@ def run_comparative_eval(
             calls_ok += int(resp.ok)
             if resp.provenance is not None:
                 latencies_ms.append(int(resp.provenance.latency_ms))
-        entry["agent_probe"] = {"executed": True, "blind_first_only": True, "calls_total": calls_total, "calls_ok": calls_ok, "latencies_ms": latencies_ms}
+        entry["agent_probe"] = {
+            "executed": True,
+            "blind_first_only": True,
+            "calls_total": calls_total,
+            "calls_ok": calls_ok,
+            "latencies_ms": latencies_ms,
+        }
         results.append(entry)
     return results
 
@@ -363,26 +431,38 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Matrix formal eval blocked: 0 human-approved gold_verified snapshots.")
             return 2
         plan = run_comparative_eval(
-            plan, tools_config_path=args.tools_config, snapshots_dir=args.snapshots,
-            gold_only=bool(args.gold_only), allow_silver_preview=bool(args.allow_silver_preview),
-            codes=args.codes, max_calls=max(1, int(args.max_calls)),
-            critic_weights=args.critic_weights, threshold=float(args.threshold),
+            plan,
+            tools_config_path=args.tools_config,
+            snapshots_dir=args.snapshots,
+            gold_only=bool(args.gold_only),
+            allow_silver_preview=bool(args.allow_silver_preview),
+            codes=args.codes,
+            max_calls=max(1, int(args.max_calls)),
+            critic_weights=args.critic_weights,
+            threshold=float(args.threshold),
             workers=max(1, int(args.workers)),
         )
 
     payload = {
-        "schema": "ocr-matrix/1", "tools_config": str(args.tools_config),
-        "dry_run": bool(args.dry_run or not args.run_eval), "gold_only": bool(args.gold_only),
-        "non_promotable_silver_preview": non_promotable, "gold_gate": gold_gate,
-        "local_engines": _probe_local_engines(), "critic_v2": critic_info, "combinations": plan,
+        "schema": "ocr-matrix/1",
+        "tools_config": str(args.tools_config),
+        "dry_run": bool(args.dry_run or not args.run_eval),
+        "gold_only": bool(args.gold_only),
+        "non_promotable_silver_preview": non_promotable,
+        "gold_gate": gold_gate,
+        "local_engines": _probe_local_engines(),
+        "critic_v2": critic_info,
+        "combinations": plan,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     args.out.with_suffix(".md").write_text(render_matrix_markdown(payload), encoding="utf-8")
-    print(f"Matrix: {len(plan)} combinations (gold={gold_gate['gold_approved']}/{gold_gate['total_snapshots']}) -> {args.out}")
+    print(
+        f"Matrix: {len(plan)} combinations (gold={gold_gate['gold_approved']}/{gold_gate['total_snapshots']}) -> {args.out}"
+    )
     for row in plan:
         st = "ready" if row.get("eligible") else (row.get("failure_status") or row.get("status"))
-        print(f"  {row['id']:28s} {row['local_ocr']:10s} + {row['agent_profile']:12s} ({row.get('model','-')}) [{st}]")
+        print(f"  {row['id']:28s} {row['local_ocr']:10s} + {row['agent_profile']:12s} ({row.get('model', '-')}) [{st}]")
     return 0
 
 

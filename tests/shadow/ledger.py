@@ -3,9 +3,9 @@
 import json
 
 from jsonschema import validate
-from ops.volumes import compose, utility
 
 from adapters.wire import require, sha
+from ops.volumes import compose, utility
 from tests.shadow.evidence import CONSUMERS, ROOT, command
 
 MIGRATION = ROOT / "tests/migration"
@@ -44,7 +44,7 @@ def setup(project, recipient):
     # Seed the existing installation as the first entries for the stage 08 replay.
     sql(
         project,
-        (MIGRATION / "audit.sql").read_text()
+        (MIGRATION / "audit.sql").read_text()  # noqa: S608  # shadow test SQL from trusted fixture
         + """
     DO $$
     DECLARE t record;
@@ -178,7 +178,10 @@ def reconcile_catalog(project, rows, revoked=()):
         "wrk_event WHERE kind='revision.added'",
         "lib_replica WHERE state='held'",
     )
-    counts = sql(project, "SELECT " + ",".join(f"(SELECT count(*) FROM {t})" for t in tables))
+    counts = sql(
+        project,
+        "SELECT " + ",".join(f"(SELECT count(*) FROM {t})" for t in tables),  # noqa: S608  # static table tuple
+    )
     require(list(map(int, counts.split("|"))) == [len(rows)] * len(tables), "extra or missing object")
     return original_sha
 
@@ -186,7 +189,7 @@ def reconcile_catalog(project, rows, revoked=()):
 def projection(project):
     result = sql(
         project,
-        (MIGRATION / "replay.sql").read_text()
+        (MIGRATION / "replay.sql").read_text()  # noqa: S608  # shadow test SQL from trusted fixture
         + """
       SELECT c.pos,encode(sha256(convert_to(string_agg(to_jsonb(d)::text,chr(10) ORDER BY d.pos),
         'UTF8')),'hex') FROM shadow.cut c CROSS JOIN shadow.delta d
@@ -316,10 +319,7 @@ def balance(project, recipient, rows, epoch):
             )
             if d["kind"] == "head.promoted":
                 require(
-                    key == "head-" + row["doc"]
-                    and ref == row["snap"]
-                    and gen == d["generation"]
-                    and gen > 0,
+                    key == "head-" + row["doc"] and ref == row["snap"] and gen == d["generation"] and gen > 0,
                     "wrong projection",
                 )
             else:

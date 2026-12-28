@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import logging
+import unicodedata
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import json
 from pathlib import Path
 from typing import Any
-import unicodedata
 
+_logger = logging.getLogger(__name__)
 DEFAULT_EXTRA_WORD_CHARS: frozenset[str] = frozenset({"%", "№"})
 
 
@@ -73,15 +75,15 @@ class AhoCorasickMatcher:
 
     def _try_init_native(self) -> bool:
         try:
-            import daachorse  # type: ignore[import-not-found]
+            import daachorse
 
             self._daachorse = daachorse.DoubleArrayAhoCorasick(self.patterns)
             self._backend_name = "daachorse"
             return True
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.debug("daachorse backend unavailable: %s", exc)
         try:
-            import ahocorasick  # type: ignore[import-not-found]
+            import ahocorasick
 
             auto = ahocorasick.Automaton()
             for idx, pat in enumerate(self.patterns):
@@ -90,7 +92,8 @@ class AhoCorasickMatcher:
             self._pyaho = auto
             self._backend_name = "pyahocorasick"
             return True
-        except Exception:
+        except Exception as exc:
+            _logger.debug("pyahocorasick backend unavailable: %s", exc)
             return False
 
     @property
@@ -174,7 +177,7 @@ class UnicodeTableDfa:
         self._lit_seps: frozenset[str] = frozenset(fsm_config.get("literal_separators") or ())
 
     @classmethod
-    def from_json_file(cls, path: Path | str) -> "UnicodeTableDfa":
+    def from_json_file(cls, path: Path | str) -> UnicodeTableDfa:
         return cls(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def _group(self, ch: str) -> str:

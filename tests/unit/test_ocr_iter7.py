@@ -6,11 +6,12 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from adapters.ocr.geometry.color import _extract_seal_boxes, nick_binarize_lines_only
 from adapters.ocr.detection import filters as ruled_filters
-from adapters.ocr.detection.channels import cv_line_probes as cv_probes, cv_morph
+from adapters.ocr.detection.channels import cv_line_probes as cv_probes
+from adapters.ocr.detection.channels import cv_morph
 from adapters.ocr.detection.filters import passes_table_quality_gate
 from adapters.ocr.detection.ink_assign import Token
+from adapters.ocr.geometry.color import _extract_seal_boxes, nick_binarize_lines_only
 from adapters.ocr.verification import symbol_probes as symbol_probe
 from benchmarks.corpus.snapshot_visual_blocks import assemble_pdf_page_blocks
 from benchmarks.corpus.snapshot_visual_geom import extract_cell_reading
@@ -101,9 +102,7 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
         self.assertEqual(arb_txt, "x⁴ ±1")
         self.assertTrue(arb_meta and arb_meta["verified"] is True)
         self.assertEqual(
-            symbol_probe.prefer_eslav_second_voice(
-                "x? ±1", "x⁴ ±1", {"mean_confidence": 0.75, "min_margin": 0.30}
-            ),
+            symbol_probe.prefer_eslav_second_voice("x? ±1", "x⁴ ±1", {"mean_confidence": 0.75, "min_margin": 0.30}),
             (None, None),
         )
 
@@ -174,7 +173,9 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
             [0.9] * 13,
         ]
         tok_subtotal = [Token(1, (100.0, 130.0, 260.0, 150.0), "Subtotal")]
-        self.assertEqual(len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_subtotal, [], tol=4.0, tokens=tok_subtotal)), 1)
+        self.assertEqual(
+            len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_subtotal, [], tol=4.0, tokens=tok_subtotal)), 1
+        )
 
         # Below row ratio 8/13 (~0.615) is < 0.70 -> must NOT split.
         svp_low_below = [
@@ -187,7 +188,9 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
             [0.9] * 13,
             [0.9] * 13,
         ]
-        self.assertEqual(len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_low_below, [], tol=4.0, tokens=[])), 1)
+        self.assertEqual(
+            len(ruled_filters.split_stacked_tables(sxs, sys_, shp, svp_low_below, [], tol=4.0, tokens=[])), 1
+        )
 
     def test_probe_band_vertical_axes_rejects_phantom_axis_in_35pct_gap(self) -> None:
         from adapters.ocr.detection.channels.cv_lines import probe_band_vertical_axes
@@ -205,7 +208,9 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
         # Short 1-row vertical stroke at x=475 (header glyph noise) that cuts body tokens below.
         for y in range(20, 100):
             raw[y * w + 475] = 0
-        toks = [Token(i + 1, (380.0, ys[r] + 8.0, 560.0, ys[r] + 30.0), "81,25*2+14") for i, r in enumerate(range(2, 10))]
+        toks = [
+            Token(i + 1, (380.0, ys[r] + 8.0, 560.0, ys[r] + 30.0), "81,25*2+14") for i, r in enumerate(range(2, 10))
+        ]
         got = probe_band_vertical_axes(bytes(raw), w, h, ys, xs, tol=3.5, tokens=toks)
         self.assertEqual(got, xs)
 
@@ -231,9 +236,14 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
         for off in range(0, 220, 16):
             cd.line((25 + off, 25, 225 + off, 295), fill=0, width=2)
         cad_rects = [(r, r + 1, c, c + 1) for r in range(3) for c in range(6)]
-        cad_toks = [Token(i, (15 + (i % 6) * 100, 15 + (i // 6) * 100, 45 + (i % 6) * 100, 35 + (i // 6) * 100), "|[") for i in range(8)]
+        cad_toks = [
+            Token(i, (15 + (i % 6) * 100, 15 + (i // 6) * 100, 45 + (i % 6) * 100, 35 + (i // 6) * 100), "|[")
+            for i in range(8)
+        ]
         self.assertTrue(
-            ruled_filters.is_cad_drawing_region(cad_im, [10, 110, 210, 310, 410, 510, 610], [10, 110, 210, 310], cad_rects, cad_toks)
+            ruled_filters.is_cad_drawing_region(
+                cad_im, [10, 110, 210, 310, 410, 510, 610], [10, 110, 210, 310], cad_rects, cad_toks
+            )
         )
 
     def test_seal_filter_rejects_sparse_cursive_signature(self) -> None:
@@ -338,7 +348,7 @@ class Iter7SymbolAndGeometryTests(unittest.TestCase):
         for y in ys:
             rd.line((10, y, 610, y), fill=0, width=2)
         real_toks = [
-            Token(i + 1, (xs[c0] + 8, ys[r0] + 20, xs[c1] - 8, ys[r1] - 20), f"VAL{i+10}")
+            Token(i + 1, (xs[c0] + 8, ys[r0] + 20, xs[c1] - 8, ys[r1] - 20), f"VAL{i + 10}")
             for i, (r0, r1, c0, c1) in enumerate(rects)
         ]
         self.assertFalse(ruled_filters.is_cad_drawing_region(real_im, xs, ys, rects, real_toks))

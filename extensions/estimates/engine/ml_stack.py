@@ -11,9 +11,9 @@ Layer 4: `CachedSchemaInducer` (delexicalized `K_schema`, `|L| <= 18`, `max_retr
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal, localcontext
-import math
 from typing import Any
 
 from adapters.extensions.embeddings import ENCODER_DIM, OnnxTextEncoder, dot_product
@@ -92,7 +92,7 @@ class LightGbmColumnClassifier:
 
     def _init_booster(self, lgb_model_path: str) -> None:
         try:
-            import lightgbm as lgb  # type: ignore[import-not-found]
+            import lightgbm as lgb
 
             booster = lgb.Booster(model_file=lgb_model_path)
         except Exception as exc:
@@ -128,7 +128,8 @@ class LightGbmColumnClassifier:
         is_duplicate_leaf: bool,
         header_depth: int,
     ) -> tuple[str | None, float]:
-        assert self._booster is not None
+        if self._booster is None:
+            raise RuntimeError("lightgbm_booster_unavailable")
         clamped_ratio = max(0.0, min(1.0, phi_triple_ratio))
         features = [
             *(dot_product(emb, self._role_protos[r]) for r in self._role_order),
@@ -340,7 +341,11 @@ class CachedSchemaInducer:
             return None, k_schema, False
         label_set = set(labels)
         ncols = len(header_paths)
-        clean = {int(ks): str(v) for k, v in proposed.items() if (ks := str(k)).isdigit() and int(ks) < ncols and str(v) in label_set}
+        clean = {
+            int(ks): str(v)
+            for k, v in proposed.items()
+            if (ks := str(k)).isdigit() and int(ks) < ncols and str(v) in label_set
+        }
         if not clean or not validate_column_mapping_decimal(rows, clean):
             return None, k_schema, False
         self.cache.put(

@@ -1,4 +1,5 @@
 """Unit tests for 18.6 (alignment/LiteRT/offload) and 18.7 (critic/drift/modifiers/DAG/GPU)."""
+
 import unittest
 
 from PIL import Image
@@ -6,10 +7,28 @@ from PIL import Image
 from adapters.common.alignment import align_versions, box_iou, io_new, set_iou
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
 from adapters.ocr.cascade.confidence import cell_confidence
-from adapters.ocr.cascade.critic import audit_table_arithmetic, check_percentage, check_product, check_sum, parse_decimal
-from adapters.ocr.pipeline.document import attach_modifiers_to_pages, collect_global_modifiers, detect_table_drift, hamming_distance, row_signature
+from adapters.ocr.cascade.critic import (
+    audit_table_arithmetic,
+    check_percentage,
+    check_product,
+    check_sum,
+    parse_decimal,
+)
+from adapters.ocr.engines.registry import (
+    DeepSeekGpuEngine,
+    EngineRequest,
+    MultiTaskCriticV2Engine,
+    default_registry,
+    parse_vlm_response,
+)
+from adapters.ocr.pipeline.document import (
+    attach_modifiers_to_pages,
+    collect_global_modifiers,
+    detect_table_drift,
+    hamming_distance,
+    row_signature,
+)
 from adapters.ocr.pipeline.incremental import IncrementalDag
-from adapters.ocr.engines.registry import DeepSeekGpuEngine, EngineRequest, MultiTaskCriticV2Engine, default_registry, parse_vlm_response
 from tools.learning.offload import OffloadMetrics, evaluate_offloading, validate_training_cohort
 
 
@@ -36,7 +55,7 @@ class AlignmentAndOffloadTests(unittest.TestCase):
             {"kind": "cell", "ref": "n3", "box": [0, 80, 100, 100]},
         ]
         res = align_versions(old_recs, new_recs, src_snap="s1", dst_snap="s2")
-        rels = {(l.a, l.b): l.relation for l in res.links}
+        rels = {(link.a, link.b): link.relation for link in res.links}
         self.assertEqual(rels[("o1", "n1")], "alignment_link")
         self.assertEqual(rels[("o2", "n2a")], "alignment_split")
         self.assertEqual(rels[("o2", "n2b")], "alignment_split")
@@ -80,10 +99,12 @@ class AlignmentAndOffloadTests(unittest.TestCase):
         self.assertEqual(res.status, "ENGINE_UNAVAILABLE")
 
     def test_offloading_cohort_guard_and_metrics(self):
-        counts = validate_training_cohort([
-            {"family": "fam1", "cohort": "synthetic"},
-            {"family": "fam2", "cohort": "development"},
-        ])
+        counts = validate_training_cohort(
+            [
+                {"family": "fam1", "cohort": "synthetic"},
+                {"family": "fam2", "cohort": "development"},
+            ]
+        )
         self.assertEqual(counts, {"synthetic": 1, "development": 1})
         for bad in ("regression", "evaluation", "unknown"):
             with self.assertRaisesRegex(ValueError, "cohort_leak"):
@@ -127,6 +148,7 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
 
     def test_extreme_decimal_quantize_overflow_returns_mismatch(self):
         from decimal import Decimal
+
         from adapters.ocr.cascade.critic import _matches_quantized
         from adapters.ocr.detection import ruled
 
@@ -140,9 +162,24 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
         self.assertEqual(check_percentage("9" * 75, "50%", "0." + "0" * 70 + "1"), "mismatch")
 
         cells = [
-            {"rows": [0, 1], "columns": [0, 1], "conflict": False, "readings": {"prepared": {"value": huge_a, "unit": None}}},
-            {"rows": [0, 1], "columns": [1, 2], "conflict": False, "readings": {"prepared": {"value": huge_b, "unit": None}}},
-            {"rows": [0, 1], "columns": [2, 3], "conflict": False, "readings": {"prepared": {"value": tiny_q, "unit": None}}},
+            {
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "conflict": False,
+                "readings": {"prepared": {"value": huge_a, "unit": None}},
+            },
+            {
+                "rows": [0, 1],
+                "columns": [1, 2],
+                "conflict": False,
+                "readings": {"prepared": {"value": huge_b, "unit": None}},
+            },
+            {
+                "rows": [0, 1],
+                "columns": [2, 3],
+                "conflict": False,
+                "readings": {"prepared": {"value": tiny_q, "unit": None}},
+            },
         ]
         checks = ruled.products(cells)
         self.assertEqual(len(checks), 1)
@@ -150,6 +187,7 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
 
     def test_hamming_drift_and_two_pass_modifiers(self):
         import re as _re
+
         self.assertEqual(row_signature(["1", "Монтаж", "шт", "2,50"]), ("index", "text", "text", "decimal"))
         self.assertEqual(
             row_signature(["1", "Монтаж", "шт", "2,50"], unit=_re.compile(r"(?:%|шт\.?|кг|м[²³23]?)", _re.I)),
@@ -178,12 +216,8 @@ class CriticDocumentDagGpuTests(unittest.TestCase):
                 (_re.compile(r"млн\.?\s*руб\.?", _re.I), 1_000_000, "млн. руб."),
                 (_re.compile(r"тыс\.?\s*руб\.?", _re.I), 1_000, "тыс. руб."),
             ),
-            vat=(
-                (_re.compile(r"без\s+ндс", _re.I), "vat_excluded"),
-            ),
-            currency=(
-                (_re.compile(r"(?:руб\.?|₽|RUB)", _re.I), "RUB"),
-            ),
+            vat=((_re.compile(r"без\s+ндс", _re.I), "vat_excluded"),),
+            currency=((_re.compile(r"(?:руб\.?|₽|RUB)", _re.I), "RUB"),),
             footnote=_re.compile(r"^\s*(?:[*†‡]+|примечани[ея]\s*[:.]|\(\d+\))\s*.+", _re.I),
         )
         mods = collect_global_modifiers(pages, rules=rules)

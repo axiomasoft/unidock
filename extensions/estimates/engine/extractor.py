@@ -15,18 +15,15 @@ live in external versioned `model.json` (plus optional per-module trainable `wei
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from adapters.extensions.base import (
     DomainBlock,
     DomainDocument,
-    DomainEscalationRequest,
     DomainModelArtifact,
     DomainModuleDescriptor,
 )
-from adapters.extensions.lexers import norm_text
 from adapters.extensions.linear_head import LinearMultiClassHead
 from adapters.extensions.module_base import BaseDomainModule, TuneOptions, WorkContext
 from adapters.extensions.structural import (
@@ -43,13 +40,18 @@ from extensions.estimates.engine.classify import (
     is_resource_row,
     is_returnable_label,
     is_service_sheet,
-    is_title,
-    update_passport_from_text,
 )
 from extensions.estimates.engine.columns import resolve_table
+from extensions.estimates.engine.extractor_state import (
+    EstimateBuilderState,
+    _ActiveHeader,
+    _HeadsTuple,
+    dispatch_raw_and_smeta,
+    fit_estimate_weights,
+    process_non_table_block,
+)
 from extensions.estimates.engine.finalize import finalize_estimates
 from extensions.estimates.engine.records import (
-    new_estimate,
     record_item_row,
     record_resource_row,
     record_returnable_row,
@@ -57,17 +59,12 @@ from extensions.estimates.engine.records import (
     record_subtotal,
     record_summary_row,
 )
-from extensions.estimates.engine.smeta_ru import extract_smeta_ru_structured
 from extensions.estimates.engine.v2_envelope import block_addr_key, populate_estimate_v2_envelope
-from extensions.estimates.parsers.dispatcher import default_raw_dispatcher
-from extensions.estimates.training.classifiers import train_estimate_classifiers
 from extensions.estimates.training.weights import (
     MANIFEST_FILE,
     WEIGHTS_FILE,
     load_classifier_weights,
-    save_classifier_weights,
 )
-from extensions.estimates.verification import VerificationDiagnostic
 
 _EXT_ROOT = Path(__file__).resolve().parents[1]
 _ESTIMATES_DESCRIPTOR = DomainModuleDescriptor(
@@ -77,69 +74,6 @@ _ESTIMATES_DESCRIPTOR = DomainModuleDescriptor(
     result_schema="estimate_result_v1",
     narrowing_only=True,
 )
-_HeadsTuple = tuple[LinearMultiClassHead, LinearMultiClassHead, LinearMultiClassHead]
-_ActiveHeader = tuple[dict[int, str], tuple[str, ...], dict[int, str]]
-
-
-@dataclass
-class EstimateBuilderState:
-    """Replaces parallel mutable lists during single-document estimate extraction."""
-
-    weights: Mapping[str, Any]
-    unit_aliases: Mapping[str, Sequence[str]] | None
-    heads: _HeadsTuple
-    estimates: list[dict[str, Any]] = field(default_factory=list)
-    extra_diags: list[list[VerificationDiagnostic]] = field(default_factory=list)
-    flags: list[list[bool]] = field(default_factory=list)
-    section_stacks: list[list[tuple[str, str, int, str]]] = field(default_factory=list)
-    seen_cols: list[set[tuple[str, int, str]]] = field(default_factory=list)
-    last_root_total: list[str | None] = field(default_factory=list)
-    gaps: list[dict[str, Any]] = field(default_factory=list)
-    escalations: list[DomainEscalationRequest] = field(default_factory=list)
-    accepted_block_ids: set[str] = field(default_factory=set)
-    gap_block_ids: set[str] = field(default_factory=set)
-    ignored_reasons: dict[str, str] = field(default_factory=dict)
-    raw_indices: set[int] = field(default_factory=set)
-    raw_consumed: set[str] = field(default_factory=set)
-    raw_dispatched: int = 0
-    current: dict[str, Any] | None = None
-    current_idx: int = -1
-    active_header: _ActiveHeader | None = None
-
-    def register_raw_estimate(self, est: dict[str, Any]) -> None:
-        self.estimates.append(est)
-        self.extra_diags.append([])
-        self.flags.append([False, False])
-        self.section_stacks.append([])
-        self.seen_cols.append(set())
-        self.last_root_total.append(None)
-        self.raw_indices.add(len(self.estimates) - 1)
-
-    def open_estimate(
-        self,
-        title: str,
-        page: int,
-        address: dict[str, Any] | None,
-        conf: float,
-        sheet_name: str | None = None,
-    ) -> dict[str, Any]:
-        est = new_estimate(
-            self.weights, len(self.estimates) + 1, title, page, address, conf, source_sheet_name=sheet_name
-        )
-        self.estimates.append(est)
-        self.extra_diags.append([])
-        self.flags.append([False, False])
-        self.section_stacks.append([])
-        self.seen_cols.append(set())
-        self.last_root_total.append(None)
-        self.current = est
-        self.current_idx = len(self.estimates) - 1
-        self.active_header = None
-        if title:
-            usn, exempt = update_passport_from_text(self.weights, est, title)
-            self.flags[self.current_idx][0] |= usn
-            self.flags[self.current_idx][1] |= exempt
-        return est
 
 
 class EstimateExtension(BaseDomainModule):
@@ -170,9 +104,12 @@ class EstimateExtension(BaseDomainModule):
             if (wdir / MANIFEST_FILE).is_file():
                 stat_sig = weights_stat_signature(wdir, weights_file=WEIGHTS_FILE, manifest_file=MANIFEST_FILE)
         cache_key = (self.model.sha256, wdir_str, stat_sig)
-        if stat_sig is not None or not (wdir_str and (Path(wdir_str) / MANIFEST_FILE).is_file()):
-            if self._heads_cache_key == cache_key and self._heads_cache_val is not None:
-                return self._heads_cache_val
+        if (
+            (stat_sig is not None or not (wdir_str and (Path(wdir_str) / MANIFEST_FILE).is_file()))
+            and self._heads_cache_key == cache_key
+            and self._heads_cache_val is not None
+        ):
+            return self._heads_cache_val
 
         cw: Mapping[str, Any] = {}
         if wdir_str and (Path(wdir_str) / MANIFEST_FILE).is_file():
@@ -189,29 +126,7 @@ class EstimateExtension(BaseDomainModule):
         return heads
 
     def _dispatch_raw_and_smeta(self, document: DomainDocument, state: EstimateBuilderState) -> Any:
-        smeta_res = extract_smeta_ru_structured(document.blocks, state.weights, state.unit_aliases, start_ordinal=1)
-        for s_est in smeta_res.estimates:
-            state.register_raw_estimate(s_est)
-        state.accepted_block_ids.update(smeta_res.consumed_block_ids)
-        state.gaps.extend(smeta_res.gaps)
-
-        dispatcher = default_raw_dispatcher()
-        for block in document.blocks:
-            if block.block_id in smeta_res.consumed_block_ids:
-                continue
-            dispatched = dispatcher.dispatch(block, state.weights, state.unit_aliases, start_ordinal=len(state.estimates) + 1)
-            if dispatched is None:
-                continue
-            state.raw_consumed.add(block.block_id)
-            state.raw_dispatched += 1
-            if dispatched.estimates:
-                state.accepted_block_ids.add(block.block_id)
-                for r_est in dispatched.estimates:
-                    state.register_raw_estimate(r_est)
-            else:
-                state.gap_block_ids.add(block.block_id)
-            state.gaps.extend(dispatched.gaps)
-        return smeta_res
+        return dispatch_raw_and_smeta(document, state)
 
     def _dispatch_table_row(
         self,
@@ -224,7 +139,8 @@ class EstimateExtension(BaseDomainModule):
         custom_keys: Mapping[int, str],
         effective_sheet: str | None,
     ) -> None:
-        assert state.current is not None
+        if state.current is None:
+            raise RuntimeError("missing_active_estimate")
         _, row_head, total_head = state.heads
         mapped_vals = {role: row[c] for c, role in header_map.items() if c in row}
         extra_cols = {ck: row[c] for c, ck in custom_keys.items() if c in row and row[c] != ""}
@@ -237,28 +153,102 @@ class EstimateExtension(BaseDomainModule):
         src_loc = f"page:{logical_page}:block:{block.block_id}:row:{r}"
         sec_stack = state.section_stacks[state.current_idx]
         if label and is_returnable_label(state.weights, label):
-            record_returnable_row(state.current, label, total_dec, logical_page, src_loc, block.address, source_sheet_name=effective_sheet)
+            record_returnable_row(
+                state.current, label, total_dec, logical_page, src_loc, block.address, source_sheet_name=effective_sheet
+            )
             return
         row_type = classify_row_type(state.weights, label, mapped_vals, row_head)
         if row_type in ("section_header", "subsection_header"):
-            record_section_header(state.weights, state.current, sec_stack, label, row_type, logical_page, r, src_loc, block.address, source_sheet_name=effective_sheet)
+            record_section_header(
+                state.weights,
+                state.current,
+                sec_stack,
+                label,
+                row_type,
+                logical_page,
+                r,
+                src_loc,
+                block.address,
+                source_sheet_name=effective_sheet,
+            )
             return
         if row_type == "subtotal" and total_dec is not None:
-            record_subtotal(state.weights, state.current, sec_stack, label, total_raw, total_dec, logical_page, r, src_loc, block.address, source_sheet_name=effective_sheet)
+            record_subtotal(
+                state.weights,
+                state.current,
+                sec_stack,
+                label,
+                total_raw,
+                total_dec,
+                logical_page,
+                r,
+                src_loc,
+                block.address,
+                source_sheet_name=effective_sheet,
+            )
             return
 
         has_inline_rate = extract_tax_rate(state.weights, label, ()) is not None if label else False
-        t_kind = classify_total_kind(state.weights, label, total_head, has_rate=has_inline_rate) if (label and (total_dec is not None or has_inline_rate)) else None
-        is_summary = row_type == "summary_row" or (t_kind is not None and not mapped_vals.get("qty") and not mapped_vals.get("price") and not mapped_vals.get("code"))
+        t_kind = (
+            classify_total_kind(state.weights, label, total_head, has_rate=has_inline_rate)
+            if (label and (total_dec is not None or has_inline_rate))
+            else None
+        )
+        is_summary = row_type == "summary_row" or (
+            t_kind is not None
+            and not mapped_vals.get("qty")
+            and not mapped_vals.get("price")
+            and not mapped_vals.get("code")
+        )
         if is_summary:
-            record_summary_row(state.weights, state.current, state.last_root_total, state.current_idx, label, total_raw, total_dec, t_kind, logical_page, r, src_loc, block.address, source_sheet_name=effective_sheet)
+            record_summary_row(
+                state.weights,
+                state.current,
+                state.last_root_total,
+                state.current_idx,
+                label,
+                total_raw,
+                total_dec,
+                t_kind,
+                logical_page,
+                r,
+                src_loc,
+                block.address,
+                source_sheet_name=effective_sheet,
+            )
             return
         if is_resource_row(state.weights, label, mapped_vals, has_parent_item=bool(state.current["items"])):
-            record_resource_row(state.weights, state.current, sec_stack, label, mapped_vals, total_dec, state.unit_aliases, logical_page, r, src_loc, block.address, source_sheet_name=effective_sheet)
+            record_resource_row(
+                state.weights,
+                state.current,
+                sec_stack,
+                label,
+                mapped_vals,
+                total_dec,
+                state.unit_aliases,
+                logical_page,
+                r,
+                src_loc,
+                block.address,
+                source_sheet_name=effective_sheet,
+            )
             return
         record_item_row(
-            state.weights, state.current, sec_stack, label, mapped_vals, extra_cols, total_dec, state.unit_aliases,
-            logical_page, r, src_loc, block.address, row_cells=row, header_map=header_map, source_sheet_name=effective_sheet,
+            state.weights,
+            state.current,
+            sec_stack,
+            label,
+            mapped_vals,
+            extra_cols,
+            total_dec,
+            state.unit_aliases,
+            logical_page,
+            r,
+            src_loc,
+            block.address,
+            row_cells=row,
+            header_map=header_map,
+            source_sheet_name=effective_sheet,
         )
 
     def _process_table_block(
@@ -269,13 +259,29 @@ class EstimateExtension(BaseDomainModule):
         sheet_name: str | None,
         work: WorkContext,
     ) -> None:
-        assert block.table is not None
+        if block.table is None:
+            raise RuntimeError("expected_table_block")
         if block.address is None:
-            state.gaps.append({"reason": "missing_address", "page": logical_page, "block_id": block.block_id, "source_sheet_name": sheet_name})
+            state.gaps.append(
+                {
+                    "reason": "missing_address",
+                    "page": logical_page,
+                    "block_id": block.block_id,
+                    "source_sheet_name": sheet_name,
+                }
+            )
         rows = table_rows(block.table)
         prev_gap_len = len(state.gaps)
         resolved = resolve_table(
-            state.weights, block, logical_page, rows, state.active_header, state.heads[0], work.ctx.agent_resolver, state.escalations, state.gaps
+            state.weights,
+            block,
+            logical_page,
+            rows,
+            state.active_header,
+            state.heads[0],
+            work.ctx.agent_resolver,
+            state.escalations,
+            state.gaps,
         )
         if resolved is None:
             state.gap_block_ids.add(block.block_id)
@@ -283,10 +289,21 @@ class EstimateExtension(BaseDomainModule):
                 state.current["gaps"].extend(state.gaps[prev_gap_len:])
             return
         state.accepted_block_ids.add(block.block_id)
-        header_map, header_row, custom_keys, col_defs, conf, linked_detached, swap_diags, detected_mode, state.active_header = resolved
+        (
+            header_map,
+            header_row,
+            custom_keys,
+            col_defs,
+            conf,
+            linked_detached,
+            swap_diags,
+            detected_mode,
+            state.active_header,
+        ) = resolved
         if state.current is None:
             state.open_estimate("", logical_page, block.address, conf, sheet_name=sheet_name)
-        assert state.current is not None
+        if state.current is None:
+            raise RuntimeError("missing_active_estimate")
         if state.current.get("source_sheet_name") is None and sheet_name is not None:
             state.current["source_sheet_name"] = sheet_name
         effective_sheet = sheet_name or state.current.get("source_sheet_name")
@@ -313,34 +330,7 @@ class EstimateExtension(BaseDomainModule):
         logical_page: int,
         sheet_name: str | None,
     ) -> None:
-        if block.role in ("title", "header") and is_title(state.weights, block.text):
-            state.accepted_block_ids.add(block.block_id)
-            if block.address is None:
-                state.gaps.append({"reason": "missing_address", "page": logical_page, "block_id": block.block_id, "source_sheet_name": sheet_name})
-            state.open_estimate(" ".join(block.text.split()), logical_page, block.address, 1.0, sheet_name=sheet_name)
-            return
-        if block.role == "unreadable":
-            state.gap_block_ids.add(block.block_id)
-            gap_rec = {"reason": "unreadable_block", "page": logical_page, "block_id": block.block_id, "source_sheet_name": sheet_name, "address": block.address}
-            state.gaps.append(gap_rec)
-            if state.current is not None:
-                state.current["gaps"].append(gap_rec)
-            return
-        if state.current is None:
-            state.ignored_reasons[block.block_id] = "preamble_text"
-            return
-        if state.current.get("source_sheet_name") is None and sheet_name is not None:
-            state.current["source_sheet_name"] = sheet_name
-        usn, exempt = update_passport_from_text(state.weights, state.current, block.text)
-        state.flags[state.current_idx][0] |= usn
-        state.flags[state.current_idx][1] |= exempt
-        tax = extract_tax_rate(state.weights, block.text, block.numbers)
-        if tax is not None:
-            state.current["tax_rate"] = tax
-            state.current["passport"]["vat_rate"] = tax
-            state.accepted_block_ids.add(block.block_id)
-        else:
-            state.ignored_reasons[block.block_id] = "non_table_context"
+        process_non_table_block(state, block, logical_page, sheet_name)
 
     def extract(self, document: DomainDocument, work: WorkContext) -> None:
         weights = self.model.weights
@@ -394,55 +384,34 @@ class EstimateExtension(BaseDomainModule):
         work.conflicts.extend(conflicts)
         work.gaps.extend(state.gaps)
         work.escalations.extend(state.escalations)
-        work.stats.update({
-            "pages_seen": len(ordered_pages),
-            "reordered_pages": reordered,
-            "estimates_found": len(state.estimates),
-            "total_items": sum(len(e["items"]) for e in state.estimates),
-            "total_rows": sum(len(e["rows"]) for e in state.estimates),
-            "detached_headers_linked": sum(e["detached_headers_linked"] for e in state.estimates),
-            "escalations": len(state.escalations),
-            "sections_found": sum(len(e["sections"]) for e in state.estimates),
-            "totals_found": sum(len(e["totals"]) for e in state.estimates),
-            "discrepancies_v2": len(discrepancies),
-            "raw_dispatched": state.raw_dispatched,
-            "smeta_ru_sheets": len(smeta_res.consumed_block_ids),
-        })
+        work.stats.update(
+            {
+                "pages_seen": len(ordered_pages),
+                "reordered_pages": reordered,
+                "estimates_found": len(state.estimates),
+                "total_items": sum(len(e["items"]) for e in state.estimates),
+                "total_rows": sum(len(e["rows"]) for e in state.estimates),
+                "detached_headers_linked": sum(e["detached_headers_linked"] for e in state.estimates),
+                "escalations": len(state.escalations),
+                "sections_found": sum(len(e["sections"]) for e in state.estimates),
+                "totals_found": sum(len(e["totals"]) for e in state.estimates),
+                "discrepancies_v2": len(discrepancies),
+                "raw_dispatched": state.raw_dispatched,
+                "smeta_ru_sheets": len(smeta_res.consumed_block_ids),
+            }
+        )
 
     def _fit_weights(
         self,
         examples: Sequence[Mapping[str, Any]],
         options: TuneOptions,
     ) -> Mapping[str, Any]:
-        updated_roles: dict[str, list[str]] = {
-            role: list(vals) for role, vals in self.model.weights["column_role_tokens"].items()
-        }
-        updated_titles = list(self.model.weights["title_tokens"])
-        for ex in examples:
-            for role, token in ex.get("column_role_tokens", {}).items():
-                if role in updated_roles:
-                    norm = norm_text(str(token))
-                    if norm and norm not in updated_roles[role]:
-                        updated_roles[role].append(norm)
-            for title in ex.get("title_tokens", ()):
-                norm = norm_text(str(title))
-                if norm and norm not in updated_titles:
-                    updated_titles.append(norm)
+        return fit_estimate_weights(self.model, examples, options)
 
-        base_cw = self.model.weights.get("classifier_weights")
-        if self.model.weights_dir and (Path(self.model.weights_dir) / MANIFEST_FILE).is_file():
-            base_cw = load_classifier_weights(self.model.weights_dir)
-        updated_classifiers = train_estimate_classifiers(base_cw, examples)
-        stored_cw = updated_classifiers
-        if options.weights_dir is not None:
-            save_classifier_weights(options.weights_dir, updated_classifiers)
-            stored_cw = {
-                name: {"classes": list(head["classes"]), "bias": {}, "tokens": {}, "features": {}}
-                for name, head in updated_classifiers.items()
-            }
-        return {
-            **self.model.weights,
-            "column_role_tokens": updated_roles,
-            "title_tokens": updated_titles,
-            "classifier_weights": stored_cw,
-        }
+
+__all__ = [
+    "EstimateBuilderState",
+    "EstimateExtension",
+    "_ActiveHeader",
+    "_HeadsTuple",
+]

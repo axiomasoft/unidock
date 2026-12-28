@@ -111,10 +111,7 @@ def select(name):
         )
     if name == "e05":
         lock = ROOT / "engines/tesseract/control.lock"
-        checksums = {
-            WORK / path: sha
-            for sha, path in (line.split() for line in lock.read_text().splitlines())
-        }
+        checksums = {WORK / path: sha for sha, path in (line.split() for line in lock.read_text().splitlines())}
         files = [DATA / f"{lang}.traineddata" for lang in LANGUAGES]
         return Profile(
             name,
@@ -134,9 +131,12 @@ def fetch_best():
         url = f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/{profile.revision}/{model.path.name}"
         with Scratch() as tmp:
             part = Path(tmp) / model.path.name
-            subprocess.run(
+            curl_bin = shutil.which("curl")
+            if not curl_bin:
+                raise RuntimeError("curl_unavailable")
+            subprocess.run(  # noqa: S603 - pinned URL fetched with resolved curl binary and list argv
                 [
-                    "curl",
+                    curl_bin,
                     "-q",
                     "-fsS",
                     "--retry",

@@ -11,13 +11,13 @@ Checks:
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
 import json
 import os
-from pathlib import Path
 import secrets
 import subprocess
 import sys
+from collections.abc import Sequence
+from pathlib import Path
 
 from ops.volumes import ROOT, compose_cmd, fresh, restore
 
@@ -29,7 +29,7 @@ def _compose(
     env_file: Path | str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = compose_cmd(project, *args, overlays=overlays, env_file=env_file)
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)  # noqa: S603
 
 
 def _call_compose(
@@ -52,8 +52,19 @@ def _psql(
 ) -> str:
     p = _call_compose(
         project,
-        "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-        "-U", "postgres", "-d", "fs", "-c", sql,
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-XAtq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "postgres",
+        "-d",
+        "fs",
+        "-c",
+        sql,
         overlays=overlays,
         env_file=env_file,
     )
@@ -102,13 +113,30 @@ def run_dr_check(
 
     _run_sql(project, "CREATE EXTENSION IF NOT EXISTS amcheck", overlays=overlays, env_file=env_file)
     amcheck_bin = _call_compose(
-        project, "exec", "-T", "db", "sh", "-c", "command -v pg_amcheck || true",
-        overlays=overlays, env_file=env_file,
+        project,
+        "exec",
+        "-T",
+        "db",
+        "sh",
+        "-c",
+        "command -v pg_amcheck || true",
+        overlays=overlays,
+        env_file=env_file,
     )
     if amcheck_bin.stdout.strip():
         am_res = _call_compose(
-            project, "exec", "-T", "db", "pg_amcheck", "--heapallindexed", "-U", "postgres", "-d", "fs",
-            overlays=overlays, env_file=env_file,
+            project,
+            "exec",
+            "-T",
+            "db",
+            "pg_amcheck",
+            "--heapallindexed",
+            "-U",
+            "postgres",
+            "-d",
+            "fs",
+            overlays=overlays,
+            env_file=env_file,
         )
         amcheck_ok = am_res.returncode == 0
         amcheck_detail = (am_res.stdout + am_res.stderr).strip()
@@ -199,9 +227,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", default="target/reports/dr.json")
     parser.add_argument("--overlay", action="append", default=[], type=Path, help="Compose overlay file (repeatable).")
     parser.add_argument("--env-file", default=None, type=Path, help="Compose env file.")
-    parser.add_argument("--cold-restore", default=None, type=Path, help="Backup directory for standalone cold DR restore.")
+    parser.add_argument(
+        "--cold-restore", default=None, type=Path, help="Backup directory for standalone cold DR restore."
+    )
     parser.add_argument("--witness-file", default=None, type=Path, help="Out-of-band witness JSON for cold restore.")
-    parser.add_argument("--keep-project", action="store_true", help="Keep restored project running after --cold-restore.")
+    parser.add_argument(
+        "--keep-project", action="store_true", help="Keep restored project running after --cold-restore."
+    )
     args = parser.parse_args(argv)
 
     report_path = ROOT / args.report
@@ -232,14 +264,18 @@ def main(argv: list[str] | None = None) -> int:
             if up.returncode != 0:
                 raise RuntimeError(f"compose up failed: {up.stderr.strip()}")
         report = run_dr_check(project, report_path=report_path, overlays=args.overlay, env_file=args.env_file)
-        print(json.dumps({
-            "ok": report["ok"],
-            "project": project,
-            "checksum_failures": report["checksum_failures"],
-            "amcheck_ok": report["amcheck_ok"],
-            "verify_store_ok": report["verify_store_ok"],
-            "metrics_schema": report["metrics"].get("schema"),
-        }))
+        print(
+            json.dumps(
+                {
+                    "ok": report["ok"],
+                    "project": project,
+                    "checksum_failures": report["checksum_failures"],
+                    "amcheck_ok": report["amcheck_ok"],
+                    "verify_store_ok": report["verify_store_ok"],
+                    "metrics_schema": report["metrics"].get("schema"),
+                }
+            )
+        )
         return 0 if report["ok"] else 1
     finally:
         if disposable:

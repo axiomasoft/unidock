@@ -1,4 +1,5 @@
 """Offline repository hygiene, backlog structure, manifest integrity, and doc link checks."""
+
 import hashlib
 import re
 import unicodedata
@@ -21,7 +22,21 @@ CORE_SCHEMAS = (
     "schemas/host/v1/host-read.json",
     *(
         f"schemas/v1/{name}.json"
-        for name in "ack address answer block candidate cell envelope gap inventory receipt response task transform".split()
+        for name in [
+            "ack",
+            "address",
+            "answer",
+            "block",
+            "candidate",
+            "cell",
+            "envelope",
+            "gap",
+            "inventory",
+            "receipt",
+            "response",
+            "task",
+            "transform",
+        ]
     ),
 )
 
@@ -44,9 +59,7 @@ def require(condition, detail):
 
 
 def slug(text):
-    return "".join(
-        c for c in text.lower() if c in "-_ " or unicodedata.category(c)[0] in "LMN"
-    ).replace(" ", "-")
+    return "".join(c for c in text.lower() if c in "-_ " or unicodedata.category(c)[0] in "LMN").replace(" ", "-")
 
 
 def verify_sha256sums(
@@ -63,7 +76,10 @@ def verify_sha256sums(
     for line in lines:
         expected, name = line.split("  ", 1)
         if prefix_filter is not None:
-            require(name.startswith(prefix_filter), f"{manifest.relative_to(ROOT)}: entry must start with {prefix_filter}: {name}")
+            require(
+                name.startswith(prefix_filter),
+                f"{manifest.relative_to(ROOT)}: entry must start with {prefix_filter}: {name}",
+            )
             target = ROOT / name
         else:
             target = directory / name
@@ -181,9 +197,7 @@ def check_hygiene():
             continue
         for p in sorted(base.rglob("*")):
             if p.is_file() and p.suffix in (".json", ".sql", ".lock"):
-                raise SystemExit(
-                    f"Repo check failed: non-code asset in Python package {p.relative_to(ROOT)}"
-                )
+                raise SystemExit(f"Repo check failed: non-code asset in Python package {p.relative_to(ROOT)}")
 
     for p in sorted((ROOT / "tests").rglob("*.py")):
         require(
@@ -231,9 +245,7 @@ def check_hygiene():
     n_snaps = verify_sha256sums(snap_dir)
     require(n_snaps == 71, f"expected 71 corpus snapshots in corpus/snapshots/SHA256SUMS, got {n_snaps}")
     listed_snaps = {
-        ln.split("  ", 1)[1]
-        for ln in (snap_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
-        if ln.strip()
+        ln.split("  ", 1)[1] for ln in (snap_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()
     }
     actual_snaps = {p.relative_to(snap_dir).as_posix() for p in snap_dir.rglob("*.snapshot.json.gz")}
     require(
@@ -259,6 +271,7 @@ def check_hygiene():
     tools_example = ROOT / "deploy/tools.example.json"
     if tools_example.is_file():
         import json as _json
+
         import jsonschema as _js
 
         tc_schema = _json.loads((SCHEMA_DIR / "providers/v1/tools-config.json").read_text(encoding="utf-8"))

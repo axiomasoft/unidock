@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
-import xml.etree.ElementTree as ET
 
 
 @dataclass(frozen=True)
@@ -33,10 +33,31 @@ class HomoglyphPolicy:
 DEFAULT_CYRILLIC_HOMOGLYPH_POLICY = HomoglyphPolicy(
     policy_id="cyrillic_xml_tag_confusables_v1",
     replacements={
-        "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H",
-        "О": "O", "Р": "P", "С": "C", "Т": "T", "У": "Y", "Х": "X",
-        "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y",
-        "І": "I", "і": "i", "Ј": "J", "ј": "j", "Ѕ": "S", "ѕ": "s",
+        "А": "A",
+        "В": "B",
+        "Е": "E",
+        "К": "K",
+        "М": "M",
+        "Н": "H",
+        "О": "O",
+        "Р": "P",
+        "С": "C",
+        "Т": "T",
+        "У": "Y",
+        "Х": "X",
+        "а": "a",
+        "е": "e",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "х": "x",
+        "у": "y",
+        "І": "I",
+        "і": "i",
+        "Ј": "J",
+        "ј": "j",
+        "Ѕ": "S",
+        "ѕ": "s",
     },
     verified=True,
 )
@@ -184,7 +205,7 @@ def safe_parse_xml(raw: bytes | str) -> ET.Element:
     upper = text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("xml_dtd_forbidden")
-    return ET.fromstring(_strip_xml_encoding_decl(text))
+    return ET.fromstring(_strip_xml_encoding_decl(text))  # noqa: S314 - DTD/ENTITY rejected above
 
 
 def safe_parse_xml_with_audit(
@@ -204,7 +225,7 @@ def safe_parse_xml_with_audit(
     repaired: tuple[dict[str, str], ...] = ()
     if normalize_homoglyphs:
         text, repaired = normalize_xml_tag_homoglyphs(text, homoglyph_policy)
-    return ET.fromstring(_strip_xml_encoding_decl(text)), encoding, repaired
+    return ET.fromstring(_strip_xml_encoding_decl(text)), encoding, repaired  # noqa: S314 - DTD/ENTITY rejected above
 
 
 def local_tag(tag: str) -> str:

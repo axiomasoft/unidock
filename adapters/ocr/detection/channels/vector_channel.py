@@ -58,31 +58,56 @@ def normalize_channel_a_segments(
     if not isinstance(operators, dict):
         return ChannelAResult("unobserved", (), (), (), 0)
     raw_list = operators.get("channel_a_segments")
-    if operators.get("channel_a_status") != "ok" or not isinstance(raw_list, list) or not raw_list or len(raw_list) > max_segments:
+    if (
+        operators.get("channel_a_status") != "ok"
+        or not isinstance(raw_list, list)
+        or not raw_list
+        or len(raw_list) > max_segments
+    ):
         return ChannelAResult("unobserved", (), (), (), len(raw_list) if isinstance(raw_list, list) else 0)
     filtered_pt: list[Segment] = []
     for item in raw_list:
         if not isinstance(item, dict):
             continue
         orient = str(item.get("o") or item.get("orientation") or "").upper()
-        if orient not in ("H", "V") or float(item.get("alpha", item.get("opacity", 1.0))) <= CHANNEL_A_MIN_OPACITY:
+        alpha_raw = item.get("alpha")
+        if alpha_raw is None:
+            alpha_raw = item.get("opacity", 1.0)
+        if orient not in ("H", "V") or float(alpha_raw) <= CHANNEL_A_MIN_OPACITY:
             continue
         x0, x1 = sorted((float(item.get("x0", 0.0)) / 1000.0, float(item.get("x1", 0.0)) / 1000.0))
         y0, y1 = sorted((float(item.get("y0", 0.0)) / 1000.0, float(item.get("y1", 0.0)) / 1000.0))
         length_pt = (x1 - x0) if orient == "H" else (y1 - y0)
+        thick_raw = item.get("t")
+        if thick_raw is None:
+            thick_raw = item.get("thickness", 1000.0)
         eff_thick = max(
-            float(item.get("t", item.get("thickness", 1000.0))) / 1000.0,
+            float(thick_raw) / 1000.0,
             (y1 - y0) if orient == "H" else (x1 - x0),
         )
         kind = str(item.get("k") or item.get("kind") or "stroke")
         if length_pt < 4.0 or (
-            kind == "fill" and (eff_thick > CHANNEL_A_MAX_THICKNESS_PT or (length_pt / max(eff_thick, 1e-6)) < CHANNEL_A_MIN_ASPECT)
+            kind == "fill"
+            and (eff_thick > CHANNEL_A_MAX_THICKNESS_PT or (length_pt / max(eff_thick, 1e-6)) < CHANNEL_A_MIN_ASPECT)
         ):
             continue
         filtered_pt.append(
-            Segment(orient, x0, y0, x1, y1, max(eff_thick, 0.25), kind, bool(item.get("d", item.get("dashed", False))), P_VEC_DEFAULT, "vec")
+            Segment(
+                orient,
+                x0,
+                y0,
+                x1,
+                y1,
+                max(eff_thick, 0.25),
+                kind,
+                bool(item.get("d", item.get("dashed", False))),
+                P_VEC_DEFAULT,
+                "vec",
+            )
         )
-    joined_pt = _snap_and_join_segments(filtered_pt, snap_tol=snap_pt, join_tol=join_pt, prob=P_VEC_DEFAULT, source="vec")
+    joined_pt = _snap_and_join_segments(
+        filtered_pt, snap_tol=snap_pt, join_tol=join_pt, prob=P_VEC_DEFAULT, source="vec"
+    )
     if not joined_pt:
         return ChannelAResult("unobserved", (), (), (), len(raw_list))
     scale = dpi / 72.0
@@ -92,12 +117,42 @@ def normalize_channel_a_segments(
         p1 = _map_pt(s.x1, s.y1, pdf_to_px, dpi, crop_box)
         if s.orientation == "H":
             px_y = 0.5 * (p0[1] + p1[1])
-            px_segs.append(Segment("H", min(p0[0], p1[0]), px_y, max(p0[0], p1[0]), px_y, s.thickness * scale, s.kind, s.dashed, P_VEC_DEFAULT, "vec"))
+            px_segs.append(
+                Segment(
+                    "H",
+                    min(p0[0], p1[0]),
+                    px_y,
+                    max(p0[0], p1[0]),
+                    px_y,
+                    s.thickness * scale,
+                    s.kind,
+                    s.dashed,
+                    P_VEC_DEFAULT,
+                    "vec",
+                )
+            )
         else:
             px_x = 0.5 * (p0[0] + p1[0])
-            px_segs.append(Segment("V", px_x, min(p0[1], p1[1]), px_x, max(p0[1], p1[1]), s.thickness * scale, s.kind, s.dashed, P_VEC_DEFAULT, "vec"))
-    xs = tuple(_cluster_coords([s.coord for s in px_segs if s.orientation == "V"], snap_pt * scale, max_count=CV_MAX_COLS))
-    ys = tuple(_cluster_coords([s.coord for s in px_segs if s.orientation == "H"], snap_pt * scale, max_count=CV_MAX_ROWS))
+            px_segs.append(
+                Segment(
+                    "V",
+                    px_x,
+                    min(p0[1], p1[1]),
+                    px_x,
+                    max(p0[1], p1[1]),
+                    s.thickness * scale,
+                    s.kind,
+                    s.dashed,
+                    P_VEC_DEFAULT,
+                    "vec",
+                )
+            )
+    xs = tuple(
+        _cluster_coords([s.coord for s in px_segs if s.orientation == "V"], snap_pt * scale, max_count=CV_MAX_COLS)
+    )
+    ys = tuple(
+        _cluster_coords([s.coord for s in px_segs if s.orientation == "H"], snap_pt * scale, max_count=CV_MAX_ROWS)
+    )
     return ChannelAResult("ok", tuple(px_segs), xs, ys, len(raw_list))
 
 

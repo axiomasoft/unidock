@@ -1,9 +1,10 @@
 """Pluggable OCR/VLM/agent engine registry with explicit GPU/CPU capability checks."""
-from dataclasses import dataclass, field
-from enum import Enum
+
 import math
 import threading
 import time
+from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -52,8 +53,7 @@ class EngineResult:
 class OcrEngine(Protocol):
     spec: EngineSpec
 
-    def run(self, request: EngineRequest) -> EngineResult:
-        ...
+    def run(self, request: EngineRequest) -> EngineResult: ...
 
 
 @runtime_checkable
@@ -64,8 +64,7 @@ class AgentAdapter(Protocol):
         *,
         targets: tuple[str, ...] = ("value",),
         response_mode: str = "targets",
-    ) -> EngineResult:
-        ...
+    ) -> EngineResult: ...
 
 
 class EngineRegistry:
@@ -101,11 +100,7 @@ class EngineRegistry:
         return tuple(sorted(specs, key=lambda s: s.engine_id))
 
     def available(self, tier: EngineTier | None = None, *, gpu_available: bool = False) -> tuple[EngineSpec, ...]:
-        return tuple(
-            s
-            for s in self.list_specs(tier)
-            if s.enabled and (not s.requires_gpu or gpu_available)
-        )
+        return tuple(s for s in self.list_specs(tier) if s.enabled and (not s.requires_gpu or gpu_available))
 
 
 class TesseractEngine:
@@ -116,7 +111,13 @@ class TesseractEngine:
 
     def run(self, request: EngineRequest) -> EngineResult:
         if not self.spec.enabled:
-            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "DISABLED",
+                confidence=0.0,
+                gaps=(f"{self.spec.engine_id}_disabled",),
+            )
         from adapters.ocr.engines import worker
 
         start = time.monotonic_ns()
@@ -163,7 +164,13 @@ class PaddleEngine:
 
     def run(self, request: EngineRequest) -> EngineResult:
         if not self.spec.enabled:
-            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "DISABLED",
+                confidence=0.0,
+                gaps=(f"{self.spec.engine_id}_disabled",),
+            )
         from adapters.ocr.engines import worker
 
         start = time.monotonic_ns()
@@ -172,7 +179,11 @@ class PaddleEngine:
         except Exception as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             msg = str(exc)
-            if msg in ("paddle_weights_unavailable", "paddle_runtime_unavailable", "paddle_session_loader_unconfigured"):
+            if msg in (
+                "paddle_weights_unavailable",
+                "paddle_runtime_unavailable",
+                "paddle_session_loader_unconfigured",
+            ):
                 reason = msg
             else:
                 reason = type(exc).__name__
@@ -208,9 +219,11 @@ class EslavLineRecognizer:
     """Instance-owned lazy ONNX recognizer for eslav_PP-OCRv5_mobile_rec (zero global caches)."""
 
     def __init__(self, *, weights_dir=None, enabled: bool = False) -> None:
-        self.spec = EngineSpec("eslav_rec", "eslav-pp-ocrv5-mobile", EngineTier.CPU_OCR, requires_gpu=False, enabled=enabled)
+        self.spec = EngineSpec(
+            "eslav_rec", "eslav-pp-ocrv5-mobile", EngineTier.CPU_OCR, requires_gpu=False, enabled=enabled
+        )
         self._weights_dir = weights_dir
-        self._sessions = None
+        self._sessions: Any | None = None
         self._init_attempted = False
         self._lock = threading.Lock()
 
@@ -253,9 +266,7 @@ class EslavLineRecognizer:
         if sess is None or "pp_ocrv6_rec_cyrillic" not in sess.layout.available_recognizers():
             return None
         try:
-            return sess.recognize_crop_multiline(
-                image, model_id="pp_ocrv6_rec_cyrillic", script_policy=script_policy
-            )
+            return sess.recognize_crop_multiline(image, model_id="pp_ocrv6_rec_cyrillic", script_policy=script_policy)
         except Exception:
             return None
 
@@ -266,9 +277,22 @@ class EslavLineRecognizer:
         res = self.recognize_line(request.image)
         elapsed = (time.monotonic_ns() - start) // 1_000_000
         if not isinstance(res, dict):
-            return EngineResult(self.spec.engine_id, self.spec.version, "WEIGHTS_UNAVAILABLE", gaps=("eslav_weights_unavailable",), elapsed_ms=elapsed)
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "WEIGHTS_UNAVAILABLE",
+                gaps=("eslav_weights_unavailable",),
+                elapsed_ms=elapsed,
+            )
         conf = float(res.get("confidence", 0.0))
-        return EngineResult(self.spec.engine_id, self.spec.version, "OK", observations=(res,), confidence=round(max(0.0, min(1.0, conf)), 4), elapsed_ms=elapsed)
+        return EngineResult(
+            self.spec.engine_id,
+            self.spec.version,
+            "OK",
+            observations=(res,),
+            confidence=round(max(0.0, min(1.0, conf)), 4),
+            elapsed_ms=elapsed,
+        )
 
 
 class MultiTaskCriticV2Engine:
@@ -289,11 +313,19 @@ class MultiTaskCriticV2Engine:
         self._scorer = scorer
         self._model = model
         self.precision = precision.lower()
-        self.spec = EngineSpec("multitask_critic_v2", version, EngineTier.LOCAL_CRITIC, requires_gpu=False, enabled=enabled)
+        self.spec = EngineSpec(
+            "multitask_critic_v2", version, EngineTier.LOCAL_CRITIC, requires_gpu=False, enabled=enabled
+        )
 
     def run(self, request: EngineRequest) -> EngineResult:
         if not self.spec.enabled:
-            return EngineResult(self.spec.engine_id, self.spec.version, "DISABLED", confidence=0.0, gaps=(f"{self.spec.engine_id}_disabled",))
+            return EngineResult(
+                self.spec.engine_id,
+                self.spec.version,
+                "DISABLED",
+                confidence=0.0,
+                gaps=(f"{self.spec.engine_id}_disabled",),
+            )
         if self._scorer is None and self._model is None:
             return EngineResult(
                 self.spec.engine_id,
@@ -306,7 +338,9 @@ class MultiTaskCriticV2Engine:
         try:
             if self._model is not None:
                 readings = request.metadata.get("readings") or {}
-                res_meta = request.metadata.get("resolution") if isinstance(request.metadata.get("resolution"), dict) else None
+                res_meta = (
+                    request.metadata.get("resolution") if isinstance(request.metadata.get("resolution"), dict) else None
+                )
                 if "y1" in request.metadata:
                     y1 = str(request.metadata.get("y1") or "").strip()
                     y2 = str(request.metadata.get("y2") or "").strip()
@@ -320,7 +354,11 @@ class MultiTaskCriticV2Engine:
                         for pk in priority
                         if isinstance(readings.get(pk), dict) and str(readings[pk].get("text") or "").strip()
                     ]
-                    if not same_tier and isinstance(readings.get("ocr"), dict) and str(readings["ocr"].get("text") or "").strip():
+                    if (
+                        not same_tier
+                        and isinstance(readings.get("ocr"), dict)
+                        and str(readings["ocr"].get("text") or "").strip()
+                    ):
                         same_tier.append(str(readings["ocr"]["text"]).strip())
                     y1 = same_tier[0] if same_tier else ""
                     y2 = next((t for t in same_tier[1:] if t != y1), "")

@@ -31,19 +31,22 @@ from adapters.wire import sha
 _SUPERSCRIPT_SPLIT_RE = re.compile(r"^[23]\n[^\s]{1,3}$")
 _LETTER_QMARK_RE = re.compile(r"[^\s0-9]\?(?:\s|$)")
 _DIAM_CAND_RE = re.compile(r"[@#][0-9]")
+_DEFAULT_RETRY_POLICY = RetryPolicy()
 
 
 def _ordered(hits):
     lines = group_boxes_into_lines(hits, lambda h: h[1])
-    return dict(words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines))
+    return dict(
+        words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines)
+    )
 
 
 def mapped(matrix, quad):
     return [pt(matrix, p) for p in quad]
 
 
-def _clamp_quad(quad, l, t, r, b):
-    return [[max(l, min(r, p[0])), max(t, min(b, p[1]))] for p in quad]
+def _clamp_quad(quad, left, top, right, bottom):
+    return [[max(left, min(right, p[0])), max(top, min(bottom, p[1]))] for p in quad]
 
 
 def _needs_numeric_voice(variants, *, is_numeric_col: bool = False) -> bool:
@@ -75,19 +78,22 @@ def disputed(
     *,
     registry: RetryTriggerRegistry | None = None,
     clean_cache: dict[tuple[int, tuple[int, int, int, int]], Any] | None = None,
-    policy: RetryPolicy = RetryPolicy(),
+    policy: RetryPolicy = _DEFAULT_RETRY_POLICY,
 ):
     """Select disputed cells ordered by lowest trigger priority (UnknownSymbolTrigger=-1 first)."""
     trig_reg = registry or default_retry_trigger_registry(policy)
     num_cols = detect_numeric_columns(cells)
     candidates: list[tuple[int, int]] = []
     for i, cell in enumerate(cells):
-        box = tuple(int(v) for v in cell["box"])
+        raw_box = cell["box"]
+        if len(raw_box) != 4:
+            continue
+        box = (int(raw_box[0]), int(raw_box[1]), int(raw_box[2]), int(raw_box[3]))
         cw, ch = box[2] - box[0], box[3] - box[1]
         if min(cw, ch) < policy.min_cell_side_px or cw * ch > policy.max_cell_area_px:
             continue
         variants = tuple(v["text"].strip() for v in cell["readings"].values() if v.get("text", "").strip())
-        cols = cell.get("columns") or ()
+        cols = list(cell.get("columns") or ())
         is_num_col = len(cols) == 2 and int(cols[1]) - int(cols[0]) == 1 and int(cols[0]) in num_cols
         prio = trig_reg.score(
             TriggerContext(
@@ -170,21 +176,27 @@ def local(
     eslav_engine: Any = None,
     clean_cache: dict[tuple[int, tuple[int, int, int, int]], Any] | None = None,
     probe_registry: SymbolProbeRegistry | None = None,
-    policy: RetryPolicy = RetryPolicy(),
+    policy: RetryPolicy = _DEFAULT_RETRY_POLICY,
     is_numeric_col: bool = False,
 ):
-    l, t, r, b = (int(v) for v in cell["box"])
-    cw, ch = r - l, b - t
-    cached = clean_cell_once(image, (l, t, r, b), cache=clean_cache) if clean_cache is not None else None
-    raw_crop, inset_box, (ins_x, ins_y) = inset_crop(image, (l, t, r, b))
+    left, top, right, bottom = (int(v) for v in cell["box"])
+    cw, ch = right - left, bottom - top
+    cached = clean_cell_once(image, (left, top, right, bottom), cache=clean_cache) if clean_cache is not None else None
+    raw_crop, inset_box, (ins_x, ins_y) = inset_crop(image, (left, top, right, bottom))
     if raw_crop is None:
-        return dict(psm=0, dpi=dpi, crop_to_deskew=(1, 0, 0, 1, l, t), view_sha="", status="too_small")
+        return dict(psm=0, dpi=dpi, crop_to_deskew=(1, 0, 0, 1, left, top), view_sha="", status="too_small")
     if cached is not None and cached.crop is not None:
         clean_crop = cached.crop
-        border_flags = {"left": cached.border_trimmed[0] > 0, "right": cached.border_trimmed[2] > 0, "top": cached.border_trimmed[1] > 0, "bottom": cached.border_trimmed[3] > 0}
+        border_flags = {
+            "left": cached.border_trimmed[0] > 0,
+            "right": cached.border_trimmed[2] > 0,
+            "top": cached.border_trimmed[1] > 0,
+            "bottom": cached.border_trimmed[3] > 0,
+        }
     else:
         clean_crop, border_flags = strip_cell_borders(raw_crop)
 
+    cap_px: float | None
     if mode == "cell_line":
         min_ratio = 2.5 if (ch < 65 or cw < 140) else 2.0
         pad, cap_px = 16, min(20.0, max(1.0, ch * 0.55))
@@ -197,21 +209,29 @@ def local(
     eff_sx, eff_sy = fwd.m[0], fwd.m[3]
     matrix = (1 / eff_sx, 0, 0, 1 / eff_sy, inset_box[0] - pad / eff_sx, inset_box[1] - pad / eff_sy)
     eff_dpi = round(dpi * eff_sx)
-    evidence = dict(psm=psm, dpi=eff_dpi, crop_to_deskew=matrix, view_sha=sha(view.tobytes()), borders_stripped=any(border_flags.values()), inset=[ins_x, ins_y])
+    evidence = dict(
+        psm=psm,
+        dpi=eff_dpi,
+        crop_to_deskew=matrix,
+        view_sha=sha(view.tobytes()),
+        borders_stripped=any(border_flags.values()),
+        inset=[ins_x, ins_y],
+    )
     try:
         results = worker.tesseract(view, eff_dpi, psm=psm)
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         return dict(evidence, status=type(exc).__name__)
-    hits, accepted_words = [], []
+    hits: list[tuple[int, tuple[float, float, float, float], str]] = []
+    accepted_words: list[dict[str, Any]] = []
     tol = policy.outside_tol_px
     for w in results:
         if not w["text"].strip():
             continue
         quad = mapped(matrix, w["quad"])
         x, y, u, v = bounds(quad)
-        if not (l - tol <= x and u <= r + tol and t - tol <= y and v <= b + tol):
+        if not (left - tol <= x and u <= right + tol and top - tol <= y and v <= bottom + tol):
             return dict(evidence, status="outside")
-        quad = _clamp_quad(quad, float(l), float(t), float(r), float(b))
+        quad = _clamp_quad(quad, float(left), float(top), float(right), float(bottom))
         w_copy = dict(w, quad=quad, pdf_pt=mapped(to_pdf, quad))
         if image_from_pdf is not None:
             w_copy["image_px"] = mapped(image_from_pdf, w_copy["pdf_pt"])
@@ -222,7 +242,9 @@ def local(
     was_empty = not any(v.get("text", "").strip() for v in cell["readings"].values())
     if was_empty:
         alnum_words = [w for w in accepted_words if any(ch.isalnum() for ch in w["text"])]
-        mean_conf = (sum(float(w.get("confidence", 0.0)) for w in alnum_words) / len(alnum_words)) if alnum_words else 0.0
+        mean_conf = (
+            (sum(float(w.get("confidence", 0.0)) for w in alnum_words) / len(alnum_words)) if alnum_words else 0.0
+        )
         if not alnum_words or mean_conf < policy.empty_promote_min_conf:
             return dict(evidence, status="low_conf_empty")
     words.extend(accepted_words)

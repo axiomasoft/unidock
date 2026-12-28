@@ -101,9 +101,7 @@ def _parent_output(
     return (_IV, block_words, 0, _BLOCK_LEN, _PARENT | flags)
 
 
-def _chunk_output(
-    chunk: bytes, chunk_counter: int
-) -> tuple[tuple[int, ...], list[int], int, int, int]:
+def _chunk_output(chunk: bytes, chunk_counter: int) -> tuple[tuple[int, ...], list[int], int, int, int]:
     cv: tuple[int, ...] = _IV
     blocks_compressed = 0
     if not chunk:

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
@@ -16,101 +14,26 @@ from adapters.ocr.verifier import (
     RatioEntry,
     SequenceGroup,
     default_address,
-    ensure_address,
 )
 
+from extensions.estimates.verification.graph_factors import (
+    DEFAULT_INCLUSIVE_VAT_TOKENS,
+    DEFAULT_VAT_RATIO_CATALOG,
+    INCLUSIVE_VAT_DENOMINATORS,
+    _append_vat_ratio_factor,
+    _compile_section_factors,
+    _fmt_dec,
+    _GraphCompileConfig,
+    _make_node,
+    _node_addr,
+    is_inclusive_vat_label,
+)
 from extensions.estimates.verification.models import (
     ZERO,
     collect_equipment_addon,
     collect_item_factors,
-    norm_text,
     total_amount_raw,
 )
-
-DEFAULT_VAT_RATIO_CATALOG: tuple[dict[str, Any], ...] = (
-    {"catalog_id": "vat_22_excl", "num": 22, "den": 100, "kind": "exclusive"},
-    {"catalog_id": "vat_20_excl", "num": 20, "den": 100, "kind": "exclusive"},
-    {"catalog_id": "vat_10_excl", "num": 10, "den": 100, "kind": "exclusive"},
-    {"catalog_id": "vat_7_excl", "num": 7, "den": 100, "kind": "exclusive"},
-    {"catalog_id": "vat_5_excl", "num": 5, "den": 100, "kind": "exclusive"},
-    {"catalog_id": "vat_0_excl", "num": 0, "den": 100, "kind": "exclusive"},
-    {"catalog_id": "vat_22_incl", "num": 22, "den": 122, "kind": "inclusive"},
-    {"catalog_id": "vat_20_incl", "num": 20, "den": 120, "kind": "inclusive"},
-    {"catalog_id": "vat_10_incl", "num": 10, "den": 110, "kind": "inclusive"},
-    {"catalog_id": "vat_7_incl", "num": 7, "den": 107, "kind": "inclusive"},
-    {"catalog_id": "vat_5_incl", "num": 5, "den": 105, "kind": "inclusive"},
-)
-
-DEFAULT_INCLUSIVE_VAT_TOKENS: tuple[str, ...] = (
-    "в т.ч. ндс",
-    "в том числе ндс",
-    "включая ндс",
-)
-
-INCLUSIVE_VAT_DENOMINATORS: Mapping[str, int] = {
-    "22": 122,
-    "20": 120,
-    "10": 110,
-    "7": 107,
-    "5": 105,
-}
-
-
-@dataclass(frozen=True)
-class _GraphCompileConfig:
-    est_id: str
-    scale_unit: int
-    rounding_mode: str
-    sum_policy: str
-    decimals: int
-    incl_tokens: tuple[str, ...]
-
-
-def _node_addr(raw_addr: Any, est_id: str, node_id: str, page: int, row: int) -> dict[str, Any]:
-    if isinstance(raw_addr, Mapping):
-        return ensure_address(raw_addr, fallback_part=est_id, fallback_ref=node_id, page=page, row=row)
-    return default_address(est_id, node_id, page=page, row=row)
-
-
-def _fmt_dec(val: Decimal | None) -> str | None:
-    if val is None or not val.is_finite():
-        return None
-    text = format(val, "f")
-    return "0" if text == "-0" else text
-
-
-def _make_node(
-    cfg: _GraphCompileConfig,
-    *,
-    node_id: str,
-    address: dict[str, Any],
-    val: Decimal,
-    raw_lexeme: str,
-    decimals: int,
-    row_index: int,
-    page: int,
-    role: str,
-    allow_negative: bool = True,
-) -> MathNode:
-    return MathNode(
-        node_id=node_id,
-        address=address,
-        state="zero" if val == ZERO else "present",
-        observed_value=_fmt_dec(val),
-        raw_lexeme=raw_lexeme,
-        decimals=decimals,
-        rounding_mode=cfg.rounding_mode,
-        upper_bound="1000000000000000",
-        allow_negative=allow_negative,
-        row_index=row_index,
-        page=page,
-        role=role,
-    )
-
-
-def is_inclusive_vat_label(label: str, tokens: Sequence[str] = DEFAULT_INCLUSIVE_VAT_TOKENS) -> bool:
-    low = norm_text(label)
-    return any(norm_text(tok) in low for tok in tokens if tok)
 
 
 def _compile_single_item(
@@ -144,7 +67,19 @@ def _compile_single_item(
     t_id = f"item_{row_num}_total"
     t_addr = _node_addr(addr_raw, cfg.est_id, t_id, page, row_num)
     if total_dec is not None:
-        nodes.append(_make_node(cfg, node_id=t_id, address=t_addr, val=total_dec, raw_lexeme=str(total_raw), decimals=cfg.decimals, row_index=row_num, page=page, role="item_total"))
+        nodes.append(
+            _make_node(
+                cfg,
+                node_id=t_id,
+                address=t_addr,
+                val=total_dec,
+                raw_lexeme=str(total_raw),
+                decimals=cfg.decimals,
+                row_index=row_num,
+                page=page,
+                role="item_total",
+            )
+        )
         item_total_ids.append(t_id)
         sign = -1 if (bool(it.get("is_deductible", False)) and total_dec > ZERO) else 1
         item_signs.append(sign)
@@ -156,30 +91,69 @@ def _compile_single_item(
     if qty_dec is None or price_dec is None or total_dec is None:
         return
     q_id, p_id = f"item_{row_num}_qty", f"item_{row_num}_price"
-    nodes.append(_make_node(cfg, node_id=q_id, address=_node_addr(addr_raw, cfg.est_id, q_id, page, row_num), val=qty_dec, raw_lexeme=str(qty_raw), decimals=6, row_index=row_num, page=page, role="qty"))
-    nodes.append(_make_node(cfg, node_id=p_id, address=_node_addr(addr_raw, cfg.est_id, p_id, page, row_num), val=price_dec, raw_lexeme=str(price_raw), decimals=6, row_index=row_num, page=page, role="price"))
+    nodes.append(
+        _make_node(
+            cfg,
+            node_id=q_id,
+            address=_node_addr(addr_raw, cfg.est_id, q_id, page, row_num),
+            val=qty_dec,
+            raw_lexeme=str(qty_raw),
+            decimals=6,
+            row_index=row_num,
+            page=page,
+            role="qty",
+        )
+    )
+    nodes.append(
+        _make_node(
+            cfg,
+            node_id=p_id,
+            address=_node_addr(addr_raw, cfg.est_id, p_id, page, row_num),
+            val=price_dec,
+            raw_lexeme=str(price_raw),
+            decimals=6,
+            row_index=row_num,
+            page=page,
+            role="price",
+        )
+    )
 
     addon_dec = collect_equipment_addon(it)
     addon_id: str | None = None
     if addon_dec is not None:
         addon_id = f"item_{row_num}_addon"
-        nodes.append(_make_node(cfg, node_id=addon_id, address=_node_addr(addr_raw, cfg.est_id, addon_id, page, row_num), val=addon_dec, raw_lexeme=str(addon_dec), decimals=cfg.decimals, row_index=row_num, page=page, role="addon", allow_negative=False))
+        nodes.append(
+            _make_node(
+                cfg,
+                node_id=addon_id,
+                address=_node_addr(addr_raw, cfg.est_id, addon_id, page, row_num),
+                val=addon_dec,
+                raw_lexeme=str(addon_dec),
+                decimals=cfg.decimals,
+                row_index=row_num,
+                page=page,
+                role="addon",
+                allow_negative=False,
+            )
+        )
 
     const_factors = tuple(format(v, "f") for v in collect_item_factors(it))
     if it.get("total_price_base") is None or it.get("index_value") is None:
-        factors.append(MathFactor(
-            factor_id=f"row_{row_num}_prod",
-            kind="dual_prod_round" if const_factors else "prod_round",
-            inputs=(q_id, p_id),
-            output=t_id,
-            const_factors=const_factors,
-            addon_node=addon_id,
-            decimals=cfg.decimals,
-            rounding_mode=cfg.rounding_mode,
-            sum_policy=cfg.sum_policy,
-            scale_unit=cfg.scale_unit,
-            addresses=(t_addr,),
-        ))
+        factors.append(
+            MathFactor(
+                factor_id=f"row_{row_num}_prod",
+                kind="dual_prod_round" if const_factors else "prod_round",
+                inputs=(q_id, p_id),
+                output=t_id,
+                const_factors=const_factors,
+                addon_node=addon_id,
+                decimals=cfg.decimals,
+                rounding_mode=cfg.rounding_mode,
+                sum_policy=cfg.sum_policy,
+                scale_unit=cfg.scale_unit,
+                addresses=(t_addr,),
+            )
+        )
 
 
 def _compile_item_factors(
@@ -196,65 +170,10 @@ def _compile_item_factors(
     for pos, it in enumerate(items):
         if it.get("row_type", "item") != "item":
             continue
-        _compile_single_item(cfg, pos, it, nodes, factors, item_total_ids, item_signs, sec_item_ids, sec_item_signs, ordinals)
+        _compile_single_item(
+            cfg, pos, it, nodes, factors, item_total_ids, item_signs, sec_item_ids, sec_item_signs, ordinals
+        )
     return item_total_ids, item_signs, sec_item_ids, sec_item_signs, ordinals
-
-
-def _compile_section_factors(
-    cfg: _GraphCompileConfig,
-    sections: Sequence[Mapping[str, Any]],
-    sec_item_ids: Mapping[str, list[str]],
-    sec_item_signs: Mapping[str, list[int]],
-    nodes: list[MathNode],
-    factors: list[MathFactor],
-) -> None:
-    children_by_parent: dict[str, list[str]] = {}
-    for sec in sections:
-        sid = str(sec.get("section_id", ""))
-        pid = sec.get("parent_id")
-        if isinstance(pid, str) and pid:
-            children_by_parent.setdefault(pid, []).append(sid)
-
-    memo: dict[str, tuple[tuple[str, ...], tuple[int, ...]]] = {}
-
-    def _collect_sec(sid: str, active: set[str]) -> tuple[tuple[str, ...], tuple[int, ...]]:
-        if sid in memo:
-            return memo[sid]
-        if sid in active:
-            return (), ()
-        active.add(sid)
-        ids = list(sec_item_ids.get(sid, ()))
-        sgns = list(sec_item_signs.get(sid, ()))
-        for child in children_by_parent.get(sid, ()):
-            c_ids, c_sgns = _collect_sec(child, active)
-            ids.extend(c_ids)
-            sgns.extend(c_sgns)
-        active.remove(sid)
-        res = (tuple(ids), tuple(sgns))
-        memo[sid] = res
-        return res
-
-    for s_idx, sec in enumerate(sections):
-        sec_id = str(sec.get("section_id", f"sec_{s_idx}"))
-        decl_raw = sec.get("declared_subtotal")
-        decl_dec = parse_decimal_exact(str(decl_raw)) if decl_raw is not None else None
-        ids, sgns = _collect_sec(sec_id, set())
-        if decl_dec is not None and ids:
-            sn_id = f"sec_{sec_id}_subtotal"
-            sn_addr = _node_addr(sec.get("address"), cfg.est_id, sn_id, 1, s_idx)
-            nodes.append(_make_node(cfg, node_id=sn_id, address=sn_addr, val=decl_dec, raw_lexeme=str(decl_raw), decimals=cfg.decimals, row_index=s_idx, page=1, role="subtotal"))
-            factors.append(MathFactor(
-                factor_id=f"sec_{sec_id}_sum",
-                kind="sum",
-                inputs=ids,
-                signs=sgns,
-                output=sn_id,
-                decimals=cfg.decimals,
-                rounding_mode=cfg.rounding_mode,
-                sum_policy=cfg.sum_policy,
-                scale_unit=cfg.scale_unit,
-                addresses=(sn_addr,),
-            ))
 
 
 def _compile_total_and_vat_factors(
@@ -282,7 +201,19 @@ def _compile_total_and_vat_factors(
         raw_page = node.get("page")
         page = int(raw_page) if isinstance(raw_page, int) and raw_page >= 1 else 1
         tn_addr = _node_addr(node.get("address"), cfg.est_id, tn_id, page, t_idx)
-        nodes.append(_make_node(cfg, node_id=tn_id, address=tn_addr, val=val, raw_lexeme=str(raw_val), decimals=cfg.decimals, row_index=t_idx, page=page, role="grand_total" if kind == "grand_total" else "total"))
+        nodes.append(
+            _make_node(
+                cfg,
+                node_id=tn_id,
+                address=tn_addr,
+                val=val,
+                raw_lexeme=str(raw_val),
+                decimals=cfg.decimals,
+                row_index=t_idx,
+                page=page,
+                role="grand_total" if kind == "grand_total" else "total",
+            )
+        )
         if kind == "subtotal_no_vat":
             subtotal_node_id = tn_id
         elif kind == "subtotal_with_compensation":
@@ -294,63 +225,31 @@ def _compile_total_and_vat_factors(
         elif kind == "page_subtotal":
             page_subtotals.append(PageSubtotal(page=page, node_id=tn_id, value=_fmt_dec(val) or "0"))
 
-    target_sum_id = subtotal_node_id or (grand_node_id if vat_node_info is None and subtotal_comp_node_id is None else None)
+    target_sum_id = subtotal_node_id or (
+        grand_node_id if vat_node_info is None and subtotal_comp_node_id is None else None
+    )
     if target_sum_id is not None and item_total_ids:
-        target_addr = next((n.address for n in nodes if n.node_id == target_sum_id), default_address(cfg.est_id, target_sum_id))
-        factors.append(MathFactor(
-            factor_id="grand_items_sum",
-            kind="sum",
-            inputs=tuple(item_total_ids),
-            signs=tuple(item_signs),
-            output=target_sum_id,
-            decimals=cfg.decimals,
-            rounding_mode=cfg.rounding_mode,
-            sum_policy=cfg.sum_policy,
-            scale_unit=cfg.scale_unit,
-            addresses=(target_addr,),
-        ))
-    _append_vat_ratio_factor(cfg, vat_node_info, resolved_vat_rate, grand_node_id, subtotal_comp_node_id or subtotal_node_id, factors)
+        target_addr = next(
+            (n.address for n in nodes if n.node_id == target_sum_id), default_address(cfg.est_id, target_sum_id)
+        )
+        factors.append(
+            MathFactor(
+                factor_id="grand_items_sum",
+                kind="sum",
+                inputs=tuple(item_total_ids),
+                signs=tuple(item_signs),
+                output=target_sum_id,
+                decimals=cfg.decimals,
+                rounding_mode=cfg.rounding_mode,
+                sum_policy=cfg.sum_policy,
+                scale_unit=cfg.scale_unit,
+                addresses=(target_addr,),
+            )
+        )
+    _append_vat_ratio_factor(
+        cfg, vat_node_info, resolved_vat_rate, grand_node_id, subtotal_comp_node_id or subtotal_node_id, factors
+    )
     return target_sum_id, page_subtotals
-
-
-def _append_vat_ratio_factor(
-    cfg: _GraphCompileConfig,
-    vat_node_info: tuple[str, dict[str, Any], str] | None,
-    resolved_vat_rate: str | None,
-    grand_node_id: str | None,
-    base_id: str | None,
-    factors: list[MathFactor],
-) -> None:
-    if vat_node_info is None or resolved_vat_rate is None:
-        return
-    vn_id, vn_addr, vn_label = vat_node_info
-    inclusive = is_inclusive_vat_label(vn_label, cfg.incl_tokens)
-    if inclusive and grand_node_id is not None and resolved_vat_rate in INCLUSIVE_VAT_DENOMINATORS:
-        factors.append(MathFactor(
-            factor_id="vat_inclusive_ratio",
-            kind="ratio_round",
-            inputs=(grand_node_id,),
-            output=vn_id,
-            ratio=(int(resolved_vat_rate), INCLUSIVE_VAT_DENOMINATORS[resolved_vat_rate]),
-            decimals=cfg.decimals,
-            rounding_mode=cfg.rounding_mode,
-            sum_policy=cfg.sum_policy,
-            scale_unit=cfg.scale_unit,
-            addresses=(vn_addr,),
-        ))
-    elif base_id is not None and resolved_vat_rate.isdigit():
-        factors.append(MathFactor(
-            factor_id="vat_exclusive_ratio",
-            kind="ratio_round",
-            inputs=(base_id,),
-            output=vn_id,
-            ratio=(int(resolved_vat_rate), 100),
-            decimals=cfg.decimals,
-            rounding_mode=cfg.rounding_mode,
-            sum_policy=cfg.sum_policy,
-            scale_unit=cfg.scale_unit,
-            addresses=(vn_addr,),
-        ))
 
 
 def compile_estimate_to_math_graph(
@@ -416,3 +315,21 @@ def compile_estimate_to_math_graph(
         sequence_groups=seq_groups,
         page_subtotals=tuple(page_subtotals),
     )
+
+
+__all__ = [
+    "DEFAULT_INCLUSIVE_VAT_TOKENS",
+    "DEFAULT_VAT_RATIO_CATALOG",
+    "INCLUSIVE_VAT_DENOMINATORS",
+    "_GraphCompileConfig",
+    "_append_vat_ratio_factor",
+    "_compile_item_factors",
+    "_compile_section_factors",
+    "_compile_single_item",
+    "_compile_total_and_vat_factors",
+    "_fmt_dec",
+    "_make_node",
+    "_node_addr",
+    "compile_estimate_to_math_graph",
+    "is_inclusive_vat_label",
+]

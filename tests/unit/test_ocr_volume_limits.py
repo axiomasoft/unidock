@@ -1,10 +1,11 @@
 """Offline checks for raised OCR page, row, cell, and streaming PDF limits."""
+
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from adapters.ocr.engines import worker
@@ -20,9 +21,8 @@ class OcrVolumeLimitsTests(unittest.TestCase):
             self.assertEqual(local.max_ocr_pages(), 2048)
         with patch.dict(os.environ, {"FS_OCR_MAX_PAGES": "100000"}):
             self.assertEqual(local.max_ocr_pages(), 100000)
-        with patch.dict(os.environ, {"FS_OCR_MAX_PAGES": "100001"}):
-            with self.assertRaises(ValueError):
-                local.max_ocr_pages()
+        with patch.dict(os.environ, {"FS_OCR_MAX_PAGES": "100001"}), self.assertRaises(ValueError):
+            local.max_ocr_pages()
 
     def test_fits_allows_more_than_4096_rows_and_1mib_total(self):
         rows = [{"kind": "word", "text": "x" * 260, "row": i} for i in range(1, 5001)]
@@ -50,9 +50,7 @@ class OcrVolumeLimitsTests(unittest.TestCase):
             non_pdf = Path(folder) / "non.pdf"
             fake = b"NOTPDF" + b"0" * 16
             with self.assertRaises(ValueError):
-                worker.stream_pdf_to_path(
-                    io.BytesIO(fake), len(fake), non_pdf, hashlib.sha256(fake).hexdigest()
-                )
+                worker.stream_pdf_to_path(io.BytesIO(fake), len(fake), non_pdf, hashlib.sha256(fake).hexdigest())
 
     def test_observation_schema_raised_limits(self):
         schema = json.loads((ROOT / "schemas/ocr/v1/observation.json").read_text(encoding="utf-8"))

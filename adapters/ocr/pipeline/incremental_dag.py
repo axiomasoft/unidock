@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from adapters.ocr.pipeline.incremental_pg19 import (
@@ -172,7 +172,7 @@ class IncrementalGraphPipeline:
         recomputed: list[GraphLink] = []
         reused: list[GraphLink] = []
 
-        for left, right in zip(summaries, summaries[1:]):
+        for left, right in zip(summaries, summaries[1:], strict=False):
             pair_key = (snap, left.page_no, right.page_no)
             if (
                 pair_key in self._edge_cache

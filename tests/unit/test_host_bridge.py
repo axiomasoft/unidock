@@ -1,15 +1,16 @@
 """Unit tests for 12 MiB handshake, embed-standalone profile, Dockerfile.bridge, and BridgePolicyHook."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import socket
 import stat
 import subprocess
 import threading
 import tomllib
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from adapters.host import AllowAllPolicyHook, AuthorityUnavailableError, HostClient, PolicyDeniedError, SchemaError
@@ -131,7 +132,7 @@ class HostBridgeAndHardeningTests(unittest.TestCase):
                 "-q",
             ],
         ):
-            res = subprocess.run(args, capture_output=True, text=True, timeout=30)
+            res = subprocess.run(args, capture_output=True, text=True, timeout=30)  # noqa: S603
             self.assertEqual(res.returncode, 0, f"{args}: {res.stderr}")
 
     def test_bridge_policy_hook_enforces_acl_alphabet_and_modes(self) -> None:
@@ -220,20 +221,43 @@ print(json.dumps({
                 self.calls += 1
                 if self.calls <= self.pending_count:
                     return {
-                        "v": 1, "id": "read", "epoch": 1, "retry": "none", "status": "ok",
-                        "error": None, "data": {"state": "pending"},
+                        "v": 1,
+                        "id": "read",
+                        "epoch": 1,
+                        "retry": "none",
+                        "status": "ok",
+                        "error": None,
+                        "data": {"state": "pending"},
                     }
                 return {
-                    "v": 1, "id": "read", "epoch": 1, "retry": "none", "status": "ok", "error": None,
+                    "v": 1,
+                    "id": "read",
+                    "epoch": 1,
+                    "retry": "none",
+                    "status": "ok",
+                    "error": None,
                     "data": {
-                        "state": "page", "space": "s1", "snap": "sn1", "rev": "r1",
-                        "reader": "a" * 64, "inventory": "complete", "reason": None, "expected": 1,
+                        "state": "page",
+                        "space": "s1",
+                        "snap": "sn1",
+                        "rev": "r1",
+                        "reader": "a" * 64,
+                        "inventory": "complete",
+                        "reason": None,
+                        "expected": 1,
                         "part": {
-                            "id": "p1", "ordinal": 0, "state": "empty", "blocks": 0,
-                            "reason": "verified_empty", "name": "S1", "visibility": "visible",
-                            "format": "xlsx", "date1904": False,
+                            "id": "p1",
+                            "ordinal": 0,
+                            "state": "empty",
+                            "blocks": 0,
+                            "reason": "verified_empty",
+                            "name": "S1",
+                            "visibility": "visible",
+                            "format": "xlsx",
+                            "date1904": False,
                         },
-                        "items": [], "next": None,
+                        "items": [],
+                        "next": None,
                     },
                 }
 

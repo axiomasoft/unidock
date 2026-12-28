@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import secrets
 import time
+from pathlib import Path
 
 from adapters.host import (
     AllowlistPolicyHook,
@@ -149,7 +149,17 @@ def run_g13(directory: Path) -> dict:
         # 5. Revoke between pages -> page 1 allowed, revoke + reconcile, page 2 IMMEDIATELY denied!
         p1 = host_client.read_page(r_host, limit=4)
         check(p1["state"] == "page" and p1.get("next") is not None, "expected page 1 before revoke")
-        rev_p = compose(project, "exec", "-T", "policy", "/unidock", "revoke", "host/bundle/g13root/v1", capture_output=True, text=True)
+        rev_p = compose(
+            project,
+            "exec",
+            "-T",
+            "policy",
+            "/unidock",
+            "revoke",
+            "host/bundle/g13root/v1",
+            capture_output=True,
+            text=True,
+        )
         check(rev_p.returncode == 0, f"revoke failed: {rev_p.stderr}")
         rec = json.loads(_app(project, "reconcile"))
         check(rec["epoch"] == 2, f"expected epoch 2, got {rec}")

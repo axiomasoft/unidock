@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 import math
 import random
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from PIL import Image
@@ -58,11 +58,11 @@ def extract_visual_embedding(
 
 
 def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=False))
 
 
 def _sq_dist(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum((x - y) * (x - y) for x, y in zip(a, b))
+    return sum((x - y) * (x - y) for x, y in zip(a, b, strict=False))
 
 
 def compute_polynomial_kid(
@@ -78,7 +78,7 @@ def compute_polynomial_kid(
         raise ValueError("kid_requires_at_least_2_samples_per_set")
     d = float(len(emb_syn[0]))
     try:
-        import numpy as np  # type: ignore[import-not-found]
+        import numpy as np
 
         x = np.asarray(emb_syn, dtype=np.float64)
         y = np.asarray(emb_real, dtype=np.float64)
@@ -113,7 +113,7 @@ def compute_rbf_mmd(
         raise ValueError("mmd_requires_at_least_2_samples_per_set")
     g = float(gamma) if gamma is not None else (1.0 / max(1.0, float(len(emb_syn[0]))))
     try:
-        import numpy as np  # type: ignore[import-not-found]
+        import numpy as np
 
         x = np.asarray(emb_syn, dtype=np.float64)
         y = np.asarray(emb_real, dtype=np.float64)
@@ -154,7 +154,7 @@ def compute_c2st_auroc(
     """Stratified k-fold logistic regression Classifier Two-Sample Test (C2ST) AUROC."""
     if len(emb_syn) < 2 or len(emb_real) < 2:
         raise ValueError("c2st_requires_at_least_2_samples_per_set")
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic CV split seed, non-crypto
     idx_0 = [list(v) for v in emb_syn]
     idx_1 = [list(v) for v in emb_real]
     rng.shuffle(idx_0)
@@ -177,10 +177,7 @@ def compute_c2st_auroc(
             continue
         # Feature standardization fitted strictly on the training fold.
         means = [sum(x[j] for x, _ in train_set) / len(train_set) for j in range(d)]
-        stds = [
-            math.sqrt(sum((x[j] - means[j]) ** 2 for x, _ in train_set) / len(train_set)) or 1.0
-            for j in range(d)
-        ]
+        stds = [math.sqrt(sum((x[j] - means[j]) ** 2 for x, _ in train_set) / len(train_set)) or 1.0 for j in range(d)]
         norm_train = [([(x[j] - means[j]) / stds[j] for j in range(d)], y) for x, y in train_set]
         weights = [0.0] * d
         bias = 0.0

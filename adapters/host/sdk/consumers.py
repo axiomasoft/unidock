@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from adapters.wire import encode
+
 from .schemas import validate_address
 
 

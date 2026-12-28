@@ -18,6 +18,9 @@ class LineGroupingPolicy:
     attach_pad_ratio: float = 0.15
 
 
+_DEFAULT_LINE_GROUPING_POLICY = LineGroupingPolicy()
+
+
 def tok_box(tok: Any) -> tuple[float, float, float, float]:
     """Extract `(x0, y0, x1, y1)` float tuple from a Token object or tuple record."""
     b = tok.box if hasattr(tok, "box") else tok[1]
@@ -143,7 +146,7 @@ def group_boxes_into_lines(
     items: Sequence[_T],
     box_fn: Callable[[_T], Sequence[float]],
     *,
-    policy: LineGroupingPolicy = LineGroupingPolicy(),
+    policy: LineGroupingPolicy = _DEFAULT_LINE_GROUPING_POLICY,
 ) -> list[list[_T]]:
     """Group items into reading-order lines without short operators splitting formula rows."""
     if not items:
@@ -152,8 +155,12 @@ def group_boxes_into_lines(
     heights = sorted(max(1.0, bb[3] - bb[1]) for _, bb in pairs)
     h_med = heights[len(heights) // 2]
     body_min_h = h_med * policy.body_height_ratio
-    body = sorted((p for p in pairs if (p[1][3] - p[1][1]) >= body_min_h), key=lambda p: (0.5 * (p[1][1] + p[1][3]), p[1][0]))
-    small = sorted((p for p in pairs if (p[1][3] - p[1][1]) < body_min_h), key=lambda p: (0.5 * (p[1][1] + p[1][3]), p[1][0]))
+    body = sorted(
+        (p for p in pairs if (p[1][3] - p[1][1]) >= body_min_h), key=lambda p: (0.5 * (p[1][1] + p[1][3]), p[1][0])
+    )
+    small = sorted(
+        (p for p in pairs if (p[1][3] - p[1][1]) < body_min_h), key=lambda p: (0.5 * (p[1][1] + p[1][3]), p[1][0])
+    )
     if not body:
         body, small = small, []
 
@@ -161,7 +168,7 @@ def group_boxes_into_lines(
     bounds: list[list[float]] = []
     for item, bb in body:
         placed = False
-        for ln, bnd in zip(lines, bounds):
+        for ln, bnd in zip(lines, bounds, strict=False):
             v_ov = min(bnd[1], bb[3]) - max(bnd[0], bb[1])
             min_h = max(1.0, min(bnd[1] - bnd[0], bb[3] - bb[1]))
             if v_ov >= policy.body_overlap_ratio * min_h:

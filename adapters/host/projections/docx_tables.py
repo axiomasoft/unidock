@@ -1,8 +1,10 @@
 """Read-only projection of DOCX OOXML tables from D18 v1 records. No files, labels or DB access."""
+
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-import re
+from typing import Any
 
 CELL_TEXT = re.compile(r"(/document\[1\]/body\[1\]/tbl\[([1-9][0-9]*)\])/tr\[([1-9][0-9]*)\]/tc\[([1-9][0-9]*)\]/.*")
 
@@ -36,7 +38,9 @@ def extract_tables(items):
     identity = None
     seen_rows = set()
     table_paths = {}
-    grouped = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    grouped: dict[int, dict[int, dict[int, list[tuple[dict[str, Any], str]]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(list))
+    )
     for item in items:
         addr, val = item["address"], item["value"]
         current = (addr["space"], addr["rev"], addr["snap"], addr["part"])
@@ -82,7 +86,7 @@ def match_header(row, columns: Sequence[Sequence[str]]) -> bool:
     if len(row) != len(columns):
         return False
     texts = [c.text.casefold() for c in row]
-    return all(any(k in text for k in keys) for text, keys in zip(texts, columns))
+    return all(any(k in text for k in keys) for text, keys in zip(texts, columns, strict=False))
 
 
 def project_rows(
@@ -105,7 +109,7 @@ def project_rows(
                 continue
             if not index.fullmatch(row[0].text):
                 continue
-            record = dict(zip(fields, (c.text for c in row)))
+            record = dict(zip(fields, (c.text for c in row), strict=False))
             record["table"] = table.index
             record["row"] = row[0].row
             record["addresses"] = tuple(a for c in row for a in c.addresses)

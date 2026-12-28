@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Verify the current build in disposable projects. Optionally compare an installed image tag."""
+
 import json
 import os
-from pathlib import Path
 import secrets
 import subprocess
 import time
 import zipfile
+from pathlib import Path
 
+from benchmarks.corpus import RUNS, private
 from benchmarks.corpus.fixture import fixture
 from ops.scratch import Scratch
-from benchmarks.corpus import RUNS, private
-from ops.volumes import IMAGE_TAG, ROOT, IMAGES, compose, digest, docker, fresh, images, restore, save, utility
+from ops.volumes import IMAGE_TAG, IMAGES, ROOT, compose, digest, docker, fresh, images, restore, save, utility
 
 if not __debug__:
     raise RuntimeError("run without -O")
@@ -29,9 +30,16 @@ os.environ["FS_ALLOWED_PATHS"] = json.dumps(json.loads((ROOT / "deploy/demo-path
 
 
 def run(*args, fail=False, target=project):
-    command = ["docker", "compose", "-p", target, "-f",
-               "deploy/host.yaml" if target == host else "deploy/compose.yaml", *args]
-    p = subprocess.run(command, capture_output=True, timeout=100, text=True)
+    command = [
+        "docker",
+        "compose",
+        "-p",
+        target,
+        "-f",
+        "deploy/host.yaml" if target == host else "deploy/compose.yaml",
+        *args,
+    ]
+    p = subprocess.run(command, capture_output=True, timeout=100, text=True)  # noqa: S603
     if bool(p.returncode) != fail:
         print(p.stderr, flush=True)
         raise RuntimeError(f"{target} {args[0]} unexpected exit {p.returncode}")
@@ -43,14 +51,37 @@ def app(*args, **kw):
 
 
 def sql(statement):
-    return run("exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-               "-U", "postgres", "-d", "fs", "-c", "SET search_path=fs,pg_catalog;" + statement)
+    return run(
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-XAtq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "postgres",
+        "-d",
+        "fs",
+        "-c",
+        "SET search_path=fs,pg_catalog;" + statement,
+    )
 
 
 def send(op="send", file="book.xlsx", key="one", remote=False, user=None, fail=False):
     override = ["--user", user] if user else []
-    output = run("run", "--rm", "--no-deps", *override, "sender" if remote else "client",
-                 op, "/input/" + file, key, fail=fail, target=host if remote else project)
+    output = run(
+        "run",
+        "--rm",
+        "--no-deps",
+        *override,
+        "sender" if remote else "client",
+        op,
+        "/input/" + file,
+        key,
+        fail=fail,
+        target=host if remote else project,
+    )
     return json.loads(output) if output.startswith("{") else output
 
 
@@ -69,34 +100,56 @@ def check_cell(address, target=project):
     result = json.loads(app("search", address, "600", target=target))
     assert result["hits"][0] == json.loads(address) and not result["gaps"]
     assert [(a["part"], a["ref"], a["selector"]["cell"]) for a in result["hits"]] == [
-        ("sheet1", "row3", "F3"), ("sheet2", "sheet2-row3", "F3"), ("sheet2", "sheet2-row7", "F7")]
+        ("sheet1", "row3", "F3"),
+        ("sheet2", "sheet2-row3", "F3"),
+        ("sheet2", "sheet2-row7", "F7"),
+    ]
 
 
 def interrupt(directory):
     # Long synthetic sheet. Kill only the parser in this test's PID namespace.
-    with zipfile.ZipFile(directory / "book.xlsx") as source, zipfile.ZipFile(
-            directory / "fault.xlsx", "x", zipfile.ZIP_DEFLATED) as out:
+    with (
+        zipfile.ZipFile(directory / "book.xlsx") as source,
+        zipfile.ZipFile(directory / "fault.xlsx", "x", zipfile.ZIP_DEFLATED) as out,
+    ):
         rows = "".join(f'<row r="{n}"><c r="A{n}"><v>{n}</v></c></row>' for n in range(1, 120001))
         for name in source.namelist():
             if name == "xl/worksheets/sheet1.xml":
-                out.writestr(name, '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                             f"<sheetData>{rows}</sheetData></worksheet>")
+                out.writestr(
+                    name,
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    f"<sheetData>{rows}</sheetData></worksheet>",
+                )
             else:
                 out.writestr(name, source.read(name))
     (directory / "fault.xlsx").chmod(0o444)
     rev = send(file="fault.xlsx", key="fault")["data"]["rev"]
-    count = f"SELECT count(*) FROM lib_snapshot JOIN lib_block USING(snap) WHERE rev='{rev}'"
+    count = f"SELECT count(*) FROM lib_snapshot JOIN lib_block USING(snap) WHERE rev='{rev}'"  # noqa: S608  # test SQL
     for _ in range(50):
         if int(sql(count)) > 0:
             break
-    witness = f"SELECT eid FROM wrk_event WHERE rev='{rev}' AND kind='block.stored' AND n=0 AND part='sheet1'"
+    witness = f"SELECT eid FROM wrk_event WHERE rev='{rev}' AND kind='block.stored' AND n=0 AND part='sheet1'"  # noqa: S608
     eid = sql(witness)
     assert eid and 0 < int(sql(count)) < 938
     cid = run("ps", "-q", "app")
-    docker("run", "--rm", "--network", "none", "--pull=never", "--pid=container:" + cid,
-           "--user", "33:33", "--cap-drop=ALL", "--read-only", "--entrypoint", "sh", IMAGES[1],
-           "-ec", 'for exe in /proc/[0-9]*/exe; do if [ "$(readlink "$exe")" = /reader-worker ]; then '
-           'pid=${exe%/exe}; kill -KILL "${pid#/proc/}"; exit; fi; done; exit 1')
+    docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--pull=never",
+        "--pid=container:" + cid,
+        "--user",
+        "33:33",
+        "--cap-drop=ALL",
+        "--read-only",
+        "--entrypoint",
+        "sh",
+        IMAGES[1],
+        "-ec",
+        'for exe in /proc/[0-9]*/exe; do if [ "$(readlink "$exe")" = /reader-worker ]; then '
+        'pid=${exe%/exe}; kill -KILL "${pid#/proc/}"; exit; fi; done; exit 1',
+    )
     prefix = int(sql(count))
     assert 0 < prefix < 938
     started = time.monotonic()
@@ -107,9 +160,9 @@ def interrupt(directory):
     assert not sealed["gaps"]
     addr = json.loads(app("snapshot", rev, "A120000", "sheet1"))["address"]
     assert json.loads(app("read", json.dumps(addr)))["cache"]["lexeme"] == "120000"
-    assert sql(f"SELECT count(*) FROM lib_anchor WHERE snap='{addr['snap']}' AND part='sheet1'") == "120000"
+    assert sql(f"SELECT count(*) FROM lib_anchor WHERE snap='{addr['snap']}' AND part='sheet1'") == "120000"  # noqa: S608
     assert sql(witness) == eid
-    assert int(sql(f"SELECT fence FROM wrk_job WHERE snap='{addr['snap']}' AND part='sheet1'")) >= 2
+    assert int(sql(f"SELECT fence FROM wrk_job WHERE snap='{addr['snap']}' AND part='sheet1'")) >= 2  # noqa: S608
     total = int(sql(count))
     assert total == 938 + 9
     run("stop", "db")
@@ -119,10 +172,19 @@ def interrupt(directory):
     assert send(file="fault.xlsx", key="fault")["data"]["rev"] == rev
     assert snapshot(rev)["snap"] == addr["snap"]
     assert int(sql(count)) == total
-    assert int(sql(f"SELECT count(*) FROM wrk_event WHERE rev='{rev}' AND kind='block.stored'")) == total
-    assert sql(f"SELECT count(*) FROM wrk_event WHERE rev='{rev}' AND kind='head.promoted'") == "1"
-    print("SIGKILL worker, coordinator, DB outage, retained prefix", prefix, "same eid",
-          "blocks", total, "anchors", 120000, "recovery seconds", round(duration, 3))
+    assert int(sql(f"SELECT count(*) FROM wrk_event WHERE rev='{rev}' AND kind='block.stored'")) == total  # noqa: S608
+    assert sql(f"SELECT count(*) FROM wrk_event WHERE rev='{rev}' AND kind='head.promoted'") == "1"  # noqa: S608
+    print(
+        "SIGKILL worker, coordinator, DB outage, retained prefix",
+        prefix,
+        "same eid",
+        "blocks",
+        total,
+        "anchors",
+        120000,
+        "recovery seconds",
+        round(duration, 3),
+    )
 
 
 def transition(tag):
@@ -130,15 +192,20 @@ def transition(tag):
     os.environ["FS_IMAGE_TAG"] = tag
     try:
         run("up", "-d", "--wait", target=upgrade)
-        receipt = json.loads(run("run", "--rm", "--no-deps", "client", "send",
-                                 "/input/book.xlsx", "first", target=upgrade))["data"]
+        receipt = json.loads(
+            run("run", "--rm", "--no-deps", "client", "send", "/input/book.xlsx", "first", target=upgrade)
+        )["data"]
         for _ in range(60):
             old = json.loads(app("snapshot", receipt["rev"], "F3", "sheet1", target=upgrade))
             if old["state"] == "sealed":
                 break
-            time.sleep(.1)
-        plan = json.dumps({"windows": [{"targets": [{"item": "F3", "address": old["address"]}],
-                                       "context": [], "prior": []}], "default": "decimal"})
+            time.sleep(0.1)
+        plan = json.dumps(
+            {
+                "windows": [{"targets": [{"item": "F3", "address": old["address"]}], "context": [], "prior": []}],
+                "default": "decimal",
+            }
+        )
         previous = json.loads(app("library", "local", "analyze", "before", plan, target=upgrade))["run"]
         original = json.loads(app("library", "local", "outcome", previous, target=upgrade))
         run("stop", "app", target=upgrade)
@@ -150,10 +217,20 @@ def transition(tag):
     opens = json.loads(app("ready", target=upgrade))["opens"]
     check_cell(json.dumps(old["address"]), target=upgrade)
     # Use the original D18 receipt and address from the previous release.
-    request = dict(v=1, id="upgrade", op="host.read",
-                   payload=dict(receipt=receipt, query=dict(address=old["address"])))
-    wire = compose(upgrade, "run", "--rm", "-T", "--no-deps", "client", "host-read",
-                   input=json.dumps(request), text=True, capture_output=True, timeout=45)
+    request = dict(v=1, id="upgrade", op="host.read", payload=dict(receipt=receipt, query=dict(address=old["address"])))
+    wire = compose(
+        upgrade,
+        "run",
+        "--rm",
+        "-T",
+        "--no-deps",
+        "client",
+        "host-read",
+        input=json.dumps(request),
+        text=True,
+        capture_output=True,
+        timeout=45,
+    )
     point = json.loads(wire.stdout)["data"]["item"]
     assert point["address"] == old["address"] and point["value"]["cache"]["lexeme"] == "600"
     current = json.loads(app("library", "local", "analyze", "after", plan, target=upgrade))["run"]
@@ -168,6 +245,7 @@ def transition(tag):
 def library_check(address):
     def library(*args):
         return json.loads(app("library", "local", *args))
+
     before = json.loads(app("ready"))
     generation = library("index")["generation"]
     question = json.dumps({"term": "600"})
@@ -204,8 +282,7 @@ def library_check(address):
 def resize_pools():
     def register(local, host, *, fail=False):
         settings = json.dumps(dict(local_capacity_bytes=local, host_capacity_bytes=host))
-        return run("run", "--rm", "--no-deps", "-e", "FS_RUNTIME=" + settings,
-                   "init", "register", fail=fail)
+        return run("run", "--rm", "--no-deps", "-e", "FS_RUNTIME=" + settings, "init", "register", fail=fail)
 
     run("stop", "app")
     before = sql("SELECT pool,capacity FROM lib_resource_pool ORDER BY pool")
@@ -214,8 +291,7 @@ def resize_pools():
     register(32 << 20, 8 << 20)
     run("up", "-d", "--wait", "--no-deps", "app")
     usage = json.loads(app("storage"))
-    assert {row["pool"]: row["capacity"] for row in usage["pools"]} == {
-        "local": 32 << 20, "host": 8 << 20}
+    assert {row["pool"]: row["capacity"] for row in usage["pools"]} == {"local": 32 << 20, "host": 8 << 20}
     print("storage totals, quota rollback and offline resize verified")
 
 
@@ -235,18 +311,20 @@ def test(root):
     assert sql("SELECT count(*) FROM lib_gate") == "1"
     manifest = (ROOT / "migrations/pg19/SHA256SUMS").read_text().splitlines()
     assert sql("SELECT sha FROM install.history ORDER BY version").splitlines() == [
-        line.split()[0] for line in manifest]
+        line.split()[0] for line in manifest
+    ]
     assert json.loads(app("settings"))["postgres"]["statement_ms"] == 5000
     custom = run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":1}', "app", "/unidock", "settings")
     assert json.loads(custom)["reader_attempts"] == 1
-    assert "configuration" in run("exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":0}',
-                                  "app", "/unidock", "ready", fail=True)
+    assert "configuration" in run(
+        "exec", "-T", "-e", 'FS_RUNTIME={"reader_attempts":0}', "app", "/unidock", "ready", fail=True
+    )
     assert sql("SELECT current_setting('listen_addresses')='' AND current_setting('server_encoding')='UTF8'") == "t"
     assert "writer" in run("run", "--rm", "--no-deps", "init", "serve", fail=True)
     sql("UPDATE install.history SET sha='broken' WHERE version=1")
     assert "migrations" in app("ready", fail=True)
     checksum = manifest[0].split()[0]
-    sql(f"UPDATE install.history SET sha='{checksum}' WHERE version=1")
+    sql(f"UPDATE install.history SET sha='{checksum}' WHERE version=1")  # noqa: S608  # verify script SQL
     assert json.loads(app("ready")) == before
     print(f"one writer, migrations={len(manifest)}, SHA mismatch blocked, no TCP, init", again)
     # Persist the typed outbox before sending. Neither sender needs the
@@ -255,12 +333,22 @@ def test(root):
     expected_paths = []
     for remote in (False, True):
         owner = "host" if remote else "local"
-        path = (json.loads((ROOT / "deploy/demo-paths.json").read_text())[0] if remote
-                else {"occurrence": "direct", "origin": []})
-        link = {"kind": "document", "object_key": "one", "version_key": "1",
-                "occurrence": path["occurrence"]}
-        command = dict(v=1, delivery_key="one", external=link, origin=path["origin"], acl="acl",
-                       version_no=1, bytes=book.stat().st_size, sha=digest(book))
+        path = (
+            json.loads((ROOT / "deploy/demo-paths.json").read_text())[0]
+            if remote
+            else {"occurrence": "direct", "origin": []}
+        )
+        link = {"kind": "document", "object_key": "one", "version_key": "1", "occurrence": path["occurrence"]}
+        command = dict(
+            v=1,
+            delivery_key="one",
+            external=link,
+            origin=path["origin"],
+            acl="acl",
+            version_no=1,
+            bytes=book.stat().st_size,
+            sha=digest(book),
+        )
         outbox = directory / owner
         outbox.write_text(json.dumps(command))
         outbox.chmod(0o444)
@@ -268,7 +356,7 @@ def test(root):
     started = time.monotonic()
     assert send("lose", key="@/input/local")["retry"] == "lookup"
     direct = send("status", file="absent", key="@/input/local")["data"]
-    print("local outbox+recovery seconds", round(time.monotonic()-started, 3))
+    print("local outbox+recovery seconds", round(time.monotonic() - started, 3))
     s = snapshot(direct["rev"])
     assert direct["state"] == "accepted" and s["doc"] == direct["doc"]
     assert s["gaps"] == []
@@ -296,12 +384,18 @@ def test(root):
     started = time.monotonic()
     assert send("lose", key="@/input/host", remote=True)["retry"] == "lookup"
     receipt = send("status", file="absent", key="@/input/host", remote=True)["data"]
-    rows = json.loads(sql("""SELECT jsonb_agg(jsonb_build_array(source,kind,object_key,
+    rows = json.loads(
+        sql("""SELECT jsonb_agg(jsonb_build_array(source,kind,object_key,
         version_key,occurrence,origin,encode(sha,'hex')) ORDER BY source)
-        FROM host_refs JOIN lib_revision USING(rev,doc)"""))
+        FROM host_refs JOIN lib_revision USING(rev,doc)""")
+    )
     assert rows == sorted(expected_paths)
-    print("Host outbox+recovery seconds", round(time.monotonic()-started, 3),
-          "two typed paths matched, outbox bytes", sum((directory / k).stat().st_size for k in ("local","host")))
+    print(
+        "Host outbox+recovery seconds",
+        round(time.monotonic() - started, 3),
+        "two typed paths matched, outbox bytes",
+        sum((directory / k).stat().st_size for k in ("local", "host")),
+    )
     assert receipt == send(key="@/input/host", remote=True)["data"] and receipt["rev"] != direct["rev"]
     assert sql("SELECT count(*) FROM lib_acquisition WHERE source='host'") == "1"
     assert sql("SELECT count(*) FROM host_refs WHERE source='host'") == "1"
@@ -320,8 +414,9 @@ def test(root):
     assert send(key="over", fail=True)["error"] == "Limit"
     sql("UPDATE lib_resource_pool SET capacity=16777216 WHERE pool='local'")
     assert sql("SELECT count(*) FROM lib_acquisition") == "2"
-    assert "worker" in run("run", "--rm", "--no-deps", "-v", f"{directory}/bad:/reader-worker:ro",
-                           "init", "read", address, fail=True)
+    assert "worker" in run(
+        "run", "--rm", "--no-deps", "-v", f"{directory}/bad:/reader-worker:ro", "init", "read", address, fail=True
+    )
     print("foreign UID/GID, unsupported, quota, worker substitution rejected")
     xml = b'\xef\xbb\xbf<doc xmlns:a="alpha" xmlns:b="beta"><a:x>first</a:x><b:x>next</b:x></doc>'
     (directory / "text.xml").write_bytes(xml)
@@ -335,7 +430,7 @@ def test(root):
         record, addr = item["record"], item["address"]
         assert record["namespaces"] == ["", ns]
         start, end = record["range"]
-        assert xml[start:end] == [b"<a:x>first</a:x>", b"<b:x>next</b:x>"][row-1]
+        assert xml[start:end] == [b"<a:x>first</a:x>", b"<b:x>next</b:x>"][row - 1]
         assert json.loads(app("read", json.dumps(addr))) == record
         addr["selector"]["path"] = ["3"]
         app("read", json.dumps(addr), fail=True)
@@ -344,7 +439,9 @@ def test(root):
     assert usage["schema"] == "storage/1" and usage["originals"]["held"] == 3
     assert {layer["format"] for layer in usage["layers"]} >= {"xlsx", "xml"}
     assert sum(layer["blocks"] for layer in usage["layers"]) == int(sql("SELECT count(*) FROM lib_block"))
-    assert sum(layer["stored_bytes"] for layer in usage["layers"]) == int(sql("SELECT sum(octet_length(body)) FROM lib_block"))
+    assert sum(layer["stored_bytes"] for layer in usage["layers"]) == int(
+        sql("SELECT sum(octet_length(body)) FROM lib_block")
+    )
     assert sum(pool["allocated"] for pool in usage["pools"]) == usage["originals"]["held_bytes"]
     assert {row["name"] for row in usage["relations"]} == {"block", "anchor", "search_entry"}
     library_check(address)
@@ -398,11 +495,30 @@ def test(root):
         assert json.loads(app("ready", target=target))["epoch"] == 2
     print("restore", clone, "SHA/bytes, same address, stale journal closed, revocation retained, source online")
     # Damage a disposable restored copy only. Its size, filename and mode are unchanged.
-    obj = run("exec", "-T", "db", "psql", "-XAtq", "-U", "postgres", "-d", "fs", "-c",
-              "SELECT object_id FROM fs.lib_replica WHERE state='held' LIMIT 1", target=clone)
-    utility(clone, "originals", "sh", "-ec",
-            'chmod 600 "/store/$1"; printf X | dd of="/store/$1" bs=1 count=1 conv=notrunc; chmod 400 "/store/$1"',
-            "corrupt", obj, write=True)
+    obj = run(
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-XAtq",
+        "-U",
+        "postgres",
+        "-d",
+        "fs",
+        "-c",
+        "SELECT object_id FROM fs.lib_replica WHERE state='held' LIMIT 1",
+        target=clone,
+    )
+    utility(
+        clone,
+        "originals",
+        "sh",
+        "-ec",
+        'chmod 600 "/store/$1"; printf X | dd of="/store/$1" bs=1 count=1 conv=notrunc; chmod 400 "/store/$1"',
+        "corrupt",
+        obj,
+        write=True,
+    )
     assert "originals" in app("verify-store", fail=True, target=clone)
     assert json.loads(app("ready", target=clone))["lost"] == 1
     assert "originals" in app("verify-store", fail=True, target=clone)

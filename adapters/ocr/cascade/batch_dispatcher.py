@@ -100,7 +100,8 @@ def dispatch_bundle(
         res: EngineResult = invoke_bundle(adapter, bundle)
         meta = res.observations[0] if res.observations else {}
         if identity_monitor is not None and res.status in ("OK", "MODEL_MISMATCH", "MODEL_UNVERIFIED"):
-            identity_monitor.observe_reported_model(meta.get("reported_model"))
+            reported = meta.get("reported_model")
+            identity_monitor.observe_reported_model(str(reported) if isinstance(reported, str) else None)
         return res.status, res.elapsed_ms, meta, res.gaps
 
     gap = "agent_adapter_missing" if adapter is None else "missing_evidence_bundle"
@@ -138,9 +139,7 @@ def try_arbitrate(
     arb_key = f"arb:{dec.target_id}:{arb_route}"
     if wallet is not None and not wallet.reserve(arb_key, arbitration_call_cost_usd8, pool="arbitration"):
         return base
-    arb_status, _arb_ms, arb_meta, _arb_gaps = dispatch_fn(
-        dec.bundle, arb_route, policy=policy, is_arbitration=True
-    )
+    arb_status, _arb_ms, arb_meta, _arb_gaps = dispatch_fn(dec.bundle, arb_route, policy=policy, is_arbitration=True)
     arb_meta = arb_meta or {}
     reconcile_wallet_outcome(
         wallet,
@@ -178,7 +177,8 @@ def run_grc_agent_batch(
     policy: CascadePolicy | None = None,
 ) -> tuple[str, int, dict[str, Any] | None, tuple[str, ...], dict[str, Any] | None, dict[str, Any]]:
     """Run K geometric consistency views through either AgentFacade or injected AgentAdapter."""
-    assert dec.bundle is not None
+    if dec.bundle is None:
+        raise ValueError("grc_decision_missing_bundle")
     view_bundles = build_grc_bundles(dec.bundle, k=dec.grc_k)
     slot_readings: list[dict[str, Any]] = []
     total_ms = total_paid = 0

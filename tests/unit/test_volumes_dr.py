@@ -1,10 +1,11 @@
 """Offline unit tests for ops.volumes overlay/env-file/standalone restore and ops.dr_check cold recovery."""
+
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from ops import dr_check, volumes
@@ -17,18 +18,26 @@ class VolumesAndColdDrTests(unittest.TestCase):
             "proj_1",
             "up",
             "-d",
-            overlays=[Path("/tmp/a.yaml"), Path("/tmp/b.yaml")],
-            env_file=Path("/tmp/host.env"),
+            overlays=[Path("/tmp/a.yaml"), Path("/tmp/b.yaml")],  # noqa: S108  # path-forwarding literal
+            env_file=Path("/tmp/host.env"),  # noqa: S108  # path-forwarding literal
         )
         self.assertEqual(
             cmd,
             [
-                "docker", "compose", "-p", "proj_1",
-                "--env-file", "/tmp/host.env",
-                "-f", str(volumes.ROOT / "deploy/compose.yaml"),
-                "-f", "/tmp/a.yaml",
-                "-f", "/tmp/b.yaml",
-                "up", "-d",
+                "docker",
+                "compose",
+                "-p",
+                "proj_1",
+                "--env-file",
+                "/tmp/host.env",  # noqa: S108  # path-forwarding literal
+                "-f",
+                str(volumes.ROOT / "deploy/compose.yaml"),
+                "-f",
+                "/tmp/a.yaml",  # noqa: S108  # path-forwarding literal
+                "-f",
+                "/tmp/b.yaml",  # noqa: S108  # path-forwarding literal
+                "up",
+                "-d",
             ],
         )
         with self.assertRaises(ValueError):
@@ -47,7 +56,7 @@ class VolumesAndColdDrTests(unittest.TestCase):
 
         def fake_utility(_project, name, exe, *args, stdout=None, **kwargs):
             if exe == "tar" and stdout is not None:
-                stdout.write(f"tar:{name}".encode("utf-8"))
+                stdout.write(f"tar:{name}".encode())
             return subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
 
         with Scratch() as tmp:
@@ -55,20 +64,19 @@ class VolumesAndColdDrTests(unittest.TestCase):
             with (
                 patch.object(volumes, "compose", side_effect=fake_compose),
                 patch.object(volumes, "images", return_value=["img_app", "img_db"]),
-                patch.object(volumes, "docker", return_value=subprocess.CompletedProcess([], 0, stdout=b"img_app\n")),
                 patch.object(volumes, "utility", side_effect=fake_utility),
                 patch.object(volumes, "_volume_witness", return_value=witness_map),
-            ):
                 # Force second docker inspect call to match img_db
-                with patch.object(
+                patch.object(
                     volumes,
                     "docker",
                     side_effect=[
                         subprocess.CompletedProcess([], 0, stdout=b"img_app\n"),
                         subprocess.CompletedProcess([], 0, stdout=b"img_db\n"),
                     ],
-                ):
-                    volumes.save("src1", backup, overlays=["ov.yaml"], env_file="x.env")
+                ),
+            ):
+                volumes.save("src1", backup, overlays=["ov.yaml"], env_file="x.env")
 
             manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["source"], "src1")
@@ -89,7 +97,7 @@ class VolumesAndColdDrTests(unittest.TestCase):
             sums = {}
             for name in volumes.OWNERS:
                 p = bk / f"{name}.tar"
-                p.write_bytes(f"data:{name}".encode("utf-8"))
+                p.write_bytes(f"data:{name}".encode())
                 sums[name] = volumes.digest(p)
             manifest = {
                 "source": "dead-source",
@@ -115,9 +123,7 @@ class VolumesAndColdDrTests(unittest.TestCase):
                 patch.object(volumes, "utility"),
                 patch.object(volumes, "_volume_witness", return_value=witness_map),
             ):
-                volumes.restore(
-                    "restored1", bk, overlays=["ov.yaml"], env_file="e.env", standalone=True
-                )
+                volumes.restore("restored1", bk, overlays=["ov.yaml"], env_file="e.env", standalone=True)
             self.assertTrue(any(c[1][-1] == "ready" for c in compose_calls))
 
             # Tampered witness fails closed.
@@ -128,31 +134,34 @@ class VolumesAndColdDrTests(unittest.TestCase):
                 patch.object(volumes, "compose", side_effect=fake_compose),
                 patch.object(volumes, "utility"),
                 patch.object(volumes, "_volume_witness", return_value=bad_witness),
+                self.assertRaisesRegex(ValueError, "stale backup"),
             ):
-                with self.assertRaisesRegex(ValueError, "stale backup"):
-                    volumes.restore("restored2", bk, standalone=True)
+                volumes.restore("restored2", bk, standalone=True)
 
             # Out-of-band witness_file mismatch fails closed.
             wf = Path(tmp) / "witness.json"
-            wf.write_text(json.dumps({"witness": bad_witness, "witness_sha256": volumes._canonical_sha256(bad_witness)}), encoding="utf-8")
+            wf.write_text(
+                json.dumps({"witness": bad_witness, "witness_sha256": volumes._canonical_sha256(bad_witness)}),
+                encoding="utf-8",
+            )
             with (
                 patch.object(volumes, "fresh"),
                 patch.object(volumes, "images", return_value=["img_app", "img_db"]),
                 patch.object(volumes, "compose", side_effect=fake_compose),
                 patch.object(volumes, "utility"),
                 patch.object(volumes, "_volume_witness", return_value=witness_map),
+                self.assertRaisesRegex(ValueError, "stale backup"),
             ):
-                with self.assertRaisesRegex(ValueError, "stale backup"):
-                    volumes.restore("restored3", bk, standalone=True, witness_file=wf)
+                volumes.restore("restored3", bk, standalone=True, witness_file=wf)
 
             # Corrupted tar fails closed.
             (bk / "journal.tar").write_bytes(b"corrupted")
             with (
                 patch.object(volumes, "fresh"),
                 patch.object(volumes, "images", return_value=["img_app", "img_db"]),
+                self.assertRaisesRegex(ValueError, "backup checksum"),
             ):
-                with self.assertRaisesRegex(ValueError, "backup checksum"):
-                    volumes.restore("restored4", bk, standalone=True)
+                volumes.restore("restored4", bk, standalone=True)
 
     def test_dr_check_forwards_overlays_and_runs_cold_recovery(self) -> None:
         calls: list[tuple] = []

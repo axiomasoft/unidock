@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from adapters.ocr.geometry.color import _extract_seal_boxes
-from adapters.ocr.geometry.mono_seal import detect_monochrome_circular_seals
-from adapters.ocr.geometry.skew import estimate_skew
 from adapters.ocr.detection import filters as ruled_filters
 from adapters.ocr.detection import ruled
-from adapters.ocr.detection.channels import cv_line_probes as cv_probes, cv_lines as cv_lsd
+from adapters.ocr.detection.channels import cv_line_probes as cv_probes
+from adapters.ocr.detection.channels import cv_lines as cv_lsd
 from adapters.ocr.detection.filters import passes_table_quality_gate
 from adapters.ocr.detection.ink_assign import Token, glue_unary_signs
 from adapters.ocr.detection.milp.milp_tiling import score_grid_edges, solve_rectangular_tiling
+from adapters.ocr.geometry.color import _extract_seal_boxes
+from adapters.ocr.geometry.mono_seal import detect_monochrome_circular_seals
+from adapters.ocr.geometry.skew import estimate_skew
 from adapters.ocr.geometry.tiling import deduplicate_tile_words
 from adapters.ocr.service import page_prep as ocr_page
 from adapters.ocr.verification import cell_clean
@@ -63,10 +64,31 @@ class PdfVisualAssemblyTests(unittest.TestCase):
     def test_geometric_block_grouping_splits_gaps_and_drops_noisy_gap_block(self) -> None:
         # Three lines in PDF Y-up coords: two close top lines + one far bottom line.
         rows = [
-            {"kind": "region", "crop": ["0", "0", "600", "800"], "unit": "1", "rotate": 0, "gaps": ["suspicious_text_layer", "suspicious_text_layer"]},
-            {"kind": "word", "profile": "ocr", "text": "HeaderA", "pdf_mpt": [[40_000, 760_000], [140_000, 760_000], [140_000, 772_000], [40_000, 772_000]]},
-            {"kind": "word", "profile": "ocr", "text": "HeaderB", "pdf_mpt": [[40_000, 745_000], [140_000, 745_000], [140_000, 757_000], [40_000, 757_000]]},
-            {"kind": "word", "profile": "ocr", "text": "125,50", "pdf_mpt": [[40_000, 200_000], [140_000, 200_000], [140_000, 212_000], [40_000, 212_000]]},
+            {
+                "kind": "region",
+                "crop": ["0", "0", "600", "800"],
+                "unit": "1",
+                "rotate": 0,
+                "gaps": ["suspicious_text_layer", "suspicious_text_layer"],
+            },
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "HeaderA",
+                "pdf_mpt": [[40_000, 760_000], [140_000, 760_000], [140_000, 772_000], [40_000, 772_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "HeaderB",
+                "pdf_mpt": [[40_000, 745_000], [140_000, 745_000], [140_000, 757_000], [40_000, 757_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "125,50",
+                "pdf_mpt": [[40_000, 200_000], [140_000, 200_000], [140_000, 212_000], [40_000, 212_000]],
+            },
             {"kind": "line", "profile": "ocr", "block": 1, "paragraph": 1, "words": [2]},
             {"kind": "line", "profile": "ocr", "block": 2, "paragraph": 1, "words": [3]},
             {"kind": "line", "profile": "ocr", "block": 1, "paragraph": 1, "words": [4]},
@@ -131,7 +153,13 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         draw.text((40, 40), "Hello", fill=(20, 20, 20))
         meta = {
             "page": 1,
-            "geometry": {"object": [1, 0], "rotate": 90, "media": [0, 0, 300, 400], "crop": [0, 0, 300, 400], "unit": 1},
+            "geometry": {
+                "object": [1, 0],
+                "rotate": 90,
+                "media": [0, 0, 300, 400],
+                "crop": [0, 0, 300, 400],
+                "unit": 1,
+            },
             "native": {"visible": "", "hidden": "", "glyphs": []},
             "raster": [],
             "operators": {},
@@ -197,11 +225,37 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         rows = [
             {"kind": "region", "crop": ["0", "0", "600", "800"], "unit": "1", "rotate": 0, "gaps": ["degraded_grid"]},
             {"kind": "table", "x": [50, 300], "y": [100, 200]},
-            {"kind": "cell", "rows": [0, 1], "columns": [0, 1], "pdf_mpt": [[50_000, 600_000], [300_000, 600_000], [300_000, 700_000], [50_000, 700_000]], "readings": {"prepared": {"text": "123", "words": []}}},
-            {"kind": "word", "profile": "ocr", "text": "GARBAGE", "pdf_mpt": [[60_000, 300_000], [200_000, 300_000], [200_000, 315_000], [60_000, 315_000]]},
-            {"kind": "word", "profile": "prepared", "text": "CleanLine", "pdf_mpt": [[60_000, 300_000], [200_000, 300_000], [200_000, 315_000], [60_000, 315_000]]},
-            {"kind": "word", "profile": "prepared", "text": "InsideTbl", "pdf_mpt": [[80_000, 640_000], [180_000, 640_000], [180_000, 655_000], [80_000, 655_000]]},
-            {"kind": "word", "profile": "prepared", "text": '"', "pdf_mpt": [[20_000, 100_000], [580_000, 100_000], [580_000, 700_000], [20_000, 700_000]]},
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "pdf_mpt": [[50_000, 600_000], [300_000, 600_000], [300_000, 700_000], [50_000, 700_000]],
+                "readings": {"prepared": {"text": "123", "words": []}},
+            },
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "GARBAGE",
+                "pdf_mpt": [[60_000, 300_000], [200_000, 300_000], [200_000, 315_000], [60_000, 315_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "prepared",
+                "text": "CleanLine",
+                "pdf_mpt": [[60_000, 300_000], [200_000, 300_000], [200_000, 315_000], [60_000, 315_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "prepared",
+                "text": "InsideTbl",
+                "pdf_mpt": [[80_000, 640_000], [180_000, 640_000], [180_000, 655_000], [80_000, 655_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "prepared",
+                "text": '"',
+                "pdf_mpt": [[20_000, 100_000], [580_000, 100_000], [580_000, 700_000], [20_000, 700_000]],
+            },
             {"kind": "line", "profile": "ocr", "block": 1, "paragraph": 1, "words": [4]},
             {"kind": "line", "profile": "prepared", "block": 1, "paragraph": 1, "words": [5]},
             {"kind": "line", "profile": "prepared", "block": 2, "paragraph": 1, "words": [6]},
@@ -225,9 +279,30 @@ class PdfVisualAssemblyTests(unittest.TestCase):
 
     def test_deduplicate_tile_words_preserves_reading_order(self) -> None:
         words = [
-            {"text": "short", "block": 1, "paragraph": 1, "line": 1, "confidence": 90.0, "quad": [[10, 10], [50, 10], [50, 25], [10, 25]]},
-            {"text": "muchlongerword", "block": 1, "paragraph": 1, "line": 1, "confidence": 91.0, "quad": [[60, 10], [200, 10], [200, 25], [60, 25]]},
-            {"text": "end", "block": 1, "paragraph": 1, "line": 1, "confidence": 89.0, "quad": [[210, 10], [240, 10], [240, 25], [210, 25]]},
+            {
+                "text": "short",
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "confidence": 90.0,
+                "quad": [[10, 10], [50, 10], [50, 25], [10, 25]],
+            },
+            {
+                "text": "muchlongerword",
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "confidence": 91.0,
+                "quad": [[60, 10], [200, 10], [200, 25], [60, 25]],
+            },
+            {
+                "text": "end",
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "confidence": 89.0,
+                "quad": [[210, 10], [240, 10], [240, 25], [210, 25]],
+            },
         ]
         kept = deduplicate_tile_words(words)
         self.assertEqual([w["text"] for w in kept], ["short", "muchlongerword", "end"])
@@ -237,15 +312,32 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         ys = [0, 50, 100]
         toks = [Token(1, (10, 10, 50, 30), "A"), Token(2, (110, 10, 150, 30), "B")]
         self.assertFalse(passes_table_quality_gate([(0, 1, 0, 1)], xs, ys, toks))
-        self.assertFalse(passes_table_quality_gate([(0, 1, 0, 1), (0, 1, 1, 2)], xs, ys, [Token(1, (500, 500, 550, 520), "X")]))
+        self.assertFalse(
+            passes_table_quality_gate([(0, 1, 0, 1), (0, 1, 1, 2)], xs, ys, [Token(1, (500, 500, 550, 520), "X")])
+        )
         self.assertTrue(passes_table_quality_gate([(0, 1, 0, 1), (0, 1, 1, 2)], xs, ys, toks))
 
     def test_same_baseline_join_and_footnote_not_critical(self) -> None:
         rows = [
             {"kind": "region", "crop": ["0", "0", "600", "800"], "unit": "1", "rotate": 0, "gaps": []},
-            {"kind": "word", "profile": "prepared", "text": "120", "pdf_mpt": [[100_000, 500_000], [130_000, 500_000], [130_000, 512_000], [100_000, 512_000]]},
-            {"kind": "word", "profile": "prepared", "text": "600", "pdf_mpt": [[140_000, 501_000], [170_000, 501_000], [170_000, 513_000], [140_000, 513_000]]},
-            {"kind": "word", "profile": "prepared", "text": "10", "pdf_mpt": [[290_000, 20_000], [310_000, 20_000], [310_000, 32_000], [290_000, 32_000]]},
+            {
+                "kind": "word",
+                "profile": "prepared",
+                "text": "120",
+                "pdf_mpt": [[100_000, 500_000], [130_000, 500_000], [130_000, 512_000], [100_000, 512_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "prepared",
+                "text": "600",
+                "pdf_mpt": [[140_000, 501_000], [170_000, 501_000], [170_000, 513_000], [140_000, 513_000]],
+            },
+            {
+                "kind": "word",
+                "profile": "prepared",
+                "text": "10",
+                "pdf_mpt": [[290_000, 20_000], [310_000, 20_000], [310_000, 32_000], [290_000, 32_000]],
+            },
             {"kind": "line", "profile": "prepared", "block": 1, "paragraph": 1, "words": [2]},
             {"kind": "line", "profile": "prepared", "block": 2, "paragraph": 1, "words": [3]},
             {"kind": "line", "profile": "prepared", "block": 3, "paragraph": 1, "words": [4]},
@@ -258,8 +350,22 @@ class PdfVisualAssemblyTests(unittest.TestCase):
 
     def test_deduplicate_tile_words_sorts_tall_digits_by_x0_not_y0(self) -> None:
         words = [
-            {"text": "40", "block": 1, "paragraph": 1, "line": 1, "confidence": 95.0, "quad": [[100, 8], [130, 8], [130, 26], [100, 26]]},
-            {"text": "диаметр", "block": 1, "paragraph": 1, "line": 1, "confidence": 94.0, "quad": [[10, 12], [90, 12], [90, 26], [10, 26]]},
+            {
+                "text": "40",
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "confidence": 95.0,
+                "quad": [[100, 8], [130, 8], [130, 26], [100, 26]],
+            },
+            {
+                "text": "диаметр",
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "confidence": 94.0,
+                "quad": [[10, 12], [90, 12], [90, 26], [10, 26]],
+            },
         ]
         kept = deduplicate_tile_words(words)
         self.assertEqual([w["text"] for w in kept], ["диаметр", "40"])
@@ -295,15 +401,38 @@ class PdfVisualAssemblyTests(unittest.TestCase):
             "operators": {},
         }
         psm3_words = [
-            {"text": "13", "confidence": 92.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [30, 10], [30, 28], [10, 28]]},
-            {"text": "52", "confidence": 91.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[40, 10], [60, 10], [60, 28], [40, 28]]},
+            {
+                "text": "13",
+                "confidence": 92.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[10, 10], [30, 10], [30, 28], [10, 28]],
+            },
+            {
+                "text": "52",
+                "confidence": 91.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[40, 10], [60, 10], [60, 28], [40, 28]],
+            },
         ]
         psm6_noise = [
-            {"text": "УУУУУУ", "confidence": 28.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [60, 10], [60, 28], [10, 28]]},
+            {
+                "text": "УУУУУУ",
+                "confidence": 28.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[10, 10], [60, 10], [60, 28], [10, 28]],
+            },
         ]
+
         def _fake_tess(_img, _dpi, psm=3, paragraphs=False):
             del paragraphs
             return psm3_words if psm == 3 else psm6_noise
+
         with (
             patch.object(ocr_page.worker, "rasterize", return_value=im),
             patch.object(ocr_page.worker, "tesseract", side_effect=_fake_tess),
@@ -376,13 +505,42 @@ class PdfVisualAssemblyTests(unittest.TestCase):
             "operators": {},
         }
         psm3_sparse = [
-            {"text": "12", "confidence": 96.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [30, 10], [30, 28], [10, 28]]},
+            {
+                "text": "12",
+                "confidence": 96.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[10, 10], [30, 10], [30, 28], [10, 28]],
+            },
         ]
         psm6_full = [
-            {"text": "1", "confidence": 85.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[10, 10], [20, 10], [20, 28], [10, 28]]},
-            {"text": "120", "confidence": 80.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[30, 10], [60, 10], [60, 28], [30, 28]]},
-            {"text": "600", "confidence": 79.0, "block": 1, "paragraph": 1, "line": 1, "quad": [[70, 10], [100, 10], [100, 28], [70, 28]]},
+            {
+                "text": "1",
+                "confidence": 85.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[10, 10], [20, 10], [20, 28], [10, 28]],
+            },
+            {
+                "text": "120",
+                "confidence": 80.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[30, 10], [60, 10], [60, 28], [30, 28]],
+            },
+            {
+                "text": "600",
+                "confidence": 79.0,
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[70, 10], [100, 10], [100, 28], [70, 28]],
+            },
         ]
+
         def _fake_tess(_img, _dpi, psm=3, paragraphs=False):
             del paragraphs
             if psm == 3:
@@ -390,6 +548,7 @@ class PdfVisualAssemblyTests(unittest.TestCase):
             if psm == 6:
                 return psm6_full
             return []
+
         with (
             patch.object(ocr_page.worker, "rasterize", return_value=im),
             patch.object(ocr_page.worker, "tesseract", side_effect=_fake_tess),
@@ -462,7 +621,11 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         for off in range(0, 200, 18):
             cd.line((25 + off, 25, 225 + off, 295), fill=0, width=2)
         rects = [(r, r + 1, c, c + 1) for r in range(3) for c in range(6)]
-        self.assertTrue(ruled_filters.is_cad_drawing_region(cad_im, [10, 110, 210, 310, 410, 510, 610], [10, 110, 210, 310], rects, []))
+        self.assertTrue(
+            ruled_filters.is_cad_drawing_region(
+                cad_im, [10, 110, 210, 310, 410, 510, 610], [10, 110, 210, 310], rects, []
+            )
+        )
 
     def test_monochrome_circular_seal_and_sparse_skew_guard(self) -> None:
         im = Image.new("L", (800, 1000), 255)

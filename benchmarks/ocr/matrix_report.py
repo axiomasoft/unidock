@@ -24,11 +24,13 @@ def render_matrix_markdown(payload: dict[str, Any]) -> str:
         lines.append(
             f"- `MultiTaskCellCriticV2`: загружен (`threshold={critic_info.get('threshold')}`, `sha256={str(critic_info.get('weights_sha256') or '')[:12]}`)"
         )
-    lines.extend([
-        "",
-        "| Комбинация | Локальный OCR | Профиль | Драйвер | Модель | Семейство | Effort | Статус |",
-        "|---|---|---|---|---|---|---|---|",
-    ])
+    lines.extend(
+        [
+            "",
+            "| Комбинация | Локальный OCR | Профиль | Драйвер | Модель | Семейство | Effort | Статус |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+    )
     for row in payload.get("combinations") or ():
         status = "ready" if row.get("eligible") else str(row.get("failure_status") or row.get("status") or "disabled")
         lines.append(
@@ -39,13 +41,15 @@ def render_matrix_markdown(payload: dict[str, Any]) -> str:
     combos = payload.get("combinations") or ()
     sample_local = next((c.get("local_baseline") for c in combos if c.get("local_baseline")), None)
     if sample_local:
-        lines.extend([
-            "",
-            "## Локальная базовая линия и спорный хвост (`Blind-First`)",
-            "",
-            "| Документ | Итог | Matched | Miss | Extra | Crit | Topo | IoU | TEDS | CDM | Critic | Спорный хвост |",
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-        ])
+        lines.extend(
+            [
+                "",
+                "## Локальная базовая линия и спорный хвост (`Blind-First`)",
+                "",
+                "| Документ | Итог | Matched | Miss | Extra | Crit | Topo | IoU | TEDS | CDM | Critic | Спорный хвост |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
         for code, m in sorted(sample_local.items()):
             tail = m.get("disputed_tail") or {}
             lines.append(

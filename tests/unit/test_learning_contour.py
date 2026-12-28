@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from adapters.wire import sha
@@ -124,10 +124,12 @@ class LearningContourTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "empty"):
                 auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             with self.assertRaisesRegex(ValueError, "family overlap"):
-                partition({
-                    "a": {"cohort": "development", "family": "f1", "split": "train"},
-                    "b": {"cohort": "development", "family": "f1", "split": "validation"},
-                })
+                partition(
+                    {
+                        "a": {"cohort": "development", "family": "f1", "split": "train"},
+                        "b": {"cohort": "development", "family": "f1", "split": "validation"},
+                    }
+                )
 
     def test_registry_reviewed_shadow_impacted_disable_and_rollback(self) -> None:
         with Scratch() as tmp:
@@ -138,7 +140,13 @@ class LearningContourTests(unittest.TestCase):
             ds_dir, _ = auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             reg = Registry(root / "models", auth, {ds_dir.name: ds_dir})
             base_ver = reg.register(
-                "multitask-critic", "critic_v2", {"critic_v2.weights.bin": b"base"}, _contract(), "base-v0", "Apache-2.0", "synthetic"
+                "multitask-critic",
+                "critic_v2",
+                {"critic_v2.weights.bin": b"base"},
+                _contract(),
+                "base-v0",
+                "Apache-2.0",
+                "synthetic",
             )
             tuned_ver = reg.register(
                 "multitask-critic",

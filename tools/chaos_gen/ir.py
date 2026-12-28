@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from decimal import Decimal
-import hashlib
 from typing import Any
 
 from tools.eval.snapshots import validate_snapshot
@@ -16,7 +16,7 @@ def derive_doc_key(master_seed: int | str, family_idx: int, doc_idx: int) -> str
     """Derive deterministic SHA-256(master_seed || family_idx || doc_idx) document key."""
     if family_idx < 0 or doc_idx < 0:
         raise ValueError("family_idx and doc_idx must be non-negative")
-    payload = f"{master_seed}||{family_idx}||{doc_idx}".encode("utf-8")
+    payload = f"{master_seed}||{family_idx}||{doc_idx}".encode()
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -83,9 +83,7 @@ class CellIR:
             "scale_factor": format(self.scale_factor, "f"),
             "author_error_in_source": self.author_error_in_source,
             "author_expected_value": (
-                format(self.author_expected_value, "f")
-                if self.author_expected_value is not None
-                else None
+                format(self.author_expected_value, "f") if self.author_expected_value is not None else None
             ),
             "address_ref": self.address_ref,
         }
@@ -142,9 +140,7 @@ class BlockIR:
             "scale_factor": format(self.scale_factor, "f"),
             "author_error_in_source": self.author_error_in_source,
             "author_expected_value": (
-                format(self.author_expected_value, "f")
-                if self.author_expected_value is not None
-                else None
+                format(self.author_expected_value, "f") if self.author_expected_value is not None else None
             ),
             "address_ref": self.address_ref,
         }

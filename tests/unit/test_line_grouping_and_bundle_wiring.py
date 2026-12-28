@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from adapters.common.bbox import group_boxes_into_lines
 from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
@@ -74,12 +74,12 @@ class LineGroupingAndBundleWiringTests(unittest.TestCase):
     def test_group_boxes_into_lines_keeps_small_operators_on_formula_row(self) -> None:
         items = [
             ("81,25", (10, 10, 45, 24)),
-            ("*", (50, 13, 56, 17)),        # short operator near top-mid
+            ("*", (50, 13, 56, 17)),  # short operator near top-mid
             ("2", (60, 10, 68, 24)),
-            ("-", (72, 16, 78, 18)),        # tiny minus bar
+            ("-", (72, 16, 78, 18)),  # tiny minus bar
             ("3,8", (82, 10, 102, 24)),
             ("(7,7", (10, 32, 36, 46)),
-            ("+", (42, 37, 48, 42)),        # short plus sign on row 2
+            ("+", (42, 37, 48, 42)),  # short plus sign on row 2
             ("1,1)", (54, 32, 82, 46)),
         ]
         lines = group_boxes_into_lines(items, lambda it: it[1])

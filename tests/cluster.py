@@ -1,6 +1,8 @@
 """Common socket guard for disposable PostgreSQL tests."""
+
 import os
 from pathlib import Path
+
 from ops.scratch import BASE, MARK
 
 
@@ -15,7 +17,13 @@ def isolated(socket):
         target = host_socket
     else:
         target = socket
-    return (owner.parent == BASE and work.name == "work" and work.resolve() == work
-            and (owner / MARK).read_text() == owner.name and target.resolve() == target
-            and target.parent.parent == work and target.parent.name.startswith("fs-")
-            and target.name == "ipc")
+    return (
+        owner.parent == BASE
+        and work.name == "work"
+        and work.resolve() == work
+        and (owner / MARK).read_text() == owner.name
+        and target.resolve() == target
+        and target.parent.parent == work
+        and target.parent.name.startswith("fs-")
+        and target.name == "ipc"
+    )

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import ast
-from decimal import Decimal
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 import jsonschema
 from PIL import Image
@@ -170,11 +170,19 @@ class GlobalMathVerifierTests(unittest.TestCase):
             nodes=(
                 _node("q", "3", candidates=(CandidateValue("3", "0.05"),)),
                 _node("p", "10.00", candidates=(CandidateValue("10.00", "0.05"),)),
-                _node("t", "35.00", role="total", candidates=(CandidateValue("35.00", "0.80"), CandidateValue("30.00", "1.10")), cost="0.5"),
+                _node(
+                    "t",
+                    "35.00",
+                    role="total",
+                    candidates=(CandidateValue("35.00", "0.80"), CandidateValue("30.00", "1.10")),
+                    cost="0.5",
+                ),
             ),
             factors=(MathFactor("f1", "prod_round", ("q", "p"), "t", addresses=(default_address("bench", "t"),)),),
         )
-        bundles = {nid: _make_bundle(nid, graph.nodes[i].observed_value or "0") for i, nid in enumerate(("q", "p", "t"))}
+        bundles = {
+            nid: _make_bundle(nid, graph.nodes[i].observed_value or "0") for i, nid in enumerate(("q", "p", "t"))
+        }
         policy = CascadePolicy(scheme=CascadeScheme.CPU_HYBRID_AGENT, agent_grant=True, preferred_agent="stub")
 
         # Case 1: L3 blind reading sees "30.00" (differs from OCR "35.00") -> ocr_error_confirmed via overlay.
@@ -208,7 +216,14 @@ class GlobalMathVerifierTests(unittest.TestCase):
             "passport": {"unit_scale_rub": 1},
             "sections": [{"section_id": "s1", "title": "Sec 1", "declared_subtotal": "10010000.00"}],
             "items": [
-                {"row_index": 0, "row_type": "item", "section_id": "s1", "quantity": "1", "unit_price_curr": "10000000.00", "total_price_curr": "10000000.00"}
+                {
+                    "row_index": 0,
+                    "row_type": "item",
+                    "section_id": "s1",
+                    "quantity": "1",
+                    "unit_price_curr": "10000000.00",
+                    "total_price_curr": "10000000.00",
+                }
             ],
             "totals": [{"kind": "subtotal_no_vat", "amount": "10010000.00", "label": "Итого без НДС"}],
         }
@@ -224,20 +239,38 @@ class GlobalMathVerifierTests(unittest.TestCase):
             vat = (gt * Decimal(rate) / Decimal(den)).quantize(Decimal("0.01"))
             est_incl = {
                 "estimate_id": f"est_incl_{rate}",
-                "items": [{"row_index": 0, "row_type": "item", "quantity": "1", "unit_price_curr": "1220.00", "total_price_curr": "1220.00"}],
+                "items": [
+                    {
+                        "row_index": 0,
+                        "row_type": "item",
+                        "quantity": "1",
+                        "unit_price_curr": "1220.00",
+                        "total_price_curr": "1220.00",
+                    }
+                ],
                 "totals": [
                     {"kind": "vat", "amount": str(vat), "rate": rate, "label": f"В т.ч. НДС {rate}%"},
                     {"kind": "grand_total", "amount": "1220.00", "label": "Всего по смете"},
                 ],
             }
             v_incl = verify_estimate(est_incl)
-            self.assertEqual(v_incl["validation_status"], "valid", f"inclusive VAT {rate}/{den} failed: {v_incl['validation_notes']}")
+            self.assertEqual(
+                v_incl["validation_status"], "valid", f"inclusive VAT {rate}/{den} failed: {v_incl['validation_notes']}"
+            )
 
         # Auto-detect thousand scale (+-5.00 rub) WITHOUT passport unit_scale_rub=1000.
         est_auto_k = {
             "estimate_id": "est_auto_k",
             "passport": {"unit_scale_rub": 1},
-            "items": [{"row_index": 0, "row_type": "item", "quantity": "1", "unit_price_curr": "123450.00", "total_price_curr": "123450.00"}],
+            "items": [
+                {
+                    "row_index": 0,
+                    "row_type": "item",
+                    "quantity": "1",
+                    "unit_price_curr": "123450.00",
+                    "total_price_curr": "123450.00",
+                }
+            ],
             "totals": [{"kind": "grand_total", "amount": "123.45", "label": "Всего"}],
         }
         v_k = verify_estimate(est_auto_k)
@@ -260,7 +293,12 @@ class GlobalMathVerifierTests(unittest.TestCase):
         # M2: duplicate page subtotal (bounded subset-sum)
         g_m2 = MathGraph(
             graph_id="m2",
-            nodes=(_node("a", "100.00"), _node("b", "200.00"), _node("s", "400.00", role="total"), _node("ps1", "100.00")),
+            nodes=(
+                _node("a", "100.00"),
+                _node("b", "200.00"),
+                _node("s", "400.00", role="total"),
+                _node("ps1", "100.00"),
+            ),
             factors=(MathFactor("sum", "sum", ("a", "b"), "s", addresses=(default_address("b", "s"),)),),
             page_subtotals=(PageSubtotal(1, "ps1", "100.00"),),
         )
@@ -290,7 +328,8 @@ class GlobalMathVerifierTests(unittest.TestCase):
             factors=(MathFactor("f1", "prod_round", ("q", "p"), "t", addresses=(default_address("b", "t"),)),),
             column_role_hypotheses=(
                 ColumnRoleHypothesis(
-                    "hyp_alt", "swapped_col",
+                    "hyp_alt",
+                    "swapped_col",
                     (MathFactor("h1", "prod_round", ("q", "alt_p"), "t", addresses=(default_address("b", "t"),)),),
                 ),
             ),
@@ -301,8 +340,12 @@ class GlobalMathVerifierTests(unittest.TestCase):
         g_m6 = MathGraph(
             graph_id="m6",
             nodes=(
-                _node("q1", "2"), _node("p1", "10.00"), _node("t1", "25.00", role="total"),
-                _node("q2", "1"), _node("p2", "10.00"), _node("t2", "5.00", role="total"),
+                _node("q1", "2"),
+                _node("p1", "10.00"),
+                _node("t1", "25.00", role="total"),
+                _node("q2", "1"),
+                _node("p2", "10.00"),
+                _node("t2", "5.00", role="total"),
                 _node("tot", "30.00", role="grand_total"),
             ),
             factors=(
@@ -346,7 +389,9 @@ class GlobalMathVerifierTests(unittest.TestCase):
         g_round = MathGraph(
             graph_id="legal_round",
             nodes=(_node("a", "1.00"), _node("b", "1.00"), _node("c", "1.00"), _node("s", "3.01", role="total")),
-            factors=(MathFactor("s1", "sum", ("a", "b", "c"), "s", sum_policy="A", addresses=(default_address("b", "s"),)),),
+            factors=(
+                MathFactor("s1", "sum", ("a", "b", "c"), "s", sum_policy="A", addresses=(default_address("b", "s"),)),
+            ),
         )
         self.assertEqual(verify_math_graph(g_round).overall_status, "rounding_policy_gap")
 
@@ -364,7 +409,9 @@ class GlobalMathVerifierTests(unittest.TestCase):
                     _node("q", str(qty), candidates=(CandidateValue(str(qty), "0.02"),)),
                     _node("p", str(price), candidates=(CandidateValue(str(price), "0.02"),)),
                     _node(
-                        "t", str(wrong_total), role="total",
+                        "t",
+                        str(wrong_total),
+                        role="total",
                         candidates=(CandidateValue(str(wrong_total), "0.80"), CandidateValue(str(true_total), "1.00")),
                         cost="1",
                     ),
@@ -392,10 +439,20 @@ class GlobalMathVerifierTests(unittest.TestCase):
                 nodes=(
                     _node("q1", "2", candidates=(CandidateValue("2", "0.02"),)),
                     _node("p1", "10.00", candidates=(CandidateValue("10.00", "0.02"),)),
-                    _node("t1", str(Decimal("21.00") + i), role="total", candidates=(CandidateValue(str(Decimal("21.00") + i), "0.9"), CandidateValue("20.00", "1.1"))),
+                    _node(
+                        "t1",
+                        str(Decimal("21.00") + i),
+                        role="total",
+                        candidates=(CandidateValue(str(Decimal("21.00") + i), "0.9"), CandidateValue("20.00", "1.1")),
+                    ),
                     _node("q2", "3", candidates=(CandidateValue("3", "0.02"),)),
                     _node("p2", "10.00", candidates=(CandidateValue("10.00", "0.02"),)),
-                    _node("t2", str(Decimal("32.00") + i), role="total", candidates=(CandidateValue(str(Decimal("32.00") + i), "0.9"), CandidateValue("30.00", "1.1"))),
+                    _node(
+                        "t2",
+                        str(Decimal("32.00") + i),
+                        role="total",
+                        candidates=(CandidateValue(str(Decimal("32.00") + i), "0.9"), CandidateValue("30.00", "1.1")),
+                    ),
                 ),
                 factors=(
                     MathFactor("f1", "prod_round", ("q1", "p1"), "t1", addresses=(default_address("b", "t1"),)),
@@ -415,10 +472,20 @@ class GlobalMathVerifierTests(unittest.TestCase):
             nodes=(
                 _node("q1", "2", candidates=(CandidateValue("2", "0.02"),)),
                 _node("p1", "10.00", candidates=(CandidateValue("10.00", "0.02"),)),
-                _node("t1", "25.00", role="total", candidates=(CandidateValue("25.00", "0.9"), CandidateValue("20.00", "1.1"))),
+                _node(
+                    "t1",
+                    "25.00",
+                    role="total",
+                    candidates=(CandidateValue("25.00", "0.9"), CandidateValue("20.00", "1.1")),
+                ),
                 _node("q2", "3", candidates=(CandidateValue("3", "0.02"),)),
                 _node("p2", "10.00", candidates=(CandidateValue("10.00", "0.02"),)),
-                _node("t2", "35.00", role="total", candidates=(CandidateValue("35.00", "0.9"), CandidateValue("30.00", "1.1"))),
+                _node(
+                    "t2",
+                    "35.00",
+                    role="total",
+                    candidates=(CandidateValue("35.00", "0.9"), CandidateValue("30.00", "1.1")),
+                ),
                 _node("tot", "50.00", role="grand_total"),
             ),
             factors=(
@@ -443,7 +510,7 @@ class GlobalMathVerifierTests(unittest.TestCase):
             factors.append(MathFactor(f"f{i}", "prod_round", (q, p), t, addresses=(default_address("b", t),)))
         graph = MathGraph(graph_id="rss_5k", nodes=tuple(nodes), factors=tuple(factors))
         payload = json.dumps({"mode": "hc4_rss", "graph": graph.to_dict()})
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603
             [sys.executable, "-B", "-m", "adapters.ocr.verifier.worker_cli"],
             input=payload,
             text=True,

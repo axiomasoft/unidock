@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import unittest
 import zipfile
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -50,18 +50,23 @@ def _write_synthetic_dataset(root: Path, processor: str = "multitask-critic-v2")
         fpath = ds / fname
         im.save(fpath, format="PNG")
         digest = sha(fpath.read_bytes())
-        rows.append({
-            "issue": f"i{i}",
-            "file": fname,
-            "split": "train",
-            "family_id": f"fam_{i}",
-            "cohort": "synthetic",
-            "target": {"crop_sha": digest},
-            "label": "12,34" if i % 2 == 0 else "1234",
-            "is_error": i % 2 == 0,
-            "ctc_stats": {"min_margin": 0.15 if i % 2 == 0 else 0.9, "mean_confidence": 0.55 if i % 2 == 0 else 0.96},
-            "defects": {"stamp_occlusion": 1 if i % 2 == 0 else 0},
-        })
+        rows.append(
+            {
+                "issue": f"i{i}",
+                "file": fname,
+                "split": "train",
+                "family_id": f"fam_{i}",
+                "cohort": "synthetic",
+                "target": {"crop_sha": digest},
+                "label": "12,34" if i % 2 == 0 else "1234",
+                "is_error": i % 2 == 0,
+                "ctc_stats": {
+                    "min_margin": 0.15 if i % 2 == 0 else 0.9,
+                    "mean_confidence": 0.55 if i % 2 == 0 else 0.96,
+                },
+                "defects": {"stamp_occlusion": 1 if i % 2 == 0 else 0},
+            }
+        )
     (ds / "manifest.json").write_text(
         json.dumps({"v": 1, "purpose": "general", "processor": processor, "rows": rows}),
         encoding="utf-8",
@@ -92,7 +97,9 @@ class TwoContourTrainingTests(unittest.TestCase):
             m1 = train.train_critic_v2_contour_a(ds, out1, epochs=6)
             m2 = train.train_critic_v2_contour_a(ds, out2, epochs=6)
             self.assertEqual(m1["weights_sha256"], m2["weights_sha256"])
-            self.assertEqual((out1 / "critic_v2.weights.bin").read_bytes(), (out2 / "critic_v2.weights.bin").read_bytes())
+            self.assertEqual(
+                (out1 / "critic_v2.weights.bin").read_bytes(), (out2 / "critic_v2.weights.bin").read_bytes()
+            )
 
     def test_contour_b_gpu_command_fresh_lora_and_dual_run(self) -> None:
         with Scratch() as tmp:

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-import math
 from typing import Any
 
 from adapters.ocr.cascade.risk_bounds import (
@@ -82,7 +82,7 @@ def smooth_ece(
         t = g / denom_g
         ker_sum = 0.0
         res_sum = 0.0
-        for x, y, w in zip(xs, ys, ws):
+        for x, y, w in zip(xs, ys, ws, strict=False):
             k = w * math.exp(-((t - x) ** 2) * inv_2bw2)
             ker_sum += k
             res_sum += k * (y - x)
@@ -105,7 +105,10 @@ def adaptive_calibration_error(
     if n == 0 or len(labels) != n:
         return 0.0
     ws = _resolve_weights(n, family_ids, weights)
-    ordered = sorted(zip((_clamp01(s) for s in scores), (1.0 if int(y) else 0.0 for y in labels), ws), key=lambda t: t[0])
+    ordered = sorted(
+        zip((_clamp01(s) for s in scores), (1.0 if int(y) else 0.0 for y in labels), ws, strict=False),
+        key=lambda t: t[0],
+    )
     target_w = 1.0 / float(max(1, n_bins))
     ace = 0.0
     cur_w = cur_s = cur_y = 0.0
@@ -135,7 +138,11 @@ def mce_at_tail(
     if n == 0 or len(labels) != n:
         return 0.0
     ws = _resolve_weights(n, family_ids, weights)
-    tail = [(s, 1.0 if int(y) else 0.0, w) for s, y, w in zip((_clamp01(x) for x in scores), labels, ws) if s >= tail_threshold]
+    tail = [
+        (s, 1.0 if int(y) else 0.0, w)
+        for s, y, w in zip((_clamp01(x) for x in scores), labels, ws, strict=False)
+        if s >= tail_threshold
+    ]
     if not tail:
         return 0.0
     span = max(1e-6, 1.0 - tail_threshold)
@@ -163,10 +170,10 @@ def brier_decomposition(
     ws = _resolve_weights(n, family_ids, weights)
     xs = [_clamp01(s) for s in scores]
     ys = [1.0 if int(y) else 0.0 for y in labels]
-    y_bar = sum(w * y for w, y in zip(ws, ys))
+    y_bar = sum(w * y for w, y in zip(ws, ys, strict=False))
     unc = y_bar * (1.0 - y_bar)
     bins: list[list[float]] = [[0.0, 0.0, 0.0] for _ in range(max(1, n_bins))]
-    for x, y, w in zip(xs, ys, ws):
+    for x, y, w in zip(xs, ys, ws, strict=False):
         idx = min(n_bins - 1, int(x * n_bins))
         bins[idx][0] += w
         bins[idx][1] += w * x
@@ -179,7 +186,7 @@ def brier_decomposition(
         rel += bw * ((p_bin - y_bin) ** 2)
         res += bw * ((y_bin - y_bar) ** 2)
     brier_bin = rel - res + unc
-    brier_raw = sum(w * ((x - y) ** 2) for x, y, w in zip(xs, ys, ws))
+    brier_raw = sum(w * ((x - y) ** 2) for x, y, w in zip(xs, ys, ws, strict=False))
     return {
         "brier": round(brier_raw, 6),
         "brier_binned": round(brier_bin, 6),
@@ -203,7 +210,7 @@ def weighted_nll(
         return 0.0
     ws = _resolve_weights(n, family_ids, weights)
     total = 0.0
-    for s, y, w in zip(scores, labels, ws):
+    for s, y, w in zip(scores, labels, ws, strict=False):
         p = max(eps, min(1.0 - eps, _clamp01(s)))
         total += -w * (math.log(p) if int(y) else math.log(1.0 - p))
     return round(total, 6)
@@ -226,13 +233,13 @@ def augrc(
     for lam in thresholds:
         cov = 0.0
         risk = 0.0
-        for s, loss, w in zip(scores, losses, ws):
+        for s, loss, w in zip(scores, losses, ws, strict=False):
             if _clamp01(s) > lam:
                 cov += w
                 risk += w * max(0.0, float(loss))
         points.append((cov, risk))
     area = 0.0
-    for (c0, r0), (c1, r1) in zip(points, points[1:]):
+    for (c0, r0), (c1, r1) in zip(points, points[1:], strict=False):
         if c1 > c0:
             area += 0.5 * (r0 + r1) * (c1 - c0)
     return round(area, 6)
@@ -270,7 +277,11 @@ def worst_stratum_coverage_at_alpha(
                 cov = cov_sum / float(len(fam_map))
                 if cov > best_cov:
                     best_cov, best_lam = cov, lam
-        by_stratum[st] = {"families": len(fam_map), "threshold_lambda": round(best_lam, 6), "coverage": round(best_cov, 6)}
+        by_stratum[st] = {
+            "families": len(fam_map),
+            "threshold_lambda": round(best_lam, 6),
+            "coverage": round(best_cov, 6),
+        }
     worst_st = min(by_stratum, key=lambda k: by_stratum[k]["coverage"])
     return {
         "alpha": alpha,
@@ -308,5 +319,7 @@ def pre_calibration_power_check(
         "cp_ucb_at_zero_errors": round(ucb_zero, 6),
         "crc_ready": crc_ready,
         "ltt_ready": ltt_ready,
-        "recommended_lambda_if_zero_errors": "certifiable" if ltt_ready else ("transitional_crc" if crc_ready else "fail_closed_1.0"),
+        "recommended_lambda_if_zero_errors": "certifiable"
+        if ltt_ready
+        else ("transitional_crc" if crc_ready else "fail_closed_1.0"),
     }

@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from adapters.common.bbox import tok_box as _tok_box, tok_text as _tok_text
+from adapters.common.bbox import tok_box as _tok_box
+from adapters.common.bbox import tok_text as _tok_text
 from adapters.ocr.detection.config import StackedSplitPolicy
+
+_DEFAULT_STACKED_SPLIT_POLICY = StackedSplitPolicy()
 
 
 def _band_has_token(xs: Sequence[int], ys: Sequence[int], r: int, tokens: Sequence[Any]) -> bool:
@@ -31,11 +34,16 @@ def _is_divider_free_gutter(
     band_h = ys[r + 1] - ys[r]
     if len(row_vp) < policy.gutter_min_v_walls or r < 3 or (len(ys) - 1 - (r + 1)) < 3:
         return False
-    if max(float(v) for v in row_vp[1:-1]) >= policy.gutter_inner_v_max or band_h < policy.gutter_band_med_ratio * med_h:
+    if (
+        max(float(v) for v in row_vp[1:-1]) >= policy.gutter_inner_v_max
+        or band_h < policy.gutter_band_med_ratio * med_h
+    ):
         return False
     n_v = len(row_vp)
     above_ratio = sum(1 for v in v_probs[r - 1] if float(v) >= 0.45) / n_v
-    below_ratio = max((sum(1 for v in v_probs[k] if float(v) >= 0.45) / n_v for k in (r + 1, r + 2) if k < len(v_probs)), default=0.0)
+    below_ratio = max(
+        (sum(1 for v in v_probs[k] if float(v) >= 0.45) / n_v for k in (r + 1, r + 2) if k < len(v_probs)), default=0.0
+    )
     if above_ratio < policy.gutter_neighbor_strong_ratio or below_ratio < policy.gutter_neighbor_strong_ratio:
         return False
     return not _band_has_token(xs, ys, r, tokens)
@@ -87,7 +95,7 @@ def split_stacked_tables(
     tol: float,
     tokens: Sequence[Any] = (),
     *,
-    policy: StackedSplitPolicy = StackedSplitPolicy(),
+    policy: StackedSplitPolicy = _DEFAULT_STACKED_SPLIT_POLICY,
 ) -> list[tuple[list[int], list[int], list[list[float]], list[list[float]]]]:
     """Split stacked tables separated by white gaps, empty gutters, or distinct-topology banners."""
     if len(ys) < policy.min_ys or not v_probs:

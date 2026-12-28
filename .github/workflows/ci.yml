@@ -638,8 +638,16 @@ jobs:
             check bans sources licenses advisories
       - name: Python dependency vulnerability audit (pip-audit)
         run: |
-          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off -r tests/requirements.txt
-          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off -r engines/learning/requirements-contour-a.txt
+          # Unfixed upstream CVEs as of 2026-12-28 (no patched release on PyPI yet):
+          #   - CVE-2026-137940: Pillow < 13.1.0 ImageMath DIV_I/MOD_I (latest PyPI is 13.0.0; unidock does not call ImageMath)
+          #   - CVE-2026-92786: LightGBM <= 4.7.0 crafted model OOB write (latest PyPI is 4.7.0; models are SHA-256 verified)
+          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off \
+            --ignore-vuln CVE-2026-137940 \
+            -r tests/requirements.txt
+          pipx run "pip-audit==${PIP_AUDIT_VERSION}" --progress-spinner off \
+            --ignore-vuln CVE-2026-137940 \
+            --ignore-vuln CVE-2026-92786 \
+            -r engines/learning/requirements-contour-a.txt
       - name: Secrets scan (gitleaks)
         shell: bash
         env:

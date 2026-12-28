@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -96,7 +96,12 @@ class PpOcrLoraPlugin:
         b_reps, b_ok, b_wa, _b_det = evaluate_predictions("l1_lora", items, base_preds, threshold=threshold)
         t_reps, t_ok, t_wa, t_det = evaluate_predictions("l1_lora", items, tuned_preds, threshold=threshold)
         offload = measure_cascade_offloading(
-            b_reps, t_reps, baseline_correct=b_ok, tuned_correct=t_ok, baseline_wrong_address=b_wa, tuned_wrong_address=t_wa
+            b_reps,
+            t_reps,
+            baseline_correct=b_ok,
+            tuned_correct=t_ok,
+            baseline_wrong_address=b_wa,
+            tuned_wrong_address=t_wa,
         )
         return EvalMetrics(
             model_family=self.spec.family_id,

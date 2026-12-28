@@ -4,10 +4,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
 import hashlib
 import math
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from adapters.ocr.pipeline.incremental import GraphLink
 
@@ -286,7 +286,9 @@ def semi_markov_nw_align(
                     dp[i + 2][j + 1] = cur + c
                     inferred = round(left_intervals[i][1], 6)
                     back[(i + 2, j + 1)] = (
-                        i, j, AlignmentOp("2:1_MERGE", (i, i + 1), (j,), round(c, 6), True, inferred)
+                        i,
+                        j,
+                        AlignmentOp("2:1_MERGE", (i, i + 1), (j,), round(c, 6), True, inferred),
                     )
             # 1:2_SPLIT (one left interval split into two right intervals)
             if i < m and j + 1 < n:
@@ -296,7 +298,9 @@ def semi_markov_nw_align(
                     dp[i + 1][j + 2] = cur + c
                     inferred = round(right_intervals[j][1], 6)
                     back[(i + 1, j + 2)] = (
-                        i, j, AlignmentOp("1:2_SPLIT", (i,), (j, j + 1), round(c, 6), True, inferred)
+                        i,
+                        j,
+                        AlignmentOp("1:2_SPLIT", (i,), (j, j + 1), round(c, 6), True, inferred),
                     )
 
     ops: list[AlignmentOp] = []

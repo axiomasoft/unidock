@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
-from pathlib import Path
 import shutil
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from adapters.wire import require
@@ -128,7 +128,14 @@ def _run_plugin_training(
         else:
             auth.open(ds_dir)
             plugin.train(ds_dir, out_dir, base_model_dir=base_dir, hyperparams=hyperparams)
-            resources = {"contour": spec.contour, "wall_s": 0.0, "cpu_s": 0.0, "peak_kib": 0, "usd8": 0, "hardware_cost": None}
+            resources = {
+                "contour": spec.contour,
+                "wall_s": 0.0,
+                "cpu_s": 0.0,
+                "peak_kib": 0,
+                "usd8": 0,
+                "hardware_cost": None,
+            }
         train_metrics = _read_optional_metrics(out_dir)
         model_files = plugin.validate_artifacts(out_dir, strict=False)
     return model_files, train_metrics, resources
@@ -207,9 +214,15 @@ def cmd_train(
     ds_dir = reg.datasets[dataset_sha]
     base_ver = _resolve_base_version(reg, catalog, plugin, base_version_key=base_version_key, base_file=base_file)
     model_files, train_metrics, resources = _run_plugin_training(
-        plugin, ds_dir, auth=auth, base_dir=base_ver.path(reg.root) if base_ver is not None else None,
-        isolated=isolated, env_dir=env_dir, tess_dir=tess_dir,
-        allow_system_python=allow_system_python, hyperparams=hyperparams,
+        plugin,
+        ds_dir,
+        auth=auth,
+        base_dir=base_ver.path(reg.root) if base_ver is not None else None,
+        isolated=isolated,
+        env_dir=env_dir,
+        tess_dir=tess_dir,
+        allow_system_python=allow_system_python,
+        hyperparams=hyperparams,
     )
     lineage = (
         f"lora-pp-ocrv6-{dataset_sha[:12]}"
@@ -217,23 +230,36 @@ def cmd_train(
         else f"{spec.family_id}-contour-{spec.contour.lower()}-{dataset_sha[:12]}"
     )
     tuned_ver = reg.register(
-        spec.engine, spec.task, model_files, spec.to_registry_contract(), lineage,
-        spec.default_license, "reviewed-amendments",
+        spec.engine,
+        spec.task,
+        model_files,
+        spec.to_registry_contract(),
+        lineage,
+        spec.default_license,
+        "reviewed-amendments",
         parents=(base_ver,) if base_ver is not None else (),
         run={"dataset": dataset_sha, "processor": spec.processor, "purpose": purpose},
-        hyperparams=hyperparams, metrics_summary=train_metrics,
-        trainer_spec_sha256=trainer_spec_sha256, signing_key_pem=signing_key_pem, key_id=key_id,
+        hyperparams=hyperparams,
+        metrics_summary=train_metrics,
+        trainer_spec_sha256=trainer_spec_sha256,
+        signing_key_pem=signing_key_pem,
+        key_id=key_id,
     )
     meta, _ = reg.resolve(tuned_ver)
     catalog[f"{spec.family_id}-tuned"] = tuned_ver
     state["catalog"] = versions_to_catalog(catalog, existing_raw=state.get("catalog"))
     save_workspace_state(workspace, state)
     return {
-        "action": "train", "branch": spec.family_id, "dataset": dataset_sha,
+        "action": "train",
+        "branch": spec.family_id,
+        "dataset": dataset_sha,
         "base_version": base_ver.to_dict() if base_ver is not None else None,
-        "tuned_version": tuned_ver.to_dict(), "admission": meta["admission"],
-        "implementation_status": spec.implementation_status, "contract_stub": spec.contract_stub,
-        "resources": resources, "train_metrics": train_metrics,
+        "tuned_version": tuned_ver.to_dict(),
+        "admission": meta["admission"],
+        "implementation_status": spec.implementation_status,
+        "contract_stub": spec.contract_stub,
+        "resources": resources,
+        "train_metrics": train_metrics,
     }
 
 
@@ -272,10 +298,15 @@ def cmd_revoke_and_rollback(
     persisted["catalog_epoch"] = report.catalog_epoch
     save_workspace_state(workspace, persisted)
     return {
-        "action": "revoke", "grant": grant, "target_version": target.to_dict(),
-        "impacted": list(report.disabled_versions), "disabled": list(report.disabled_versions),
-        "revoked_families": list(report.revoked_families), "catalog_epoch": report.catalog_epoch,
-        "resolve_blocked": resolve_blocked, "rollback_version": rollback_ver.to_dict(),
+        "action": "revoke",
+        "grant": grant,
+        "target_version": target.to_dict(),
+        "impacted": list(report.disabled_versions),
+        "disabled": list(report.disabled_versions),
+        "revoked_families": list(report.revoked_families),
+        "catalog_epoch": report.catalog_epoch,
+        "resolve_blocked": resolve_blocked,
+        "rollback_version": rollback_ver.to_dict(),
         "unlearning": report.to_dict(),
     }
 
@@ -311,27 +342,51 @@ def cmd_cycle(
         shutil.copy2(bundle_journal, work_journal.path)
 
     exp_rep = cmd_export(
-        bundle_dir, workspace, purpose=purpose, processor=plugin.spec.processor,
-        journal=work_journal, clock=clock, trainer_registry=treg,
+        bundle_dir,
+        workspace,
+        purpose=purpose,
+        processor=plugin.spec.processor,
+        journal=work_journal,
+        clock=clock,
+        trainer_registry=treg,
     )
     train_rep = cmd_train(
-        bundle_dir, workspace, branch=plugin.spec.family_id, dataset_sha=exp_rep["dataset"],
-        base_file=base_file, purpose=purpose, env_dir=env_dir, tess_dir=tess_dir,
-        allow_system_python=allow_system_python, isolated=isolated,
-        journal=work_journal, clock=clock, trainer_registry=treg,
+        bundle_dir,
+        workspace,
+        branch=plugin.spec.family_id,
+        dataset_sha=exp_rep["dataset"],
+        base_file=base_file,
+        purpose=purpose,
+        env_dir=env_dir,
+        tess_dir=tess_dir,
+        allow_system_python=allow_system_python,
+        isolated=isolated,
+        journal=work_journal,
+        clock=clock,
+        trainer_registry=treg,
     )
     eval_rep = cmd_evaluate(
-        bundle_dir, workspace, branch=plugin.spec.family_id, threshold=threshold,
-        env_dir=env_dir, tess_dir=tess_dir, allow_system_python=allow_system_python,
-        journal=work_journal, clock=clock, trainer_registry=treg,
+        bundle_dir,
+        workspace,
+        branch=plugin.spec.family_id,
+        threshold=threshold,
+        env_dir=env_dir,
+        tess_dir=tess_dir,
+        allow_system_python=allow_system_python,
+        journal=work_journal,
+        clock=clock,
+        trainer_registry=treg,
     )
     promo = (gate_chain or default_promotion_chain()).evaluate(
         PromotionContext(
-            model_family=plugin.spec.family_id, workspace=workspace,
+            model_family=plugin.spec.family_id,
+            workspace=workspace,
             candidate_version=train_rep["tuned_version"]["version"],
             stable_version=(train_rep["base_version"] or train_rep["tuned_version"])["version"],
-            env_dir=env_dir, require_python_pins=(env_dir is not None),
-            repro_report=env_rep, offload_summary=eval_rep.get("offloading"),
+            env_dir=env_dir,
+            require_python_pins=(env_dir is not None),
+            repro_report=env_rep,
+            offload_summary=eval_rep.get("offloading"),
         ),
         advance_rollout=advance_rollout,
     )
@@ -343,11 +398,20 @@ def cmd_cycle(
         auth, _j, _r, _m = load_amendment_bundle(bundle_dir, **auth_kwargs)
         grant_key = auth.open(Path(exp_rep["dataset_dir"]))["rows"][0]["grant"]
         rollback_rep = cmd_revoke_and_rollback(
-            bundle_dir, workspace, grant=grant_key,
-            version_key=f"{plugin.spec.family_id}-tuned", journal=work_journal, clock=clock,
+            bundle_dir,
+            workspace,
+            grant=grant_key,
+            version_key=f"{plugin.spec.family_id}-tuned",
+            journal=work_journal,
+            clock=clock,
         )
     return {
-        "action": "cycle", "branch": plugin.spec.family_id, "reproducibility": env_rep,
-        "export": exp_rep, "train": train_rep, "evaluate": eval_rep,
-        "promotion": promo.to_dict(), "rollback": rollback_rep,
+        "action": "cycle",
+        "branch": plugin.spec.family_id,
+        "reproducibility": env_rep,
+        "export": exp_rep,
+        "train": train_rep,
+        "evaluate": eval_rep,
+        "promotion": promo.to_dict(),
+        "rollback": rollback_rep,
     }

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import math
+import os
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-import math
-import os
 from pathlib import Path
 from typing import Any
-import unicodedata
 
 from adapters.common.text import detect_mixed_script as _detect_mixed_script
 
@@ -86,9 +86,7 @@ def build_vocab_mask(vocab: Sequence[str], policy: CtcScriptPolicy) -> Any:
         if not ch or ch.isspace():
             continue
         nm = unicodedata.name(ch, "")
-        if excluded and nm.startswith(excluded):
-            mask[idx] = False
-        elif not policy.allow_latin and nm.startswith("LATIN"):
+        if excluded and nm.startswith(excluded) or not policy.allow_latin and nm.startswith("LATIN"):
             mask[idx] = False
     return mask
 
@@ -214,7 +212,7 @@ def load_yml_character_dict(yml_path: Path | str) -> tuple[str, ...]:
     text = path.read_text(encoding="utf-8")
     chars: list[str] | None = None
     try:
-        import yaml  # type: ignore[import-untyped]
+        import yaml
 
         data = yaml.safe_load(text) or {}
         raw_dict = (data.get("PostProcess") or {}).get("character_dict")
@@ -240,7 +238,9 @@ def probs_to_log_probs(probs_2d: Any) -> list[list[float]]:
         return [[math.log(max(float(p), LOG_EPS)) for p in row] for row in probs_2d]
 
 
-def _greedy_collapse_steps(best_idx: Any, p1: Any, vocab: Sequence[str]) -> tuple[list[tuple[int, int, str, float]], str]:
+def _greedy_collapse_steps(
+    best_idx: Any, p1: Any, vocab: Sequence[str]
+) -> tuple[list[tuple[int, int, str, float]], str]:
     chars: list[tuple[int, int, str, float]] = []
     prev = -1
     for t in range(len(best_idx)):
@@ -275,7 +275,12 @@ def _apply_token_script_coherence(
     if cur:
         spans.append(cur)
 
-    cyr_mask = build_vocab_mask(vocab, CtcScriptPolicy(exclude_name_prefixes=policy.exclude_name_prefixes, allow_latin=False, token_script_coherence=False))
+    cyr_mask = build_vocab_mask(
+        vocab,
+        CtcScriptPolicy(
+            exclude_name_prefixes=policy.exclude_name_prefixes, allow_latin=False, token_script_coherence=False
+        ),
+    )
     lat_mask = np.ones(len(vocab), dtype=bool)
     for i, ch in enumerate(vocab):
         if ch and not ch.isspace() and unicodedata.name(ch, "").startswith(("CYRILLIC", *policy.exclude_name_prefixes)):
@@ -291,7 +296,9 @@ def _apply_token_script_coherence(
         if not (cyr_scores and lat_scores):
             out.extend(sp)
             continue
-        dominant_is_lat = (sum(lat_scores) / len(lat_scores)) > (sum(cyr_scores) / len(cyr_scores)) + policy.latin_margin_advantage
+        dominant_is_lat = (sum(lat_scores) / len(lat_scores)) > (
+            sum(cyr_scores) / len(cyr_scores)
+        ) + policy.latin_margin_advantage
         dom_mask = lat_mask if dominant_is_lat else cyr_mask
         target_script = "CYRILLIC" if dominant_is_lat else "LATIN"
         for t, idx, ch, conf in sp:
@@ -324,8 +331,14 @@ def decode_probs_fast(
         raise ValueError(f"ctc_vocab_mismatch:{v_size}!={len(vocab)}")
     if t_steps == 0:
         return {
-            "text": "", "confidence": 0.0, "min_margin": 0.0, "mean_margin": 0.0,
-            "mean_entropy": 0.0, "mixed_script": False, "timesteps": 0, "vocab_size": v_size,
+            "text": "",
+            "confidence": 0.0,
+            "min_margin": 0.0,
+            "mean_margin": 0.0,
+            "mean_entropy": 0.0,
+            "mixed_script": False,
+            "timesteps": 0,
+            "vocab_size": v_size,
         }
     masked = arr
     if script_policy is not None:

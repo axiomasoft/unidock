@@ -109,7 +109,9 @@ def _detect_line_bands(gray_bytes: bytes, w: int, h: int, policy: MultilineCropP
             return []
         cw = float(len(content_cols))
         active = [
-            policy.row_ink_fraction <= (sum(1 for x in content_cols if gray_bytes[y * w + x] < thr) / cw) <= policy.rule_ink_fraction
+            policy.row_ink_fraction
+            <= (sum(1 for x in content_cols if gray_bytes[y * w + x] < thr) / cw)
+            <= policy.rule_ink_fraction
             for y in range(h)
         ]
 
@@ -198,20 +200,14 @@ def filter_and_order_det_boxes(
         return []
     max_h = max(b[3] - b[1] for b in boxes)
     min_h = max(policy.min_box_height_px, int(max_h * policy.min_box_height_ratio))
-    kept = [
-        b for b in boxes
-        if (b[3] - b[1]) >= min_h and (b[2] - b[0]) >= policy.min_box_width_px
-    ]
+    kept = [b for b in boxes if (b[3] - b[1]) >= min_h and (b[2] - b[0]) >= policy.min_box_width_px]
     if not kept:
         return []
     avg_h = max(8.0, sum(b[3] - b[1] for b in kept) / float(len(kept)))
     row_step = max(1.0, avg_h * policy.row_cluster_factor)
     kept.sort(key=lambda bx: (int(((bx[1] + bx[3]) / 2.0) / row_step), bx[0]))
     pad = max(0, policy.box_expand_px)
-    return [
-        (max(0, bx[0] - pad), max(0, bx[1] - pad), min(img_w, bx[2] + pad), min(img_h, bx[3] + pad))
-        for bx in kept
-    ]
+    return [(max(0, bx[0] - pad), max(0, bx[1] - pad), min(img_w, bx[2] + pad), min(img_h, bx[3] + pad)) for bx in kept]
 
 
 __all__ = [

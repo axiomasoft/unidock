@@ -6,8 +6,8 @@ and one-based line number. It says nothing about the truth of OCR-only additions
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)

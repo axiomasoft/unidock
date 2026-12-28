@@ -1,14 +1,15 @@
 """Private per-run workspace. Only stale, marked directories here may be swept."""
+
 import argparse
-from contextlib import contextmanager
 import fcntl
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1] / "tmp"
 MARK = ".unidock-scratch-v1"
@@ -30,10 +31,11 @@ def locked_root():
 
 class Scratch:
     """TemporaryDirectory interface. The application's directory starts empty."""
+
     def __init__(self):
         with locked_root():
             self.path = Path(tempfile.mkdtemp(prefix="fs-", dir=BASE))
-            self.fd = os.open(self.path, os.O_DIRECTORY | os.O_NOFOLLOW)
+            self.fd: int | None = os.open(self.path, os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 fcntl.flock(self.fd, fcntl.LOCK_EX)
                 (self.path / MARK).write_text(self.path.name)
@@ -64,8 +66,12 @@ class Scratch:
 
 def inspect(path, clean):
     info = path.lstat()
-    if not (re.fullmatch(r"fs-[a-z0-9_]{8}", path.name) and stat.S_ISDIR(info.st_mode)
-            and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700):
+    if not (
+        re.fullmatch(r"fs-[a-z0-9_]{8}", path.name)
+        and stat.S_ISDIR(info.st_mode)
+        and info.st_uid == os.getuid()
+        and stat.S_IMODE(info.st_mode) == 0o700
+    ):
         return "unmanaged"
     fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -74,9 +80,13 @@ def inspect(path, clean):
         except BlockingIOError:
             return "active"
         marker = path / MARK
-        if not (marker.is_file() and not marker.is_symlink() and marker.stat().st_size == len(path.name)
-                and marker.read_bytes() == path.name.encode()
-                and os.path.samestat(path.lstat(), os.fstat(fd))):
+        if not (
+            marker.is_file()
+            and not marker.is_symlink()
+            and marker.stat().st_size == len(path.name)
+            and marker.read_bytes() == path.name.encode()
+            and os.path.samestat(path.lstat(), os.fstat(fd))
+        ):
             return "unmanaged"
         if not clean:
             return "stale"
@@ -94,9 +104,10 @@ def audit(clean=False):
 def run(command):
     work = Scratch()
     with work as folder:
-        env = dict(os.environ, TMPDIR=folder, TMP=folder, TEMP=folder,
-                   GIT_CEILING_DIRECTORIES=folder)
-        return subprocess.run(command, env=env, pass_fds=(work.fd,)).returncode
+        env = dict(os.environ, TMPDIR=folder, TMP=folder, TEMP=folder, GIT_CEILING_DIRECTORIES=folder)
+        if work.fd is None:
+            raise RuntimeError("scratch workspace descriptor is closed")
+        return subprocess.run(command, env=env, pass_fds=(work.fd,)).returncode  # noqa: S603
 
 
 if __name__ == "__main__":

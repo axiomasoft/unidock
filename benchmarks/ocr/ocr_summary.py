@@ -8,16 +8,16 @@ report, and writes `ocr-summary.{json,md}` to `target/reports/`.
 """
 
 import argparse
-from collections import Counter
 import json
-from pathlib import Path
 import time
+from collections import Counter
+from pathlib import Path
 
 from adapters.host.projections.tables import Table
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
 from adapters.ocr.engines import worker
-from adapters.ocr.service import local
 from adapters.ocr.engines.registry import default_registry
+from adapters.ocr.service import local
 from benchmarks.corpus import ARCHIVE, ROOT, check, documents, prepare, scan, sha
 from benchmarks.ocr.ocr_fields import MODES, load_controls, load_policy, normalize_control, score
 from benchmarks.ocr.ocr_summary_agent import run_agent_escalation
@@ -26,7 +26,6 @@ from benchmarks.ocr.ocr_summary_agy import (
     _call_agy,
     _crop_control_300dpi,
     _unwrap_agy_value,
-    run_agy_escalation,
 )
 from benchmarks.ocr.ocr_summary_report import (
     _classify_error,
@@ -302,7 +301,9 @@ def run_summary(
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "ocr-summary.json"
     md_path = out_dir / "ocr-summary.md"
-    json_path.write_text(json.dumps(summary_data, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(summary_data, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+    )
     md_path.write_text(_render_markdown(summary_data), encoding="utf-8")
     return json_path, md_path, summary_data
 
@@ -311,7 +312,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "target/reports")
     parser.add_argument("--agy", action="store_true", help="Shorthand for --agent-profile agy-helium")
-    parser.add_argument("--agent-profile", default=None, help="Configured tools-config/2 agent profile ID (e.g. agy-helium, codex-tera)")
+    parser.add_argument(
+        "--agent-profile", default=None, help="Configured tools-config/2 agent profile ID (e.g. agy-helium, codex-tera)"
+    )
     parser.add_argument("--tools-config", type=Path, default=None, help="Path to tools-config/2 JSON file")
     parser.add_argument("--max-agy", type=int, default=8)
     parser.add_argument("--from-cache", type=Path, default=None, help="Reuse ocr-local-cache.json")
@@ -332,10 +335,14 @@ def main():
     print(f"wrote {json_path} and {md_path}")
     for mode, info in modes.items():
         all_row = info["totals"]["all"]
-        print(f"  {mode:10s} pair={all_row['pair']}/{all_row['fields']} value={all_row['value']} wrong={all_row['wrong']} missing={all_row['missing']} addr_wrong={all_row.get('address_wrong', 0)} ext={all_row.get('external_calls', 0)}")
+        print(
+            f"  {mode:10s} pair={all_row['pair']}/{all_row['fields']} value={all_row['value']} wrong={all_row['wrong']} missing={all_row['missing']} addr_wrong={all_row.get('address_wrong', 0)} ext={all_row.get('external_calls', 0)}"
+        )
     if data.get("agy_escalation"):
         esc = data["agy_escalation"]
-        print(f"  agy calls: attempted={esc['attempted']} succeeded={esc['succeeded']} recovered={esc['recovered_pairs']}")
+        print(
+            f"  agy calls: attempted={esc['attempted']} succeeded={esc['succeeded']} recovered={esc['recovered_pairs']}"
+        )
 
 
 if __name__ == "__main__":

@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from fractions import Fraction
 import json
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
 from typing import Any
 
 from adapters.ocr.verifier.hc4 import eval_factor_consistent, run_hc4
 from adapters.ocr.verifier.mbd import AssumptionOption, hs_tree_unified_mbd, quickxplain
 from adapters.ocr.verifier.models import (
     AUTHOR_DEFECT_PRIOR_DEFAULT,
+    OOV_NLL_DEFAULT,
     Assumption,
     Diagnosis,
     MathFactor,
     MathGraph,
     MathNode,
-    OOV_NLL_DEFAULT,
     RatInterval,
     format_fraction,
     parse_exact_decimal,
@@ -84,9 +84,7 @@ def _build_assumption_options(
                 f, nid, suggested, nodes_by_id, base_domains, default_scale=graph.scale_unit
             ):
                 suggested = None
-            cost = _node_assumption_cost(
-                node, suggested, oov_prior=oov_prior, in_sum_only=(nid not in node_in_prod)
-            )
+            cost = _node_assumption_cost(node, suggested, oov_prior=oov_prior, in_sum_only=(nid not in node_in_prod))
             lbl = ("cell", nid)
             prev = options.get(lbl)
             if prev is None or cost < prev.cost:
@@ -135,7 +133,8 @@ def _joint_repair_conflict(
     joint_dom = dict(trial_domains)
     joint_dom[cid] = RatInterval.point(repairs[0])
     bad = [
-        f for f in comp_factors
+        f
+        for f in comp_factors
         if f.factor_id not in waived_eq
         and cid in (*f.inputs, f.output)
         and not eval_factor_consistent(f, joint_dom, default_scale=default_scale)
@@ -231,14 +230,17 @@ def run_level2_subprocess(
     timeout_s: int = 30,
 ) -> tuple[str, tuple[str, ...], tuple[Diagnosis, ...], int]:
     """Execute Level 2 solver in an isolated Python subprocess and report peak RSS KiB."""
-    payload = json.dumps({
-        "graph": graph.to_dict(),
-        "comp_factor_ids": list(comp_factor_ids),
-        "comp_node_ids": list(comp_node_ids),
-        "require_vipr": require_vipr,
-        "random_seed": random_seed,
-    }, ensure_ascii=False)
-    proc = subprocess.run(
+    payload = json.dumps(
+        {
+            "graph": graph.to_dict(),
+            "comp_factor_ids": list(comp_factor_ids),
+            "comp_node_ids": list(comp_node_ids),
+            "require_vipr": require_vipr,
+            "random_seed": random_seed,
+        },
+        ensure_ascii=False,
+    )
+    proc = subprocess.run(  # noqa: S603 - isolated worker_cli invocation with sys.executable and list argv
         [sys.executable, "-B", "-m", "adapters.ocr.verifier.worker_cli"],
         input=payload,
         text=True,

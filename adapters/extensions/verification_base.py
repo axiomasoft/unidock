@@ -52,7 +52,7 @@ class VerificationRuleRegistry(Generic[CtxT]):
     def __init__(self, rules: Sequence[VerificationRule[CtxT]] = ()) -> None:
         self._rules: list[VerificationRule[CtxT]] = list(rules)
 
-    def register(self, rule: VerificationRule[CtxT]) -> "VerificationRuleRegistry[CtxT]":
+    def register(self, rule: VerificationRule[CtxT]) -> VerificationRuleRegistry[CtxT]:
         self._rules.append(rule)
         return self
 

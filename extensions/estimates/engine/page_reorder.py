@@ -78,7 +78,9 @@ def _stable_sort_records(
     return out
 
 
-def _recompute_section_bounds(sections: list[dict[str, Any]], rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _recompute_section_bounds(
+    sections: list[dict[str, Any]], rows: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
     sec_rows: dict[str, list[int]] = {}
     for row in rows:
         sid = row.get("section_id")

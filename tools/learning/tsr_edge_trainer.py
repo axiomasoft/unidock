@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import hashlib
 import json
 import math
-from pathlib import Path
 import random
 import sys
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from adapters.ocr.detection.channels.cv_lines import EDGE_FEATURE_NAMES
@@ -31,16 +31,20 @@ def _check_cohorts(rows: Sequence[dict[str, Any]]) -> dict[str, int]:
 
 
 def _fingerprint_params(weights: Sequence[float], bias: float) -> str:
-    payload = json.dumps({"weights": [round(float(w), 10) for w in weights], "bias": round(float(bias), 10)}, sort_keys=True)
+    payload = json.dumps(
+        {"weights": [round(float(w), 10) for w in weights], "bias": round(float(bias), 10)}, sort_keys=True
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _bce_loss(samples: Sequence[tuple[Sequence[float], int]], weights: Sequence[float], bias: float, l2: float) -> float:
+def _bce_loss(
+    samples: Sequence[tuple[Sequence[float], int]], weights: Sequence[float], bias: float, l2: float
+) -> float:
     if not samples:
         return 0.0
     total = 0.0
     for x, y in samples:
-        z = bias + sum(w * xi for w, xi in zip(weights, x))
+        z = bias + sum(w * xi for w, xi in zip(weights, x, strict=False))
         p = min(1.0 - 1e-12, max(1e-12, _sigmoid(z)))
         total += -(y * math.log(p) + (1 - y) * math.log(1.0 - p))
     reg = 0.5 * l2 * sum(w * w for w in weights)
@@ -72,7 +76,7 @@ def train_edge_classifier(
     bias = 0.0
     before_fp = _fingerprint_params(weights, bias)
     loss_before = _bce_loss(parsed, weights, bias, l2)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic training shuffle seed, non-crypto
     order = list(range(len(parsed)))
     n = float(len(parsed))
 
@@ -82,7 +86,7 @@ def train_edge_classifier(
         grad_b = 0.0
         for idx in order:
             x, y = parsed[idx]
-            z = bias + sum(w * xi for w, xi in zip(weights, x))
+            z = bias + sum(w * xi for w, xi in zip(weights, x, strict=False))
             err = _sigmoid(z) - y
             for j in range(n_feat):
                 grad_w[j] += err * x[j]
@@ -96,8 +100,9 @@ def train_edge_classifier(
     if before_fp == after_fp:
         raise ValueError("no_edge_classifier_change")
     correct = sum(
-        1 for x, y in parsed
-        if (1 if _sigmoid(bias + sum(w * xi for w, xi in zip(weights, x))) >= 0.5 else 0) == y
+        1
+        for x, y in parsed
+        if (1 if _sigmoid(bias + sum(w * xi for w, xi in zip(weights, x, strict=False))) >= 0.5 else 0) == y
     )
     return {
         "schema": "tsr-edge-classifier/1",
@@ -166,8 +171,13 @@ def calibrate_fusion_weights(
         "gamma_cont": (0.6, 1.0),
     }
     steps: dict[str, float] = {
-        "w_vec": 0.5, "w_cv": 0.4, "w_tsr": 0.3, "w_ws": 0.3,
-        "bias": 0.3, "beta_tok": 0.25, "gamma_cont": 0.1,
+        "w_vec": 0.5,
+        "w_cv": 0.4,
+        "w_tsr": 0.3,
+        "w_ws": 0.3,
+        "bias": 0.3,
+        "beta_tok": 0.25,
+        "gamma_cont": 0.1,
     }
     loss_before = _fusion_score_loss(grid_examples, params)
     best_loss = loss_before
@@ -205,23 +215,29 @@ def run_cli_from_dataset(dataset_dir: Path, out_dir: Path) -> dict[str, Any]:
         raise ValueError("samples_sha256_mismatch")
     payload = json.loads(raw.decode("utf-8"))
     edge_samples = payload["edges"] if isinstance(payload, dict) else payload
-    clf = train_edge_classifier(edge_samples, epochs=int(manifest.get("epochs", 120)), seed=int(manifest.get("seed", DEFAULT_SEED)))
+    clf = train_edge_classifier(
+        edge_samples, epochs=int(manifest.get("epochs", 120)), seed=int(manifest.get("seed", DEFAULT_SEED))
+    )
     fusion_rows = payload.get("fusion") if isinstance(payload, dict) else None
-    fusion = calibrate_fusion_weights(fusion_rows) if fusion_rows else calibrate_fusion_weights(
-        [
-            {
-                "vec_observed": bool(s["features"][1] >= 0.5),
-                "p_vec": s["features"][0],
-                "p_cv": s["features"][2],
-                "p_tsr": s["features"][3],
-                "p_ws": s["features"][4],
-                "token_cut_ratio": s["features"][8],
-                "neighbor_support": s["features"][10],
-                "label": s["label"],
-                "cohort": s["cohort"],
-            }
-            for s in edge_samples
-        ]
+    fusion = (
+        calibrate_fusion_weights(fusion_rows)
+        if fusion_rows
+        else calibrate_fusion_weights(
+            [
+                {
+                    "vec_observed": bool(s["features"][1] >= 0.5),
+                    "p_vec": s["features"][0],
+                    "p_cv": s["features"][2],
+                    "p_tsr": s["features"][3],
+                    "p_ws": s["features"][4],
+                    "token_cut_ratio": s["features"][8],
+                    "neighbor_support": s["features"][10],
+                    "label": s["label"],
+                    "cohort": s["cohort"],
+                }
+                for s in edge_samples
+            ]
+        )
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     model_doc = {
@@ -229,7 +245,9 @@ def run_cli_from_dataset(dataset_dir: Path, out_dir: Path) -> dict[str, Any]:
         "classifier": clf,
         "fusion": fusion,
     }
-    (out_dir / "tsr_edge_model.json").write_text(json.dumps(model_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "tsr_edge_model.json").write_text(
+        json.dumps(model_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
     (out_dir / "fingerprints.json").write_text(json.dumps(clf["fingerprints"]) + "\n", encoding="utf-8")
     return model_doc
 

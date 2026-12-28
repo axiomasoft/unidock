@@ -5,31 +5,38 @@ Zero regexes, zero domain logic; fails closed to explicit unreadable gap blocks.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.extensions.base import DomainBlock
 
 
 def is_segment_item(item: Mapping[str, Any]) -> bool:
-    addr = item.get("address") if isinstance(item.get("address"), Mapping) else {}
-    sel = addr.get("selector") if isinstance(addr.get("selector"), Mapping) else {}
+    raw_addr = item.get("address")
+    addr = raw_addr if isinstance(raw_addr, Mapping) else {}
+    raw_sel = addr.get("selector")
+    sel = raw_sel if isinstance(raw_sel, Mapping) else {}
     if sel.get("kind") == "segment":
         return True
-    val = item.get("value") if isinstance(item.get("value"), Mapping) else {}
+    raw_val = item.get("value")
+    val = raw_val if isinstance(raw_val, Mapping) else {}
     seg = val.get("segment")
     return isinstance(seg, int) and not isinstance(seg, bool)
 
 
 def segment_row_key(item: Mapping[str, Any]) -> str:
-    val = item.get("value") if isinstance(item.get("value"), Mapping) else {}
+    raw_val = item.get("value")
+    val = raw_val if isinstance(raw_val, Mapping) else {}
     if val.get("row") is not None:
         return str(val["row"])
-    addr = item.get("address") if isinstance(item.get("address"), Mapping) else {}
-    sel = addr.get("selector") if isinstance(addr.get("selector"), Mapping) else {}
-    path = sel.get("path") if isinstance(sel.get("path"), Sequence) else ()
+    raw_addr = item.get("address")
+    addr = raw_addr if isinstance(raw_addr, Mapping) else {}
+    raw_sel = addr.get("selector")
+    sel = raw_sel if isinstance(raw_sel, Mapping) else {}
+    raw_path = sel.get("path")
+    path = raw_path if isinstance(raw_path, Sequence) else ()
     return str(path[0]) if path else ""
 
 
@@ -60,8 +67,10 @@ def _assemble_group(
     page: int,
     row_key: str,
 ) -> tuple[dict[str, Any] | None, DomainBlock | None]:
-    first_addr = dict(segs[0]["address"]) if isinstance(segs[0].get("address"), Mapping) else None
-    first_val = segs[0].get("value") if isinstance(segs[0].get("value"), Mapping) else {}
+    raw_first_addr = segs[0].get("address")
+    first_addr = dict(raw_first_addr) if isinstance(raw_first_addr, Mapping) else None
+    raw_first_val = segs[0].get("value")
+    first_val = raw_first_val if isinstance(raw_first_val, Mapping) else {}
     record_sha = first_val.get("record")
     if not isinstance(record_sha, str) or len(record_sha) != 64:
         return None, _gap_block(meta, page, row_key, "corrupt_segment", first_addr)
@@ -69,7 +78,8 @@ def _assemble_group(
     chunks: list[str] = []
     byte_offset = 0
     for expected_idx, seg in enumerate(segs):
-        val = seg.get("value") if isinstance(seg.get("value"), Mapping) else {}
+        raw_val = seg.get("value")
+        val = raw_val if isinstance(raw_val, Mapping) else {}
         frag = val.get("fragment")
         rng = val.get("range")
         is_last = expected_idx == len(segs) - 1
@@ -128,9 +138,9 @@ def reassemble_part_items(
         if kind == "raw":
             resolved.append(payload)
             continue
-        item, gap = _assemble_group(grouped[payload], meta, page, payload)
+        reassembled, gap = _assemble_group(grouped[payload], meta, page, payload)
         if gap is not None:
             gap_blocks.append(gap)
-        elif item is not None:
-            resolved.append(item)
+        elif reassembled is not None:
+            resolved.append(reassembled)
     return resolved, gap_blocks

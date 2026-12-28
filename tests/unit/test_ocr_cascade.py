@@ -1,11 +1,10 @@
 """Unit tests for 18.2 page states/vector drawings and 18.5 registry/confidence/evidence/cascade."""
+
 import unittest
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from adapters.ocr.service import local
-from adapters.ocr.service import page_prep as page
 from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
 from adapters.ocr.cascade.confidence import ConformalCalibrator, cell_confidence, region_confidence
 from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
@@ -14,11 +13,12 @@ from adapters.ocr.engines.registry import (
     EngineRegistry,
     EngineRequest,
     EngineResult,
-    EngineSpec,
     EngineTier,
     VlmGpuEngine,
     default_registry,
 )
+from adapters.ocr.service import local
+from adapters.ocr.service import page_prep as page
 
 
 def _blank_image(size=(120, 120)):
@@ -137,8 +137,10 @@ class PageStatesAndVectorDrawingTests(unittest.TestCase):
             res = page.read("dummy.pdf", 1, "ocr", preview=(_sample_meta(), drawing))
         self.assertEqual(res["status"], page.STATUS_OCR_EMPTY)
         # RENDER_FAILED raises RenderFailedError and local.observe records status=RENDER_FAILED
-        with patch.object(page.worker, "render", side_effect=RuntimeError("pdftoppm boom")), \
-                patch.object(page.worker, "inventory", return_value={"pages": 1, "poppler": 1, "gaps": []}):
+        with (
+            patch.object(page.worker, "render", side_effect=RuntimeError("pdftoppm boom")),
+            patch.object(page.worker, "inventory", return_value={"pages": 1, "poppler": 1, "gaps": []}),
+        ):
             rows = local.observe("dummy.pdf", {"page": 1, "object": [1, 0], "rotate": 0, "images": []})
         self.assertEqual(rows[0]["status"], page.STATUS_RENDER_FAILED)
         self.assertIn("render_failed", rows[0]["gaps"])
@@ -223,6 +225,7 @@ class ConfidenceAndConformalTests(unittest.TestCase):
 
         # arithmetic_by_cell exported and zeroes confidence on table product mismatch
         from adapters.ocr.cascade.confidence import arithmetic_by_cell
+
         recs = _sample_records() + [{"kind": "table", "products": [{"cells": [0], "status": "mismatch"}]}]
         arith = arithmetic_by_cell(recs)
         self.assertEqual(arith[0], "mismatch")
@@ -344,9 +347,7 @@ class EvidenceAndCascadeTests(unittest.TestCase):
             CascadePolicy(threshold=float("nan"))
         with self.assertRaises(ValueError):
             CascadePolicy(
-                calibrator=ConformalCalibrator.from_dict(
-                    {"threshold": "nan", "alpha": 0.02, "sample_count": 1}
-                )
+                calibrator=ConformalCalibrator.from_dict({"threshold": "nan", "alpha": 0.02, "sample_count": 1})
             )
 
     def test_vlm_and_critic_reject_nan_and_empty_ok(self):

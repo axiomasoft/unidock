@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
@@ -113,8 +113,7 @@ def _make_calibration_dataset(root: Path) -> Path:
                     "is_correct": ok,
                     "loss": "0.00" if ok else "1.00",
                     "features": {
-                        name: (0.94 if ok else 0.28) if name == "word_conf_min" else 0.0
-                        for name in META_FEATURE_NAMES
+                        name: (0.94 if ok else 0.28) if name == "word_conf_min" else 0.0 for name in META_FEATURE_NAMES
                     },
                 }
             )
@@ -152,7 +151,9 @@ class _DummyCustomPlugin:
         readiness_min_n_eff=1,
     )
 
-    def train(self, dataset_dir: Path, out_dir: Path, *, base_model_dir=None, hyperparams=None, seed: int = 20261224) -> TrainMetrics:
+    def train(
+        self, dataset_dir: Path, out_dir: Path, *, base_model_dir=None, hyperparams=None, seed: int = 20261224
+    ) -> TrainMetrics:
         del dataset_dir, base_model_dir
         out_dir.mkdir(parents=True, exist_ok=True)
         payload = json.dumps({"seed": seed, "hp": dict(hyperparams or {})}, sort_keys=True).encode("utf-8")
@@ -194,7 +195,9 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             m2 = plugin.train(ds, root / "out2", hyperparams={"epochs": 8, "lr": 0.25, "polish_steps": 10})
             self.assertEqual(m1.primary_sha256, m2.primary_sha256)
 
-            trained = MultiTaskCellCriticV2Model.from_canonical_bytes((root / "out1/critic_v2.weights.bin").read_bytes())
+            trained = MultiTaskCellCriticV2Model.from_canonical_bytes(
+                (root / "out1/critic_v2.weights.bin").read_bytes()
+            )
             self.assertNotEqual(trained.film_gamma_b, base_model.film_gamma_b)
             self.assertNotEqual(trained.film_beta_b, base_model.film_beta_b)
             self.assertNotEqual(trained.film_scale_w, base_model.film_scale_w)
@@ -221,9 +224,18 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
 
     def test_training_spec_schema_validation_and_custom_5th_plugin(self) -> None:
         with self.assertRaisesRegex(ValueError, "training-spec/1 schema error"):
-            TrainingSpec.from_dict({"schema": "training-spec/1", "experiment_id": "../bad", "model_family": "critic_v2", "dataset": {"dataset_dir": "/x"}})
+            TrainingSpec.from_dict(
+                {
+                    "schema": "training-spec/1",
+                    "experiment_id": "../bad",
+                    "model_family": "critic_v2",
+                    "dataset": {"dataset_dir": "/x"},
+                }
+            )
         with self.assertRaisesRegex(ValueError, "training-spec/1 schema error"):
-            TrainingSpec.from_dict({"schema": "training-spec/1", "experiment_id": "ok-1", "model_family": "critic_v2", "dataset": {}})
+            TrainingSpec.from_dict(
+                {"schema": "training-spec/1", "experiment_id": "ok-1", "model_family": "critic_v2", "dataset": {}}
+            )
 
         with Scratch() as tmp:
             root = Path(tmp)
@@ -256,7 +268,15 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             ws.mkdir()
             fams = {f"f{i}": 1 for i in range(250)}
             good_samples = [
-                ClassEvalSample(cls, 5, 2 if cls != "wrong_address" else 0, 250, fams, b_only_errors=4, t_only_errors=1 if cls != "wrong_address" else 0)
+                ClassEvalSample(
+                    cls,
+                    5,
+                    2 if cls != "wrong_address" else 0,
+                    250,
+                    fams,
+                    b_only_errors=4,
+                    t_only_errors=1 if cls != "wrong_address" else 0,
+                )
                 for cls in PROTECTED_ERROR_CLASSES
             ]
             chain = default_promotion_chain()
@@ -360,9 +380,7 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(ModelLoadError, "admission_rejected"):
                 ModelBundleLoader(ws).load_bundle(["tsr_edges-tuned"])
 
-            full_bundle = ModelBundleLoader(
-                ws, policy=ModelLoadPolicy(allow_synthetic_shadow=True)
-            ).load_bundle()
+            full_bundle = ModelBundleLoader(ws, policy=ModelLoadPolicy(allow_synthetic_shadow=True)).load_bundle()
             self.assertIsNotNone(full_bundle.tsr_edge_model)
             self.assertIsNotNone(full_bundle.critic_v2)
             self.assertIsNotNone(full_bundle.meta_scorer)
@@ -378,7 +396,9 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(ModelLoadError, "version_revoked"):
                 ModelBundleLoader(ws).load_bundle(["critic_v2-tuned"])
             # Meanwhile non-revoked calibration-tuned still loads at catalog_epoch=2!
-            cal_only = ModelBundleLoader(ws, policy=ModelLoadPolicy(min_catalog_epoch=2)).load_bundle(["calibration-tuned"])
+            cal_only = ModelBundleLoader(ws, policy=ModelLoadPolicy(min_catalog_epoch=2)).load_bundle(
+                ["calibration-tuned"]
+            )
             self.assertEqual(cal_only.catalog_epoch, 2)
             self.assertIsNotNone(cal_only.meta_scorer)
 

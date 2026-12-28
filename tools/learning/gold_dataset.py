@@ -69,18 +69,12 @@ def load_approved_gold_for_training(
     approved_ids = {str(s["snapshot_id"]) for s in approved}
 
     if len(approved) != len(candidates):
-        unapproved = sorted(
-            str(s["snapshot_id"])
-            for s in candidates
-            if str(s["snapshot_id"]) not in approved_ids
-        )
+        unapproved = sorted(str(s["snapshot_id"]) for s in candidates if str(s["snapshot_id"]) not in approved_ids)
         raise ValueError(f"unapproved_snapshots_forbidden_in_training:{unapproved[:10]}")
 
     for snap in approved:
         if snap.get("cohort") != "train":
-            raise ValueError(
-                f"non_train_cohort_forbidden_in_training:{snap['snapshot_id']}:{snap.get('cohort')}"
-            )
+            raise ValueError(f"non_train_cohort_forbidden_in_training:{snap['snapshot_id']}:{snap.get('cohort')}")
 
     if validation_snapshots_dir is not None and Path(validation_snapshots_dir).is_dir():
         guard_validation_disjoint(
@@ -106,14 +100,10 @@ def _collect_training_cohorts(
         model_visa_policy=model_visa_policy,
     )
     train_gold = [
-        snap
-        for snap in human_gold
-        if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
+        snap for snap in human_gold if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
     ]
     train_model_silver = [
-        snap
-        for snap in model_silver
-        if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
+        snap for snap in model_silver if snap.get("cohort") == "train" and str(snap["family_id"]) not in blocked
     ]
     return train_gold, train_model_silver
 

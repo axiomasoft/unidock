@@ -1,6 +1,7 @@
 """Synthetic E08/E13. No live key discovery, external model or provider URL."""
 
 import secrets
+import shutil
 import sqlite3
 import ssl
 import subprocess
@@ -31,9 +32,7 @@ class Probe(unittest.TestCase):
         self.addCleanup(scratch.__exit__, None, None, None)
         self.ledger = Ledger(self.dir / "attempts")
         self.journal = sqlite3.connect(self.dir / "physical", isolation_level=None)
-        self.journal.execute(
-            "CREATE TABLE effects(id,op,slot,proof UNIQUE,nonce UNIQUE,PRIMARY KEY(id,op,slot))"
-        )
+        self.journal.execute("CREATE TABLE effects(id,op,slot,proof UNIQUE,nonce UNIQUE,PRIMARY KEY(id,op,slot))")
         self.addCleanup(self.ledger.db.close)
         self.addCleanup(self.journal.close)
         self.pin = secrets.token_bytes(32)
@@ -43,9 +42,7 @@ class Probe(unittest.TestCase):
         packet = Packet(("A", "B"), ("C",), "inspect", marker(n))
         uploads = (packet.png,) if name.startswith("hub-") else ()
         if fault in ("two", "upload_lost", "upload.armed"):
-            p = replace(
-                p, layers=p.layers | {"whole", "hidden", "attachments", "inventory"}
-            )
+            p = replace(p, layers=p.layers | {"whole", "hidden", "attachments", "inventory"})
             uploads = (b"%PDF-1.4 synthetic 1", b"%PDF-1.4 synthetic 2")
         a = Authority(self.pin)
         a.bind(p, packet, uploads)
@@ -82,16 +79,12 @@ class Probe(unittest.TestCase):
         if fault == "two":
             self.assertFalse(peer.files)
             self.assertEqual(
-                self.ledger.db.execute(
-                    "SELECT sum(deleted) FROM cleanup WHERE id=?", (key,)
-                ).fetchone()[0],
+                self.ledger.db.execute("SELECT sum(deleted) FROM cleanup WHERE id=?", (key,)).fetchone()[0],
                 2,
             )
         if fault == "upload_lost":
             self.assertEqual(
-                self.ledger.db.execute(
-                    "SELECT name FROM cleanup WHERE id=? AND deleted=0", (key,)
-                ).fetchone()[0],
+                self.ledger.db.execute("SELECT name FROM cleanup WHERE id=? AND deleted=0", (key,)).fetchone()[0],
                 next(iter(peer.files)),
             )
         if fault == "lost":
@@ -132,9 +125,7 @@ class Probe(unittest.TestCase):
                 "call.armed",
             ):
                 self.assertEqual(self.invoke(name, fault), "invalid")
-            print(
-                name, "2 witnessed, 17 failures closed, one late settlement, external=0"
-            )
+            print(name, "2 witnessed, 17 failures closed, one late settlement, external=0")
         for route, fault in [
             ("codex", "early_error"),
             ("codex", "fresh_regular_file"),
@@ -168,9 +159,7 @@ class Probe(unittest.TestCase):
                     peer,
                 )
         self.assertEqual(peer.calls, 0)
-        self.assertEqual(
-            self.ledger.db.execute("SELECT count(*) FROM attempts").fetchone()[0], 0
-        )
+        self.assertEqual(self.ledger.db.execute("SELECT count(*) FROM attempts").fetchone()[0], 0)
 
     def test_layer_controls(self):
         pdf = false_layer()
@@ -178,9 +167,7 @@ class Probe(unittest.TestCase):
         self.assertEqual((hidden, pixel), ("999", 204))
         original = Packet(("A", "B"), ("C",), "")
         p = profile("responses")
-        p = replace(
-            p, layers=p.layers | {"whole", "hidden", "attachments", "inventory"}
-        )
+        p = replace(p, layers=p.layers | {"whole", "hidden", "attachments", "inventory"})
         for key, packet, expected in [
             ("native", replace(original, pdf=pdf), "204"),
             ("hidden", replace(original, text=hidden), "999"),
@@ -192,9 +179,7 @@ class Probe(unittest.TestCase):
             authority.bind(p, packet, ())
             peer = Peer(p, packet, self.dir, authority)
             self.assertEqual(
-                execute(
-                    p, packet, key, self.ledger, self.journal, authority, self.pin, peer
-                ),
+                execute(p, packet, key, self.ledger, self.journal, authority, self.pin, peer),
                 {"A": expected, "B": expected},
             )
         packet, expected = tail_packet()
@@ -222,9 +207,7 @@ class Probe(unittest.TestCase):
             profile("responses").prepare(replace(packet, pdf=b"%PDF-1.4 hidden"), ())
         for check in Hub.checks:
             with self.assertRaises(ValueError):
-                replace(profile("hub-agy"), checked=Hub.checks - {check}).prepare(
-                    packet, (packet.png,)
-                )
+                replace(profile("hub-agy"), checked=Hub.checks - {check}).prepare(packet, (packet.png,))
         with self.assertRaises(ValueError):
             CHANNELS["hub-agy"].prepare("trial", packet, ["same", "same"])
         with self.assertRaises(ValueError):
@@ -232,16 +215,17 @@ class Probe(unittest.TestCase):
         for bad in [{"B": "1"}, {}, {"A": 0}]:
             with self.assertRaises(ValueError):
                 packet.validate(bad)
-        self.assertEqual(
-            self.journal.execute("SELECT count(*) FROM effects").fetchone()[0], 0
-        )
+        self.assertEqual(self.journal.execute("SELECT count(*) FROM effects").fetchone()[0], 0)
 
     def test_transport(self):
         cert = self.dir / "ca.pem"
         key = self.dir / "tls.key"
-        subprocess.run(
+        openssl_bin = shutil.which("openssl")
+        if openssl_bin is None:
+            raise FileNotFoundError("openssl executable not found on PATH")
+        subprocess.run(  # noqa: S603
             [
-                "openssl",
+                openssl_bin,
                 "req",
                 "-x509",
                 "-newkey",

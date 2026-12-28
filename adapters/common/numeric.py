@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation, localcontext
 import re
+from decimal import Decimal, InvalidOperation, localcontext
 
 DASH_TOKENS: frozenset[str] = frozenset({"-", "–", "—", "―", "−"})
 UNARY_SIGNS: frozenset[str] = frozenset({"+", "-", "−"})
 
-_STRICT_DECIMAL_RE = re.compile(
-    r"^[+-]?(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[.,][0-9]+)?$"
-)
+_STRICT_DECIMAL_RE = re.compile(r"^[+-]?(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[.,][0-9]+)?$")
 _AMBIG_THREE_DIGIT_RE = re.compile(r"^[+-]?[0-9]{1,3}[.,][0-9]{3}$")
 _AMBIG_DOT_THREE_DIGIT_RE = re.compile(r"^[+-]?[0-9]{1,3}\.[0-9]{3}$")
 _SPACE_TABLE = str.maketrans({"\u00a0": " ", "\u2009": " ", "\u202f": " ", "−": "-", "–": "-"})

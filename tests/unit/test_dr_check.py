@@ -1,4 +1,5 @@
 """Offline unit tests for ops.dr_check fail-closed JSON handling and ops.seed timeout."""
+
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -29,8 +30,9 @@ class DrCheckAndSeedTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, stdout="not-json", stderr="")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        with patch.object(dr_check, "_psql", side_effect=fake_psql), patch.object(
-            dr_check, "_compose", side_effect=fake_compose
+        with (
+            patch.object(dr_check, "_psql", side_effect=fake_psql),
+            patch.object(dr_check, "_compose", side_effect=fake_compose),
         ):
             report = dr_check.run_dr_check("testproj")
         self.assertFalse(report["ok"])

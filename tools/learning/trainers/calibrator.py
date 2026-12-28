@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -49,11 +49,7 @@ def _normalize_certificates_object(raw: bytes) -> bytes:
         return raw
     if not isinstance(parsed, list):
         raise ValueError("invalid_certificates_payload")
-    strata = {
-        str(c.get("stratum") or f"stratum_{idx}"): c
-        for idx, c in enumerate(parsed)
-        if isinstance(c, Mapping)
-    }
+    strata = {str(c.get("stratum") or f"stratum_{idx}"): c for idx, c in enumerate(parsed) if isinstance(c, Mapping)}
     wrapped = {
         "schema": "calibration-certificates-bundle/1",
         "strata": strata,

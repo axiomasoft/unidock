@@ -18,7 +18,7 @@ def skew(image: Image.Image) -> float:
 
 
 def rules(profile, minimum=60):
-    lines = []
+    lines: list[list[int]] = []
     for pos, value in enumerate(profile):
         if value < minimum:
             continue
@@ -44,7 +44,7 @@ def boundary(image, x, top, bottom):
 def cells(image, xs, ys):
     if not (4 <= len(xs) <= 64 and 4 <= len(ys) <= 256):
         return
-    for row, (top, bottom) in enumerate(zip(ys, ys[1:])):
+    for row, (top, bottom) in enumerate(zip(ys, ys[1:], strict=False)):
         start = None
         for col, x in enumerate(xs):
             line = boundary(image, x, top, bottom)

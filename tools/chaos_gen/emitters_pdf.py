@@ -5,8 +5,8 @@ from __future__ import annotations
 import importlib.util
 import io
 import shutil
-from typing import Any
 import zlib
+from typing import Any
 
 from tools.chaos_gen.axes import AxisVector
 from tools.chaos_gen.ir import DocIR, PageIR
@@ -91,7 +91,9 @@ def _build_scan_image_obj(
             img_payload = zlib.compress(rgb.tobytes(), level=6)
     return (
         f"<< /Type /XObject /Subtype /Image /Width {w_px} /Height {h_px} "
-        f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter {filt} /Length {len(img_payload)} >>\nstream\n".encode("ascii")
+        f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter {filt} /Length {len(img_payload)} >>\nstream\n".encode(
+            "ascii"
+        )
         + img_payload
         + b"\nendstream"
     )
@@ -111,8 +113,9 @@ def _serialize_pdf_objects(objects: list[bytes], catalog_id: int) -> bytes:
     for off in offsets[1:]:
         out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
     out.extend(
-        f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>\n"
-        f"startxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+        f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode(
+            "ascii"
+        )
     )
     return bytes(out)
 
@@ -193,7 +196,9 @@ def emit_pdf_bytes(
     if "form_xobject" in traps:
         fm_stream = b"BT /F1 8 Tf 36 36 Td (FORM_XOBJECT_NODE) Tj ET\n"
         objects.append(
-            f"<< /Type /XObject /Subtype /Form /BBox [0 0 200 60] /Resources << /Font << /F1 {font_id} 0 R >> >> /Length {len(fm_stream)} >>\nstream\n".encode("ascii")
+            f"<< /Type /XObject /Subtype /Form /BBox [0 0 200 60] /Resources << /Font << /F1 {font_id} 0 R >> >> /Length {len(fm_stream)} >>\nstream\n".encode(
+                "ascii"
+            )
             + fm_stream
             + b"endstream"
         )
@@ -205,8 +210,15 @@ def emit_pdf_bytes(
         cached_image_id = len(objects)
 
     page_ids = _append_pages(
-        objects, doc_ir, pages_id=pages_id, font_id=font_id, traps=traps,
-        is_scan_mode=is_scan_mode, cached_image_id=cached_image_id, form_id=form_id, ocmd_id=ocmd_id,
+        objects,
+        doc_ir,
+        pages_id=pages_id,
+        font_id=font_id,
+        traps=traps,
+        is_scan_mode=is_scan_mode,
+        cached_image_id=cached_image_id,
+        form_id=form_id,
+        ocmd_id=ocmd_id,
     )
     kids = " ".join(f"{pid} 0 R" for pid in page_ids)
     objects[pages_id - 1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode("ascii")

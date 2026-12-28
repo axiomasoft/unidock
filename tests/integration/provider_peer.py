@@ -44,26 +44,17 @@ class Peer:
         if route == "responses":
             assert body["store"] is False
             parts = body["input"][0]["content"]
-            png = (
-                base64.b64decode(parts[1]["image_url"].split(",")[1])
-                if self.packet.png
-                else b""
-            )
+            png = base64.b64decode(parts[1]["image_url"].split(",")[1]) if self.packet.png else b""
         elif route in ("anthropic", "compatible"):
             item = body["messages"][0]["content"][1]
             png = base64.b64decode(
-                item["source"]["data"]
-                if route == "anthropic"
-                else item["image_url"]["url"].split(",")[1]
+                item["source"]["data"] if route == "anthropic" else item["image_url"]["url"].split(",")[1]
             )
         elif route == "gemini":
             item = body["contents"][0]["parts"][1]
             png = base64.b64decode(item["inline_data"]["data"])
         elif route.startswith("hub-"):
-            assert (
-                body["target"]["failover_policy"] == "none"
-                and not body["allow_paid_fallback"]
-            )
+            assert body["target"]["failover_policy"] == "none" and not body["allow_paid_fallback"]
             assert body["max_repair_turns"] == 0 and "session_id" not in body
             png = self.files[body["attachments"][0]["file_id"]]
         else:
@@ -85,24 +76,14 @@ class Peer:
         if route == "responses":
             payload.update(
                 status="completed",
-                output=[
-                    dict(type="message", content=[dict(type="output_text", text=text)])
-                ],
+                output=[dict(type="message", content=[dict(type="output_text", text=text)])],
             )
         elif route == "compatible":
-            payload.update(
-                choices=[dict(finish_reason="stop", message=dict(content=text))]
-            )
+            payload.update(choices=[dict(finish_reason="stop", message=dict(content=text))])
         elif route == "anthropic":
-            payload.update(
-                stop_reason="end_turn", content=[dict(type="text", text=text)]
-            )
+            payload.update(stop_reason="end_turn", content=[dict(type="text", text=text)])
         elif route == "gemini":
-            payload.update(
-                candidates=[
-                    dict(finishReason="STOP", content=dict(parts=[dict(text=text)]))
-                ]
-            )
+            payload.update(candidates=[dict(finishReason="STOP", content=dict(parts=[dict(text=text)]))])
         elif route.startswith("hub-"):
             payload.update(
                 status="succeeded",
@@ -114,10 +95,7 @@ class Peer:
         else:
             payload.update(cli(body, png, self.work))
         if self.fault == "early_error":
-            payload["stdout"] = (
-                '{"type":"item.completed","item":{"type":"error"}}\n'
-                + payload["stdout"]
-            )
+            payload["stdout"] = '{"type":"item.completed","item":{"type":"error"}}\n' + payload["stdout"]
         if self.fault == "truncated":
             return encode(payload)[:-5]
         for field, bad in {

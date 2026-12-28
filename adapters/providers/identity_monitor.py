@@ -5,14 +5,14 @@ Operates strictly with max_retries=0 and fail-closed quarantine without hidden f
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from decimal import Decimal
 import hashlib
 import io
 import math
 import random
 import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from PIL import Image, ImageDraw
@@ -151,7 +151,7 @@ class VisualKbfGenerator:
     """Deterministic offline generator of synthetic Visual-KBF canary probes."""
 
     def __init__(self, *, seed: int = 42, dpi: int = 400) -> None:
-        self.rng = random.Random(seed)
+        self.rng = random.Random(seed)  # noqa: S311 - deterministic synthetic probe generator
         self.dpi = dpi
 
     def _render_png(self, img: Image.Image) -> bytes:
@@ -189,7 +189,8 @@ class VisualKbfGenerator:
             else:
                 # Deterministic pseudo-Gaussian speckle noise resembling empty/noisy scan crop.
                 px = img.load()
-                assert px is not None
+                if px is None:
+                    raise RuntimeError("pil_pixel_access_unavailable")
                 for x in range(img.width):
                     for y in range(img.height):
                         val = max(0, min(255, int(self.rng.gauss(215, 22))))
@@ -265,9 +266,15 @@ class RouteIdentityMonitor:
         self._seen_reported_model = self.expected_model
         self.channels = {
             "wire_fail": CusumChannel("wire_fail", mu0=0.0, sigma0=0.10, k=self.cusum_k, h=self.cusum_h),
-            "token_ratio_drift": CusumChannel("token_ratio_drift", mu0=1.0, sigma0=0.02, k=self.cusum_k, h=self.cusum_h),
-            "self_inconsistency": CusumChannel("self_inconsistency", mu0=0.0, sigma0=0.05, k=self.cusum_k, h=self.cusum_h),
-            "ocr_disagree_shift": CusumChannel("ocr_disagree_shift", mu0=0.05, sigma0=0.05, k=self.cusum_k, h=self.cusum_h),
+            "token_ratio_drift": CusumChannel(
+                "token_ratio_drift", mu0=1.0, sigma0=0.02, k=self.cusum_k, h=self.cusum_h
+            ),
+            "self_inconsistency": CusumChannel(
+                "self_inconsistency", mu0=0.0, sigma0=0.05, k=self.cusum_k, h=self.cusum_h
+            ),
+            "ocr_disagree_shift": CusumChannel(
+                "ocr_disagree_shift", mu0=0.05, sigma0=0.05, k=self.cusum_k, h=self.cusum_h
+            ),
         }
 
     def _trip_quarantine(self, reason: str) -> None:

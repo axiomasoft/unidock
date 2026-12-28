@@ -8,6 +8,8 @@ from adapters.ocr.contracts.page import SealCandidate
 from adapters.ocr.geometry.config import SealPolicy
 from adapters.ocr.geometry.seals.chromatic import is_cursive_signature_candidate
 
+_DEFAULT_SEAL_POLICY = SealPolicy()
+
 
 def filter_chromatic_seals(
     seals: Sequence[SealCandidate],
@@ -15,7 +17,7 @@ def filter_chromatic_seals(
     w: int,
     h: int,
     *,
-    policy: SealPolicy = SealPolicy(),
+    policy: SealPolicy = _DEFAULT_SEAL_POLICY,
 ) -> tuple[SealCandidate, ...]:
     """Filter full-page chromatic seal boxes rejecting frames and sparse handwritten signatures."""
     if min(w, h) < policy.min_full_page_dim:

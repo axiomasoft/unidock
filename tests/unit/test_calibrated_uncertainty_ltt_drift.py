@@ -2,44 +2,40 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import json
-from pathlib import Path
 import random
 import shutil
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 import jsonschema
 from PIL import Image, ImageDraw
 
 from adapters.ocr.cascade.calibration import (
-    CalibrationCertificate,
     CalibrationObservation,
     ClusterConformalRiskControl,
     ClusterLTT,
     ConformalCalibrator,
     MondrianCalibrator,
     cell_loss_decimal,
-    clopper_pearson_ucb,
-    hoeffding_bentkus_ucb,
     min_families_for_crc,
     min_families_for_ltt,
     wsr_ucb,
 )
-from adapters.ocr.cascade.cascade import CascadePolicy, CascadeRouter, CascadeScheme
+from adapters.ocr.cascade.cascade import CascadePolicy, CascadeScheme
 from adapters.ocr.cascade.drift import (
     DelayedLabelConfidenceSequence,
     FamilyECusumMonitor,
     FamilyProxyObservation,
 )
+from adapters.ocr.cascade.evidence import EvidenceBundle, crop_evidence_png
 from adapters.ocr.cascade.grc import (
-    build_grc_bundles,
     build_grc_views,
     evaluate_grc_readings,
     plan_agent_grc_package,
     strip_verbalized_confidence,
 )
-from adapters.ocr.cascade.evidence import crop_evidence_png, EvidenceBundle
 from adapters.ocr.cascade.hybrid_runner import HybridCascadeExecutor
 from adapters.ocr.cascade.post_calibration import BetaCalibrator, InductiveVennAbers, TreeEnsembleMetaScorer
 from adapters.ocr.cascade.scoring import (
@@ -80,7 +76,15 @@ def _sample_img(text: str = "123,45") -> Image.Image:
 
 class CalibrationAndBoundsTests(unittest.TestCase):
     def test_zero_heuristic_weights_in_cascade_modules(self) -> None:
-        for name in ("confidence.py", "scoring.py", "post_calibration.py", "calibration.py", "risk_bounds.py", "drift.py", "grc.py"):
+        for name in (
+            "confidence.py",
+            "scoring.py",
+            "post_calibration.py",
+            "calibration.py",
+            "risk_bounds.py",
+            "drift.py",
+            "grc.py",
+        ):
             src = (ROOT / "adapters/ocr/cascade" / name).read_text(encoding="utf-8")
             self.assertNotIn("0.6 * min", src, name)
             self.assertNotIn("base + 0.08", src, name)
@@ -147,8 +151,7 @@ class CalibrationAndBoundsTests(unittest.TestCase):
 
         # Exact ClusterLTT at 160 zero-error families certifies active lambda < 1.0 and validates schema.
         obs_160 = [
-            CalibrationObservation(f"fam_{i}", 0.92 if i % 2 == 0 else 0.75, Decimal("0.00"))
-            for i in range(160)
+            CalibrationObservation(f"fam_{i}", 0.92 if i % 2 == 0 else 0.75, Decimal("0.00")) for i in range(160)
         ]
         cert = ClusterLTT.fit(obs_160, alpha=Decimal("0.02"), delta=Decimal("0.05"), min_coverage=Decimal("0.25"))
         self.assertEqual(cert.status, "active")
@@ -180,7 +183,8 @@ class CalibrationAndBoundsTests(unittest.TestCase):
 
         # Non-monotonic selective risk: at high scores error rate is 100%, so LTT fails closed.
         bad_sel = [
-            CalibrationObservation(f"m_{i}", 0.99, Decimal("1.00")) if i < 10
+            CalibrationObservation(f"m_{i}", 0.99, Decimal("1.00"))
+            if i < 10
             else CalibrationObservation(f"m_{i}", 0.60, Decimal("0.00"))
             for i in range(200)
         ]
@@ -203,7 +207,11 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
             critic_score=0.9,
             arithmetic_status="exact",
             balance_degree=2.0,
-            drift_features={"table_schema_hamming_dist": 0.2, "col_width_drift_pct": 0.1, "page_boundary_row_flag": 1.0},
+            drift_features={
+                "table_schema_hamming_dist": 0.2,
+                "col_width_drift_pct": 0.1,
+                "page_boundary_row_flag": 1.0,
+            },
         )
         self.assertEqual(set(feats.keys()), set(META_FEATURE_NAMES))
         self.assertAlmostEqual(feats["kish_agreement"], 0.5)
@@ -248,11 +256,13 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_grc_views(img, k=2)
 
-        agree = evaluate_grc_readings([
-            {"raw_lexeme": "123,45", "confidence": 0.01},
-            {"raw_lexeme": "123,45", "confidence": 0.99},
-            {"raw_lexeme": "123,45", "confidence": 0.50},
-        ])
+        agree = evaluate_grc_readings(
+            [
+                {"raw_lexeme": "123,45", "confidence": 0.01},
+                {"raw_lexeme": "123,45", "confidence": 0.99},
+                {"raw_lexeme": "123,45", "confidence": 0.50},
+            ]
+        )
         self.assertTrue(agree.accepted)
         self.assertEqual(agree.grc_score, 1.0)
         self.assertFalse(agree.verbalized_confidence_used)
@@ -261,17 +271,32 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
         self.assertFalse(disagree.accepted)
         self.assertLess(disagree.mode_support_q, 1.0)
 
-        p_reg = plan_agent_grc_package("c1", arithmetic_mismatch=False, criticality="critical_numeric", unit_cost_usd8=10_000)
-        self.assertEqual((p_reg.mode, p_reg.view_count, p_reg.reserved_usd8, p_reg.max_retries), ("evpv_single", 1, 10_000, 0))
-        p_crit = plan_agent_grc_package("c2", arithmetic_mismatch=True, criticality="critical_numeric", unit_cost_usd8=10_000)
-        self.assertEqual((p_crit.mode, p_crit.view_count, p_crit.reserved_usd8, p_crit.max_retries), ("grc_k3_prereserved", 3, 30_000, 0))
+        p_reg = plan_agent_grc_package(
+            "c1", arithmetic_mismatch=False, criticality="critical_numeric", unit_cost_usd8=10_000
+        )
+        self.assertEqual(
+            (p_reg.mode, p_reg.view_count, p_reg.reserved_usd8, p_reg.max_retries), ("evpv_single", 1, 10_000, 0)
+        )
+        p_crit = plan_agent_grc_package(
+            "c2", arithmetic_mismatch=True, criticality="critical_numeric", unit_cost_usd8=10_000
+        )
+        self.assertEqual(
+            (p_crit.mode, p_crit.view_count, p_crit.reserved_usd8, p_crit.max_retries),
+            ("grc_k3_prereserved", 3, 30_000, 0),
+        )
 
         # HybridCascadeExecutor pre-reserves K=3 for critical arithmetic_mismatch (fails closed if wallet < 3x).
         png, size, _ = crop_evidence_png(img, (10, 10, 180, 70), dpi=300)
         recs = [
             {"kind": "region", "status": "OK", "gaps": []},
             {"kind": "word", "text": "25", "confidence": "98.0"},
-            {"kind": "cell", "rows": [0, 1], "columns": [0, 1], "box": [10, 10, 180, 70], "readings": {"prepared": {"words": [2], "text": "25"}}},
+            {
+                "kind": "cell",
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "box": [10, 10, 180, 70],
+                "readings": {"prepared": {"words": [2], "text": "25"}},
+            },
         ]
 
         class _CountingAgent:
@@ -281,20 +306,26 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
             def run_bundle(self, bundle, *, targets=("value",)):
                 self.calls += 1
                 return EngineResult(
-                    "agy", "m", "OK",
-                    observations=({
-                        "answer": {
-                            "slots": [{
-                                "slot_id": "AA",
-                                "visual_quality": "sharp",
-                                "cell_state": "value_present",
-                                "raw_lexeme": "24",
-                                "uncertainty_reason": "none",
-                                "decimal_check_str": "24",
-                                "confidence": 0.99,
-                            }]
-                        }
-                    },),
+                    "agy",
+                    "m",
+                    "OK",
+                    observations=(
+                        {
+                            "answer": {
+                                "slots": [
+                                    {
+                                        "slot_id": "AA",
+                                        "visual_quality": "sharp",
+                                        "cell_state": "value_present",
+                                        "raw_lexeme": "24",
+                                        "uncertainty_reason": "none",
+                                        "decimal_check_str": "24",
+                                        "confidence": 0.99,
+                                    }
+                                ]
+                            }
+                        },
+                    ),
                     elapsed_ms=5,
                 )
 
@@ -302,7 +333,8 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
         agent = _CountingAgent()
         ex_low = HybridCascadeExecutor(agents={"agy": agent}, wallet=small_wallet, default_call_cost_usd8=10_000)
         rep_low = ex_low.execute_page(
-            recs, page_image=img,
+            recs,
+            page_image=img,
             policy=CascadePolicy(scheme=CascadeScheme.CPU_HYBRID_AGENT, agent_grant=True),
             arithmetic_checks={0: "mismatch"},
         )
@@ -312,7 +344,8 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
         ok_wallet = USD8Wallet(40_000)
         ex_ok = HybridCascadeExecutor(agents={"agy": agent}, wallet=ok_wallet, default_call_cost_usd8=10_000)
         rep_ok = ex_ok.execute_page(
-            recs, page_image=img,
+            recs,
+            page_image=img,
             policy=CascadePolicy(scheme=CascadeScheme.CPU_HYBRID_AGENT, agent_grant=True),
             arithmetic_checks={0: "mismatch"},
         )
@@ -325,18 +358,22 @@ class ScoringDriftAndGrcTests(unittest.TestCase):
             def run(self, req):
                 return EngineResult("vlm_gpu", "m", "OK", observations=({"text": "99,00", "confidence": 0.01},))
 
-        bundle = EvidenceBundle.create(address={"page": 1, "source_sha": "a" * 64}, png_bytes=png, image_size=size, dpi=300)
+        bundle = EvidenceBundle.create(
+            address={"page": 1, "source_sha": "a" * 64}, png_bytes=png, image_size=size, dpi=300
+        )
         gpu_grc = ex_ok.execute_gpu_grc(bundle, gpu_engine=_FakeGpu(), k=3)
         self.assertTrue(gpu_grc.accepted)
         self.assertFalse(gpu_grc.verbalized_confidence_used)
 
     def test_ecusum_false_alarm_and_detection_delays(self) -> None:
         def _simulate(mu1: float, trials: int = 300) -> tuple[float, float | None]:
-            rng = random.Random(20261224)
+            rng = random.Random(20261224)  # noqa: S311  # deterministic test seed, non-crypto
             alarms = 0
             delays: list[int] = []
             for _ in range(trials):
-                mon = FamilyECusumMonitor(baselines={"z_arith": 0.01}, etas=(5.0, 15.0, 30.0), amber_threshold=20.0, red_threshold=200.0)
+                mon = FamilyECusumMonitor(
+                    baselines={"z_arith": 0.01}, etas=(5.0, 15.0, 30.0), amber_threshold=20.0, red_threshold=200.0
+                )
                 hit = None
                 for t in range(1, 201):
                     z = sum(1 for _ in range(100) if rng.random() < mu1) / 100.0
@@ -387,10 +424,17 @@ class CalibrationMetricsAndBwrapTests(unittest.TestCase):
         self.assertGreaterEqual(adaptive_calibration_error(scores, labels, family_ids=fams), 0.0)
         self.assertGreaterEqual(mce_at_tail(scores, labels, family_ids=fams), 0.0)
         brier = brier_decomposition(scores, labels, family_ids=fams)
-        self.assertAlmostEqual(brier["brier_binned"], brier["reliability"] - brier["resolution"] + brier["uncertainty"], places=5)
+        self.assertAlmostEqual(
+            brier["brier_binned"], brier["reliability"] - brier["resolution"] + brier["uncertainty"], places=5
+        )
         self.assertGreater(weighted_nll(scores, labels, family_ids=fams), 0.0)
         self.assertGreaterEqual(augrc(scores, [0.0 if y else 1.0 for y in labels], family_ids=fams), 0.0)
-        ws = worst_stratum_coverage_at_alpha([{"stratum": "s1", "family_id": fams[i], "score": scores[i], "loss": 0.0 if labels[i] else 1.0} for i in range(60)])
+        ws = worst_stratum_coverage_at_alpha(
+            [
+                {"stratum": "s1", "family_id": fams[i], "score": scores[i], "loss": 0.0 if labels[i] else 1.0}
+                for i in range(60)
+            ]
+        )
         self.assertEqual(ws["worst_stratum"], "s1")
 
     def test_bwrap_calibration_training_isolation_and_determinism(self) -> None:
@@ -398,15 +442,20 @@ class CalibrationMetricsAndBwrapTests(unittest.TestCase):
         for f in range(12):
             for k in range(4):
                 is_ok = 1 if (f + k) % 3 != 0 else 0
-                rows.append({
-                    "family_id": f"dev_{f:03d}",
-                    "cohort": "development",
-                    "modality": "pdf_scan",
-                    "criticality": "critical_numeric",
-                    "is_correct": is_ok,
-                    "loss": "0.00" if is_ok else "1.00",
-                    "features": {name: (0.95 if is_ok else 0.30) if name == "word_conf_min" else 0.0 for name in META_FEATURE_NAMES},
-                })
+                rows.append(
+                    {
+                        "family_id": f"dev_{f:03d}",
+                        "cohort": "development",
+                        "modality": "pdf_scan",
+                        "criticality": "critical_numeric",
+                        "is_correct": is_ok,
+                        "loss": "0.00" if is_ok else "1.00",
+                        "features": {
+                            name: (0.95 if is_ok else 0.30) if name == "word_conf_min" else 0.0
+                            for name in META_FEATURE_NAMES
+                        },
+                    }
+                )
         # GroupKFold zero leakage
         for tr, va in group_kfold_by_family(rows, n_splits=4):
             self.assertFalse({rows[i]["family_id"] for i in tr} & {rows[i]["family_id"] for i in va})
@@ -427,16 +476,29 @@ class CalibrationMetricsAndBwrapTests(unittest.TestCase):
             ds = root / "ds"
             ds.mkdir()
             (ds / "manifest.json").write_text(
-                json.dumps({"processor": "confidence-calibration", "krippendorff_alpha": "0.900", "rows": rows, "min_child_samples": 4}),
+                json.dumps(
+                    {
+                        "processor": "confidence-calibration",
+                        "krippendorff_alpha": "0.900",
+                        "rows": rows,
+                        "min_child_samples": 4,
+                    }
+                ),
                 encoding="utf-8",
             )
-            r1 = isolate.isolated("train.py", "calibration", root / "out1", [(ds, "/data")], timeout=120, allow_system_python=True)
-            r2 = isolate.isolated("train.py", "calibration", root / "out2", [(ds, "/data")], timeout=120, allow_system_python=True)
+            r1 = isolate.isolated(
+                "train.py", "calibration", root / "out1", [(ds, "/data")], timeout=120, allow_system_python=True
+            )
+            isolate.isolated(
+                "train.py", "calibration", root / "out2", [(ds, "/data")], timeout=120, allow_system_python=True
+            )
             self.assertLessEqual(r1["peak_kib"], 256 * 1024)
             sha1 = (root / "out1/artifact.sha256").read_text(encoding="utf-8").strip()
             sha2 = (root / "out2/artifact.sha256").read_text(encoding="utf-8").strip()
             self.assertEqual(sha1, sha2)
-            scorer = TreeEnsembleMetaScorer.from_dict(json.loads((root / "out1/meta_scorer.json").read_text(encoding="utf-8")))
+            scorer = TreeEnsembleMetaScorer.from_dict(
+                json.loads((root / "out1/meta_scorer.json").read_text(encoding="utf-8"))
+            )
             self.assertGreater(scorer.predict_proba({"word_conf_min": 0.99}), 0.0)
             certs = json.loads((root / "out1/certificates.json").read_text(encoding="utf-8"))
             self.assertTrue(certs)

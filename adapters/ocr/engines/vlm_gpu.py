@@ -8,10 +8,10 @@ Blind-First FORBIDDEN_KEYS rejection.
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
 import io
 import math
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from adapters.common.loopback_http import (

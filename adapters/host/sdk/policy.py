@@ -64,10 +64,7 @@ class AllowlistPolicyHook(PolicyHook):
     ) -> None:
         self.allowed_acls = frozenset(allowed_acls)
         self.allow_direct = allow_direct
-        self.allowed_paths = {
-            occ: [dict(step) for step in chain]
-            for occ, chain in (allowed_paths or {}).items()
-        }
+        self.allowed_paths = {occ: [dict(step) for step in chain] for occ, chain in (allowed_paths or {}).items()}
         self.allow_read = allow_read
         self.allow_feedback = allow_feedback
 

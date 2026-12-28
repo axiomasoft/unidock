@@ -11,28 +11,28 @@ Covers:
   - Shredded/retired original does not reappear; held document reads cleanly
   - Full DR checklist via ops.dr_check.run_dr_check
 """
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import time
+from pathlib import Path
 
 from benchmarks.corpus.fixture import fixture
 from ops.dr_check import run_dr_check
 from ops.scratch import Scratch
-from ops.volumes import ROOT, compose, fresh, restore, save, utility
+from ops.volumes import ROOT, fresh, restore, save, utility
 
 
 def _run(project: str, *args: str, fail: bool = False) -> str:
     cmd = ["docker", "compose", "-p", project, "-f", str(ROOT / "deploy/compose.yaml"), *args]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)  # noqa: S603
     if bool(p.returncode) != fail:
-        raise RuntimeError(
-            f"{project} {args} unexpected rc={p.returncode}\nstdout={p.stdout}\nstderr={p.stderr}"
-        )
+        raise RuntimeError(f"{project} {args} unexpected rc={p.returncode}\nstdout={p.stdout}\nstderr={p.stderr}")
     return p.stdout.strip() or p.stderr.strip()
 
 
@@ -132,14 +132,16 @@ def main() -> None:
             epoch = int(epoch_str)
             rep_row = _sql(
                 project,
-                f"SELECT rep.store || '|' || rep.object_id || '|' || rep.ver || '|' || "
+                f"SELECT rep.store || '|' || rep.object_id || '|' || rep.ver || '|' || "  # noqa: S608
                 f"encode(rep.sha, 'hex') || '|' || a.source || '|' || a.delivery_key "
                 f"FROM lib_revision r JOIN lib_acquisition a USING(rev) "
                 f"JOIN lib_replica rep ON rep.sha = r.sha AND rep.state = 'held' "
                 f"WHERE r.rev = '{retire_rec['rev']}' LIMIT 1",
             )
             store, obj_id, ver, blob_hex, source, delivery_key = rep_row.split("|")
-            proof = lambda tag: f"sha256(convert_to('{tag}', 'UTF8'))"
+
+            def proof(tag: str) -> str:
+                return f"sha256(convert_to('{tag}', 'UTF8'))"
 
             # 3a. Default keep policy blocks arm_retirement before expiry/vote.
             _sql(
@@ -173,7 +175,7 @@ def main() -> None:
                 ALTER TABLE lib_replica ENABLE TRIGGER check_disposal;
                 ALTER TABLE lib_revision DISABLE TRIGGER identity_guard;
                 UPDATE lib_revision SET retain_to = clock_timestamp() - interval '1 minute'
-                  WHERE rev = '{retire_rec['rev']}';
+                  WHERE rev = '{retire_rec["rev"]}';
                 ALTER TABLE lib_revision ENABLE TRIGGER identity_guard;
                 ALTER TABLE lib_acquisition DISABLE TRIGGER immutable;
                 UPDATE lib_acquisition SET retain_to = clock_timestamp() - interval '1 minute'
@@ -182,7 +184,7 @@ def main() -> None:
                 INSERT INTO lib_replica(store, object_id, ver, sha, kind, verified_at, retain_to, state)
                   VALUES ('backup', 'obj_e14_bak', 'v1', decode('{blob_hex}','hex'), 'managed',
                           clock_timestamp(), clock_timestamp() + interval '30 days', 'held');
-                """,
+                """,  # noqa: S608  # verify script SQL with local fixture metadata
             )
 
             # 3c. Insert release vote, then place two holds from distinct owners.
@@ -202,7 +204,7 @@ def main() -> None:
             )
             withdrawn = _sql(
                 project,
-                f"SELECT withdrawn IS NOT NULL FROM pol_release_vote "
+                f"SELECT withdrawn IS NOT NULL FROM pol_release_vote "  # noqa: S608  # local fixture metadata
                 f"WHERE source='{source}' AND delivery_key='{delivery_key}' LIMIT 1",
             )
             assert withdrawn == "t", "original_hold must withdraw active release_vote"
@@ -254,7 +256,7 @@ def main() -> None:
             _sql(project, f"SELECT finish_retirement('tkt_e14_ok', {proof('done')})")
             state = _sql(
                 project,
-                f"SELECT state FROM lib_replica WHERE (store,object_id,ver)=('{store}','{obj_id}','{ver}')",
+                f"SELECT state FROM lib_replica WHERE (store,object_id,ver)=('{store}','{obj_id}','{ver}')",  # noqa: S608
             )
             assert state == "removed", state
 
@@ -266,32 +268,40 @@ def main() -> None:
             # Confirm retired replica stays removed and its physical file does not exist on clone.
             clone_state = _sql(
                 clone,
-                f"SELECT state FROM lib_replica WHERE (store,object_id,ver)=('{store}','{obj_id}','{ver}')",
+                f"SELECT state FROM lib_replica WHERE (store,object_id,ver)=('{store}','{obj_id}','{ver}')",  # noqa: S608
             )
             assert clone_state == "removed", clone_state
-            exists_check = utility(
-                clone,
-                "originals",
-                "sh",
-                "-c",
-                'test ! -e "/store/$1" && echo absent || echo present',
-                "check",
-                obj_id,
-                capture_output=True,
-            ).stdout.decode().strip()
+            exists_check = (
+                utility(
+                    clone,
+                    "originals",
+                    "sh",
+                    "-c",
+                    'test ! -e "/store/$1" && echo absent || echo present',
+                    "check",
+                    obj_id,
+                    capture_output=True,
+                )
+                .stdout.decode()
+                .strip()
+            )
             assert exists_check == "absent", exists_check
 
             # Confirm /journal/anchor.json exists on both live project and restored clone.
             for label, proj in (("project", project), ("clone", clone)):
-                anchor_check = utility(
-                    proj,
-                    "journal",
-                    "sh",
-                    "-c",
-                    'test -f /store/anchor.json && echo present || echo missing',
-                    "check-anchor",
-                    capture_output=True,
-                ).stdout.decode().strip()
+                anchor_check = (
+                    utility(
+                        proj,
+                        "journal",
+                        "sh",
+                        "-c",
+                        "test -f /store/anchor.json && echo present || echo missing",
+                        "check-anchor",
+                        capture_output=True,
+                    )
+                    .stdout.decode()
+                    .strip()
+                )
                 assert anchor_check == "present", f"{label} anchor.json {anchor_check}"
 
             # Confirm held document reads identically after restore.
@@ -342,9 +352,12 @@ def main() -> None:
                 )
             )
     finally:
+        docker_bin = shutil.which("docker")
+        if docker_bin is None:
+            raise FileNotFoundError("docker executable not found on PATH")
         for name in (clone, project):
-            subprocess.run(
-                ["docker", "compose", "-p", name, "-f", str(ROOT / "deploy/compose.yaml"), "down", "-v"],
+            subprocess.run(  # noqa: S603
+                [docker_bin, "compose", "-p", name, "-f", str(ROOT / "deploy/compose.yaml"), "down", "-v"],
                 capture_output=True,
                 text=True,
                 timeout=120,

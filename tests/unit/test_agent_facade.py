@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 import io
 import json
-from pathlib import Path
 import stat
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
 
 from PIL import Image
 
@@ -91,7 +91,13 @@ class AgentFacadeTests(unittest.TestCase):
         self.assertEqual(prof.effort, "high")
 
     def test_tools_config_v1_backward_compat(self) -> None:
-        v1 = ToolsConfig.from_dict({"schema": "tools-config/1", "agent_grant": True, "tools": {"agy": {"enabled": True, "model": "gemini-helium-low"}}})
+        v1 = ToolsConfig.from_dict(
+            {
+                "schema": "tools-config/1",
+                "agent_grant": True,
+                "tools": {"agy": {"enabled": True, "model": "gemini-helium-low"}},
+            }
+        )
         assert v1.agent_bundle is not None
         prof = v1.agent_bundle.get_profile("agy")
         self.assertTrue(prof.enabled)
@@ -249,7 +255,9 @@ class AgentFacadeTests(unittest.TestCase):
             self.assertEqual(resp_agy.provenance.effort, "low")
 
             # D15 cross-family exclusion skips BOTH agy-neon and agy-helium ("gemini") -> picks codex-tera.
-            page_art = MediaArtifact.from_image_bytes(_make_png(), size=(64, 32), address={"p": 1}, packing_mode="full_page")
+            page_art = MediaArtifact.from_image_bytes(
+                _make_png(), size=(64, 32), address={"p": 1}, packing_mode="full_page"
+            )
             resp_cx = facade.execute(
                 "visual_page_extract",
                 page_art,
@@ -279,7 +287,9 @@ class AgentFacadeTests(unittest.TestCase):
             priv_dec = facade.select(
                 "cell_transcribe",
                 cell_art,
-                constraints=SelectionPolicy(max_privacy_tier=PrivacyTier.LOCAL_OFFLINE, max_cost_tier=CostTier.FREE_LOCAL),
+                constraints=SelectionPolicy(
+                    max_privacy_tier=PrivacyTier.LOCAL_OFFLINE, max_cost_tier=CostTier.FREE_LOCAL
+                ),
             )
             self.assertFalse(priv_dec.ok)
 
@@ -298,13 +308,13 @@ class AgentFacadeTests(unittest.TestCase):
             fake_codex_fallback = _make_fake_cli(
                 root,
                 "codex_fallback",
-                r'''import json
+                r"""import json
 print("diagnostic non-json banner")
 print(json.dumps({"type":"item.completed","item":{"id":"i0","type":"error","message":"metadata warning"}}))
 print(json.dumps({"type":"error","message":"Reconnecting..."}))
 print(json.dumps({"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"```json\n{\"value\": \"{\\\"value\\\": \\\"99,10\\\"}\"}\n```","model":"gpt-5.6-terra"}}))
 print(json.dumps({"type":"turn.completed"}))
-''',
+""",
             )
             fake_codex_failed = _make_fake_cli(
                 root,
@@ -324,27 +334,51 @@ print(json.dumps({"type":"turn.completed"}))
             bundle = AgentConfigBundle(
                 profiles={
                     "codex-fb": AgentProfile(
-                        profile_id="codex-fb", driver="codex", kind="cli", enabled=True,
-                        model="gpt-5.6-terra", model_family="openai", effort="low",
-                        capabilities=("cell_transcribe",), binary_path=str(fake_codex_fallback),
+                        profile_id="codex-fb",
+                        driver="codex",
+                        kind="cli",
+                        enabled=True,
+                        model="gpt-5.6-terra",
+                        model_family="openai",
+                        effort="low",
+                        capabilities=("cell_transcribe",),
+                        binary_path=str(fake_codex_fallback),
                         verify_model_identity=False,
                     ),
                     "codex-fail": AgentProfile(
-                        profile_id="codex-fail", driver="codex", kind="cli", enabled=True,
-                        model="gpt-5.6-terra", model_family="openai", effort="low",
-                        capabilities=("cell_transcribe",), binary_path=str(fake_codex_failed),
+                        profile_id="codex-fail",
+                        driver="codex",
+                        kind="cli",
+                        enabled=True,
+                        model="gpt-5.6-terra",
+                        model_family="openai",
+                        effort="low",
+                        capabilities=("cell_transcribe",),
+                        binary_path=str(fake_codex_failed),
                         verify_model_identity=False,
                     ),
                     "codex-obs": AgentProfile(
-                        profile_id="codex-obs", driver="codex", kind="cli", enabled=True,
-                        model="gpt-5.6-terra", model_family="openai", effort="low",
-                        capabilities=("observation_first",), binary_path=str(fake_codex_obs),
+                        profile_id="codex-obs",
+                        driver="codex",
+                        kind="cli",
+                        enabled=True,
+                        model="gpt-5.6-terra",
+                        model_family="openai",
+                        effort="low",
+                        capabilities=("observation_first",),
+                        binary_path=str(fake_codex_obs),
                         verify_model_identity=False,
                     ),
                     "agy-obs": AgentProfile(
-                        profile_id="agy-obs", driver="agy", kind="cli", enabled=True,
-                        model="gemini-helium-low", model_family="gemini", effort="low",
-                        capabilities=("observation_first",), binary_path=str(fake_agy_obs),
+                        profile_id="agy-obs",
+                        driver="agy",
+                        kind="cli",
+                        enabled=True,
+                        model="gemini-helium-low",
+                        model_family="gemini",
+                        effort="low",
+                        capabilities=("observation_first",),
+                        binary_path=str(fake_agy_obs),
                         verify_model_identity=False,
                     ),
                 },
@@ -358,19 +392,35 @@ print(json.dumps({"type":"turn.completed"}))
             )
             facade = AgentFacade(bundle)
             cell_art = MediaArtifact.from_image_bytes(_make_png(), size=(64, 32), address={"c": "B2"})
-            r_fb = facade.execute("cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fb"))
+            r_fb = facade.execute(
+                "cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fb")
+            )
             self.assertTrue(r_fb.ok, r_fb.gaps)
             self.assertEqual(r_fb.data, {"value": "99,10"})
             assert r_fb.provenance is not None
             self.assertEqual(r_fb.provenance.reported_model, "gpt-5.6-terra")
 
-            r_fail = facade.execute("cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fail"))
+            r_fail = facade.execute(
+                "cell_transcribe", cell_art, constraints=SelectionPolicy(preferred_profile="codex-fail")
+            )
             self.assertEqual(r_fail.status, "INVALID_OUTPUT")
             self.assertIn("codex_turn_failed:model_rejected", str((r_fail.raw_meta or {}).get("error_detail")))
 
-            obs_art = MediaArtifact.from_image_bytes(_make_png(), size=(64, 32), address={"c": "B2"}, packing_mode="contact_sheet_3x3_som")
-            r_cx = facade.execute("observation_first", obs_art, targets=(som_tag(0),), constraints=SelectionPolicy(preferred_profile="codex-obs"))
-            r_ag = facade.execute("observation_first", obs_art, targets=(som_tag(0),), constraints=SelectionPolicy(preferred_profile="agy-obs"))
+            obs_art = MediaArtifact.from_image_bytes(
+                _make_png(), size=(64, 32), address={"c": "B2"}, packing_mode="contact_sheet_3x3_som"
+            )
+            r_cx = facade.execute(
+                "observation_first",
+                obs_art,
+                targets=(som_tag(0),),
+                constraints=SelectionPolicy(preferred_profile="codex-obs"),
+            )
+            r_ag = facade.execute(
+                "observation_first",
+                obs_art,
+                targets=(som_tag(0),),
+                constraints=SelectionPolicy(preferred_profile="agy-obs"),
+            )
             self.assertTrue(r_cx.ok, r_cx.gaps)
             self.assertTrue(r_ag.ok, r_ag.gaps)
             self.assertEqual(r_cx.data, r_ag.data)

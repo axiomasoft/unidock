@@ -1,4 +1,5 @@
 """Unit checks for generic DOCX table projection over synthetic D18 records."""
+
 import unittest
 
 from adapters.host.projections.docx_tables import extract_tables, project_rows
@@ -23,8 +24,15 @@ _FIELDS = (
 
 def _rec(row_num, path, text="", tag="t", part="part1", snap="s1"):
     return dict(
-        address=dict(v=1, space="local", rev="r1", snap=snap, part=part,
-                     ref=f"{part}-row{row_num}", selector=dict(kind="record", path=[str(row_num)])),
+        address=dict(
+            v=1,
+            space="local",
+            rev="r1",
+            snap=snap,
+            part=part,
+            ref=f"{part}-row{row_num}",
+            selector=dict(kind="record", path=[str(row_num)]),
+        ),
         value=dict(row=row_num, tag=tag, path=path, text=text),
     )
 

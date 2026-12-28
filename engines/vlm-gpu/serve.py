@@ -17,14 +17,14 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
-from collections import Counter
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
-from pathlib import Path
 import sys
 import time
+from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
@@ -213,18 +213,38 @@ class _VlmGpuBackend:
         started = time.monotonic_ns()
         model_req = str(req.get("model") or self.model_id)
         if is_forbidden_thinking_model(model_req):
-            return {"status": "ENGINE_UNAVAILABLE", "observations": [], "confidence": 0.0, "gaps": ["thinking_model_forbidden"]}
+            return {
+                "status": "ENGINE_UNAVAILABLE",
+                "observations": [],
+                "confidence": 0.0,
+                "gaps": ["thinking_model_forbidden"],
+            }
         slot_count = max(1, int(req.get("slot_count", 1)))
         max_tokens = min(dynamic_max_tokens(slot_count), int(req.get("max_tokens", dynamic_max_tokens(slot_count))))
         if self.resolved_backend == "probe":
             if not self.probe_echo:
-                return {"status": "GPU_UNAVAILABLE", "observations": [], "confidence": 0.0, "gaps": ["gpu_unavailable", "probe_mode"]}
+                return {
+                    "status": "GPU_UNAVAILABLE",
+                    "observations": [],
+                    "confidence": 0.0,
+                    "gaps": ["gpu_unavailable", "probe_mode"],
+                }
             img_bytes, img_err = _decode_base64_image(req.get("image_b64"))
             if img_err is not None or img_bytes is None:
-                return {"status": "ENGINE_UNAVAILABLE", "observations": [], "confidence": 0.0, "gaps": [img_err or "invalid_base64"]}
+                return {
+                    "status": "ENGINE_UNAVAILABLE",
+                    "observations": [],
+                    "confidence": 0.0,
+                    "gaps": [img_err or "invalid_base64"],
+                }
             probe_text = str(req.get("probe_text") or "probe_ok")
             if detect_ngram_repetition(probe_text):
-                return {"status": "ENGINE_UNAVAILABLE", "observations": [], "confidence": 0.0, "gaps": ["vlm_repetition_loop"]}
+                return {
+                    "status": "ENGINE_UNAVAILABLE",
+                    "observations": [],
+                    "confidence": 0.0,
+                    "gaps": ["vlm_repetition_loop"],
+                }
             elapsed = (time.monotonic_ns() - started) // 1_000_000
             return {
                 "status": "OK",
@@ -276,7 +296,9 @@ class _VlmGpuBackend:
                 "id": f"chatcmpl-{obs.get('image_sha') or 'probe'}",
                 "object": "chat.completion",
                 "model": self.model_id,
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                "choices": [
+                    {"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}
+                ],
                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             }
         code = 503 if res["status"] == "GPU_UNAVAILABLE" else 400

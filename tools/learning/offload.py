@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from .cohort_guard import (
     ALLOWED_TRAINING_COHORTS as ALLOWED_TRAINING_COHORTS,
+)
+from .cohort_guard import (
     PROTECTED_COHORTS as PROTECTED_COHORTS,
+)
+from .cohort_guard import (
     guard_training_rows,
 )
 from .readiness import compute_kish_deff
@@ -63,10 +67,7 @@ def evaluate_offloading(
     """Compare baseline vs tuned local neural stack under Gradual Offloading rules."""
     acc_delta = tuned.pair_accuracy - baseline.pair_accuracy
     offload_reduction_pp = (baseline.escalation_rate - tuned.escalation_rate) * 100.0
-    admitted = (
-        tuned.wrong_address <= max_wrong_address
-        and acc_delta >= min_accuracy_delta - 1e-12
-    )
+    admitted = tuned.wrong_address <= max_wrong_address and acc_delta >= min_accuracy_delta - 1e-12
     return dict(
         baseline_pair_accuracy=round(baseline.pair_accuracy, 4),
         tuned_pair_accuracy=round(tuned.pair_accuracy, 4),

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import math
 import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
+from adapters.common.bbox import tok_box as _tok_box
 from adapters.ocr.detection.channels.cv_lines import extract_edge_features
 from adapters.ocr.detection.milp.milp_solvers import (
     _full_edges,
@@ -44,7 +45,7 @@ class FusionWeights:
         tsr_edge_model: Mapping[str, Any],
         *,
         expected_dim: int = 14,
-    ) -> "FusionWeights":
+    ) -> FusionWeights:
         """Construct validated FusionWeights from a flat or nested `tsr_edge_model.json` payload."""
         if not isinstance(tsr_edge_model, Mapping):
             raise ValueError("tsr_edge_model_must_be_mapping")
@@ -75,9 +76,6 @@ class TilingResult:
     objective: float
     vertex_constraints: int
     mccormick_constraints: int
-
-
-from adapters.common.bbox import tok_box as _tok_box
 
 
 def _slices_too_many_tokens(
@@ -179,6 +177,9 @@ def _lookup(grid: Sequence[Sequence[float]] | None, r: int, c: int) -> float:
     return float(grid[r][c])
 
 
+_DEFAULT_FUSION_WEIGHTS = FusionWeights()
+
+
 def score_grid_edges(
     x_axes: Sequence[float],
     y_axes: Sequence[float],
@@ -193,7 +194,7 @@ def score_grid_edges(
     ws_h_probs: Sequence[Sequence[float]] | None = None,
     ws_v_probs: Sequence[Sequence[float]] | None = None,
     tokens: Sequence[Any] = (),
-    weights: FusionWeights = FusionWeights(),
+    weights: FusionWeights = _DEFAULT_FUSION_WEIGHTS,
 ) -> tuple[list[list[float]], list[list[float]]]:
     """Compute log-odds edge weights for internal H (`R-1 x C`) and V (`R x C-1`) edges."""
     n_rows, n_cols = len(y_axes) - 1, len(x_axes) - 1
@@ -206,12 +207,24 @@ def score_grid_edges(
         tok_cut = _edge_token_cut_fraction(orient, pos, lo, hi, tokens)
         if weights.edge_weights is not None and len(weights.edge_weights) == 14:
             cont = max(pv if vec_observed else 0.0, pc)
-            feats = extract_edge_features({
-                "p_vec": pv, "vec_observed": vec_observed, "p_cv": pc, "p_tsr": pt, "p_ws": pw,
-                "ink_density": pc, "continuity_ratio": cont, "token_cut_ratio": tok_cut,
-                "gap_ratio": max(0.0, 1.0 - cont),
-            })
-            return weights.edge_bias + sum(w * f for w, f in zip(weights.edge_weights, feats)) - beta * tok_cut
+            feats = extract_edge_features(
+                {
+                    "p_vec": pv,
+                    "vec_observed": vec_observed,
+                    "p_cv": pc,
+                    "p_tsr": pt,
+                    "p_ws": pw,
+                    "ink_density": pc,
+                    "continuity_ratio": cont,
+                    "token_cut_ratio": tok_cut,
+                    "gap_ratio": max(0.0, 1.0 - cont),
+                }
+            )
+            return (
+                weights.edge_bias
+                + sum(w * f for w, f in zip(weights.edge_weights, feats, strict=False))
+                - beta * tok_cut
+            )
         cv_only = has_cv and not vec_observed and not has_tsr and not has_ws
         w_sum = -0.35 if cv_only else weights.bias
         if vec_observed:
@@ -227,18 +240,32 @@ def score_grid_edges(
 
     h_scores = [
         [
-            _score("H", y_axes[r], x_axes[c], x_axes[c + 1],
-                   _lookup(vec_h_probs, r, c), _lookup(cv_h_probs, r, c),
-                   _lookup(tsr_h_probs, r, c), _lookup(ws_h_probs, r, c))
+            _score(
+                "H",
+                y_axes[r],
+                x_axes[c],
+                x_axes[c + 1],
+                _lookup(vec_h_probs, r, c),
+                _lookup(cv_h_probs, r, c),
+                _lookup(tsr_h_probs, r, c),
+                _lookup(ws_h_probs, r, c),
+            )
             for c in range(n_cols)
         ]
         for r in range(1, n_rows)
     ]
     v_scores = [
         [
-            _score("V", x_axes[c], y_axes[r], y_axes[r + 1],
-                   _lookup(vec_v_probs, r, c), _lookup(cv_v_probs, r, c),
-                   _lookup(tsr_v_probs, r, c), _lookup(ws_v_probs, r, c))
+            _score(
+                "V",
+                x_axes[c],
+                y_axes[r],
+                y_axes[r + 1],
+                _lookup(vec_v_probs, r, c),
+                _lookup(cv_v_probs, r, c),
+                _lookup(tsr_v_probs, r, c),
+                _lookup(ws_v_probs, r, c),
+            )
             for c in range(1, n_cols)
         ]
         for r in range(n_rows)
@@ -266,7 +293,8 @@ def solve_rectangular_tiling(
     mod = highspy_module
     if mod is None and not force_timeout:
         try:
-            import highspy  # type: ignore[import-not-found]
+            import highspy
+
             mod = highspy
         except Exception:
             mod = None
@@ -278,9 +306,17 @@ def solve_rectangular_tiling(
             h_int, v_int, obj, vc, mc = res
             fh, fv = _full_edges(h_int, v_int, n_cols)
             return TilingResult(
-                tuple(tuple(r) for r in fh), tuple(tuple(r) for r in fv),
-                tuple(extract_rectangles_from_edges(fh, fv)), "highs", False,
-                (time.perf_counter() - t0) * 1000.0, time_limit_s, 1, obj, vc, mc,
+                tuple(tuple(r) for r in fh),
+                tuple(tuple(r) for r in fv),
+                tuple(extract_rectangles_from_edges(fh, fv)),
+                "highs",
+                False,
+                (time.perf_counter() - t0) * 1000.0,
+                time_limit_s,
+                1,
+                obj,
+                vc,
+                mc,
             )
         highs_failed = True
 
@@ -289,9 +325,17 @@ def solve_rectangular_tiling(
     rects = extract_rectangles_from_edges(fh, fv)
     is_degraded = bool(force_timeout or highs_failed or amb_repairs > 0 or not rects)
     return TilingResult(
-        tuple(tuple(r) for r in fh), tuple(tuple(r) for r in fv),
-        tuple(rects), "dcel_fallback", is_degraded,
-        (time.perf_counter() - t0) * 1000.0, time_limit_s, 1, obj, vc_exp, mc_exp,
+        tuple(tuple(r) for r in fh),
+        tuple(tuple(r) for r in fv),
+        tuple(rects),
+        "dcel_fallback",
+        is_degraded,
+        (time.perf_counter() - t0) * 1000.0,
+        time_limit_s,
+        1,
+        obj,
+        vc_exp,
+        mc_exp,
     )
 
 

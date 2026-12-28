@@ -183,8 +183,7 @@ def verify(report, expected_images=None):
         "retry or project",
     )
     require(
-        all(r["bytes"] > 0 and r["elapsed_ms"] > 0 for r in report["copies"])
-        and len(report["copies"]) == 2,
+        all(r["bytes"] > 0 and r["elapsed_ms"] > 0 for r in report["copies"]) and len(report["copies"]) == 2,
         "copies",
     )
     verify_witness(report, rows)

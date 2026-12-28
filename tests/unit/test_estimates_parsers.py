@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from io import BytesIO
-from pathlib import Path
 import shutil
 import unittest
 import zipfile
+from io import BytesIO
+from pathlib import Path
 
 from extensions.estimates.parsers import (
     GSFX_DOC_TYPE_GUID,
@@ -74,7 +74,7 @@ class EstimatesParsersTests(unittest.TestCase):
             '<Файл ВерсФорм="1.00"><Документ КНД="1175001">'
             '<РеквДок НомерДок="12" ДатаДок="01.10.2026"/>'
             '<АктВыпРаб><СведРаб НаимРаб="Монтаж" КолВо="3" Цена="100.50" СтВсего="301.50"/></АктВыпРаб>'
-            '</Документ></Файл>'
+            "</Документ></Файл>"
         ).encode("windows-1251")
         parsed_ks2 = parse_fns_xml(ks2)
         self.assertEqual(parsed_ks2.profile, "fns_ks2_1_00")
@@ -99,9 +99,9 @@ class EstimatesParsersTests(unittest.TestCase):
             '<Quantity Result="1.5"/>'
             '<Resources><Tzm2022 Quantity="2" Price="10"/></Resources>'
             '<Itog><ItogRes><Itog><Itog DataType="Total" TotalCurr="15"/></Itog></ItogRes></Itog>'
-            '</Position></Chapter></Chapters>'
+            "</Position></Chapter></Chapters>"
             '<Indexes><IndexesRes><Index Code="r1"/></IndexesRes></Indexes>'
-            '</Document>'
+            "</Document>"
         ).encode("windows-1251")
         parsed = parse_gsfx_bytes(_make_gsfx_zip(xml, b"Title=Test\n"))
         self.assertEqual(parsed.properties["Title"], "Test")
@@ -123,7 +123,9 @@ class EstimatesParsersTests(unittest.TestCase):
             self.assertEqual(row["quantity"]["state"], "absent")
             self.assertEqual(row["price"]["value"], "120.50")
             self.assertEqual(row["total"]["state"], "zero")
-            self.assertTrue(any(d["reason"] == "arps_empty_coerced_zero" and d["field"] == "quantity" for d in parsed.diagnostics))
+            self.assertTrue(
+                any(d["reason"] == "arps_empty_coerced_zero" and d["field"] == "quantity" for d in parsed.diagnostics)
+            )
 
     def test_xsd_registry_integrity_and_tamper_rejection(self) -> None:
         reg = verify_xsd_registry()
@@ -139,11 +141,13 @@ class EstimatesParsersTests(unittest.TestCase):
                 verify_xsd_registry(copy)
 
     def test_ifc_composite_wall_deduplication(self) -> None:
-        out = deduplicate_composite_walls([
-            {"global_id": "w1", "ifc_class": "IfcWall", "qto_net_area": "100.5"},
-            {"global_id": "c1", "ifc_class": "IfcCovering", "parent_wall_id": "w1", "qto_net_area": "100.5"},
-            {"global_id": "c2", "ifc_class": "IfcCovering", "qto_net_area": "12.5"},
-        ])
+        out = deduplicate_composite_walls(
+            [
+                {"global_id": "w1", "ifc_class": "IfcWall", "qto_net_area": "100.5"},
+                {"global_id": "c1", "ifc_class": "IfcCovering", "parent_wall_id": "w1", "qto_net_area": "100.5"},
+                {"global_id": "c2", "ifc_class": "IfcCovering", "qto_net_area": "12.5"},
+            ]
+        )
         self.assertEqual(len(out["accepted"]), 2)
         self.assertEqual(len(out["deduplicated"]), 1)
         self.assertEqual(out["deduplicated"][0]["deduplicated_against"], "w1")

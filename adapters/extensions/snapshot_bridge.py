@@ -101,17 +101,19 @@ def _collect_spreadsheet_row_cells(
         if not text:
             continue
         cell_addr = {**row_addr, "selector": {"cell": str(cell_key)}} if row_addr is not None else None
-        grid_cells.append({
-            "row": r_idx,
-            "physical_row": phys_row,
-            "col": col_idx,
-            "cell": str(cell_key),
-            "text": text,
-            "address": cell_addr,
-            "row_address": row_addr,
-            "visibility": cell_vis_str,
-            "visibility_detail": vis_detail,
-        })
+        grid_cells.append(
+            {
+                "row": r_idx,
+                "physical_row": phys_row,
+                "col": col_idx,
+                "cell": str(cell_key),
+                "text": text,
+                "address": cell_addr,
+                "row_address": row_addr,
+                "visibility": cell_vis_str,
+                "visibility_detail": vis_detail,
+            }
+        )
         row_has_kept = True
         max_col = max(max_col, col_idx + 1)
     return row_has_kept, row_hidden_any, max_col
@@ -164,12 +166,14 @@ def _build_spreadsheet_blocks(
             row_addresses[r_idx] = row_addr
             row_numbers[r_idx] = phys_row
             phys_row_addresses[str(phys_row)] = row_addr
-            row_map.append({
-                "row": r_idx,
-                "physical_row": phys_row,
-                "address": row_addr,
-                "visibility": "hidden" if (row_hidden_any or vis in ("hidden", "veryHidden")) else "visible",
-            })
+            row_map.append(
+                {
+                    "row": r_idx,
+                    "physical_row": phys_row,
+                    "address": row_addr,
+                    "visibility": "hidden" if (row_hidden_any or vis in ("hidden", "veryHidden")) else "visible",
+                }
+            )
 
     if not grid_cells:
         return []

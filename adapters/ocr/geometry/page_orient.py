@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 
 from adapters.ocr.engines import worker
@@ -13,6 +14,8 @@ from adapters.ocr.geometry.remap import fused_remap_single_pass
 from adapters.ocr.geometry.skew import arbitrate_quadrant, estimate_skew, glyph_nn_anisotropy_probs
 
 ANGLES = (0, 90, 180, 270)
+_DEFAULT_ORIENTATION_PROBE_POLICY = OrientationProbePolicy()
+_LOG = logging.getLogger(__name__)
 
 
 def clockwise(size, angle):
@@ -53,7 +56,7 @@ def _horizontal_mass(words):
     return mass
 
 
-def _probe_vertical_orientation(deskewed, *, policy: OrientationProbePolicy = OrientationProbePolicy()):
+def _probe_vertical_orientation(deskewed, *, policy: OrientationProbePolicy = _DEFAULT_ORIENTATION_PROBE_POLICY):
     """Preview probe across (0, 90, 270) weighted by confidence and alphanumeric mass."""
     from PIL import Image
 
@@ -88,8 +91,8 @@ def _probe_vertical_orientation(deskewed, *, policy: OrientationProbePolicy = Or
             masses[180] = m180
             raw_conf[180] = c180
             qualities[180] = c180 * math.log1p(max(0, m180))
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.debug("orientation_180_probe_failed: %s", exc)
     ranked = sorted(ANGLES, key=lambda a: qualities[a], reverse=True)
     best_a, second_a = ranked[0], ranked[1]
     best_q, second_q = qualities[best_a], qualities[second_a]

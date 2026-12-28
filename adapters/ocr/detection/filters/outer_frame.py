@@ -15,7 +15,9 @@ def is_outer_drawing_frame(xs: Sequence[int], ys: Sequence[int], width: int, hei
 
 
 def build_connected_components(
-    segs: Sequence[Any], width: int, height: int,
+    segs: Sequence[Any],
+    width: int,
+    height: int,
 ) -> tuple[list[list[int]], float]:
     """Build H/V intersection components stripping a full-page outer frame if >=2 tables lie inside."""
     tol = max(8.0, max(width, height) * 0.006)
@@ -54,12 +56,26 @@ def build_connected_components(
         return list(groups.values())
 
     outer = {
-        i for i in keep
-        if (segs[i].orientation == "H" and (segs[i].x1 - segs[i].x0) > 0.90 * width and (segs[i].y0 < 0.06 * height or segs[i].y0 > 0.94 * height))
-        or (segs[i].orientation == "V" and (segs[i].y1 - segs[i].y0) > 0.90 * height and (segs[i].x0 < 0.06 * width or segs[i].x0 > 0.94 * width))
+        i
+        for i in keep
+        if (
+            segs[i].orientation == "H"
+            and (segs[i].x1 - segs[i].x0) > 0.90 * width
+            and (segs[i].y0 < 0.06 * height or segs[i].y0 > 0.94 * height)
+        )
+        or (
+            segs[i].orientation == "V"
+            and (segs[i].y1 - segs[i].y0) > 0.90 * height
+            and (segs[i].x0 < 0.06 * width or segs[i].x0 > 0.94 * width)
+        )
     }
     if outer:
-        inner_comps = [c for c in _find_groups(keep - outer) if sum(1 for i in c if segs[i].orientation == "H") >= 2 and sum(1 for i in c if segs[i].orientation == "V") >= 2]
+        inner_comps = [
+            c
+            for c in _find_groups(keep - outer)
+            if sum(1 for i in c if segs[i].orientation == "H") >= 2
+            and sum(1 for i in c if segs[i].orientation == "V") >= 2
+        ]
         if len(inner_comps) >= 2:
             keep = keep - outer
     return _find_groups(keep), tol

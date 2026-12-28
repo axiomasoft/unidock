@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
-import xml.etree.ElementTree as ET
-import zipfile
 
 from extensions.estimates.parsers.gsfx_mapper import (
     MAX_GSFX_MEMBER_BYTES,
@@ -76,21 +76,23 @@ def _walk_chapters(
             ch_attrs = dict(node.attrib)
             caption = str(ch_attrs.get("Caption") or ch_attrs.get("Name") or ntag)
             ch_path = f"/Document[1]/Chapters[1]/{ntag}[{sec_idx}]"
-            chapters.append({
-                "section_id": chap_id,
-                "parent_id": parent_id,
-                "position": sec_idx,
-                "title": caption,
-                "number": ch_attrs.get("Code") or ch_attrs.get("Number"),
-                "depth": depth,
-                "heading_path": [caption],
-                "start_row": len(positions),
-                "end_row": None,
-                "declared_subtotal": None,
-                "computed_subtotal": None,
-                "address": make_address(part=part, ref=chap_id, path=ch_path, snap=snap),
-                "attributes": ch_attrs,
-            })
+            chapters.append(
+                {
+                    "section_id": chap_id,
+                    "parent_id": parent_id,
+                    "position": sec_idx,
+                    "title": caption,
+                    "number": ch_attrs.get("Code") or ch_attrs.get("Number"),
+                    "depth": depth,
+                    "heading_path": [caption],
+                    "start_row": len(positions),
+                    "end_row": None,
+                    "declared_subtotal": None,
+                    "computed_subtotal": None,
+                    "address": make_address(part=part, ref=chap_id, path=ch_path, snap=snap),
+                    "attributes": ch_attrs,
+                }
+            )
             _walk_chapters(
                 node,
                 parent_id=chap_id,
@@ -117,24 +119,26 @@ def _walk_chapters(
             ]
             resources, coeffs, idxs, tzm, itog = map_position_resources(node, pos_path, part, snap)
             pattrs = dict(node.attrib)
-            positions.append({
-                "row": pos_idx,
-                "chapter_id": parent_id,
-                "position_number": pattrs.get("Number") or str(pos_idx),
-                "code": pattrs.get("Code"),
-                "name": str(pattrs.get("Caption") or pattrs.get("Name") or ""),
-                "unit": pattrs.get("Unit"),
-                "attributes": pattrs,
-                "chapter_attributes": dict(container.attrib),
-                "quantities": quantities,
-                "resources": resources,
-                "coefficients": coeffs,
-                "indexes": idxs,
-                "tzm_2022": tzm,
-                "itog": itog,
-                "cost_nodes": collect_cost_nodes(node, pos_path, part, snap),
-                "address": make_address(part=part, ref=f"row{pos_idx}", path=pos_path, snap=snap),
-            })
+            positions.append(
+                {
+                    "row": pos_idx,
+                    "chapter_id": parent_id,
+                    "position_number": pattrs.get("Number") or str(pos_idx),
+                    "code": pattrs.get("Code"),
+                    "name": str(pattrs.get("Caption") or pattrs.get("Name") or ""),
+                    "unit": pattrs.get("Unit"),
+                    "attributes": pattrs,
+                    "chapter_attributes": dict(container.attrib),
+                    "quantities": quantities,
+                    "resources": resources,
+                    "coefficients": coeffs,
+                    "indexes": idxs,
+                    "tzm_2022": tzm,
+                    "itog": itog,
+                    "cost_nodes": collect_cost_nodes(node, pos_path, part, snap),
+                    "address": make_address(part=part, ref=f"row{pos_idx}", path=pos_path, snap=snap),
+                }
+            )
 
 
 def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -> ParsedGsfx:
@@ -146,11 +150,13 @@ def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -
     with zipfile.ZipFile(BytesIO(raw)) as zf:
         infos = zf.infolist()
         if any((info.flag_bits & 0x1) != 0 for info in infos):
-            gaps.append({
-                "reason": "gsfx_encrypted_container",
-                "detail": "ZIP entry has encryption flag set.",
-                "address": make_address(part=part, ref="archive", path="/", snap=snap),
-            })
+            gaps.append(
+                {
+                    "reason": "gsfx_encrypted_container",
+                    "detail": "ZIP entry has encryption flag set.",
+                    "address": make_address(part=part, ref="archive", path="/", snap=snap),
+                }
+            )
             return ParsedGsfx(properties={}, positions=(), catalog=(), gaps=tuple(gaps))
 
         names = {info.filename: info for info in infos}
@@ -158,13 +164,17 @@ def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -
         if "Properties.txt" in names and names["Properties.txt"].file_size <= MAX_GSFX_MEMBER_BYTES:
             props = _parse_properties(zf.read("Properties.txt"))
         if "Data.xml" not in names:
-            gaps.append({
-                "reason": "gsfx_missing_data_xml",
-                "detail": "Data.xml missing from GSFX container.",
-                "address": make_address(part=part, ref="archive", path="/", snap=snap),
-            })
+            gaps.append(
+                {
+                    "reason": "gsfx_missing_data_xml",
+                    "detail": "Data.xml missing from GSFX container.",
+                    "address": make_address(part=part, ref="archive", path="/", snap=snap),
+                }
+            )
             attachments = collect_attachments_recursive(raw, part=part, snap=snap, gaps=gaps)
-            return ParsedGsfx(properties=props, positions=(), catalog=(), gaps=tuple(gaps), attachments=tuple(attachments))
+            return ParsedGsfx(
+                properties=props, positions=(), catalog=(), gaps=tuple(gaps), attachments=tuple(attachments)
+            )
         data_info = names["Data.xml"]
         if data_info.file_size > MAX_GSFX_MEMBER_BYTES:
             raise ValueError("gsfx_data_xml_limit")
@@ -174,11 +184,13 @@ def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -
     root = safe_parse_xml(xml_bytes)
     doc_type = root.attrib.get("DocumentType")
     if doc_type != GSFX_DOC_TYPE_GUID:
-        gaps.append({
-            "reason": "gsfx_unexpected_document_type",
-            "detail": f"DocumentType={doc_type!r}",
-            "address": make_address(part=part, ref="root", path="/Document[1]", snap=snap),
-        })
+        gaps.append(
+            {
+                "reason": "gsfx_unexpected_document_type",
+                "detail": f"DocumentType={doc_type!r}",
+                "address": make_address(part=part, ref="root", path="/Document[1]", snap=snap),
+            }
+        )
 
     chapters: list[dict[str, Any]] = []
     positions: list[dict[str, Any]] = []
@@ -187,23 +199,25 @@ def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -
     for child in root:
         ctag = local_tag(child.tag)
         if ctag == "Chapters":
-            _walk_chapters(
-                child, parent_id=None, depth=1, part=part, snap=snap, chapters=chapters, positions=positions
-            )
+            _walk_chapters(child, parent_id=None, depth=1, part=part, snap=snap, chapters=chapters, positions=positions)
         elif ctag in ("Indexes", "Koefficients"):
             catalog.extend(map_catalog_entries(child, ctag, part, snap, len(catalog)))
         elif ctag in ("Itog", "Totals"):
             t_idx = len(totals) + 1
             t_val = parse_four_state_decimal(child.attrib.get("TotalCurr") or child.attrib.get("Value"))
-            totals.append({
-                "node_id": f"tot_{t_idx}",
-                "parent_id": None,
-                "position": t_idx,
-                "label": str(child.attrib.get("Caption") or ctag),
-                "kind": "grand_total",
-                "amount": t_val.to_dict().get("value"),
-                "address": make_address(part=part, ref=f"tot{t_idx}", path=f"/Document[1]/{ctag}[{t_idx}]", snap=snap),
-            })
+            totals.append(
+                {
+                    "node_id": f"tot_{t_idx}",
+                    "parent_id": None,
+                    "position": t_idx,
+                    "label": str(child.attrib.get("Caption") or ctag),
+                    "kind": "grand_total",
+                    "amount": t_val.to_dict().get("value"),
+                    "address": make_address(
+                        part=part, ref=f"tot{t_idx}", path=f"/Document[1]/{ctag}[{t_idx}]", snap=snap
+                    ),
+                }
+            )
 
     return ParsedGsfx(
         properties=props,

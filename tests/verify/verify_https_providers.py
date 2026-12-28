@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import argparse
 import datetime
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import ipaddress
 import json
 import os
-from pathlib import Path
 import ssl
 import sys
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from typing import Any
 
 from cryptography import x509
@@ -47,7 +47,7 @@ _PROVIDERS = {
 def _self_signed(directory: Path) -> tuple[Path, Path]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -180,19 +180,43 @@ def run_live(provider: str, cap_usd: str) -> dict[str, Any]:
         body = {
             "model": sw.model,
             "store": False,
-            "input": [{"role": "user", "content": [{"type": "input_text", "text": "Read the exact code in the image."}, {"type": "input_image", "image_url": f"data:image/png;base64,{b64}"}]}],
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": "Read the exact code in the image."},
+                        {"type": "input_image", "image_url": f"data:image/png;base64,{b64}"},
+                    ],
+                }
+            ],
         }
     elif provider == "anthropic":
         body = {
             "model": sw.model,
             "max_tokens": 64,
-            "messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}}, {"type": "text", "text": "Read the exact code in the image."}]}],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
+                        {"type": "text", "text": "Read the exact code in the image."},
+                    ],
+                }
+            ],
         }
     else:
         body = {
             "model": sw.model,
             "max_tokens": 64,
-            "messages": [{"role": "user", "content": [{"type": "text", "text": "Read the exact code in the image."}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}}]}],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Read the exact code in the image."},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                    ],
+                }
+            ],
         }
     try:
         resp = transport.send(path, body, "e08-canary-1")
@@ -233,7 +257,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     result = run_live(args.provider, args.cap_usd) if args.live else run_offline()
-    report_rel = args.report or ("target/reports/https-providers-live.json" if args.live else "target/reports/https-providers-check.json")
+    report_rel = args.report or (
+        "target/reports/https-providers-live.json" if args.live else "target/reports/https-providers-check.json"
+    )
     report_path = ROOT / report_rel
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

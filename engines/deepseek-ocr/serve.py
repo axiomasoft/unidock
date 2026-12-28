@@ -14,12 +14,12 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
-from pathlib import Path
 import sys
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from typing import Any
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
@@ -45,12 +45,7 @@ def verify_weights_dir(weights_dir: Path | None) -> tuple[bool, str]:
             return False, "weights_sha256sums_malformed"
         expected, rel = parts
         target = weights_dir / rel
-        if (
-            "/" in rel and ".." in Path(rel).parts
-            or "\\" in rel
-            or target.is_symlink()
-            or not target.is_file()
-        ):
+        if "/" in rel and ".." in Path(rel).parts or "\\" in rel or target.is_symlink() or not target.is_file():
             return False, f"weights_unsafe_path:{rel}"
         try:
             target.resolve().relative_to(root_resolved)
@@ -103,7 +98,8 @@ class _GpuBackend:
             self._load_offline_model()
 
     def _load_offline_model(self) -> None:
-        assert self.weights_dir is not None
+        if self.weights_dir is None:
+            raise ValueError("weights_dir is required to load offline model")
         try:
             from transformers import AutoModel, AutoTokenizer  # type: ignore[import-not-found]
 
@@ -206,12 +202,13 @@ class _GpuBackend:
             }
 
         try:
-            from PIL import Image
             import torch  # type: ignore[import-not-found]
+            from PIL import Image
 
             torch.cuda.reset_peak_memory_stats()
             image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-            assert self._model is not None and self._tokenizer is not None
+            if self._model is None or self._tokenizer is None:
+                raise RuntimeError("offline model and tokenizer must be initialized")
             if hasattr(self._model, "infer"):
                 text = str(
                     self._model.infer(

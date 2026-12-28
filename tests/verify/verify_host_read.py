@@ -1,16 +1,16 @@
 """Disposable D18 installation. Only the test supervisor can inspect storage."""
-from io import BytesIO
+
 import json
 import os
-from pathlib import Path
-import subprocess
 import time
 import zipfile
+from pathlib import Path
 
-from adapters.host.client import ADDRESS, HOST, LOCAL, WIRE, page, read as _read
-from ops.scratch import Scratch
+from adapters.host.client import ADDRESS, HOST, LOCAL, page
+from adapters.host.client import read as _read
 from benchmarks.corpus import RUNS, check, encode, prepare, private, sha
 from benchmarks.corpus.run import PROJECT, app, output, sql
+from ops.scratch import Scratch
 from ops.volumes import compose, fresh
 
 
@@ -24,22 +24,28 @@ def first(user, receipt):
         if data["state"] == "page":
             return data
         check(data == {"state": "pending"}, "unexpected snapshot state")
-        time.sleep(.1)
+        time.sleep(0.1)
     raise TimeoutError("no page")
 
 
 def stored(receipt):
     # Independent reference, never sent to either client.
     rev = receipt["rev"]
-    return json.loads(sql(f"""SELECT json_agg(json_build_array(part,convert_from(body,'utf8')::json)
+    return json.loads(
+        sql(
+            f"""SELECT json_agg(json_build_array(part,convert_from(body,'utf8')::json)
                   ORDER BY ordinal,n) FROM lib_head JOIN lib_part USING(snap) JOIN lib_block USING(snap,part)
-                  WHERE rev='{rev}'"""))
+                  WHERE rev='{rev}'"""  # noqa: S608  # verify script SQL with rev from receipt
+        )
+    )
 
 
 def walk(user, receipt, limit):
     rows, parts, addresses = [], [], set()
     after = None
-    for i in range(100):
+    pages_read = 0
+    for _i in range(100):
+        pages_read += 1
         data = read(user, receipt, page(after, limit))
         part = data["part"]
         if len(parts) == part["ordinal"]:
@@ -48,8 +54,13 @@ def walk(user, receipt, limit):
         for item in data["items"]:
             addr = item["address"]
             ADDRESS.validate(addr)
-            check(addr["part"] == part["id"] and addr["rev"] == receipt["rev"]
-                  and addr["snap"] == data["snap"] and encode(addr) not in addresses, "wrong address")
+            check(
+                addr["part"] == part["id"]
+                and addr["rev"] == receipt["rev"]
+                and addr["snap"] == data["snap"]
+                and encode(addr) not in addresses,
+                "wrong address",
+            )
             addresses.add(encode(addr))
             rows.append((addr["part"], item["value"]))
         after = data["next"]
@@ -60,32 +71,46 @@ def walk(user, receipt, limit):
     expected = [(part, r) for part, b in stored(receipt) for r in b.get("records", [b])]
     check(rows == expected and len(parts) == data["expected"] == 3, "coverage")
     check(all(p["format"] == "xls" and isinstance(p["date1904"], bool) for p in parts), "calendar")
-    check([p["state"] for p in parts] == ["gap", "empty", "empty"]
-          and [p["reason"] for p in parts] == ["biff_formula_projection", "verified_empty", "verified_empty"],
-          "gap or empty")
-    return dict(pages=i+1, records=len(rows), parts=len(parts))
+    check(
+        [p["state"] for p in parts] == ["gap", "empty", "empty"]
+        and [p["reason"] for p in parts] == ["biff_formula_projection", "verified_empty", "verified_empty"],
+        "gap or empty",
+    )
+    return dict(pages=pages_read, records=len(rows), parts=len(parts))
 
 
 def counts():
-    return (sql("SELECT " + ",".join(f"(SELECT count(*) FROM {table})" for table in
-                ("acquisition", "snapshot", "block", "job", "run", "event"))),
-            app("ready")["opens"], app("ready")["calls"])
+    return (
+        sql(
+            "SELECT "  # noqa: S608  # verify script SQL with static table tuple
+            + ",".join(
+                f"(SELECT count(*) FROM {table})"  # noqa: S608
+                for table in ("acquisition", "snapshot", "block", "job", "run", "event")
+            )
+        ),
+        app("ready")["opens"],
+        app("ready")["calls"],
+    )
 
 
 def oversized(path):
     value = "Я" * 550000
-    with zipfile.ZipFile(prepare() / "common/MIX-XLSX-001.xlsx") as source, zipfile.ZipFile(
-            path, "x", zipfile.ZIP_DEFLATED) as out:
+    with (
+        zipfile.ZipFile(prepare() / "common/MIX-XLSX-001.xlsx") as source,
+        zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED) as out,
+    ):
         for name in source.namelist():
             if name == "xl/worksheets/sheet1.xml":
-                out.writestr(name, '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                             f'<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{value}</t></is></c>'
-                             '</row></sheetData></worksheet>')
+                out.writestr(
+                    name,
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    f'<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{value}</t></is></c>'
+                    "</row></sheetData></worksheet>",
+                )
             else:
                 out.writestr(name, source.read(name))
     path.chmod(0o444)
-    receipt = json.loads(output("run", "--rm", "--no-deps", "client", "send",
-                                "/input/big.xlsx", "big"))["data"]
+    receipt = json.loads(output("run", "--rm", "--no-deps", "client", "send", "/input/big.xlsx", "big"))["data"]
     data = first(LOCAL, receipt)
     item = data["items"][0]
     check(item["address"]["selector"]["kind"] == "segment", "expected segmentation")
@@ -94,11 +119,15 @@ def oversized(path):
     # large-result stream. Byte offsets must stay valid for multibyte text.
     body = bytearray()
     for i in range(64):
-        segment, = data["items"]
+        (segment,) = data["items"]
         chunk = segment["value"]
-        check(segment["address"]["selector"]["path"] == ["1", str(i)]
-              and chunk["segment"] == i and chunk["range"][0] == len(body)
-              and chunk["record"] == item["value"]["record"], "segment order")
+        check(
+            segment["address"]["selector"]["path"] == ["1", str(i)]
+            and chunk["segment"] == i
+            and chunk["range"][0] == len(body)
+            and chunk["record"] == item["value"]["record"],
+            "segment order",
+        )
         body.extend(chunk["fragment"].encode())
         check(chunk["range"][1] == len(body), "segment range")
         if chunk["last"]:
@@ -117,13 +146,22 @@ def exercise(directory):
     book = (prepare() / "estimates/EST-XLS-SSR-002.xls").read_bytes()
     directory.chmod(0o755)
     (directory / "book.xls").write_bytes(book)
-    origin = [dict(kind="bundle", id="root", version="a", inventory="first", ordinal=1),
-              dict(kind="bundle", id="inner", version="b", inventory="second", ordinal=0)]
+    origin = [
+        dict(kind="bundle", id="root", version="a", inventory="first", ordinal=1),
+        dict(kind="bundle", id="inner", version="b", inventory="second", ordinal=0),
+    ]
     os.environ["FS_INPUT"] = str(directory)
     os.environ["FS_ALLOWED_PATHS"] = json.dumps([dict(occurrence="slot", origin=origin)])
-    manifest = dict(v=1, delivery_key="book", version_no=1, sha=sha(book), bytes=len(book), acl="acl",
-                    external=dict(kind="document", object_key="book", version_key="1", occurrence="slot"),
-                    origin=origin)
+    manifest = dict(
+        v=1,
+        delivery_key="book",
+        version_no=1,
+        sha=sha(book),
+        bytes=len(book),
+        acl="acl",
+        external=dict(kind="document", object_key="book", version_key="1", occurrence="slot"),
+        origin=origin,
+    )
     (directory / "manifest").write_bytes(encode(manifest))
     for f in directory.iterdir():
         f.chmod(0o444)
@@ -132,8 +170,9 @@ def exercise(directory):
         output("up", "-d", "--wait")
 
         def send(user, key):
-            return json.loads(output("run", "--rm", "--no-deps", "--user", user, "client",
-                                     "send", "/input/book.xls", key))["data"]
+            return json.loads(
+                output("run", "--rm", "--no-deps", "--user", user, "client", "send", "/input/book.xls", key)
+            )["data"]
 
         local, host = send(LOCAL, "book"), send(HOST, "@/input/manifest")
         check(local["rev"] != host["rev"], "merged revisions")
@@ -159,8 +198,13 @@ def exercise(directory):
         read(LOCAL, local, {"address": dict(item["address"], rev=local["rev"])}, error="Denied")
         read(HOST, dict(host, request_sha=local["request_sha"]), page(), error="Denied")
         read(HOST, host, page(dict(one["next"], index=0)), error="Denied")
-        for change in (dict(space="other"), dict(part="sheet2"), {"ref": "row1"},
-                       dict(selector={"cell": "E3"}), dict(selector={"kind": "record", "path": ["1"]})):
+        for change in (
+            dict(space="other"),
+            dict(part="sheet2"),
+            {"ref": "row1"},
+            dict(selector={"cell": "E3"}),
+            dict(selector={"kind": "record", "path": ["1"]}),
+        ):
             read(HOST, host, {"address": dict(item["address"], **change)}, error="Denied")
         read(HOST, host, page(limit=129), error="BadSchema")
         read(HOST, host, page(limit=0), error="BadSchema")
@@ -169,8 +213,10 @@ def exercise(directory):
         read(HOST, host, page(), error="BadSchema", change=lambda b: b'{"v":1,' + b[1:])
         output("restart", "app")
         output("up", "-d", "--wait", "--no-deps", "app")
-        check(read(HOST, host, continuation) == recovered and read(HOST, host, point)["item"] == item,
-              "restart changed snapshot")
+        check(
+            read(HOST, host, continuation) == recovered and read(HOST, host, point)["item"] == item,
+            "restart changed snapshot",
+        )
         check(before == counts() and before[-1] == 0, "new work")
         output("exec", "-T", "policy", "/unidock", "revoke", "host/bundle/root/a")
         # Before the independent logs agree, even a new handshake must fail.

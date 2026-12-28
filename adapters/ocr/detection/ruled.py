@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Sequence
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
-import re
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
 
 from PIL import Image
@@ -22,10 +22,14 @@ from adapters.ocr.detection.table_orchestrator import (
     MAX_NESTED_DEPTH,
     TableDetectionOrchestrator,
     TableRecognitionPipeline,
-    detect_borderless_band as _borderless_fallback,
     recognize_page_tables,
     recognize_table_grid,
 )
+from adapters.ocr.detection.table_orchestrator import (
+    detect_borderless_band as _borderless_fallback,
+)
+
+_DEFAULT_CELL_TOKEN_NOISE_POLICY = CellTokenNoisePolicy()
 
 
 def strokes(image: Image.Image, ratio: float) -> list[int]:
@@ -61,7 +65,9 @@ def recover(previous: Sequence[int], xs: list[int], image: Image.Image, ys: Sequ
     scale = (xs[-1] - xs[0]) / (previous[-1] - previous[0])
     if not 0.95 <= scale <= 1.05 or ys[1] - ys[0] < 16:
         return xs
-    weak = rules(projection(image.crop((0, ys[0] + 4, image.width, ys[1] - 4)).transpose(Image.Transpose.TRANSPOSE)), 126)
+    weak = rules(
+        projection(image.crop((0, ys[0] + 4, image.width, ys[1] - 4)).transpose(Image.Transpose.TRANSPOSE)), 126
+    )
     result: list[int] = []
     for v in previous:
         target = xs[0] + (v - previous[0]) * scale
@@ -97,8 +103,14 @@ def rectangles(vertical: Sequence[Sequence[bool | None]], horizontal: Sequence[S
     n_rows, n_cols = len(vertical), (len(horizontal[0]) if horizontal else 0)
     if n_rows == 0 or n_cols == 0:
         return
-    h_s = [[2.5 if horizontal[r][c] is True else (-2.5 if horizontal[r][c] is False else -0.1) for c in range(n_cols)] for r in range(1, n_rows)]
-    v_s = [[2.5 if vertical[r][c] is True else (-2.5 if vertical[r][c] is False else -0.1) for c in range(1, n_cols)] for r in range(n_rows)]
+    h_s = [
+        [2.5 if horizontal[r][c] is True else (-2.5 if horizontal[r][c] is False else -0.1) for c in range(n_cols)]
+        for r in range(1, n_rows)
+    ]
+    v_s = [
+        [2.5 if vertical[r][c] is True else (-2.5 if vertical[r][c] is False else -0.1) for c in range(1, n_cols)]
+        for r in range(n_rows)
+    ]
     yield from solve_rectangular_tiling(h_s, v_s).rectangles
 
 
@@ -111,26 +123,51 @@ def detect(image: Image.Image, previous: Sequence[int] = (), *, tokens: Sequence
     if no_ruled or is_frame:
         return _borderless_fallback(tokens, (0.0, 0.0, float(image.width), float(image.height)))
     restored = recover(previous, xs, ev.lines_bin, ys) if len(xs) >= 4 and len(ys) >= 4 else xs
-    h_s, v_s = score_grid_edges([float(x) for x in restored], [float(y) for y in ys], cv_h_probs=ev.h_probs, cv_v_probs=ev.v_probs, tokens=tokens)
+    h_s, v_s = score_grid_edges(
+        [float(x) for x in restored],
+        [float(y) for y in ys],
+        cv_h_probs=ev.h_probs,
+        cv_v_probs=ev.v_probs,
+        tokens=tokens,
+    )
     tiling = solve_rectangular_tiling(h_s, v_s)
-    cells = [dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[restored[c0], ys[r0], restored[c1], ys[r1]]) for r0, r1, c0, c1 in tiling.rectangles]
-    return restored, ys, cells, dict(vertical=ev.v_probs, horizontal=ev.h_probs, recovered=sorted(set(restored) - set(xs)), solver=tiling.backend, degraded_grid=tiling.degraded_grid, branch_b=ev.branch_b_summary)
+    cells = [
+        dict(rows=[r0, r1], columns=[c0, c1], readings={}, box=[restored[c0], ys[r0], restored[c1], ys[r1]])
+        for r0, r1, c0, c1 in tiling.rectangles
+    ]
+    return (
+        restored,
+        ys,
+        cells,
+        dict(
+            vertical=ev.v_probs,
+            horizontal=ev.h_probs,
+            recovered=sorted(set(restored) - set(xs)),
+            solver=tiling.backend,
+            degraded_grid=tiling.degraded_grid,
+            branch_b=ev.branch_b_summary,
+        ),
+    )
 
 
-def detect_multi(image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 300, operators: dict[str, Any] | None = None):
+def detect_multi(
+    image: Image.Image, *, tokens: Sequence[Any] = (), dpi: int = 300, operators: dict[str, Any] | None = None
+):
     """Detect one or more independent ruled (or borderless) tables via TableDetectionOrchestrator."""
     return TableDetectionOrchestrator().detect_multi(image, tokens=tokens, operators=operators, dpi=dpi)
 
 
 def ordered(hits):
     lines = group_boxes_into_lines(hits, lambda h: h[1])
-    return dict(words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines))
+    return dict(
+        words=[i for ln in lines for i, _, _ in ln], text="\n".join(" ".join(s for _, _, s in ln) for ln in lines)
+    )
 
 
 def filter_cell_micro_specks(
     hits: Sequence[tuple[int, Sequence[float], str]],
     *,
-    policy: CellTokenNoisePolicy = CellTokenNoisePolicy(),
+    policy: CellTokenNoisePolicy = _DEFAULT_CELL_TOKEN_NOISE_POLICY,
 ) -> list[tuple[int, Sequence[float], str]]:
     """Drop tiny single-character alphanumeric OCR specks while keeping punctuation and operators."""
     if len(hits) < policy.min_hits:
@@ -142,27 +179,36 @@ def filter_cell_micro_specks(
         _i, b, s = item
         txt = s.strip()
         h = float(b[3]) - float(b[1])
-        if len(txt) == 1 and txt.isalnum() and h <= policy.max_speck_height_px and h < policy.max_speck_height_ratio * h_med:
+        if (
+            len(txt) == 1
+            and txt.isalnum()
+            and h <= policy.max_speck_height_px
+            and h < policy.max_speck_height_ratio * h_med
+        ):
             continue
         out.append(item)
     return out
 
 
-def assign(cells, hits, mode, *, noise_policy: CellTokenNoisePolicy = CellTokenNoisePolicy()):
+def assign(cells, hits, mode, *, noise_policy: CellTokenNoisePolicy = _DEFAULT_CELL_TOKEN_NOISE_POLICY):
     if not cells:
         return [h[0] for h in hits]
     clean_hits = filter_cell_micro_specks(hits, policy=noise_policy)
     res = assign_tokens_ink_aware(
         [{"box_px": tuple(float(v) for v in c["box"])} for c in cells],
-        [Token(token_id=i, box=tuple(float(v) for v in b), text=s) for i, b, s in clean_hits],
+        [Token(token_id=i, box=(float(b[0]), float(b[1]), float(b[2]), float(b[3])), text=s) for i, b, s in clean_hits],
     )
     hit_map = {i: (i, b, s) for i, b, s in clean_hits}
     for j, toks in res.cell_tokens.items():
         if toks:
-            cells[j]["readings"][mode] = ordered([
-                hit_map[t.all_ids()[0]] if len(t.all_ids()) == 1 else (t.all_ids()[-1], t.box, t.text)
-                for t in toks
-            ])
+            chosen: list[tuple[int | str, Sequence[float], str]] = []
+            for t in toks:
+                ids = t.all_ids()
+                if len(ids) == 1 and isinstance(ids[0], int):
+                    chosen.append(hit_map[ids[0]])
+                else:
+                    chosen.append((ids[-1], t.box, t.text))
+            cells[j]["readings"][mode] = ordered(chosen)
     return [int(sid) for g in res.unassigned_gaps for sid in g.source_ids]
 
 
@@ -192,17 +238,19 @@ def number(text: str, *, unit_pattern: str | None = None) -> dict[str, str | Non
 def compare(cell, *, unit_pattern=None):
     from adapters.ocr.arbitration.reading_arbiter import ReadingArbiter
 
-    values = defaultdict(list)
+    values: dict[tuple[Decimal, str] | str, list[str]] = defaultdict(list)
     for mode, reading in cell["readings"].items():
         text = reading["text"]
         parsed = number(text, unit_pattern=unit_pattern)
-        if parsed:
+        key: tuple[Decimal, str] | str
+        if parsed and parsed["value"] is not None:
             reading.update(parsed)
             key = Decimal(parsed["value"]), (parsed["unit"] or "").casefold()
         else:
-            key = " ".join(text.split())
-            if unit_pattern is not None and re.fullmatch(unit_pattern, key, re.I):
-                reading["unit"] = key
+            norm_key = " ".join(text.split())
+            if unit_pattern is not None and re.fullmatch(unit_pattern, norm_key, re.I):
+                reading["unit"] = norm_key
+            key = norm_key
         values[key].append(mode)
     cell["alternatives"] = list(values.values())
     arb = ReadingArbiter().arbitrate(cell)
@@ -213,7 +261,7 @@ def compare(cell, *, unit_pattern=None):
 
 def structure(cells, count):
     headers = defaultdict(list)
-    bands = []
+    bands: list[dict[str, Any]] = []
     for index, cell in enumerate(cells):
         a, b = cell["rows"]
         i, j = cell["columns"]
@@ -223,13 +271,13 @@ def structure(cells, count):
             bands.append(dict(rows=[a, b], key_cell=index))
     header = next((row for row, hits in sorted(headers.items()) if len(hits) >= 0.6 * count), None)
     if header is not None:
-        bands = [g for g in bands if g["rows"][0] > header]
+        bands = [g for g in bands if int(g["rows"][0]) > header]
     return dict(column_index_row=header, row_groups=bands)
 
 
 def products(cells):
     """Test adjacent unambiguous single-cell numbers with exact Decimal math."""
-    groups = defaultdict(dict)
+    groups: dict[int, dict[int, tuple[int, Decimal]]] = defaultdict(dict)
     for idx, cell in enumerate(cells):
         a, b = cell["rows"]
         i, j = cell["columns"]
@@ -248,7 +296,11 @@ def products(cells):
                     c, z = row[i + 2]
                     try:
                         prod = x * y
-                        status = "exact" if prod == z else ("rounded" if prod.quantize(z, rounding=ROUND_HALF_UP) == z else "mismatch")
+                        status = (
+                            "exact"
+                            if prod == z
+                            else ("rounded" if prod.quantize(z, rounding=ROUND_HALF_UP) == z else "mismatch")
+                        )
                     except InvalidOperation:
                         status = "mismatch"
                     checks.append(dict(cells=[a, b, c], status=status))

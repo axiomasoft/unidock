@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any
 
@@ -37,8 +37,10 @@ def ensure_address(
     row: int = 0,
 ) -> dict[str, Any]:
     """Return a validated address/1 dictionary without mutating the input."""
-    if isinstance(addr, Mapping) and addr.get("v") == 1 and all(
-        k in addr for k in ("space", "rev", "snap", "part", "ref", "selector")
+    if (
+        isinstance(addr, Mapping)
+        and addr.get("v") == 1
+        and all(k in addr for k in ("space", "rev", "snap", "part", "ref", "selector"))
     ):
         return {k: addr[k] for k in ("v", "space", "rev", "snap", "part", "ref", "selector")}
     return default_address(fallback_part, fallback_ref, page=page, row=row)
@@ -75,7 +77,7 @@ def parse_exact_decimal(raw: str | int | Decimal | None) -> Decimal | None:
 
 def format_fraction(val: Fraction, decimals: int = 2) -> str:
     """Format a Fraction as a schema-compliant decimal string (exact when terminating)."""
-    scale = 10**max(0, int(decimals))
+    scale = 10 ** max(0, int(decimals))
     scaled = val * scale
     if scaled.denominator == 1:
         num = scaled.numerator
@@ -104,7 +106,7 @@ def format_decimal(val: Decimal) -> str:
 
 def round_fraction(value: Fraction, decimals: int, mode: str = "half_up") -> Fraction:
     """Exact rounding of a Fraction to `decimals` places (`half_up` or `half_even`)."""
-    scale = 10**max(0, int(decimals))
+    scale = 10 ** max(0, int(decimals))
     scaled = value * scale
     neg = scaled < 0
     mag = abs(scaled)
@@ -121,11 +123,11 @@ def round_fraction(value: Fraction, decimals: int, mode: str = "half_up") -> Fra
 
 
 def half_ulp(decimals: int) -> Fraction:
-    return Fraction(1, 2 * (10**max(0, int(decimals))))
+    return Fraction(1, 2 * (10 ** max(0, int(decimals))))
 
 
 def one_ulp(decimals: int) -> Fraction:
-    return Fraction(1, 10**max(0, int(decimals)))
+    return Fraction(1, 10 ** max(0, int(decimals)))
 
 
 def policy_a_tolerance(decimals: int, scale_unit: int = 1) -> Fraction:
@@ -153,7 +155,7 @@ def decimal_rounding_mode(mode: str):
 
 
 def exceeds_int64_safe_limit(val: Fraction, decimals: int) -> bool:
-    return abs(val) * (10**max(0, int(decimals))) > INT64_SAFE_LIMIT
+    return abs(val) * (10 ** max(0, int(decimals))) > INT64_SAFE_LIMIT
 
 
 @dataclass(frozen=True)
@@ -166,15 +168,15 @@ class RatInterval:
     hi_inc: bool = True
 
     @classmethod
-    def point(cls, val: Fraction) -> "RatInterval":
+    def point(cls, val: Fraction) -> RatInterval:
         return cls(val, val, True, True)
 
     @classmethod
-    def unbounded(cls) -> "RatInterval":
+    def unbounded(cls) -> RatInterval:
         return cls(None, None, False, False)
 
     @classmethod
-    def empty(cls) -> "RatInterval":
+    def empty(cls) -> RatInterval:
         return cls(Fraction(1), Fraction(0), True, True)
 
     def is_empty(self) -> bool:
@@ -190,21 +192,17 @@ class RatInterval:
     def contains(self, val: Fraction) -> bool:
         if self.lo is not None and (val < self.lo or (val == self.lo and not self.lo_inc)):
             return False
-        if self.hi is not None and (val > self.hi or (val == self.hi and not self.hi_inc)):
-            return False
-        return True
+        return not (self.hi is not None and (val > self.hi or (val == self.hi and not self.hi_inc)))
 
     def contains_zero(self) -> bool:
         return self.contains(Fraction(0))
 
-    def intersect(self, other: "RatInterval") -> "RatInterval":
+    def intersect(self, other: RatInterval) -> RatInterval:
         if self.is_empty() or other.is_empty():
             return RatInterval.empty()
         if self.lo is None:
             lo, lo_inc = other.lo, other.lo_inc
-        elif other.lo is None:
-            lo, lo_inc = self.lo, self.lo_inc
-        elif self.lo > other.lo:
+        elif other.lo is None or self.lo > other.lo:
             lo, lo_inc = self.lo, self.lo_inc
         elif other.lo > self.lo:
             lo, lo_inc = other.lo, other.lo_inc
@@ -212,9 +210,7 @@ class RatInterval:
             lo, lo_inc = self.lo, self.lo_inc and other.lo_inc
         if self.hi is None:
             hi, hi_inc = other.hi, other.hi_inc
-        elif other.hi is None:
-            hi, hi_inc = self.hi, self.hi_inc
-        elif self.hi < other.hi:
+        elif other.hi is None or self.hi < other.hi:
             hi, hi_inc = self.hi, self.hi_inc
         elif other.hi < self.hi:
             hi, hi_inc = other.hi, other.hi_inc
@@ -222,7 +218,7 @@ class RatInterval:
             hi, hi_inc = self.hi, self.hi_inc and other.hi_inc
         return RatInterval(lo, hi, lo_inc, hi_inc)
 
-    def neg(self) -> "RatInterval":
+    def neg(self) -> RatInterval:
         return RatInterval(
             -self.hi if self.hi is not None else None,
             -self.lo if self.lo is not None else None,
@@ -230,7 +226,7 @@ class RatInterval:
             self.lo_inc,
         )
 
-    def add(self, other: "RatInterval") -> "RatInterval":
+    def add(self, other: RatInterval) -> RatInterval:
         if self.is_empty() or other.is_empty():
             return RatInterval.empty()
         lo = (self.lo + other.lo) if (self.lo is not None and other.lo is not None) else None
@@ -242,17 +238,16 @@ class RatInterval:
             self.hi_inc and other.hi_inc if hi is not None else False,
         )
 
-    def sub(self, other: "RatInterval") -> "RatInterval":
+    def sub(self, other: RatInterval) -> RatInterval:
         return self.add(other.neg())
 
-    def mul(self, other: "RatInterval") -> "RatInterval":
+    def mul(self, other: RatInterval) -> RatInterval:
         if self.is_empty() or other.is_empty():
             return RatInterval.empty()
         if self.as_point() == 0 or other.as_point() == 0:
             return RatInterval.point(Fraction(0))
-        if None in (self.lo, self.hi, other.lo, other.hi):
+        if self.lo is None or self.hi is None or other.lo is None or other.hi is None:
             return RatInterval.unbounded()
-        assert self.lo is not None and self.hi is not None and other.lo is not None and other.hi is not None
         corners = (
             (self.lo * other.lo, self.lo_inc and other.lo_inc),
             (self.lo * other.hi, self.lo_inc and other.hi_inc),
@@ -272,7 +267,7 @@ class RatInterval:
                 hi_inc = hi_inc or inc
         return RatInterval(lo, hi, lo_inc, hi_inc)
 
-    def scale(self, k: Fraction) -> "RatInterval":
+    def scale(self, k: Fraction) -> RatInterval:
         if self.is_empty():
             return RatInterval.empty()
         if k == 0:
@@ -291,7 +286,7 @@ class RatInterval:
             self.lo_inc,
         )
 
-    def expand(self, tol: Fraction) -> "RatInterval":
+    def expand(self, tol: Fraction) -> RatInterval:
         if self.is_empty():
             return RatInterval.empty()
         return RatInterval(
@@ -307,7 +302,7 @@ def preimage_interval(target: Fraction, decimals: int, mode: str = "half_up") ->
     h = half_ulp(decimals)
     lo, hi = target - h, target + h
     if mode == "half_even":
-        scaled = target * (10**max(0, int(decimals)))
+        scaled = target * (10 ** max(0, int(decimals)))
         is_even = scaled.denominator == 1 and (scaled.numerator % 2 == 0)
         return RatInterval(lo, hi, is_even, is_even)
     if target == 0:

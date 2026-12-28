@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.eval import stats, table_audit, telemetry
@@ -25,7 +25,7 @@ class SecurityAuditTests(unittest.TestCase):
             bad = Path(folder) / "lockfile.toml"
             bad.write_text(
                 '[meta]\nschema = "legal-lockfile/1"\n'
-                '[code]\nno_copyleft_gpl_in_core = true\n'
+                "[code]\nno_copyleft_gpl_in_core = true\n"
                 '[data.leak]\nlicense = "internal"\npii_classification = "pii"\n'
                 'fz152_localization = "US"\ntraining_allowed = true\n',
                 encoding="utf-8",

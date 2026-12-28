@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
 import hashlib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -96,10 +96,14 @@ def sign_manifest_attestation(
     loaded = serialization.load_pem_private_key(private_key_pem.encode("ascii"), password=None)
     if not isinstance(loaded, Ed25519PrivateKey):
         raise ValueError("attestation_key_must_be_ed25519")
-    pub_pem = loaded.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("ascii")
+    pub_pem = (
+        loaded.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("ascii")
+    )
     kid = key_id or hashlib.sha256(pub_pem.encode("ascii")).hexdigest()[:16]
     clean = {k: v for k, v in manifest_body.items() if k != "attestation"}
     digest = sha(encode(clean))

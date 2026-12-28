@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import time
 from collections import Counter
 from collections.abc import Mapping
-import json
 from pathlib import Path
-import time
 from typing import Any
 
 from tools.eval.snapshots import load_archive, reserved_families
 from tools.learning.gold_dataset import evaluate_gold_training_readiness
-from tools.learning.io_utils import atomic_write_json as _atomic_write_json, sha256_file as _file_sha256
+from tools.learning.io_utils import atomic_write_json as _atomic_write_json
+from tools.learning.io_utils import sha256_file as _file_sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 INTAKE_MANIFEST = "intake-manifest.json"
@@ -129,7 +130,9 @@ def register_dev_document(
         "notes": notes,
     }
     existing_by_sha[digest] = record
-    sorted_entries = sorted(existing_by_sha.values(), key=lambda e: (str(e["category"]), str(e["family_id"]), str(e["file"])))
+    sorted_entries = sorted(
+        existing_by_sha.values(), key=lambda e: (str(e["category"]), str(e["family_id"]), str(e["file"]))
+    )
     _atomic_write_json(
         cohort_root / INTAKE_MANIFEST,
         {
@@ -149,14 +152,17 @@ def _collect_dev_cohort_artifacts(
     unpacked_files: list[Path] = []
     if unpacked_dir.is_dir():
         unpacked_files = sorted(
-            p for p in unpacked_dir.rglob("*")
+            p
+            for p in unpacked_dir.rglob("*")
             if p.is_file() and not p.is_symlink() and p.suffix.lower() in SUPPORTED_EXTENSIONS
         )
     file_shas = {str(p.relative_to(unpacked_dir)): _file_sha256(p) for p in unpacked_files}
     manifest_entries = _load_intake_manifest(cohort_root)
     dev_snaps: list[dict[str, Any]] = []
     if snaps_dir.is_dir() and (snaps_dir / "SHA256SUMS").is_file():
-        sums_lines = [ln.strip() for ln in (snaps_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()]
+        sums_lines = [
+            ln.strip() for ln in (snaps_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln.strip()
+        ]
         if sums_lines:
             dev_snaps = load_archive(snaps_dir, recursive=True)
     return unpacked_files, file_shas, manifest_entries, dev_snaps
@@ -173,16 +179,18 @@ def _build_taxonomy_buckets(manifest_entries: list[dict[str, Any]]) -> list[dict
     for cat, spec in HARD_CASE_TAXONOMY.items():
         have = len(cat_families[cat])
         min_f, rec_f = int(spec["min_families"]), int(spec["recommended_families"])
-        buckets.append({
-            "category": cat,
-            "title": spec["title"],
-            "signals": list(spec["signals"]),
-            "current_families": have,
-            "min_families": min_f,
-            "recommended_families": rec_f,
-            "missing_for_min": max(0, min_f - have),
-            "missing_for_recommended": max(0, rec_f - have),
-        })
+        buckets.append(
+            {
+                "category": cat,
+                "title": spec["title"],
+                "signals": list(spec["signals"]),
+                "current_families": have,
+                "min_families": min_f,
+                "recommended_families": rec_f,
+                "missing_for_min": max(0, min_f - have),
+                "missing_for_recommended": max(0, rec_f - have),
+            }
+        )
     return buckets
 
 
@@ -206,7 +214,7 @@ def inspect_dev_cohort(
     all_dev_shas = set(file_shas.values()) | manifest_shas | snap_shas
     family_overlaps = sorted(all_dev_fams & reserved_fams)
     sha_overlaps = sorted(all_dev_shas & reserved_shas)
-    cohort_isolation_ok = (not family_overlaps and not sha_overlaps)
+    cohort_isolation_ok = not family_overlaps and not sha_overlaps
 
     buckets = _build_taxonomy_buckets(manifest_entries)
     syn_arg = synthetic_dir if (synthetic_dir is not None and Path(synthetic_dir).is_dir()) else None
@@ -275,25 +283,27 @@ def render_taxonomy_markdown(report: Mapping[str, Any]) -> str:
             f"{b['missing_for_min']}/{b['missing_for_recommended']} |"
         )
     cmds = report.get("commands") or {}
-    lines.extend([
-        "",
-        "## Команды приёма и ручной проверки",
-        "",
-        "```bash",
-        "# 1. Регистрация файла с fail-closed проверкой D15 (повторить для каждого файла):",
-        "python3 -B -m tools.learning intake-dev-cohort --register-file target/learning/dev-cohort/unpacked/<FILE>.pdf --family-id <NEW_FAMILY_ID> --category <CATEGORY>",
-        "",
-        "# 2. Проверка непересечения и отчёт покрытия:",
-        "python3 -B -m tools.learning intake-dev-cohort --out target/reports/dev-cohort-taxonomy.json --md-out target/reports/dev-cohort-taxonomy.md",
-        "",
-        "# 3. Ручное подтверждение silver -> gold_verified:",
-        str(cmds.get("review_studio") or ""),
-        "",
-        "# 4. Проверка Readiness Gate и экспорт dev-bundle:",
-        str(cmds.get("check_gold") or ""),
-        str(cmds.get("export_bundle") or ""),
-        "```",
-    ])
+    lines.extend(
+        [
+            "",
+            "## Команды приёма и ручной проверки",
+            "",
+            "```bash",
+            "# 1. Регистрация файла с fail-closed проверкой D15 (повторить для каждого файла):",
+            "python3 -B -m tools.learning intake-dev-cohort --register-file target/learning/dev-cohort/unpacked/<FILE>.pdf --family-id <NEW_FAMILY_ID> --category <CATEGORY>",
+            "",
+            "# 2. Проверка непересечения и отчёт покрытия:",
+            "python3 -B -m tools.learning intake-dev-cohort --out target/reports/dev-cohort-taxonomy.json --md-out target/reports/dev-cohort-taxonomy.md",
+            "",
+            "# 3. Ручное подтверждение silver -> gold_verified:",
+            str(cmds.get("review_studio") or ""),
+            "",
+            "# 4. Проверка Readiness Gate и экспорт dev-bundle:",
+            str(cmds.get("check_gold") or ""),
+            str(cmds.get("export_bundle") or ""),
+            "```",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 

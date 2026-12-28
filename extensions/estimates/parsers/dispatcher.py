@@ -86,7 +86,12 @@ def _extract_raw_payload(block: DomainBlock) -> bytes | str | None:
 
 def _meta_format_hints(block: DomainBlock) -> tuple[str, str]:
     meta = block.metadata if isinstance(block.metadata, Mapping) else {}
-    fmt = str(meta.get("source_format") or meta.get("format") or meta.get("extension") or "").strip().casefold().lstrip(".")
+    fmt = (
+        str(meta.get("source_format") or meta.get("format") or meta.get("extension") or "")
+        .strip()
+        .casefold()
+        .lstrip(".")
+    )
     fname = str(meta.get("filename") or meta.get("sheet_name") or "").strip().casefold()
     return fmt, fname
 
@@ -119,18 +124,44 @@ def _make_item_record(
     t_val, t_st = _four_state_pair(spec.total_raw)
     u_base, u_mult, _ = normalize_unit(spec.unit, unit_aliases)
     return {
-        "row_index": row_index, "row_type": "item", "section_id": None, "section_title": None, "heading_path": [],
-        "source_position_number": spec.pos, "code": spec.code, "name": spec.name, "unit": spec.unit,
-        "unit_base": u_base, "unit_multiplier": str(u_mult), "quantity": q_val, "unit_price_base": None,
-        "unit_price_curr": p_val, "total_price_base": None, "total_price_curr": t_val, "index_code": None,
-        "index_value": None, "work_type_name": None, "is_deductible": False, "resources": list(spec.resources),
+        "row_index": row_index,
+        "row_type": "item",
+        "section_id": None,
+        "section_title": None,
+        "heading_path": [],
+        "source_position_number": spec.pos,
+        "code": spec.code,
+        "name": spec.name,
+        "unit": spec.unit,
+        "unit_base": u_base,
+        "unit_multiplier": str(u_mult),
+        "quantity": q_val,
+        "unit_price_base": None,
+        "unit_price_curr": p_val,
+        "total_price_base": None,
+        "total_price_curr": t_val,
+        "index_code": None,
+        "index_value": None,
+        "work_type_name": None,
+        "is_deductible": False,
+        "resources": list(spec.resources),
         "cell_states": {
-            "pos": "present" if spec.pos else "absent", "code": "present" if spec.code else "absent",
-            "name": "present" if spec.name else "empty", "unit": "present" if spec.unit else "absent",
-            "qty": q_st, "price_base": "absent", "price": p_st, "total_base": "absent", "total": t_st,
+            "pos": "present" if spec.pos else "absent",
+            "code": "present" if spec.code else "absent",
+            "name": "present" if spec.name else "empty",
+            "unit": "present" if spec.unit else "absent",
+            "qty": q_st,
+            "price_base": "absent",
+            "price": p_st,
+            "total_base": "absent",
+            "total": t_st,
         },
-        "quality": None, "page": page, "row": row_index, "source_location": spec.src_loc,
-        "source_sheet_name": sheet_name, "address": spec.address,
+        "quality": None,
+        "page": page,
+        "row": row_index,
+        "source_location": spec.src_loc,
+        "source_sheet_name": sheet_name,
+        "address": spec.address,
     }
 
 
@@ -222,7 +253,9 @@ def _parse_gge(
 ) -> RawDispatchResult:
     payload = _extract_raw_payload(block)
     if payload is None:
-        return RawDispatchResult("gge", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},))
+        return RawDispatchResult(
+            "gge", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},)
+        )
     fmt, fname = _meta_format_hints(block)
     parsed = parse_gge_xml(payload, part=block.block_id, is_mge=(fmt == "mge" or fname.endswith(".mge")))
     extras = parsed.to_dict()
@@ -276,7 +309,9 @@ def _parse_gsfx(
 ) -> RawDispatchResult:
     payload = _extract_raw_payload(block)
     if not isinstance(payload, bytes):
-        return RawDispatchResult("gsfx", (), ({"reason": "gsfx_bytes_required", "page": block.page, "block_id": block.block_id},))
+        return RawDispatchResult(
+            "gsfx", (), ({"reason": "gsfx_bytes_required", "page": block.page, "block_id": block.block_id},)
+        )
     parsed = parse_gsfx_bytes(payload, part=block.block_id)
     extras = parsed.to_dict()
     specs = []
@@ -326,7 +361,9 @@ def _parse_fns(
 ) -> RawDispatchResult:
     payload = _extract_raw_payload(block)
     if payload is None:
-        return RawDispatchResult("fns", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},))
+        return RawDispatchResult(
+            "fns", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},)
+        )
     parsed = parse_fns_xml(payload, part=block.block_id)
     specs = [
         ParsedRowSpec(
@@ -365,7 +402,9 @@ def _parse_arps(
 ) -> RawDispatchResult:
     payload = _extract_raw_payload(block)
     if payload is None:
-        return RawDispatchResult("arps", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},))
+        return RawDispatchResult(
+            "arps", (), ({"reason": "raw_payload_missing", "page": block.page, "block_id": block.block_id},)
+        )
     parsed = parse_arps_1_10(payload, part=block.block_id)
     specs = [
         ParsedRowSpec(
@@ -418,15 +457,17 @@ class RawEstimateDispatcher:
                 return RawDispatchResult(
                     parser_id=entry.parser_id,
                     estimates=(),
-                    gaps=({
-                        "reason": "raw_parser_error",
-                        "parser_id": entry.parser_id,
-                        "page": block.page,
-                        "block_id": block.block_id,
-                        "source_sheet_name": _sheet_name(block),
-                        "message": f"{type(exc).__name__}: {exc}",
-                        "address": block.address,
-                    },),
+                    gaps=(
+                        {
+                            "reason": "raw_parser_error",
+                            "parser_id": entry.parser_id,
+                            "page": block.page,
+                            "block_id": block.block_id,
+                            "source_sheet_name": _sheet_name(block),
+                            "message": f"{type(exc).__name__}: {exc}",
+                            "address": block.address,
+                        },
+                    ),
                 )
         return None
 

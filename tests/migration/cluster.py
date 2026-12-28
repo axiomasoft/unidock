@@ -5,8 +5,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from tests.cluster import isolated
 from adapters.wire import require
+from tests.cluster import isolated
 
 
 class Cluster:
@@ -29,7 +29,7 @@ class Cluster:
         )
 
     def execute(self, *args, body=None):
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603
             [*self.command, *args],
             input=body,
             text=True,
@@ -75,12 +75,12 @@ class Cluster:
         )
         return [
             int(line.split()[0])
-            for line in self.execute("du", "-sb", "/tmp/base", "/tmp/wal").splitlines()
+            for line in self.execute("du", "-sb", "/tmp/base", "/tmp/wal").splitlines()  # noqa: S108  # docker container path
         ]
 
     def restore(self, name):
         require(name in ("before_denial", "after_denial"), "point")
-        root = "/tmp/" + name
+        root = "/tmp/" + name  # noqa: S108  # docker container path
         socket = "/ipc/new" if name == "after_denial" else root
         self.execute(
             "sh",

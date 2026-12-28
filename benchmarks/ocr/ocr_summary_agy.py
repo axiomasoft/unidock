@@ -8,8 +8,10 @@ from adapters.providers.schemas import load_schema
 from benchmarks.ocr.ocr_summary_agent import (
     build_agent_facade_for_benchmark,
     call_agent_transcribe,
-    crop_control_300dpi as _crop_control_300dpi,
     run_agent_escalation,
+)
+from benchmarks.ocr.ocr_summary_agent import (
+    crop_control_300dpi as _crop_control_300dpi,
 )
 
 AGY_SCHEMA = load_schema("providers/v1/cell-transcribe.json")[0]

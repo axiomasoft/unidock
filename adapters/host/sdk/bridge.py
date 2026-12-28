@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
 import json
 import os
-from pathlib import Path
 import stat
 import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from adapters.wire import encode
+
 from .client import HostClient
 from .consumers import CollectingResultConsumer
 from .errors import HostClientError, PolicyDeniedError, SchemaError
@@ -24,9 +25,7 @@ _MAX_MANIFEST_BYTES = 1 << 20
 
 
 def _is_valid_id(value: str) -> bool:
-    return (1 <= len(value) <= 160) and all(
-        ch.isascii() and (ch.isalnum() or ch in "_-") for ch in value
-    )
+    return (1 <= len(value) <= 160) and all(ch.isascii() and (ch.isalnum() or ch in "_-") for ch in value)
 
 
 def _valid_origin(occurrence: str, origin: Sequence[Mapping[str, Any]]) -> bool:
@@ -72,10 +71,7 @@ class BridgePolicyHook(AllowlistPolicyHook):
         self._acl_patterns = tuple(allowed_acls)
 
     def _acl_allowed(self, acl: str) -> bool:
-        return any(
-            acl.startswith(pat[:-1]) if pat.endswith("*") else acl == pat
-            for pat in self._acl_patterns
-        )
+        return any(acl.startswith(pat[:-1]) if pat.endswith("*") else acl == pat for pat in self._acl_patterns)
 
     def before_ingest(self, manifest: Mapping[str, Any]) -> None:
         acl = str(manifest.get("acl", ""))
@@ -151,16 +147,20 @@ def _read_json_input(raw: str | None) -> dict[str, Any]:
 
 def _dispatch(client: HostClient, args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "ingest":
-        manifest = json.loads(_read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8"))
+        manifest = json.loads(
+            _read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8")
+        )
         data = _read_regular_file(Path(args.file), max_bytes=MAX_INGEST_BYTES, label="ingest_file")
         return {"status": "ok", "data": client.ingest(manifest, data)}
     if args.command == "status":
-        manifest = json.loads(_read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8"))
+        manifest = json.loads(
+            _read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8")
+        )
         return {"status": "ok", "data": client.status(manifest)}
     req = _read_json_input(args.payload)
     if args.command == "read-page":
-        data = client.read_page(req["receipt"], after=req.get("after"), limit=int(req.get("limit", 128)))
-        return {"status": "ok", "data": data}
+        page_data = client.read_page(req["receipt"], after=req.get("after"), limit=int(req.get("limit", 128)))
+        return {"status": "ok", "data": page_data}
     if args.command == "read-address":
         return {"status": "ok", "data": client.read_address(req["receipt"], req["address"])}
     consumer = CollectingResultConsumer()

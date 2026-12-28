@@ -7,8 +7,15 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
+
 from extensions.estimates.normalization.units import normalize_unit
-from extensions.estimates.verification.models import ZERO, VerificationDiagnostic, norm_text, round_money, total_amount_raw
+from extensions.estimates.verification.models import (
+    ZERO,
+    VerificationDiagnostic,
+    norm_text,
+    round_money,
+    total_amount_raw,
+)
 
 
 def _ks2_pos_key(pos_no: Any, code: Any) -> str | None:
@@ -117,8 +124,10 @@ def verify_ks2_against_lsr(
 
 
 def _extract_ks3_amounts(row: Mapping[str, Any]) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
-    attrs = row.get("attributes") if isinstance(row.get("attributes"), Mapping) else {}
-    ks3 = row.get("ks3_amounts") if isinstance(row.get("ks3_amounts"), Mapping) else attrs.get("ks3_amounts")
+    raw_attrs = row.get("attributes")
+    attrs = raw_attrs if isinstance(raw_attrs, Mapping) else {}
+    raw_ks3 = row.get("ks3_amounts")
+    ks3 = raw_ks3 if isinstance(raw_ks3, Mapping) else attrs.get("ks3_amounts")
     if not isinstance(ks3, Mapping):
         return None, None, None
 
@@ -141,7 +150,8 @@ def _ks3_match_key(row: Mapping[str, Any]) -> str:
 
 def _same_calendar_year(prev_est: Mapping[str, Any], curr_est: Mapping[str, Any]) -> bool:
     def _year(est: Mapping[str, Any]) -> str | None:
-        pp = est.get("passport") if isinstance(est.get("passport"), Mapping) else {}
+        raw_pp = est.get("passport")
+        pp = raw_pp if isinstance(raw_pp, Mapping) else {}
         for k in ("period_end", "document_date"):
             val = est.get(k) or pp.get(k)
             if isinstance(val, str) and len(val) >= 4 and val[:4].isdigit():
@@ -296,7 +306,9 @@ def _check_ks3_footer_and_ks2(
     ) or ZERO
     expected_c6 = round_money(ks2_sum + direct_val)
     actual_c6 = col6_total if col6_total is not None else footer_no_vat
-    if actual_c6 is not None and abs(actual_c6 - expected_c6) > max(Decimal("0.05"), Decimal("0.01") * max(1, len(paired_ks2_acts))):
+    if actual_c6 is not None and abs(actual_c6 - expected_c6) > max(
+        Decimal("0.05"), Decimal("0.01") * max(1, len(paired_ks2_acts))
+    ):
         diags.append(
             VerificationDiagnostic(
                 code="ks3_ks2_reconciliation_mismatch",

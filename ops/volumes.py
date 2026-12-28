@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Cold, local copy and restore. Always restore to an unused Compose project."""
+
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
+import shutil
 import subprocess
+from collections.abc import Sequence
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {"data": "999:999", "journal": "33:33", "originals": "33:33", "authority": "34:33"}
@@ -24,7 +26,10 @@ IMAGES = [f"unidock/{name}:{IMAGE_TAG}" for name in ("application", "database")]
 
 
 def docker(*args, **kwargs):
-    return subprocess.run(["docker", *args], check=True, **kwargs)
+    docker_bin = shutil.which("docker")
+    if docker_bin is None:
+        raise FileNotFoundError("docker executable not found on PATH")
+    return subprocess.run([docker_bin, *args], check=True, **kwargs)  # noqa: S603
 
 
 def compose_cmd(
@@ -64,9 +69,10 @@ def fresh(
     env_file: Path | str | None = None,
 ) -> None:
     vols = docker("volume", "ls", "-q", text=True, capture_output=True).stdout.splitlines()
-    if any(v.startswith(project + "_") for v in vols) or compose(
-        project, "ps", "-aq", overlays=overlays, env_file=env_file, capture_output=True
-    ).stdout:
+    if (
+        any(v.startswith(project + "_") for v in vols)
+        or compose(project, "ps", "-aq", overlays=overlays, env_file=env_file, capture_output=True).stdout
+    ):
         raise ValueError("destination already exists")
 
 
@@ -74,11 +80,26 @@ def utility(project: str, name: str, executable: str, *args: str, write: bool = 
     volume = project + "_" + name
     docker("volume", "inspect", volume, stdout=subprocess.DEVNULL)
     return docker(
-        "run", "--rm", "-i", "--network", "none", "--pull=never", "--read-only",
-        "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
-        "--pids-limit=32", "--memory=256m", "--user", OWNERS[name],
-        "-v", f"{volume}:/store:{'rw' if write else 'ro'}",
-        "--entrypoint", executable, IMAGES[1], *args, **kwargs,
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "none",
+        "--pull=never",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
+        "--pids-limit=32",
+        "--memory=256m",
+        "--user",
+        OWNERS[name],
+        "-v",
+        f"{volume}:/store:{'rw' if write else 'ro'}",
+        "--entrypoint",
+        executable,
+        IMAGES[1],
+        *args,
+        **kwargs,
     )
 
 
@@ -118,7 +139,7 @@ def _verify_standalone_witness(
     actual = _volume_witness(project)
     if witness_file is not None:
         raw = json.loads(witness_file.read_text(encoding="utf-8"))
-        expected = raw["witness"] if "witness" in raw else raw
+        expected = raw.get("witness", raw)
         if "witness_sha256" in raw and _canonical_sha256(expected) != raw["witness_sha256"]:
             raise ValueError("witness file checksum mismatch")
         if actual != expected:
@@ -153,8 +174,12 @@ def save(
     path.mkdir(mode=0o700)
     compose(project, "exec", "-T", "app", "/unidock", "ready", overlays=overlays, env_file=env_file)
     ids = images()
-    for service, image in zip(["app", "db"], ids):
-        cid = compose(project, "ps", "-q", service, overlays=overlays, env_file=env_file, capture_output=True).stdout.decode().strip()
+    for service, image in zip(["app", "db"], ids, strict=False):
+        cid = (
+            compose(project, "ps", "-q", service, overlays=overlays, env_file=env_file, capture_output=True)
+            .stdout.decode()
+            .strip()
+        )
         if docker("inspect", "-f", "{{.Image}}", cid, capture_output=True).stdout.decode().strip() != image:
             raise ValueError("image tag changed")
     try:
@@ -203,8 +228,17 @@ def restore(
     for name in OWNERS:
         with (path / (name + ".tar")).open("rb") as stream:
             utility(
-                project, name, "tar", "-C", "/store", "--keep-old-files", "--no-same-owner",
-                "-xpf", "-", write=True, stdin=stream,
+                project,
+                name,
+                "tar",
+                "-C",
+                "/store",
+                "--keep-old-files",
+                "--no-same-owner",
+                "-xpf",
+                "-",
+                write=True,
+                stdin=stream,
             )
     if standalone:
         _verify_standalone_witness(
@@ -232,7 +266,9 @@ if __name__ == "__main__":
     parser.add_argument("--overlay", action="append", default=[], type=Path, help="Compose overlay file (repeatable).")
     parser.add_argument("--env-file", default=None, type=Path, help="Compose env file.")
     parser.add_argument("--standalone", action="store_true", help="Cold restore without live source project.")
-    parser.add_argument("--witness-file", default=None, type=Path, help="Out-of-band witness JSON for standalone restore.")
+    parser.add_argument(
+        "--witness-file", default=None, type=Path, help="Out-of-band witness JSON for standalone restore."
+    )
     parser.add_argument(
         "--allow-missing-witness",
         action="store_true",

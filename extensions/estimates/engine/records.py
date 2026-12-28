@@ -104,23 +104,25 @@ def record_returnable_row(
 ) -> None:
     node_id = f"tot_{len(est['totals']) + 1}"
     sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
-    est["totals"].append({
-        "node_id": node_id,
-        "parent_id": None,
-        "source_node_id": node_id,
-        "source_parent_node_id": None,
-        "section_id": None,
-        "position": len(est["totals"]) + 1,
-        "label": label,
-        "kind": "returnable_informational",
-        "amount": str(total_dec) if total_dec is not None else None,
-        "rate": None,
-        "chapter_number": None,
-        "page": logical_page,
-        "source_location": src_loc,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["totals"].append(
+        {
+            "node_id": node_id,
+            "parent_id": None,
+            "source_node_id": node_id,
+            "source_parent_node_id": None,
+            "section_id": None,
+            "position": len(est["totals"]) + 1,
+            "label": label,
+            "kind": "returnable_informational",
+            "amount": str(total_dec) if total_dec is not None else None,
+            "rate": None,
+            "chapter_number": None,
+            "page": logical_page,
+            "source_location": src_loc,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )
 
 
 def record_section_header(
@@ -136,9 +138,7 @@ def record_section_header(
     *,
     source_sheet_name: str | None = None,
 ) -> None:
-    sec_level = detect_section_level(weights, label) or (
-        "subsection" if row_type == "subsection_header" else "section"
-    )
+    sec_level = detect_section_level(weights, label) or ("subsection" if row_type == "subsection_header" else "section")
     if sec_level == "chapter":
         sec_stack.clear()
         depth = 1
@@ -155,35 +155,39 @@ def record_section_header(
     sec_id = f"sec_{sec_pos}"
     heading_path = [entry[3] for entry in sec_stack] + [label]
     sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
-    est["sections"].append({
-        "section_id": sec_id,
-        "parent_id": parent_sec_id,
-        "position": sec_pos,
-        "title": label,
-        "number": extract_section_number(label),
-        "depth": depth,
-        "heading_path": heading_path,
-        "start_row": len(est["rows"]),
-        "end_row": None,
-        "declared_subtotal": None,
-        "computed_subtotal": None,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["sections"].append(
+        {
+            "section_id": sec_id,
+            "parent_id": parent_sec_id,
+            "position": sec_pos,
+            "title": label,
+            "number": extract_section_number(label),
+            "depth": depth,
+            "heading_path": heading_path,
+            "start_row": len(est["rows"]),
+            "end_row": None,
+            "declared_subtotal": None,
+            "computed_subtotal": None,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )
     sec_stack.append((sec_id, sec_level, depth, label))
-    est["rows"].append({
-        "row_index": len(est["rows"]),
-        "row_type": row_type,
-        "section_id": sec_id,
-        "section_title": label,
-        "heading_path": heading_path,
-        "name": label,
-        "page": logical_page,
-        "row": r,
-        "source_location": src_loc,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["rows"].append(
+        {
+            "row_index": len(est["rows"]),
+            "row_type": row_type,
+            "section_id": sec_id,
+            "section_title": label,
+            "heading_path": heading_path,
+            "name": label,
+            "page": logical_page,
+            "row": r,
+            "source_location": src_loc,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )
 
 
 def record_subtotal(
@@ -211,11 +215,7 @@ def record_subtotal(
         ("section", "section_header"),
     )
     target_level = next(
-        (
-            lvl
-            for lvl, key in levels
-            if any(norm_text(t) in low_lbl for t in row_type_tokens.get(key, ()))
-        ),
+        (lvl for lvl, key in levels if any(norm_text(t) in low_lbl for t in row_type_tokens.get(key, ()))),
         None,
     )
     target_sec_id: str | None = active_sec_id
@@ -231,20 +231,22 @@ def record_subtotal(
                 sec["end_row"] = len(est["rows"])
                 break
     sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
-    est["rows"].append({
-        "row_index": len(est["rows"]),
-        "row_type": "subtotal",
-        "section_id": target_sec_id,
-        "section_title": active_sec_title,
-        "heading_path": active_heading_path,
-        "name": label,
-        "total_price_curr": total_raw,
-        "page": logical_page,
-        "row": r,
-        "source_location": src_loc,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["rows"].append(
+        {
+            "row_index": len(est["rows"]),
+            "row_type": "subtotal",
+            "section_id": target_sec_id,
+            "section_title": active_sec_title,
+            "heading_path": active_heading_path,
+            "name": label,
+            "total_price_curr": total_raw,
+            "page": logical_page,
+            "row": r,
+            "source_location": src_loc,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )
 
 
 def record_summary_row(
@@ -274,36 +276,40 @@ def record_summary_row(
     if not is_child:
         last_root_total[est_idx] = node_id
     sheet = source_sheet_name if source_sheet_name is not None else est.get("source_sheet_name")
-    est["totals"].append({
-        "node_id": node_id,
-        "parent_id": parent_total_id,
-        "source_node_id": node_id,
-        "source_parent_node_id": parent_total_id,
-        "section_id": None,
-        "position": len(est["totals"]) + 1,
-        "label": label,
-        "kind": resolved_kind,
-        "amount": str(total_dec) if total_dec is not None else None,
-        "rate": vat_rate,
-        "chapter_number": None,
-        "page": logical_page,
-        "source_location": src_loc,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["totals"].append(
+        {
+            "node_id": node_id,
+            "parent_id": parent_total_id,
+            "source_node_id": node_id,
+            "source_parent_node_id": parent_total_id,
+            "section_id": None,
+            "position": len(est["totals"]) + 1,
+            "label": label,
+            "kind": resolved_kind,
+            "amount": str(total_dec) if total_dec is not None else None,
+            "rate": vat_rate,
+            "chapter_number": None,
+            "page": logical_page,
+            "source_location": src_loc,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )
     if resolved_kind == "grand_total" and total_dec is not None:
         est["total_amount"] = str(total_dec.quantize(Decimal("0.01")))
-    est["rows"].append({
-        "row_index": len(est["rows"]),
-        "row_type": "summary_row",
-        "section_id": None,
-        "section_title": None,
-        "heading_path": [],
-        "name": label,
-        "total_price_curr": total_raw,
-        "page": logical_page,
-        "row": r,
-        "source_location": src_loc,
-        "source_sheet_name": sheet,
-        "address": address,
-    })
+    est["rows"].append(
+        {
+            "row_index": len(est["rows"]),
+            "row_type": "summary_row",
+            "section_id": None,
+            "section_title": None,
+            "heading_path": [],
+            "name": label,
+            "total_price_curr": total_raw,
+            "page": logical_page,
+            "row": r,
+            "source_location": src_loc,
+            "source_sheet_name": sheet,
+            "address": address,
+        }
+    )

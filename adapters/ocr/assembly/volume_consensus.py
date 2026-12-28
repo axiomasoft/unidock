@@ -9,12 +9,13 @@ from typing import Any
 from adapters.ocr.assembly.config import AssemblyPolicy
 
 VALID_QUADRANTS = frozenset({0, 90, 180, 270})
+_DEFAULT_ASSEMBLY_POLICY = AssemblyPolicy()
 
 
 def compute_volume_consensus(
     votes: Sequence[int | None],
     *,
-    policy: AssemblyPolicy = AssemblyPolicy(),
+    policy: AssemblyPolicy = _DEFAULT_ASSEMBLY_POLICY,
 ) -> int | None:
     """Return dominant side-rotated quadrant (90/270) when votes meet consensus ratio."""
     clean = [int(cw) % 360 for cw in votes if cw in VALID_QUADRANTS]

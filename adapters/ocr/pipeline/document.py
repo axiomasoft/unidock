@@ -1,9 +1,10 @@
 """Large-document primitives: Hamming table-schema drift and 2-pass footnote/modifier collection."""
+
+import math
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-import math
-import re
 from typing import Any
 
 _INT_RE = re.compile(r"[+−-]?[0-9]{1,3}(?:[\s\u00a0][0-9]{3})*|[+−-]?[0-9]+")
@@ -125,9 +126,12 @@ class GlobalModifiers:
         )
 
 
+_DEFAULT_MODIFIER_RULES = ModifierRules()
+
+
 def collect_global_modifiers(
     pages: Sequence[dict[str, Any]],
-    rules: ModifierRules = ModifierRules(),
+    rules: ModifierRules = _DEFAULT_MODIFIER_RULES,
 ) -> GlobalModifiers:
     """Pass 1 (tail-to-head): collect global modifiers and footnotes using caller-supplied rules."""
     scale_multiplier = 1
@@ -257,8 +261,7 @@ def extract_row_drift_features(
         if first_w:
             max_c = max(len(w) for w in first_w)
             base_w = [
-                sum(float(w[c]) for w in first_w if c < len(w))
-                / max(1, sum(1 for w in first_w if c < len(w)))
+                sum(float(w[c]) for w in first_w if c < len(w)) / max(1, sum(1 for w in first_w if c < len(w)))
                 for c in range(max_c)
             ]
     break_set = {int(b) for b in page_breaks}
@@ -268,11 +271,13 @@ def extract_row_drift_features(
         obs_w = col_widths[idx] if (col_widths is not None and idx < len(col_widths)) else None
         w_drift = _col_width_drift_ratio(obs_w, base_w) if idx >= b_n else 0.0
         boundary = 1.0 if (idx in break_set or (idx - 1) in break_set) else 0.0
-        out.append({
-            "table_schema_hamming_dist": round(h_dist, 6),
-            "col_width_drift_pct": round(w_drift, 6),
-            "page_boundary_row_flag": boundary,
-        })
+        out.append(
+            {
+                "table_schema_hamming_dist": round(h_dist, 6),
+                "col_width_drift_pct": round(w_drift, 6),
+                "page_boundary_row_flag": boundary,
+            }
+        )
     return tuple(out)
 
 
@@ -336,8 +341,7 @@ def track_schema_epoch_drift(
         if first_w:
             max_c = max(len(w) for w in first_w)
             base_widths = [
-                sum(float(w[c]) for w in first_w if c < len(w))
-                / max(1, sum(1 for w in first_w if c < len(w)))
+                sum(float(w[c]) for w in first_w if c < len(w)) / max(1, sum(1 for w in first_w if c < len(w)))
                 for c in range(max_c)
             ]
     break_set = {int(b) for b in page_breaks}

@@ -114,9 +114,7 @@ def upscale_crop_if_small(
     uh = max(1, round(crop.height * ratio))
     dst_w = uw + 2 * border
     dst_h = uh + 2 * border
-    fwd = Affine2D.translate(border, border).then(
-        Affine2D.scale(uw / max(crop.width, 1), uh / max(crop.height, 1))
-    )
+    fwd = Affine2D.translate(border, border).then(Affine2D.scale(uw / max(crop.width, 1), uh / max(crop.height, 1)))
     out = fused_remap_single_pass(crop, fwd, (dst_w, dst_h), fill=255)
     return out, fwd
 

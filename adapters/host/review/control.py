@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import copy
-from datetime import datetime, timezone
-from functools import lru_cache
 import json
 import os
-from pathlib import Path
 import tempfile
 import threading
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import jsonschema
@@ -121,7 +121,9 @@ class ControlStore:
         self.matrix_report_path = Path(matrix_report_path)
         self.learning_workspace = Path(learning_workspace)
         self.audit_log_path = (
-            Path(audit_log_path) if audit_log_path is not None else self.runtime_tools_config.parent / "control-audit.jsonl"
+            Path(audit_log_path)
+            if audit_log_path is not None
+            else self.runtime_tools_config.parent / "control-audit.jsonl"
         )
 
     def _active_tools_path(self) -> tuple[Path, bool]:
@@ -151,7 +153,7 @@ class ControlStore:
         _append_jsonl_audit(
             self.audit_log_path,
             {
-                "ts": datetime.now(timezone.utc).isoformat(),
+                "ts": datetime.now(UTC).isoformat(),
                 "action": action,
                 "actor": actor,
                 "details": dict(details),
@@ -187,7 +189,8 @@ class ControlStore:
         for row in raw.get("rows") or ():
             if not isinstance(row, Mapping):
                 continue
-            diag = row.get("diagnostics") if isinstance(row.get("diagnostics"), Mapping) else {}
+            raw_diag = row.get("diagnostics")
+            diag = raw_diag if isinstance(raw_diag, Mapping) else {}
             iou = diag.get("page_set_iou")
             cdm = diag.get("cdm")
             rows.append(
@@ -221,7 +224,8 @@ class ControlStore:
             raw, path, is_override = self._load_raw_tools_config()
             cfg = ToolsConfig.from_dict(raw)
             bundle = cfg.agent_bundle
-            assert bundle is not None
+            if bundle is None:
+                raise RuntimeError("agent_bundle_unavailable")
             facade = AgentFacade(bundle)
             disabled = set(cfg.synthesis.disabled_tools)
             profiles_out: list[dict[str, Any]] = []
@@ -330,7 +334,8 @@ class ControlStore:
             raw, _, _ = self._load_raw_tools_config()
             cfg = ToolsConfig.from_dict(raw)
             bundle = cfg.agent_bundle
-            assert bundle is not None
+            if bundle is None:
+                raise RuntimeError("agent_bundle_unavailable")
             facade = AgentFacade(bundle)
             listing = self.review_store.list_documents()
             combos_out: list[dict[str, Any]] = []
@@ -351,7 +356,9 @@ class ControlStore:
                         }
                     )
                     continue
-                probe = MediaArtifact(artifact_id="matrix-probe", address={"combo": combo.combo_id}, packing_mode="cell")
+                probe = MediaArtifact(
+                    artifact_id="matrix-probe", address={"combo": combo.combo_id}, packing_mode="cell"
+                )
                 dec = facade.select(combo.task_id, probe, SelectionPolicy(preferred_profile=prof.profile_id))
                 combos_out.append(
                     {

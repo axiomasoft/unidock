@@ -14,27 +14,29 @@ from adapters.ocr.geometry.color import (
     run_branch_b,
 )
 from adapters.ocr.geometry.dag import (
-    DET_RATIO_MAX,
-    DET_RATIO_MIN,
-    DEWARP_CURVATURE_GATE,
     GAP_TRANSFORM_INVALID,
-    GRID_ENCODING,
     HOMOGRAPHY_COND2_MAX,
     HOMOGRAPHY_MIN_CORNER_W,
-    MAX_ANISOTROPY,
     MAX_DAG_DEPTH,
     ROUNDTRIP_THRESHOLD_PT,
-    STRAIGHTNESS_RATIO_MAX,
     TRAPEZOID_ANGLE_DIFF_DEG,
     Affine2D,
-    GridMesh,
-    GridQuality,
     Homography3x3,
     TransformDag,
     TransformNode,
     fit_normalized_dlt,
     is_trapezoid_significant,
     validate_transform_dag,
+)
+from adapters.ocr.geometry.grid_mesh import (
+    DET_RATIO_MAX,
+    DET_RATIO_MIN,
+    DEWARP_CURVATURE_GATE,
+    GRID_ENCODING,
+    MAX_ANISOTROPY,
+    STRAIGHTNESS_RATIO_MAX,
+    GridMesh,
+    GridQuality,
 )
 from adapters.ocr.geometry.onnx_runtime import (
     DETERMINISTIC_ORT_CONFIG,

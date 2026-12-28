@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-import re
 from typing import Any, Protocol
 
 from PIL import Image
@@ -21,10 +21,14 @@ _DIAM_CAND_RE = re.compile(r"[@#][0-9]")
 _TRAILING_SEP_RE = re.compile(r"^[+−-]?[0-9][0-9 .,]*[.,]$")
 _HAS_DIGIT_RE = re.compile(r"[0-9]")
 _NARROW_INT_RE = re.compile(r"[+−-]?[0-9]{3,4}")
+_DEFAULT_NUMERIC_COLUMN_POLICY = NumericColumnPolicy()
+_DEFAULT_RETRY_POLICY = RetryPolicy()
 
 
 def _line_has_edge_noise(text: str) -> bool:
-    return any((s := ln.strip()) and (s[0] in _EDGE_NOISE_CHARS or s[-1] in _EDGE_NOISE_CHARS) for ln in text.splitlines())
+    return any(
+        (s := ln.strip()) and (s[0] in _EDGE_NOISE_CHARS or s[-1] in _EDGE_NOISE_CHARS) for ln in text.splitlines()
+    )
 
 
 @dataclass(frozen=True)
@@ -38,7 +42,8 @@ class TriggerContext:
 
 
 class RetryTrigger(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def evaluate(self, ctx: TriggerContext, policy: RetryPolicy) -> int | None: ...
 
@@ -51,7 +56,10 @@ class UnknownSymbolTrigger:
 
     def evaluate(self, ctx: TriggerContext, policy: RetryPolicy) -> int | None:
         del policy
-        if any(_SUPERSCRIPT_SPLIT_RE.fullmatch(v) or _LETTER_QMARK_RE.search(v) or _DIAM_CAND_RE.search(v) for v in ctx.variants):
+        if any(
+            _SUPERSCRIPT_SPLIT_RE.fullmatch(v) or _LETTER_QMARK_RE.search(v) or _DIAM_CAND_RE.search(v)
+            for v in ctx.variants
+        ):
             return -1
         return None
 
@@ -63,12 +71,12 @@ class EmptyInkTrigger:
     def evaluate(self, ctx: TriggerContext, policy: RetryPolicy) -> int | None:
         if ctx.variants:
             return None
-        l, t, r, b = ctx.box
-        cw, ch = r - l, b - t
+        left, top, right, bottom = ctx.box
+        cw, ch = right - left, bottom - top
         ins = 2 if min(cw, ch) < 28 else 6
         if cw <= 2 * ins or ch <= 2 * ins:
             return None
-        dark = sum(ctx.image.crop((l + ins, t + ins, r - ins, b - ins)).histogram()[:150])
+        dark = sum(ctx.image.crop((left + ins, top + ins, right - ins, bottom - ins)).histogram()[:150])
         if dark < policy.empty_ink_min_sum:
             return None
         return 0 if (ctx.cell.get("columns") or (1,))[0] == 0 else 1
@@ -89,7 +97,11 @@ class EdgeBleedNumericTrigger:
 
     def evaluate(self, ctx: TriggerContext, policy: RetryPolicy) -> int | None:
         del policy
-        if ctx.variants and any(_HAS_DIGIT_RE.search(v) for v in ctx.variants) and has_edge_ink_bleed(ctx.image, ctx.box):
+        if (
+            ctx.variants
+            and any(_HAS_DIGIT_RE.search(v) for v in ctx.variants)
+            and has_edge_ink_bleed(ctx.image, ctx.box)
+        ):
             return 0
         return None
 
@@ -160,16 +172,20 @@ class NumericColumnSingleCharTrigger:
 def detect_numeric_columns(
     cells: list[Mapping[str, Any]] | tuple[Mapping[str, Any], ...],
     *,
-    policy: NumericColumnPolicy = NumericColumnPolicy(),
+    policy: NumericColumnPolicy = _DEFAULT_NUMERIC_COLUMN_POLICY,
 ) -> frozenset[int]:
     """Identify single-column indices dominated by pure ASCII integer cells."""
     total: dict[int, int] = {}
     ints: dict[int, int] = {}
     for cell in cells:
-        cols = cell.get("columns") or ()
+        cols = list(cell.get("columns") or ())
         if len(cols) != 2 or int(cols[1]) - int(cols[0]) != 1:
             continue
-        texts = [str(v.get("text") or "").strip() for v in (cell.get("readings") or {}).values() if str(v.get("text") or "").strip()]
+        texts = [
+            str(v.get("text") or "").strip()
+            for v in (cell.get("readings") or {}).values()
+            if str(v.get("text") or "").strip()
+        ]
         if not texts:
             continue
         c0 = int(cols[0])
@@ -177,7 +193,8 @@ def detect_numeric_columns(
         if any(t.isascii() and t.isdigit() for t in texts):
             ints[c0] = ints.get(c0, 0) + 1
     return frozenset(
-        c0 for c0, cnt in total.items()
+        c0
+        for c0, cnt in total.items()
         if cnt >= policy.min_nonempty_cells and (ints.get(c0, 0) / cnt) >= policy.min_integer_ratio
     )
 
@@ -196,20 +213,26 @@ class NumericDisagreementTrigger:
 class RetryTriggerRegistry:
     """Evaluates ALL registered triggers and picks the minimum (highest-urgency) priority."""
 
-    def __init__(self, triggers: list[RetryTrigger] | None = None, *, policy: RetryPolicy = RetryPolicy()) -> None:
+    def __init__(
+        self, triggers: list[RetryTrigger] | None = None, *, policy: RetryPolicy = _DEFAULT_RETRY_POLICY
+    ) -> None:
         self.policy = policy
-        self._triggers = list(triggers) if triggers is not None else [
-            UnknownSymbolTrigger(),
-            EmptyInkTrigger(),
-            EdgeNoiseTrigger(),
-            EdgeBleedNumericTrigger(),
-            RaisedSuperscriptUnitTrigger(),
-            NarrowNumericTrigger(),
-            TrailingSeparatorTrigger(),
-            FormulaCellTrigger(),
-            NumericColumnSingleCharTrigger(),
-            NumericDisagreementTrigger(),
-        ]
+        self._triggers: list[RetryTrigger] = (
+            list(triggers)
+            if triggers is not None
+            else [
+                UnknownSymbolTrigger(),
+                EmptyInkTrigger(),
+                EdgeNoiseTrigger(),
+                EdgeBleedNumericTrigger(),
+                RaisedSuperscriptUnitTrigger(),
+                NarrowNumericTrigger(),
+                TrailingSeparatorTrigger(),
+                FormulaCellTrigger(),
+                NumericColumnSingleCharTrigger(),
+                NumericDisagreementTrigger(),
+            ]
+        )
 
     def score(self, ctx: TriggerContext) -> int | None:
         """Return lowest (most urgent) priority across ALL matching triggers, or None."""
@@ -221,7 +244,7 @@ class RetryTriggerRegistry:
         return best
 
 
-def default_retry_trigger_registry(policy: RetryPolicy = RetryPolicy()) -> RetryTriggerRegistry:
+def default_retry_trigger_registry(policy: RetryPolicy = _DEFAULT_RETRY_POLICY) -> RetryTriggerRegistry:
     return RetryTriggerRegistry(policy=policy)
 
 

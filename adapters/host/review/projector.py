@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-_VALID_ROLES = frozenset({
-    "header", "title", "paragraph", "table", "cell", "footnote",
-    "stamp", "signature", "sidebar", "drawing_callout", "unreadable",
-})
+_VALID_ROLES = frozenset(
+    {
+        "header",
+        "title",
+        "paragraph",
+        "table",
+        "cell",
+        "footnote",
+        "stamp",
+        "signature",
+        "sidebar",
+        "drawing_callout",
+        "unreadable",
+    }
+)
 _VALID_VIS = frozenset({"visible", "hidden", "ocg_off", "annotation"})
 _VALID_CRIT = frozenset({"critical", "normal", "context"})
 _VALID_STATE = frozenset({"present", "zero", "empty", "absent", "gap"})
@@ -71,8 +82,7 @@ def _project_page(
     rot = rot if rot in (0, 90, 180, 270) else 0
 
     page_blocks = [
-        _project_block(pid, idx, raw_b, overlay_by_block, w_mpt, h_mpt)
-        for idx, raw_b in enumerate(raw_blocks, 1)
+        _project_block(pid, idx, raw_b, overlay_by_block, w_mpt, h_mpt) for idx, raw_b in enumerate(raw_blocks, 1)
     ]
     for g_idx, reason in enumerate(part_gaps, 1):
         page_blocks.append(
@@ -161,7 +171,7 @@ def snapshot_to_amendments(
     rev = (reviewer or "").strip()
     if not rev:
         raise ValueError("reviewer_required")
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     doc_id = str(after_snap.get("snapshot_id") or before_snap.get("snapshot_id") or "")
     before_pages = {int(p["page"]): p for p in before_snap.get("pages", ())}
     after_pages = {int(p["page"]): p for p in after_snap.get("pages", ())}

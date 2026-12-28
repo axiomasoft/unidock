@@ -75,7 +75,8 @@ def _run_direct_dataset_experiment(
     plugin: ModelFamilyPlugin,
     gate_chain: PromotionGateChain,
 ) -> dict[str, Any]:
-    assert spec.dataset.dataset_dir is not None
+    if spec.dataset.dataset_dir is None:
+        raise ValueError("spec.dataset.dataset_dir is required")
     ds_dir = Path(spec.dataset.dataset_dir).resolve()
     manifest_path = ds_dir / "manifest.json"
     if not manifest_path.is_file():
@@ -164,28 +165,50 @@ def run_experiment(
     export_rep: dict[str, Any] | None = None
     if ds_sha is None:
         export_rep = cmd_export(
-            bundle_dir, workspace, purpose=spec.purpose, processor=plugin.spec.processor,
-            journal=journal, clock=clock, trainer_registry=treg,
+            bundle_dir,
+            workspace,
+            purpose=spec.purpose,
+            processor=plugin.spec.processor,
+            journal=journal,
+            clock=clock,
+            trainer_registry=treg,
         )
         ds_sha = str(export_rep["dataset"])
 
     train_rep = cmd_train(
-        bundle_dir, workspace, branch=plugin.spec.family_id, dataset_sha=ds_sha,
+        bundle_dir,
+        workspace,
+        branch=plugin.spec.family_id,
+        dataset_sha=ds_sha,
         base_file=Path(spec.base_file) if spec.base_file else None,
-        base_version_key=spec.base_version_key, purpose=spec.purpose,
-        env_dir=env_p, tess_dir=tess_p, allow_system_python=spec.allow_system_python,
-        isolated=spec.isolated, hyperparams=spec.hyperparams,
-        trainer_spec_sha256=spec.sha256(), signing_key_pem=signing_pem, key_id=spec.key_id,
-        journal=journal, clock=clock, trainer_registry=treg,
+        base_version_key=spec.base_version_key,
+        purpose=spec.purpose,
+        env_dir=env_p,
+        tess_dir=tess_p,
+        allow_system_python=spec.allow_system_python,
+        isolated=spec.isolated,
+        hyperparams=spec.hyperparams,
+        trainer_spec_sha256=spec.sha256(),
+        signing_key_pem=signing_pem,
+        key_id=spec.key_id,
+        journal=journal,
+        clock=clock,
+        trainer_registry=treg,
     )
     eval_rep: dict[str, Any] | None = None
     bundle_meta = json.loads((bundle_dir / "bundle.json").read_text(encoding="utf-8"))
     if bundle_meta.get("validation") and train_rep["base_version"] is not None:
         eval_rep = cmd_evaluate(
-            bundle_dir, workspace, branch=plugin.spec.family_id,
+            bundle_dir,
+            workspace,
+            branch=plugin.spec.family_id,
             threshold=float(spec.gates.get("threshold", 0.85)),
-            env_dir=env_p, tess_dir=tess_p, allow_system_python=spec.allow_system_python,
-            journal=journal, clock=clock, trainer_registry=treg,
+            env_dir=env_p,
+            tess_dir=tess_p,
+            allow_system_python=spec.allow_system_python,
+            journal=journal,
+            clock=clock,
+            trainer_registry=treg,
         )
     promo = chain.evaluate(
         PromotionContext(

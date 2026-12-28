@@ -1,5 +1,6 @@
 """Deterministic D15 implementation test. No closed data, model or external transport."""
 
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -7,15 +8,13 @@ from pathlib import Path
 
 import jsonschema
 
-from tests.integration.evaluation import score
 from adapters.providers.protocol import CHANNELS, encode, sha, strict
 from ops.scratch import Scratch
+from tests.integration.evaluation import score
 from tools.eval.report import markdown, report
 from tools.eval.study import POLICY, ROOT, collect, plan, rescore, schedule
 
-SCHEMA = jsonschema.Draft202012Validator(
-    strict((ROOT / "schemas/host/v1/evaluation.json").read_bytes())
-)
+SCHEMA = jsonschema.Draft202012Validator(strict((ROOT / "schemas/host/v1/evaluation.json").read_bytes()))
 
 
 def routes():
@@ -58,9 +57,7 @@ def fixtures():
                 targets=list(range(len(original["lines"]))),
                 context=["header"],
             )
-            inputs[source] = dict(
-                packet=packet, document=dict(source=source, content=original)
-            )
+            inputs[source] = dict(packet=packet, document=dict(source=source, content=original))
             rows = [
                 dict(
                     estimate="001",
@@ -106,9 +103,12 @@ class Simulator:
     def __call__(self, key, packet, route):
         assert key not in self.keys
         self.keys.add(key)
-        result = subprocess.run(
+        bwrap_bin = shutil.which("bwrap")
+        if bwrap_bin is None:
+            raise FileNotFoundError("bwrap executable not found on PATH")
+        result = subprocess.run(  # noqa: S603
             [
-                "bwrap",
+                bwrap_bin,
                 "--unshare-all",
                 "--die-with-parent",
                 "--new-session",
@@ -164,11 +164,7 @@ def repeatability(directory, manifest, packets):
     stable = 0
     for original, source, route, _ in schedule(manifest):
         group = (source["stratum"], route["id"])
-        if (
-            group in selected
-            or not source["allowed"]
-            or route["id"].split("/")[1] not in POLICY["primary"]
-        ):
+        if group in selected or not source["allowed"] or route["id"].split("/")[1] not in POLICY["primary"]:
             continue
         selected.add(group)
         packet = packets[source["sha"]][route["track"]]
@@ -176,9 +172,7 @@ def repeatability(directory, manifest, packets):
         for rep in range(POLICY["repeatability"]["extra"]):
             key = sha([original, "repeatability", rep])
             replay = runner(key, packet, route)
-            stable += int(
-                all(first[k] == replay[k] for k in ("answer", "status", "identity"))
-            )
+            stable += int(all(first[k] == replay[k] for k in ("answer", "status", "identity")))
             (directory / key).write_bytes(encode(replay))
     assert len(runner.keys) == stable == 64
     return dict(additional=len(runner.keys), agree=stable, groups=len(selected))
@@ -227,15 +221,10 @@ def main(directory):
         scoring, rows = rescore(directory, manifest, gold, version, evaluate)
         assert len(rows) == 60 * len(profiles) and count == len(runner.keys)
         results.append((scoring, rows))
-    assert sum(r["result"]["exact"] for r in results[1][1]) > sum(
-        r["result"]["exact"] for r in results[0][1]
-    )
+    assert sum(r["result"]["exact"] for r in results[1][1]) > sum(r["result"]["exact"] for r in results[0][1])
     summary = report(results[0][1])
     assert len(summary["routes"]) == len(profiles)
-    assert all(
-        r["winner"] is None and "false_confirmation" in r["stops"]
-        for r in summary["primary"].values()
-    )
+    assert all(r["winner"] is None and "false_confirmation" in r["stops"] for r in summary["primary"].values())
     assert all(r["assigned"] == 60 for r in summary["routes"].values())
     bundle = dict(
         study=sha(manifest),
@@ -243,8 +232,7 @@ def main(directory):
         invoked=count,
         repeatability=repeat,
         rescored_exact={
-            name: sum(r["result"]["exact"] for r in results[1][1] if r["route"] == name)
-            for name in summary["routes"]
+            name: sum(r["result"]["exact"] for r in results[1][1] if r["route"] == name) for name in summary["routes"]
         },
         rescore_calls=0,
         true_spend_usd8=0,

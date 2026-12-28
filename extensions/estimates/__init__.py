@@ -2,8 +2,8 @@
 
 from extensions.estimates.contracts import (
     MANIFEST_MODES,
-    ManifestWindow,
     PROMPT_STEPS,
+    ManifestWindow,
     PositionManifest,
     SanitizationReceipt,
     SanitizerPolicy,

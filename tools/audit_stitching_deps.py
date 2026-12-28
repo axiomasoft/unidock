@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import zipfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
-import json
 from pathlib import Path
 from typing import Any
-import zipfile
 
 from adapters.ocr.pipeline.manifests import (
     STITCHING_ENGINES_DIR,
@@ -197,9 +196,7 @@ def audit_wheel_directory(
     for whl in sorted(wdir.glob("*.whl")):
         exp = hashes.get(whl.name, "")
         if not exp:
-            results.append(
-                WheelAuditResult(whl.name, False, sha256_file(whl), (), (), ("unpinned_wheel_sha256",))
-            )
+            results.append(WheelAuditResult(whl.name, False, sha256_file(whl), (), (), ("unpinned_wheel_sha256",)))
             continue
         results.append(
             audit_wheel_file(

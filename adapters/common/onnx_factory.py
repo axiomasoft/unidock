@@ -25,9 +25,9 @@ def build_deterministic_session_options(ort_module: Any, *, log_severity_level: 
     opts.intra_op_num_threads = DETERMINISTIC_ORT_CONFIG["intra_op_num_threads"]
     opts.inter_op_num_threads = DETERMINISTIC_ORT_CONFIG["inter_op_num_threads"]
     if hasattr(ort_module, "ExecutionMode"):
-        opts.execution_mode = getattr(ort_module.ExecutionMode, "ORT_SEQUENTIAL")
+        opts.execution_mode = ort_module.ExecutionMode.ORT_SEQUENTIAL
     if hasattr(ort_module, "GraphOptimizationLevel"):
-        opts.graph_optimization_level = getattr(ort_module.GraphOptimizationLevel, "ORT_ENABLE_EXTENDED")
+        opts.graph_optimization_level = ort_module.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
     if hasattr(opts, "use_deterministic_compute"):
         opts.use_deterministic_compute = True
     if log_severity_level is not None and hasattr(opts, "log_severity_level"):

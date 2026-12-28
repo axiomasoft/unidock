@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
 import math
 import shutil
 import struct
 import subprocess
+from dataclasses import dataclass
 from typing import Any
 
 DEWARP_CURVATURE_GATE = 0.004
@@ -60,11 +60,7 @@ class GridMesh:
 
     @classmethod
     def flat(cls, cols: int, rows: int, width_pt: float, height_pt: float) -> GridMesh:
-        pts = [
-            ((c / (cols - 1)) * width_pt, (r / (rows - 1)) * height_pt)
-            for r in range(rows)
-            for c in range(cols)
-        ]
+        pts = [((c / (cols - 1)) * width_pt, (r / (rows - 1)) * height_pt) for r in range(rows) for c in range(cols)]
         return cls(cols=cols, rows=rows, points_pt=pts)
 
     def median_relative_curvature(self) -> float:
@@ -148,7 +144,9 @@ class GridMesh:
         y = (1.0 - s) * (1.0 - t) * p00[1] + s * (1.0 - t) * p10[1] + (1.0 - s) * t * p01[1] + s * t * p11[1]
         return (x, y)
 
-    def inverse_point(self, target: tuple[float, float], *, max_iters: int = 12, tol: float = 1e-6) -> tuple[float, float]:
+    def inverse_point(
+        self, target: tuple[float, float], *, max_iters: int = 12, tol: float = 1e-6
+    ) -> tuple[float, float]:
         """Newton inverse mapping from mesh coords back to grid space `[0, cols-1] x [0, rows-1]`."""
         u = 0.5 * (self.cols - 1)
         v = 0.5 * (self.rows - 1)
@@ -202,7 +200,7 @@ class GridMesh:
         zstd_bin = shutil.which("zstd")
         if not zstd_bin:
             raise RuntimeError("zstd_unavailable")
-        res = subprocess.run(
+        res = subprocess.run(  # noqa: S603 - resolved zstd binary with list argv
             [zstd_bin, "-q", "-3", "--stdout"],
             input=bytes(buf),
             capture_output=True,

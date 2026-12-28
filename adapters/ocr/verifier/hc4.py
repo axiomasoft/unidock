@@ -355,7 +355,8 @@ def _decompose_components(
                             visited[nf] = True
                             bfs.append(nf)
         failing_indices = [
-            fi for fi in comp_f
+            fi
+            for fi in comp_f
             if failed[fi] or not eval_factor_consistent(factors[fi], domains, default_scale=default_scale)
         ]
         if not failing_indices:
@@ -369,13 +370,15 @@ def _decompose_components(
             status = "rounding_policy_gap" if all_ok_b else "active_inconsistent"
         mus = sorted(factors[fi].factor_id for fi in failing_indices)
         all_failing.extend(mus)
-        components.append(ComponentResult(
-            component_id=f"c{len(components)}",
-            status=status,
-            node_ids=tuple(sorted(comp_n)),
-            factor_ids=tuple(sorted(factors[fi].factor_id for fi in comp_f)),
-            mus_factors=tuple(mus),
-        ))
+        components.append(
+            ComponentResult(
+                component_id=f"c{len(components)}",
+                status=status,
+                node_ids=tuple(sorted(comp_n)),
+                factor_ids=tuple(sorted(factors[fi].factor_id for fi in comp_f)),
+                mus_factors=tuple(mus),
+            )
+        )
     return components, all_failing
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -337,10 +337,7 @@ def tables_to_domain_document(
                 continue
             max_r = max(r for r, _ in by_cell) + 1
             ncols = int(table.columns)
-            cells = [
-                {"row": r, "col": c, "text": reading.text}
-                for (r, c), reading in sorted(by_cell.items())
-            ]
+            cells = [{"row": r, "col": c, "text": reading.text} for (r, c), reading in sorted(by_cell.items())]
             first_reading = next(iter(by_cell.values()))
             blocks.append(
                 DomainBlock(
@@ -357,7 +354,9 @@ def tables_to_domain_document(
         if stream is None:
             continue
         if stream.above_text.strip():
-            first_addr = stream.rows[0][1][min(stream.rows[0][1])].address if stream.rows and stream.rows[0][1] else None
+            first_addr = (
+                stream.rows[0][1][min(stream.rows[0][1])].address if stream.rows and stream.rows[0][1] else None
+            )
             blocks.append(
                 DomainBlock(
                     block_id=f"ocr-p{page_no}-hdr",

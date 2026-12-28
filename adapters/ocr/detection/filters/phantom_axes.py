@@ -5,8 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from adapters.common.bbox import tok_box as _tok_box, tok_text as _tok_text, token_cut_ratio as _tok_cut_ratio
+from adapters.common.bbox import tok_box as _tok_box
+from adapters.common.bbox import tok_text as _tok_text
+from adapters.common.bbox import token_cut_ratio as _tok_cut_ratio
 from adapters.ocr.detection.config import PhantomAxisPolicy
+
+_DEFAULT_PHANTOM_AXIS_POLICY = PhantomAxisPolicy()
 
 
 def merge_prob_rows(probs: Sequence[Sequence[float]], keep_idx: Sequence[int], *, is_h: bool) -> list[list[float]]:
@@ -15,8 +19,11 @@ def merge_prob_rows(probs: Sequence[Sequence[float]], keep_idx: Sequence[int], *
     if is_h:
         return [list(probs[r]) for r in keep_idx if r < len(probs)]
     return [
-        [max((float(probs[r][c]) for r in range(r0, r1) if r < len(probs) and c < len(probs[r])), default=0.0) for c in range(len(probs[0]))]
-        for r0, r1 in zip(keep_idx, keep_idx[1:])
+        [
+            max((float(probs[r][c]) for r in range(r0, r1) if r < len(probs) and c < len(probs[r])), default=0.0)
+            for c in range(len(probs[0]))
+        ]
+        for r0, r1 in zip(keep_idx, keep_idx[1:], strict=False)
     ]
 
 
@@ -26,7 +33,10 @@ def merge_prob_cols(probs: Sequence[Sequence[float]], keep_idx: Sequence[int], *
     if not is_h:
         return [[float(row[c]) for c in keep_idx if c < len(row)] for row in probs]
     return [
-        [max((float(row[c]) for c in range(c0, c1) if c < len(row)), default=0.0) for c0, c1 in zip(keep_idx, keep_idx[1:])]
+        [
+            max((float(row[c]) for c in range(c0, c1) if c < len(row)), default=0.0)
+            for c0, c1 in zip(keep_idx, keep_idx[1:], strict=False)
+        ]
         for row in probs
     ]
 
@@ -38,7 +48,7 @@ def prune_phantom_axes(
     v_probs: list[list[float]],
     tokens: Sequence[Any],
     *,
-    policy: PhantomAxisPolicy = PhantomAxisPolicy(),
+    policy: PhantomAxisPolicy = _DEFAULT_PHANTOM_AXIS_POLICY,
 ) -> tuple[list[int], list[int], list[list[float]], list[list[float]]]:
     """Drop phantom intra-row/intra-col axes while preserving short header-only dividers."""
     if len(ys) > 3 and h_probs:
@@ -59,7 +69,9 @@ def prune_phantom_axes(
             if len(ys) >= 6 and r >= 2 and avg_hp < policy.body_h_avg_max:
                 strong_h_cols = sum(1 for v in row_p if float(v) >= policy.body_h_strong_thresh)
                 sub_band = min(ys[r] - ys[r - 1], ys[r + 1] - ys[r])
-                if strong_h_cols < max(2, int(policy.body_h_strong_frac * n_cols)) and (sub_band < policy.body_sub_band_frac * med_h or cut > policy.body_sub_cut_max):
+                if strong_h_cols < max(2, int(policy.body_h_strong_frac * n_cols)) and (
+                    sub_band < policy.body_sub_band_frac * med_h or cut > policy.body_sub_cut_max
+                ):
                     continue
             keep_y.append(r)
         keep_y.append(len(ys) - 1)
@@ -75,7 +87,9 @@ def prune_phantom_axes(
         for c in range(1, len(xs) - 1):
             col_vals = [float(v_probs[r][c]) for r in range(n_rows) if c < len(v_probs[r])]
             mean_vp = (sum(col_vals) / max(1, len(col_vals))) if col_vals else 0.0
-            hdr_strong = any(float(v_probs[r][c]) >= policy.v_hdr_strong_min for r in range(header_rows) if c < len(v_probs[r]))
+            hdr_strong = any(
+                float(v_probs[r][c]) >= policy.v_hdr_strong_min for r in range(header_rows) if c < len(v_probs[r])
+            )
             if mean_vp < policy.v_drop_mean_min and not hdr_strong:
                 continue
             keep_x.append(c)
@@ -124,7 +138,12 @@ def collapse_double_rule_rows(
     keep_y = [i for i in range(len(ys)) if i not in drop]
     if len(keep_y) < 2 or len(keep_y) == len(ys):
         return xs, ys, h_probs, v_probs
-    return xs, [ys[i] for i in keep_y], merge_prob_rows(h_probs, keep_y, is_h=True), merge_prob_rows(v_probs, keep_y, is_h=False)
+    return (
+        xs,
+        [ys[i] for i in keep_y],
+        merge_prob_rows(h_probs, keep_y, is_h=True),
+        merge_prob_rows(v_probs, keep_y, is_h=False),
+    )
 
 
 __all__ = ["collapse_double_rule_rows", "merge_prob_cols", "merge_prob_rows", "prune_phantom_axes"]

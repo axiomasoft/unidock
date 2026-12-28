@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-import re
 from typing import Any
 
 from PIL import Image
@@ -256,7 +256,9 @@ def assign_tokens_ink_aware(
         return strength
 
     glued = glue_unary_signs(tokens, v_wall_strength_fn=_v_wall_between, wall_threshold=wall_threshold)
-    cell_boxes = [tuple(float(v) for v in c["box_px"]) for c in cells]
+    cell_boxes = [
+        (float(c["box_px"][0]), float(c["box_px"][1]), float(c["box_px"][2]), float(c["box_px"][3])) for c in cells
+    ]
     cell_tokens: dict[int, list[Token]] = {i: [] for i in range(len(cells))}
     gaps: list[UnassignedGap] = []
     bundles: list[EvidenceBundle] = []
@@ -279,10 +281,23 @@ def assign_tokens_ink_aware(
             scores.append((2.2 * (1.0 - ioa) + cbar + 2.0 * (dy / ht) + calign, idx))
         scores.sort(key=lambda p: (p[0], p[1]))
         if not scores:
-            bundle = _make_evidence_bundle(page_image, tok.box, dpi=dpi, address_base=address_base, text=tok.text, reason="no_candidate_cell")
+            bundle = _make_evidence_bundle(
+                page_image, tok.box, dpi=dpi, address_base=address_base, text=tok.text, reason="no_candidate_cell"
+            )
             if bundle is not None:
                 bundles.append(bundle)
-            gaps.append(UnassignedGap(tok.token_id, tok.all_ids(), tok.text, tok.box, None, None, "unassigned_gap", bundle.bundle_id if bundle else None))
+            gaps.append(
+                UnassignedGap(
+                    tok.token_id,
+                    tok.all_ids(),
+                    tok.text,
+                    tok.box,
+                    None,
+                    None,
+                    "unassigned_gap",
+                    bundle.bundle_id if bundle else None,
+                )
+            )
             continue
 
         best_cost, best_idx = scores[0]
@@ -290,10 +305,23 @@ def assign_tokens_ink_aware(
         margin_fail = runner_cost is not None and (runner_cost - best_cost) < min_margin
         if best_cost > max_cost or margin_fail:
             reason = "unassigned_gap_high_cost" if best_cost > max_cost else "unassigned_gap_low_margin"
-            bundle = _make_evidence_bundle(page_image, tok.box, dpi=dpi, address_base=address_base, text=tok.text, reason=reason)
+            bundle = _make_evidence_bundle(
+                page_image, tok.box, dpi=dpi, address_base=address_base, text=tok.text, reason=reason
+            )
             if bundle is not None:
                 bundles.append(bundle)
-            gaps.append(UnassignedGap(tok.token_id, tok.all_ids(), tok.text, tok.box, round(best_cost, 4), round(runner_cost, 4) if runner_cost is not None else None, reason, bundle.bundle_id if bundle else None))
+            gaps.append(
+                UnassignedGap(
+                    tok.token_id,
+                    tok.all_ids(),
+                    tok.text,
+                    tok.box,
+                    round(best_cost, 4),
+                    round(runner_cost, 4) if runner_cost is not None else None,
+                    reason,
+                    bundle.bundle_id if bundle else None,
+                )
+            )
         else:
             cell_tokens[best_idx].append(tok)
 

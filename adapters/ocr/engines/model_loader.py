@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
 import hashlib
 import json
-from pathlib import Path
 import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from adapters.ocr.engines.critic_v2 import MultiTaskCellCriticV2Model
@@ -229,7 +229,9 @@ class ModelBundleLoader:
         version = _validate_sha_hex(entry.get("version"), label=f"{catalog_key}.version")
         folder = _safe_join(models_root, root_resolved, engine, task, version, label="version_dir")
         manifest_path = _safe_join(folder, root_resolved, "manifest.json", label="manifest")
-        manifest_bytes = _read_verified_file(manifest_path, version, root_resolved, label=f"{catalog_key}/manifest.json")
+        manifest_bytes = _read_verified_file(
+            manifest_path, version, root_resolved, label=f"{catalog_key}/manifest.json"
+        )
         manifest = _decode_json_dict(manifest_bytes, label=f"{catalog_key}/manifest.json")
         if manifest.get("v") != 1 or manifest.get("engine") != engine or manifest.get("task") != task:
             raise ModelLoadError(f"manifest_identity_mismatch:{catalog_key}")

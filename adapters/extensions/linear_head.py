@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import shutil
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from adapters.extensions.base import guard_domain_training_cohort
@@ -41,7 +41,7 @@ class LinearMultiClassHead:
         return any(self.tokens[c] or self.features[c] for c in self.classes)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "LinearMultiClassHead":
+    def from_dict(cls, data: Mapping[str, Any]) -> LinearMultiClassHead:
         return cls(
             classes=data.get("classes", ()),
             bias=data.get("bias"),
@@ -203,10 +203,7 @@ def evaluate_linear_head(
             if pred is not None:
                 fp[pred] += 1
                 labels.add(pred)
-    f1s = [
-        (2 * tp[lbl] / denom) if (denom := 2 * tp[lbl] + fp[lbl] + fn[lbl]) > 0 else 0.0
-        for lbl in sorted(labels)
-    ]
+    f1s = [(2 * tp[lbl] / denom) if (denom := 2 * tp[lbl] + fp[lbl] + fn[lbl]) > 0 else 0.0 for lbl in sorted(labels)]
     return {
         "count": len(samples),
         "accuracy": round(correct / len(samples), 4),

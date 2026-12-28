@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import hashlib
 import json
-from pathlib import Path
 import unittest
+from decimal import Decimal
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
@@ -176,7 +176,9 @@ class MlPlatformP0FixesTests(unittest.TestCase):
                 "critic_v2.weights.bin": model.to_canonical_bytes(),
                 "critic_v2.manifest.json": (json.dumps(model.metadata_dict(), sort_keys=True) + "\n").encode("utf-8"),
             }
-            base_ver = reg.register("multitask-critic", "critic_v2", files, _critic_contract(), "base-v0", "Apache-2.0", "base")
+            base_ver = reg.register(
+                "multitask-critic", "critic_v2", files, _critic_contract(), "base-v0", "Apache-2.0", "base"
+            )
             priv, pub = generate_ed25519_keypair()
             tuned_ver = reg.register(
                 "multitask-critic",
@@ -339,11 +341,19 @@ class MlPlatformP0FixesTests(unittest.TestCase):
         with Scratch() as tmp:
             root = Path(tmp)
             val_dir = root / "val"
-            save_snapshot(val_dir, _snap("V1", "fam_val", cohort="validation"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                val_dir,
+                _snap("V1", "fam_val", cohort="validation"),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
             train_dir = root / "train"
             for fi in range(30):
                 for di in range(5):
-                    s = approve_snapshot(_snap(f"D-{fi:02d}-{di}", f"dev_{fi:03d}", cohort="train", text=f"{fi},{di}"), reviewer="alice")
+                    s = approve_snapshot(
+                        _snap(f"D-{fi:02d}-{di}", f"dev_{fi:03d}", cohort="train", text=f"{fi},{di}"), reviewer="alice"
+                    )
                     save_snapshot(train_dir, s, compressed=True, subdir="dev", update_manifest=False)
             write_sha256sums(train_dir, recursive=True)
 
@@ -359,15 +369,20 @@ class MlPlatformP0FixesTests(unittest.TestCase):
                 dev_cohort.verify_synthetic_dir(syn_dir, full_verify=True)
 
             # 150 rows / 30 families is ready for critic_v2 (min_real=150) but MUST fail l1_lora (min_real=300)!
-            with patch("tools.learning.dev_cohort.verify_synthetic_dir", return_value=(5000, {"available": True, "count": 5000})):
-                with self.assertRaisesRegex(ValueError, "l1_lora_readiness_blocked"):
-                    dev_cohort.export_dev_bundle(
-                        train_dir,
-                        syn_dir,
-                        root / "bundle_lora",
-                        validation_snapshots_dir=val_dir,
-                        processor="l1_lora",
-                    )
+            with (
+                patch(
+                    "tools.learning.dev_cohort.verify_synthetic_dir",
+                    return_value=(5000, {"available": True, "count": 5000}),
+                ),
+                self.assertRaisesRegex(ValueError, "l1_lora_readiness_blocked"),
+            ):
+                dev_cohort.export_dev_bundle(
+                    train_dir,
+                    syn_dir,
+                    root / "bundle_lora",
+                    validation_snapshots_dir=val_dir,
+                    processor="l1_lora",
+                )
 
     def test_infer_verifies_critic_manifest_sha_and_param_count(self) -> None:
         with Scratch() as tmp:
@@ -409,7 +424,7 @@ class MlPlatformP0FixesTests(unittest.TestCase):
         self.assertIn('ENTRYPOINT ["python3", "-B", "-m", "tools.learning.train"]', dockerfile)
         self.assertIn("requirements-contour-b-gpu.txt", dockerfile)
         # Verify tools.learning.train CLI accepts the exact flags emitted by build_contour_b_gpu_command.
-        cmd = isolate.build_contour_b_gpu_command("/tmp/b", "/tmp/d", "/tmp/o", rank=16)
+        cmd = isolate.build_contour_b_gpu_command("/tmp/b", "/tmp/d", "/tmp/o", rank=16)  # noqa: S108  # container paths
         cli_flags = cmd[cmd.index("--branch") :]
         parsed = train._parse_train_args(cli_flags)
         self.assertEqual(parsed.branch, "l1_lora")

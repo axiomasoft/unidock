@@ -10,11 +10,7 @@ from adapters.providers.protocol import CHANNELS, Packet, strict
 
 
 def false_layer():
-    content = (
-        b"0 G 1 w 0 0 64 32 re S 32 0 m 32 32 l S "
-        b"0.8 0 0 rg 8 8 16 16 re f "
-        b"BT /F 10 Tf 3 Tr 9 10 Td (999) Tj ET"
-    )
+    content = b"0 G 1 w 0 0 64 32 re S 32 0 m 32 32 l S 0.8 0 0 rg 8 8 16 16 re f BT /F 10 Tf 3 Tr 9 10 Td (999) Tj ET"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
@@ -37,9 +33,7 @@ def false_layer():
 
 def inspect_pdf(data):
     def run(*cmd):
-        return subprocess.run(
-            cmd, input=data, capture_output=True, timeout=4, check=True
-        ).stdout
+        return subprocess.run(cmd, input=data, capture_output=True, timeout=4, check=True).stdout  # noqa: S603
 
     text = run("pdftotext", "-", "-").strip().decode()
     frame = run("pdftoppm", "-r", "72", "-singlefile", "-")
@@ -56,9 +50,7 @@ def workbook():
     def link(kind, target):
         return f'<Relationships xmlns="{ns}/package/2006/relationships"><Relationship Id="rId1" Type="{rel}/{kind}" Target="{target}"/></Relationships>'
 
-    rows = "".join(
-        f'<row r="{n}"><c r="A{n}"><v>{n}</v></c></row>' for n in range(1, 1001)
-    )
+    rows = "".join(f'<row r="{n}"><c r="A{n}"><v>{n}</v></c></row>' for n in range(1, 1001))
     rows += '<row r="1001"><c r="A1001"><v>27</v></c><c r="B1001"><f>A1001*3</f></c><c r="C1001"><v>88</v></c></row>'
     raw = io.BytesIO()
     with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as z:
@@ -70,9 +62,7 @@ def workbook():
             '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
         )
         z.writestr("_rels/.rels", link("officeDocument", "xl/workbook.xml"))
-        z.writestr(
-            "xl/_rels/workbook.xml.rels", link("worksheet", "worksheets/sheet1.xml")
-        )
+        z.writestr("xl/_rels/workbook.xml.rels", link("worksheet", "worksheets/sheet1.xml"))
         z.writestr(
             "xl/workbook.xml",
             f'<workbook xmlns="{sheet}" xmlns:r="{rel}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>',
@@ -86,14 +76,12 @@ def workbook():
 
 def tail_packet():
     with zipfile.ZipFile(io.BytesIO(workbook())) as z:
-        sheet = ElementTree.fromstring(z.read("xl/worksheets/sheet1.xml"))
+        sheet = ElementTree.fromstring(z.read("xl/worksheets/sheet1.xml"))  # noqa: S314  # synthetic test XML
     rows = sheet.findall(".//{*}row")
     assert len(rows) == 1001 and all(r.get("r") != "1001" for r in rows[:1000])
     tail = rows[-1]
     assert tail[1].find("{*}v") is None
-    packet = Packet(
-        ("A1001", "B1001"), ("C1001",), ElementTree.tostring(tail, encoding="unicode")
-    )
+    packet = Packet(("A1001", "B1001"), ("C1001",), ElementTree.tostring(tail, encoding="unicode"))
     return packet, {c.get("r"): c.findtext("{*}v") for c in tail[:2]}
 
 
@@ -114,7 +102,5 @@ def inspect_wire(body):
 def grid_result(packet):
     parts = CHANNELS["responses"].prepare("trial", packet)["input"][0]["content"]
     wire = strict(parts[0]["text"])
-    row = ElementTree.fromstring(wire["text"])
-    return packet.validate(
-        {c.get("r"): c.findtext("{*}v") for c in row if c.get("r") in wire["targets"]}
-    )
+    row = ElementTree.fromstring(wire["text"])  # noqa: S314  # synthetic test XML
+    return packet.validate({c.get("r"): c.findtext("{*}v") for c in row if c.get("r") in wire["targets"]})

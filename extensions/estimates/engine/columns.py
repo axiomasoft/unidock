@@ -17,12 +17,12 @@ from adapters.extensions.structural import (
 )
 
 from extensions.estimates.engine.cell_parsers import (
-    parseMultiplier,
     parse_multiplier,
-    splitQuantityAndUnit,
-    splitTwoStoryCell,
+    parseMultiplier,
     split_quantity_and_unit,
     split_two_story_cell,
+    splitQuantityAndUnit,
+    splitTwoStoryCell,
 )
 from extensions.estimates.engine.header_tree import build_header_tree
 from extensions.estimates.verification import (
@@ -233,17 +233,19 @@ def build_column_definitions(
         if role is None:
             custom_keys[col] = col_key
         val_type, price_level = ROLE_VALUE_META.get(role, ("text", "none")) if role else ("text", "none")
-        defs.append({
-            "col_key": col_key,
-            "col_index": col,
-            "col_number": str(col + 1),
-            "header_text": header_texts.get(col, ""),
-            "role": role,
-            "value_type": val_type,
-            "price_level": price_level,
-            "unit": None,
-            "table_id": table_id,
-        })
+        defs.append(
+            {
+                "col_key": col_key,
+                "col_index": col,
+                "col_number": str(col + 1),
+                "header_text": header_texts.get(col, ""),
+                "role": role,
+                "value_type": val_type,
+                "price_level": price_level,
+                "unit": None,
+                "table_id": table_id,
+            }
+        )
     return defs, custom_keys
 
 
@@ -252,8 +254,7 @@ def _map_header_from_tree(
     role_tokens: Mapping[str, Sequence[str]],
 ) -> tuple[dict[int, str], int | None, dict[int, str], float]:
     has_spans = any(
-        int(cell.get("colspan", 1)) > 1 or int(cell.get("rowspan", 1)) > 1
-        for cell in (table.get("cells") or ())
+        int(cell.get("colspan", 1)) > 1 or int(cell.get("rowspan", 1)) > 1 for cell in (table.get("cells") or ())
     )
     if not has_spans:
         return {}, None, {}, 0.0
@@ -286,10 +287,20 @@ def _apply_column_disambiguation(
     line_tol = Decimal(str(verif_policy.get("line_rounding_tolerance_rub", "0.02")))
     skip_rows = (header_row,) if header_row is not None else ()
     resolved_map, detected_mode, swap_diags = inspect_bim_rim_column_swap(
-        rows, header_map, header_texts, weights.get("bim_rim_disambiguation") or {}, skip_rows=skip_rows, tolerance=line_tol
+        rows,
+        header_map,
+        header_texts,
+        weights.get("bim_rim_disambiguation") or {},
+        skip_rows=skip_rows,
+        tolerance=line_tol,
     )
     resolved_map, mds_swapped, mds_diags = inspect_mds_81_35_column_swap(
-        rows, resolved_map, header_texts, weights.get("mds_81_35_disambiguation") or {}, skip_rows=skip_rows, tolerance=line_tol
+        rows,
+        resolved_map,
+        header_texts,
+        weights.get("mds_81_35_disambiguation") or {},
+        skip_rows=skip_rows,
+        tolerance=line_tol,
     )
     if mds_swapped or mds_diags:
         swap_diags.extend(mds_diags)
@@ -326,13 +337,15 @@ def _resolve_via_agent_escalation(
             if ks.isdigit() and int(ks) < ncols and vs in allowed_roles:
                 narrowed_map[int(ks)] = vs
     if not narrowed_map:
-        gaps.append({
-            "reason": "unresolved_table_header",
-            "page": logical_page,
-            "block_id": block.block_id,
-            "confidence": round(inferred_conf, 4),
-            "address": block.address,
-        })
+        gaps.append(
+            {
+                "reason": "unresolved_table_header",
+                "page": logical_page,
+                "block_id": block.block_id,
+                "confidence": round(inferred_conf, 4),
+                "address": block.address,
+            }
+        )
         return None
     try:
         raw_conf = float(resolved.get("confidence", 0.0)) if isinstance(resolved, dict) else 0.0
@@ -351,17 +364,20 @@ def resolve_table(
     agent_resolver: AgentResolver | None,
     escalations: list[DomainEscalationRequest],
     gaps: list[dict[str, Any]],
-) -> tuple[
-    dict[int, str],
-    int | None,
-    dict[int, str],
-    list[dict[str, Any]],
-    float,
-    bool,
-    list[VerificationDiagnostic],
-    str | None,
-    tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None,
-] | None:
+) -> (
+    tuple[
+        dict[int, str],
+        int | None,
+        dict[int, str],
+        list[dict[str, Any]],
+        float,
+        bool,
+        list[VerificationDiagnostic],
+        str | None,
+        tuple[dict[int, str], tuple[str, ...], dict[int, str]] | None,
+    ]
+    | None
+):
     conf_threshold = float(weights.get("confidence_threshold", 0.6))
     sig_threshold = float(weights.get("signature_similarity_threshold", 0.75))
     tolerance = Decimal(str(weights.get("arithmetic_tolerance", "0.01")))
@@ -375,9 +391,21 @@ def resolve_table(
     table_id = f"p{logical_page}:{block.block_id}"
 
     if header_map:
-        header_map, detected_mode, swap_diags = _apply_column_disambiguation(weights, rows, header_map, header_texts, header_row)
+        header_map, detected_mode, swap_diags = _apply_column_disambiguation(
+            weights, rows, header_map, header_texts, header_row
+        )
         col_defs, custom_keys = build_column_definitions(block.table, header_map, header_texts, table_id)
-        return header_map, header_row, custom_keys, col_defs, conf, False, swap_diags, detected_mode, (header_map, body_sig, custom_keys)
+        return (
+            header_map,
+            header_row,
+            custom_keys,
+            col_defs,
+            conf,
+            False,
+            swap_diags,
+            detected_mode,
+            (header_map, body_sig, custom_keys),
+        )
 
     if active_header is not None and signature_similarity(active_header[1], body_sig) >= sig_threshold:
         sim = signature_similarity(active_header[1], body_sig)
@@ -389,7 +417,15 @@ def resolve_table(
         return inferred, None, custom_keys, col_defs, inferred_conf, False, [], None, (inferred, body_sig, custom_keys)
 
     escalated = _resolve_via_agent_escalation(
-        block, logical_page, rows, body_sig, inferred_conf, frozenset(role_tokens.keys()), agent_resolver, escalations, gaps
+        block,
+        logical_page,
+        rows,
+        body_sig,
+        inferred_conf,
+        frozenset(role_tokens.keys()),
+        agent_resolver,
+        escalations,
+        gaps,
     )
     if escalated is None:
         return None

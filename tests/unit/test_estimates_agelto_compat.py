@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import json
-from pathlib import Path
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 import jsonschema
 
@@ -103,12 +103,25 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
     def test_ks2_and_ks3_cross_document_verifiers(self) -> None:
         lsr = {
             "items": [
-                {"row_type": "item", "source_position_number": "1", "code": "ГЭСН 01-01", "unit": "м3", "quantity": "100"},
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "code": "ГЭСН 01-01",
+                    "unit": "м3",
+                    "quantity": "100",
+                },
             ]
         }
         prior_ks2 = {
             "items": [
-                {"row_type": "item", "source_position_number": "1", "code": "ГЭСН 01-01", "unit": "м3", "quantity": "70", "total_price_curr": "700.00"},
+                {
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "code": "ГЭСН 01-01",
+                    "unit": "м3",
+                    "quantity": "70",
+                    "total_price_curr": "700.00",
+                },
             ]
         }
         curr_ks2 = {
@@ -116,7 +129,15 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
             "ordinal": 1,
             "passport": {"type": "act"},
             "items": [
-                {"row_index": 0, "row_type": "item", "source_position_number": "1", "code": "ГЭСН 01-01", "unit": "м3", "quantity": "40", "total_price_curr": "400.00"},
+                {
+                    "row_index": 0,
+                    "row_type": "item",
+                    "source_position_number": "1",
+                    "code": "ГЭСН 01-01",
+                    "unit": "м3",
+                    "quantity": "40",
+                    "total_price_curr": "400.00",
+                },
             ],
         }
         ks2_codes = {d.code for d in verify_ks2_against_lsr(curr_ks2, lsr, prior_ks2_acts=(prior_ks2,))}
@@ -126,8 +147,17 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
             "passport": {"period_end": "2026-05-31"},
             "rows": [
                 {
-                    "row_index": 0, "row_type": "summary_row", "code": "ИТОГ", "name": "Всего",
-                    "attributes": {"ks3_amounts": {"since_start": "1000.00", "since_year_start": "500.00", "reporting_period": "200.00"}},
+                    "row_index": 0,
+                    "row_type": "summary_row",
+                    "code": "ИТОГ",
+                    "name": "Всего",
+                    "attributes": {
+                        "ks3_amounts": {
+                            "since_start": "1000.00",
+                            "since_year_start": "500.00",
+                            "reporting_period": "200.00",
+                        }
+                    },
                 }
             ],
         }
@@ -135,16 +165,22 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
             "passport": {"type": "ks3", "period_end": "2026-06-30"},
             "rows": [
                 {
-                    "row_index": 0, "row_type": "summary_row", "code": "ИТОГ", "name": "Всего",
-                    "attributes": {"ks3_amounts": {"since_start": "1100.00", "since_year_start": "900.00", "reporting_period": "150.00"}},
+                    "row_index": 0,
+                    "row_type": "summary_row",
+                    "code": "ИТОГ",
+                    "name": "Всего",
+                    "attributes": {
+                        "ks3_amounts": {
+                            "since_start": "1100.00",
+                            "since_year_start": "900.00",
+                            "reporting_period": "150.00",
+                        }
+                    },
                 }
             ],
             "totals": [{"kind": "subtotal_no_vat", "amount": "150.00"}],
         }
-        ks3_codes = {
-            d.code
-            for d in verify_ks3(bad_ks3, previous_ks3=prev_ks3, paired_ks2_acts=(curr_ks2,))
-        }
+        ks3_codes = {d.code for d in verify_ks3(bad_ks3, previous_ks3=prev_ks3, paired_ks2_acts=(curr_ks2,))}
         self.assertIn("ks3_period_balance_violation", ks3_codes)
         self.assertIn("ks3_ks2_reconciliation_mismatch", ks3_codes)
 
@@ -152,13 +188,13 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
         ver_res = {
             "validation_status": "arithmetic_discrepancy_flagged",
             "validation_notes": [{"code": "section_subtotal_mismatch", "severity": "error", "non_reaskable": False}],
-            "repair_targets": [
-                {"declared_subtotal": "100.00", "computed_subtotal": "95.00", "delta": "5.00"}
-            ],
+            "repair_targets": [{"declared_subtotal": "100.00", "computed_subtotal": "95.00", "delta": "5.00"}],
         }
         self.assertEqual(triage_discrepancies(ver_res, analysis_track="track1_native"), "probable_author_error")
         self.assertEqual(
-            decide_reask(ver_res, analysis_track="track1_native", primary_cost_usd="1.00", reask_estimated_cost_usd="0.10")["reason"],
+            decide_reask(
+                ver_res, analysis_track="track1_native", primary_cost_usd="1.00", reask_estimated_cost_usd="0.10"
+            )["reason"],
             "deterministic_track_source_error",
         )
         self.assertEqual(
@@ -185,8 +221,16 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
                     "pp": {"et": "local_estimate", "cm": "base_index", "tr": "osno_vat_22", "vr": "22"},
                     "r": [
                         {
-                            "i": 1, "t": "P", "p": "1", "c": "ФЕР 01-01", "n": "Монтаж", "u": "шт",
-                            "q": "2", "ub": "50.00", "cu": "100.00", "ct": "200.00",
+                            "i": 1,
+                            "t": "P",
+                            "p": "1",
+                            "c": "ФЕР 01-01",
+                            "n": "Монтаж",
+                            "u": "шт",
+                            "q": "2",
+                            "ub": "50.00",
+                            "cu": "100.00",
+                            "ct": "200.00",
                             "iv": "32.15; 14.87; 7.94",
                             "rs": [["MT", "ФССЦ-1", "Болт", "шт", "10", "5.00"]],
                         }
@@ -234,7 +278,9 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
             family_id="fam_svc",
             cohort="validation",
             blocks=(
-                DomainBlock("hidden1", page=1, role="table", text="", visibility="hidden", metadata={"sheet_name": "RV_DATA"}),
+                DomainBlock(
+                    "hidden1", page=1, role="table", text="", visibility="hidden", metadata={"sheet_name": "RV_DATA"}
+                ),
             ),
         )
         res = EstimateExtension().analyze(doc)
@@ -248,7 +294,14 @@ class EstimatesAgeltoCompatTests(unittest.TestCase):
                     "ordinal": 1,
                     "rows": [
                         {"row_type": "section_header", "name": "Раздел 1. Земляные работы"},
-                        {"row_type": "item", "name": "Разработка грунта", "code": "01-01", "quantity": "10", "unit_price_curr": "50", "total_price_curr": "500"},
+                        {
+                            "row_type": "item",
+                            "name": "Разработка грунта",
+                            "code": "01-01",
+                            "quantity": "10",
+                            "unit_price_curr": "50",
+                            "total_price_curr": "500",
+                        },
                     ],
                     "totals": [{"label": "Всего по смете с НДС", "kind": "grand_total", "rate": None}],
                 }

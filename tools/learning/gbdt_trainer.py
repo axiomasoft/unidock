@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import hashlib
 import json
 import math
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.ocr.cascade.post_calibration import TreeEnsembleMetaScorer, eval_tree, logit, sigmoid
@@ -110,8 +110,13 @@ def _build_tree(
     if depth >= max_depth or len(indices) < 2 * min_child_samples:
         return {"leaf_value": leaf_val}
     split = _best_split(
-        rows, grads, hess, indices, feature_names,
-        min_child_samples=min_child_samples, reg_lambda=reg_lambda,
+        rows,
+        grads,
+        hess,
+        indices,
+        feature_names,
+        min_child_samples=min_child_samples,
+        reg_lambda=reg_lambda,
     )
     if split is None:
         return {"leaf_value": leaf_val}
@@ -121,14 +126,28 @@ def _build_tree(
         "threshold": round(thr, 8),
         "default_left": default_left,
         "left_child": _build_tree(
-            rows, grads, hess, left_idx, feature_names,
-            depth=depth + 1, max_depth=max_depth, min_child_samples=min_child_samples,
-            learning_rate=learning_rate, reg_lambda=reg_lambda,
+            rows,
+            grads,
+            hess,
+            left_idx,
+            feature_names,
+            depth=depth + 1,
+            max_depth=max_depth,
+            min_child_samples=min_child_samples,
+            learning_rate=learning_rate,
+            reg_lambda=reg_lambda,
         ),
         "right_child": _build_tree(
-            rows, grads, hess, right_idx, feature_names,
-            depth=depth + 1, max_depth=max_depth, min_child_samples=min_child_samples,
-            learning_rate=learning_rate, reg_lambda=reg_lambda,
+            rows,
+            grads,
+            hess,
+            right_idx,
+            feature_names,
+            depth=depth + 1,
+            max_depth=max_depth,
+            min_child_samples=min_child_samples,
+            learning_rate=learning_rate,
+            reg_lambda=reg_lambda,
         ),
     }
 
@@ -167,8 +186,8 @@ def train_meta_scorer(
     eff_min = min(min_child_samples, max(1, n // 4))
 
     try:
-        import lightgbm as lgb  # type: ignore[import-not-found]
-        import numpy as np  # type: ignore[import-not-found]
+        import lightgbm as lgb
+        import numpy as np
 
         x_mat = np.array(
             [[float(r.get(f, math.nan)) for f in feature_names] for r in feature_rows],
@@ -199,7 +218,7 @@ def train_meta_scorer(
         init_score = 0.0
         backend = f"lightgbm_{getattr(lgb, '__version__', '4.7.0')}"
     except ImportError:
-        p0 = sum(w * (1.0 if int(y) else 0.0) for w, y in zip(ws, labels)) / (sum(ws) or 1.0)
+        p0 = sum(w * (1.0 if int(y) else 0.0) for w, y in zip(ws, labels, strict=False)) / (sum(ws) or 1.0)
         init_score = round(logit(p0), 8)
         raw_scores = [init_score] * n
         all_idx = list(range(n))
@@ -207,14 +226,21 @@ def train_meta_scorer(
         for _ in range(max(1, n_estimators)):
             grads: list[float] = []
             hess: list[float] = []
-            for s, y, w in zip(raw_scores, labels, ws):
+            for s, y, w in zip(raw_scores, labels, ws, strict=False):
                 p = sigmoid(s)
                 grads.append(w * (p - (1.0 if int(y) else 0.0)))
                 hess.append(w * max(1e-6, p * (1.0 - p)))
             tree = _build_tree(
-                feature_rows, grads, hess, all_idx, feature_names,
-                depth=0, max_depth=max_depth, min_child_samples=eff_min,
-                learning_rate=learning_rate, reg_lambda=reg_lambda,
+                feature_rows,
+                grads,
+                hess,
+                all_idx,
+                feature_names,
+                depth=0,
+                max_depth=max_depth,
+                min_child_samples=eff_min,
+                learning_rate=learning_rate,
+                reg_lambda=reg_lambda,
             )
             trees.append(tree)
             for i in range(n):

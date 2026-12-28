@@ -17,9 +17,7 @@ def plan(sources, routes, known):
         seen = set()
         for source in sources:
             value = source[field]
-            require(
-                value and value not in seen and value not in known, "family overlap"
-            )
+            require(value and value not in seen and value not in known, "family overlap")
             seen.add(value)
     require(len({x["id"] for x in routes}) == len(routes), "duplicate routes")
     require(all(x["track"] in POLICY["tracks"] and x["model"] for x in routes), "route")
@@ -28,7 +26,7 @@ def plan(sources, routes, known):
 
 def schedule(manifest):
     study = sha(manifest)
-    rng = random.Random(manifest["protocol"]["seed"])
+    rng = random.Random(manifest["protocol"]["seed"])  # noqa: S311  # deterministic study seed, non-crypto
     order = list(manifest["sources"])
     rng.shuffle(order)
     routes = manifest["routes"]
@@ -79,24 +77,16 @@ def collect(directory, manifest, inputs, runner):
             if source["allowed"]:
                 result = runner(key, packet, route)
             else:
-                result = dict(
-                    status="denied", answer=None, identity=None, metrics={}, trace={}
-                )
-            if (
-                result["status"] in ("ok", "partial")
-                and result["identity"] != route["model"]
-            ):
+                result = dict(status="denied", answer=None, identity=None, metrics={}, trace={})
+            if result["status"] in ("ok", "partial") and result["identity"] != route["model"]:
                 result.update(status="invalid", identity=None, answer=None)
             require(
-                result["status"] not in ("ok", "partial")
-                or result["answer"] is not None,
+                result["status"] not in ("ok", "partial") or result["answer"] is not None,
                 "answer",
             )
             write_once(
                 path,
-                dict(
-                    key=key, source=source["sha"], route=sha(route), rep=rep, **result
-                ),
+                dict(key=key, source=source["sha"], route=sha(route), rep=rep, **result),
             )
             write_once(completion, sha(path.read_bytes()))
         fingerprint = sha(path.read_bytes())
@@ -154,7 +144,7 @@ def rescore(directory, manifest, gold, version, evaluate):
 
 
 def paired(rows, first, second):
-    pairs = defaultdict(dict)
+    pairs: dict[str, dict[str, dict]] = defaultdict(dict)
     for r in rows:
         if r["route"] in (first, second):
             require(r["route"] not in pairs[r["source"]], "duplicate pair")
@@ -173,15 +163,12 @@ def paired(rows, first, second):
                 stops.add("false_confirmation")
             if not r["identity"] and r["status"] in ("ok", "partial"):
                 stops.add("identity")
-        strata[a["stratum"]].append(
-            int(a["result"]["exact"]) - int(b["result"]["exact"])
-        )
+        strata[a["stratum"]].append(int(a["result"]["exact"]) - int(b["result"]["exact"]))
     delta = [v for group in strata.values() for v in group]
     require(len(delta) == sum(POLICY["strata"].values()), "families")
-    rng = random.Random(POLICY["seed"])
+    rng = random.Random(POLICY["seed"])  # noqa: S311  # deterministic bootstrap seed, non-crypto
     sims = sorted(
-        sum(sum(rng.choices(group, k=len(group))) for group in strata.values())
-        / len(delta)
+        sum(sum(rng.choices(group, k=len(group))) for group in strata.values()) / len(delta)
         for _ in range(POLICY["bootstrap"])
     )
     tail = int(len(sims) * POLICY["alpha"] / 2)

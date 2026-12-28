@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import json
-from pathlib import Path
 import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[3]
-ADDRESS_V1_SCHEMA = Draft202012Validator(
-    json.loads((ROOT / "schemas/v1/address.json").read_text(encoding="utf-8"))
-)
+ADDRESS_V1_SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/v1/address.json").read_text(encoding="utf-8")))
 
 _CELL_SEL_RE = re.compile(
     r"^(?:[A-Z]{1,2}|[A-W][A-Z]{2}|X[A-E][A-Z]|XF[A-D])"
@@ -137,7 +135,9 @@ def compute_grits_top(
         return (inter / union) if union > 0 else 0.0
 
     if pr == tr and pc == tc:
-        return sum(_span_iou(p_map.get((r, c), (0, 0)), t_map.get((r, c), (0, 0))) for r in range(tr) for c in range(tc)) / (tr * tc)
+        return sum(
+            _span_iou(p_map.get((r, c), (0, 0)), t_map.get((r, c), (0, 0))) for r in range(tr) for c in range(tc)
+        ) / (tr * tc)
 
     def _lcs_indices(a_len: int, b_len: int, sim_fn) -> list[tuple[int, int]]:
         dp = [[0.0] * (b_len + 1) for _ in range(a_len + 1)]
@@ -158,9 +158,21 @@ def compute_grits_top(
         pairs.reverse()
         return pairs
 
-    r_pairs = _lcs_indices(pr, tr, lambda i, j: sum(_span_iou(p_map.get((i, c), (0, 0)), t_map.get((j, c), (0, 0))) for c in range(min(pc, tc))) / max(pc, tc))
-    c_pairs = _lcs_indices(pc, tc, lambda i, j: sum(_span_iou(p_map.get((r, i), (0, 0)), t_map.get((r, j), (0, 0))) for r in range(min(pr, tr))) / max(pr, tr))
-    num = sum(_span_iou(p_map.get((ri, ci), (0, 0)), t_map.get((rj, cj), (0, 0))) for ri, rj in r_pairs for ci, cj in c_pairs)
+    r_pairs = _lcs_indices(
+        pr,
+        tr,
+        lambda i, j: sum(_span_iou(p_map.get((i, c), (0, 0)), t_map.get((j, c), (0, 0))) for c in range(min(pc, tc)))
+        / max(pc, tc),
+    )
+    c_pairs = _lcs_indices(
+        pc,
+        tc,
+        lambda i, j: sum(_span_iou(p_map.get((r, i), (0, 0)), t_map.get((r, j), (0, 0))) for r in range(min(pr, tr)))
+        / max(pr, tr),
+    )
+    num = sum(
+        _span_iou(p_map.get((ri, ci), (0, 0)), t_map.get((rj, cj), (0, 0))) for ri, rj in r_pairs for ci, cj in c_pairs
+    )
     return num / max(pr * pc, tr * tc)
 
 

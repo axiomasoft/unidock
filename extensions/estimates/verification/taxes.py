@@ -217,23 +217,34 @@ def _check_pre_tax_item_sum(
         abs(scaled_div - pre_tax_target) <= tol_policy.scale_thousand_tol
         or abs(scaled_mul - pre_tax_target) <= tol_policy.scale_thousand_tol
     ):
-        diagnostics.append(_tax_diag(
-            "scale_thousand_detected",
-            f"Обнаружен масштаб тыс. руб. (×1000): {item_sum_r} ≈ {pre_tax_target} тыс. руб.",
-            scaled_div, pre_tax_target, severity="info", non_reaskable=True, include_delta=False,
-        ))
+        diagnostics.append(
+            _tax_diag(
+                "scale_thousand_detected",
+                f"Обнаружен масштаб тыс. руб. (×1000): {item_sum_r} ≈ {pre_tax_target} тыс. руб.",
+                scaled_div,
+                pre_tax_target,
+                severity="info",
+                non_reaskable=True,
+                include_delta=False,
+            )
+        )
         return True
-    diagnostics.append(_tax_diag(
-        "grand_total_mismatch",
-        f"Итог: сумма позиций {item_sum_r} != объявленный итог {pre_tax_target}.",
-        item_sum_r, pre_tax_target,
-    ))
-    conflicts.append({
-        "kind": "grand_total_mismatch",
-        "estimate_id": est_id,
-        "expected_sum": str(item_sum_r),
-        "declared_total": str(pre_tax_target),
-    })
+    diagnostics.append(
+        _tax_diag(
+            "grand_total_mismatch",
+            f"Итог: сумма позиций {item_sum_r} != объявленный итог {pre_tax_target}.",
+            item_sum_r,
+            pre_tax_target,
+        )
+    )
+    conflicts.append(
+        {
+            "kind": "grand_total_mismatch",
+            "estimate_id": est_id,
+            "expected_sum": str(item_sum_r),
+            "declared_total": str(pre_tax_target),
+        }
+    )
     return False
 
 
@@ -264,11 +275,14 @@ def _check_inclusive_vat(
     den = Decimal(INCLUSIVE_VAT_DENOMINATORS[resolved_vat_rate])
     exp_vat = round_money(grand_total_dec * rate_dec / den)
     if abs(summary.vat - exp_vat) > tol_policy.ratio_tol(summary.vat):
-        diagnostics.append(_tax_diag(
-            "vat_mismatch",
-            f"В т.ч. НДС {resolved_vat_rate}/{int(den)}: ожидалось {exp_vat}, напечатано {summary.vat}.",
-            exp_vat, summary.vat,
-        ))
+        diagnostics.append(
+            _tax_diag(
+                "vat_mismatch",
+                f"В т.ч. НДС {resolved_vat_rate}/{int(den)}: ожидалось {exp_vat}, напечатано {summary.vat}.",
+                exp_vat,
+                summary.vat,
+            )
+        )
     return True
 
 
@@ -286,22 +300,28 @@ def _check_usn_vat(
     expected_base = base_no_vat + summary.comp
     if summary.subtotal_with_comp is not None:
         if abs(summary.subtotal_with_comp - expected_base) > tol_policy.sum_tol(2, summary.subtotal_with_comp):
-            diagnostics.append(_tax_diag(
-                "usn_compensation_base_mismatch",
-                f"УСН: база с компенсацией {summary.subtotal_with_comp} != {base_no_vat} + {summary.comp}.",
-                expected_base, summary.subtotal_with_comp,
-            ))
+            diagnostics.append(
+                _tax_diag(
+                    "usn_compensation_base_mismatch",
+                    f"УСН: база с компенсацией {summary.subtotal_with_comp} != {base_no_vat} + {summary.comp}.",
+                    expected_base,
+                    summary.subtotal_with_comp,
+                )
+            )
         vat_base = summary.subtotal_with_comp
     else:
         vat_base = expected_base
     if summary.vat is not None:
         exp_vat = round_money(vat_base * rate_dec / Decimal("100"))
         if abs(summary.vat - exp_vat) > tol_policy.ratio_tol(summary.vat):
-            diagnostics.append(_tax_diag(
-                "vat_mismatch",
-                f"УСН НДС {resolved_vat_rate}%: ожидалось {exp_vat} от базы {vat_base}, напечатано {summary.vat}.",
-                exp_vat, summary.vat,
-            ))
+            diagnostics.append(
+                _tax_diag(
+                    "vat_mismatch",
+                    f"УСН НДС {resolved_vat_rate}%: ожидалось {exp_vat} от базы {vat_base}, напечатано {summary.vat}.",
+                    exp_vat,
+                    summary.vat,
+                )
+            )
 
 
 def _check_osno_vat(
@@ -326,25 +346,35 @@ def _check_osno_vat(
             else None
         )
         if vat_no_ret is not None and abs(summary.vat - vat_no_ret) <= tol_v:
-            diagnostics.append(_tax_diag(
-                "returnable_subtracted_from_vat_base",
-                "Возвратные суммы ошибочно вычтены из базы НДС.",
-                exp_vat, summary.vat, non_reaskable=True,
-            ))
+            diagnostics.append(
+                _tax_diag(
+                    "returnable_subtracted_from_vat_base",
+                    "Возвратные суммы ошибочно вычтены из базы НДС.",
+                    exp_vat,
+                    summary.vat,
+                    non_reaskable=True,
+                )
+            )
         else:
-            diagnostics.append(_tax_diag(
-                "vat_mismatch",
-                f"НДС {resolved_vat_rate}%: ожидалось {exp_vat}, напечатано {summary.vat}.",
-                exp_vat, summary.vat,
-            ))
+            diagnostics.append(
+                _tax_diag(
+                    "vat_mismatch",
+                    f"НДС {resolved_vat_rate}%: ожидалось {exp_vat}, напечатано {summary.vat}.",
+                    exp_vat,
+                    summary.vat,
+                )
+            )
     if grand_total_dec is not None and auth_kind == "grand_total":
         exp_gt = vat_base + summary.vat
         if abs(grand_total_dec - exp_gt) > tol_policy.sum_tol(2, grand_total_dec):
-            diagnostics.append(_tax_diag(
-                "grand_total_with_vat_mismatch",
-                f"Итого с НДС: ожидалось {exp_gt}, напечатано {grand_total_dec}.",
-                exp_gt, grand_total_dec,
-            ))
+            diagnostics.append(
+                _tax_diag(
+                    "grand_total_with_vat_mismatch",
+                    f"Итого с НДС: ожидалось {exp_gt}, напечатано {grand_total_dec}.",
+                    exp_gt,
+                    grand_total_dec,
+                )
+            )
 
 
 def _check_usn_no_vat(
@@ -360,11 +390,14 @@ def _check_usn_no_vat(
         return
     exp_gt = base_no_vat + summary.comp
     if abs(grand_total_dec - exp_gt) > tol_policy.sum_tol(2, grand_total_dec):
-        diagnostics.append(_tax_diag(
-            "usn_grand_total_mismatch",
-            f"УСН без выходного НДС: ожидалось {exp_gt}, напечатано {grand_total_dec}.",
-            exp_gt, grand_total_dec,
-        ))
+        diagnostics.append(
+            _tax_diag(
+                "usn_grand_total_mismatch",
+                f"УСН без выходного НДС: ожидалось {exp_gt}, напечатано {grand_total_dec}.",
+                exp_gt,
+                grand_total_dec,
+            )
+        )
 
 
 def verify_tax_totals(
@@ -388,7 +421,9 @@ def verify_tax_totals(
     inclusive_vat_tokens: Sequence[str] = ("в т.ч. ндс", "в том числе ндс", "включая ндс"),
 ) -> tuple[str | None, str | None, str | None, str | None, bool]:
     """Runs Level 3 exact rational checks and returns (auth_total, auth_kind, tax_regime, vat_rate, scale_thousand)."""
-    fallback_total = estimate.get("total_amount") if estimate.get("total_amount") is not None else estimate.get("grand_total")
+    fallback_total = (
+        estimate.get("total_amount") if estimate.get("total_amount") is not None else estimate.get("grand_total")
+    )
     auth_total, auth_kind = resolve_authoritative_grand_total(totals, fallback_total)
     summary = _extract_totals_summary(totals, passport)
     tol_policy = _TolerancePolicy(sum_policy, unit_scale_rub, section_tol_pct, scale_thousand_tol)
@@ -397,29 +432,65 @@ def verify_tax_totals(
     if pre_tax_target is None and summary.vat is None and summary.comp is None and auth_total is not None:
         pre_tax_target = Decimal(auth_total)
     scale_thousand_detected = _check_pre_tax_item_sum(
-        est_id=est_id, item_count=item_count, item_sum=item_sum, has_priced_item=has_priced_item,
-        pre_tax_target=pre_tax_target, tol_policy=tol_policy, diagnostics=diagnostics, conflicts=conflicts,
+        est_id=est_id,
+        item_count=item_count,
+        item_sum=item_sum,
+        has_priced_item=has_priced_item,
+        pre_tax_target=pre_tax_target,
+        tol_policy=tol_policy,
+        diagnostics=diagnostics,
+        conflicts=conflicts,
     )
     tax_regime, resolved_vat_rate = classify_tax_regime(
-        totals, declared_vat_rate=estimate.get("tax_rate"), has_usn_marker=has_usn_marker,
-        has_vat_exempt_marker=has_vat_exempt_marker, allowed_vat_rates=allowed_vat_rates,
+        totals,
+        declared_vat_rate=estimate.get("tax_rate"),
+        has_usn_marker=has_usn_marker,
+        has_vat_exempt_marker=has_vat_exempt_marker,
+        allowed_vat_rates=allowed_vat_rates,
     )
     grand_total_dec = Decimal(auth_total) if auth_total is not None else None
     if _check_inclusive_vat(
-        summary=summary, grand_total_dec=grand_total_dec, resolved_vat_rate=resolved_vat_rate,
-        auth_kind=auth_kind, inclusive_vat_tokens=inclusive_vat_tokens, tol_policy=tol_policy, diagnostics=diagnostics,
+        summary=summary,
+        grand_total_dec=grand_total_dec,
+        resolved_vat_rate=resolved_vat_rate,
+        auth_kind=auth_kind,
+        inclusive_vat_tokens=inclusive_vat_tokens,
+        tol_policy=tol_policy,
+        diagnostics=diagnostics,
     ):
         return auth_total, auth_kind, tax_regime, resolved_vat_rate, scale_thousand_detected
 
-    base_no_vat = summary.subtotal_no_vat if summary.subtotal_no_vat is not None else (round_money(item_sum) if has_priced_item else None)
+    base_no_vat = (
+        summary.subtotal_no_vat
+        if summary.subtotal_no_vat is not None
+        else (round_money(item_sum) if has_priced_item else None)
+    )
     if tax_regime in ("usn_vat_5", "usn_vat_7") and resolved_vat_rate is not None:
-        _check_usn_vat(summary=summary, base_no_vat=base_no_vat, resolved_vat_rate=resolved_vat_rate, tol_policy=tol_policy, diagnostics=diagnostics)
+        _check_usn_vat(
+            summary=summary,
+            base_no_vat=base_no_vat,
+            resolved_vat_rate=resolved_vat_rate,
+            tol_policy=tol_policy,
+            diagnostics=diagnostics,
+        )
     elif tax_regime in ("osno_vat_22", "transitional_vat_20", "reduced_vat_10") and resolved_vat_rate is not None:
         _check_osno_vat(
-            summary=summary, vat_base=base_no_vat, grand_total_dec=grand_total_dec, auth_kind=auth_kind,
-            resolved_vat_rate=resolved_vat_rate, tol_policy=tol_policy, diagnostics=diagnostics,
+            summary=summary,
+            vat_base=base_no_vat,
+            grand_total_dec=grand_total_dec,
+            auth_kind=auth_kind,
+            resolved_vat_rate=resolved_vat_rate,
+            tol_policy=tol_policy,
+            diagnostics=diagnostics,
         )
     elif tax_regime == "usn_no_vat_compensation":
-        _check_usn_no_vat(summary=summary, base_no_vat=base_no_vat, grand_total_dec=grand_total_dec, auth_kind=auth_kind, tol_policy=tol_policy, diagnostics=diagnostics)
+        _check_usn_no_vat(
+            summary=summary,
+            base_no_vat=base_no_vat,
+            grand_total_dec=grand_total_dec,
+            auth_kind=auth_kind,
+            tol_policy=tol_policy,
+            diagnostics=diagnostics,
+        )
 
     return auth_total, auth_kind, tax_regime, resolved_vat_rate, scale_thousand_detected

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from adapters.wire import sha
@@ -161,8 +161,22 @@ class LearningPipelineTests(unittest.TestCase):
 
     def test_evaluate_predictions_offloading_with_cascade_router(self) -> None:
         items = [
-            {"id": "a", "family": "f1", "crop_sha": "s1", "label": "12,34", "is_error": True, "address": {"part": "p1", "ref": "r1"}},
-            {"id": "b", "family": "f2", "crop_sha": "s2", "label": "1234", "is_error": False, "address": {"part": "p1", "ref": "r2"}},
+            {
+                "id": "a",
+                "family": "f1",
+                "crop_sha": "s1",
+                "label": "12,34",
+                "is_error": True,
+                "address": {"part": "p1", "ref": "r1"},
+            },
+            {
+                "id": "b",
+                "family": "f2",
+                "crop_sha": "s2",
+                "label": "1234",
+                "is_error": False,
+                "address": {"part": "p1", "ref": "r2"},
+            },
         ]
         base_preds = {
             "s1": [{"p_err": 0.49, "score": 0.51}, 0.2, None],
@@ -201,10 +215,15 @@ class LearningPipelineTests(unittest.TestCase):
                 out_dir.mkdir(parents=True, exist_ok=True)
                 infer_calls.append(Path(model_dir))
                 payload = {"p_err": 0.49, "score": 0.51} if len(infer_calls) == 1 else {"p_err": 0.99, "score": 0.99}
-                (out_dir / "results.json").write_text(
-                    json.dumps({val_sha: [payload, 0.2, None]}), encoding="utf-8"
-                )
-                return {"contour": "A", "wall_s": 0.05, "cpu_s": 0.05, "peak_kib": 512, "usd8": 0, "hardware_cost": None}
+                (out_dir / "results.json").write_text(json.dumps({val_sha: [payload, 0.2, None]}), encoding="utf-8")
+                return {
+                    "contour": "A",
+                    "wall_s": 0.05,
+                    "cpu_s": 0.05,
+                    "peak_kib": 512,
+                    "usd8": 0,
+                    "hardware_cost": None,
+                }
 
             fake_env_ok = {"ok": True, "python": {"ok": True}, "bwrap": {"ok": True}}
             with (

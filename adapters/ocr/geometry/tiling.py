@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
-import math
 from typing import Any
 
 from adapters.common.bbox import box_iou as bbox_iou
@@ -196,7 +196,7 @@ def deduplicate_tile_words(
     def _reading_key(item: tuple[int, dict[str, Any]]) -> tuple[int, int, int, float, float, int]:
         idx, w = item
         quad = w.get("quad")
-        x0, y0 = (_quad_bbox(quad)[:2] if quad and len(quad) == 4 else (0.0, 0.0))
+        x0, y0 = _quad_bbox(quad)[:2] if quad and len(quad) == 4 else (0.0, 0.0)
         return (
             int(w.get("block", 0)),
             int(w.get("paragraph", 0)),
@@ -260,7 +260,15 @@ def stitch_tiled_lines(
     spans: list[tuple[float, float, float, float, tuple[int, int, int]]] = []
     for key, idxs in by_key.items():
         boxes = [_quad_bbox(items[i]["quad"]) for i in idxs]
-        spans.append((min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes), key))
+        spans.append(
+            (
+                min(b[0] for b in boxes),
+                min(b[1] for b in boxes),
+                max(b[2] for b in boxes),
+                max(b[3] for b in boxes),
+                key,
+            )
+        )
     spans.sort(key=lambda s: (s[1], s[0]))
 
     parent: dict[tuple[int, int, int], tuple[int, int, int]] = {s[4]: s[4] for s in spans}

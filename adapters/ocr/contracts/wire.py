@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import copy
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 WORD_BACKED_PROFILES: frozenset[str] = frozenset({"prepared", "ocr", "cell_block", "cell_line"})
@@ -27,7 +27,10 @@ def _encode_cell_v2(rec: dict[str, Any]) -> dict[str, Any]:
         if _is_word_backed(str(prof), val):
             kept[str(prof)] = val
         elif isinstance(val, Mapping) and "text" in val:
-            raw_secondary[str(prof)] = {"text": str(val["text"]), **{k: v for k, v in val.items() if k != "words" and k != "text"}}
+            raw_secondary[str(prof)] = {
+                "text": str(val["text"]),
+                **{k: v for k, v in val.items() if k != "words" and k != "text"},
+            }
     out["readings"] = kept
     if raw_secondary:
         out["secondary_readings"] = raw_secondary
@@ -58,17 +61,11 @@ class ObservationWireCodec:
             if version == 1:
                 if kind not in OBSERVATION_KINDS_V1:
                     continue
-                if kind == "cell":
-                    rec = _encode_cell_v1(rec)
-                else:
-                    rec = copy.deepcopy(rec)
+                rec = _encode_cell_v1(rec) if kind == "cell" else copy.deepcopy(rec)
             else:
                 if kind not in OBSERVATION_KINDS_V2:
                     raise ValueError(f"unsupported_observation_kind:{kind}")
-                if kind == "cell":
-                    rec = _encode_cell_v2(rec)
-                else:
-                    rec = copy.deepcopy(rec)
+                rec = _encode_cell_v2(rec) if kind == "cell" else copy.deepcopy(rec)
             encoded.append(rec)
         return encoded
 

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
 import os
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from adapters.providers.codecs import CodecRegistry, default_codec_registry
@@ -133,7 +133,8 @@ class HttpVlmDriver:
         avail = self.check_availability(profile)
         if not avail.available:
             return AgentResponse("ENGINE_UNAVAILABLE", gaps=(avail.reason or "http_unavailable",))
-        assert profile.endpoint is not None and profile.api_key_env is not None
+        if profile.endpoint is None or profile.api_key_env is None:
+            raise RuntimeError("http_profile_incomplete")
         api_key = os.environ[profile.api_key_env]
         policy = TransportPolicy(
             enabled=True,
@@ -145,7 +146,7 @@ class HttpVlmDriver:
             cafile=self._cafile,
             allow_loopback_for_tests=self._allow_loopback_for_tests,
         )
-        send_key = hashlib.sha256(f"{profile.profile_id}:{media.input_sha256}".encode("utf-8")).hexdigest()[:32]
+        send_key = hashlib.sha256(f"{profile.profile_id}:{media.input_sha256}".encode()).hexdigest()[:32]
         try:
             transport = self._transport_cls(profile.endpoint, api_key, policy)
             packet = self._build_packet(task_spec, media, rendered_prompt, schema_doc, targets)

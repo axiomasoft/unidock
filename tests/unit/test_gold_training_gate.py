@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import unittest
 from decimal import Decimal
 from pathlib import Path
-import unittest
 
 from benchmarks.corpus.snapshot_visual_blocks import (
     assemble_pdf_page_blocks,
@@ -60,7 +60,13 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             self.assertFalse(gate["eligible_for_formal_eval"])
 
             # Unapproved silver snapshot rejected for training.
-            save_snapshot(train_dir, _snap("TR-1", "fam_tr", cohort="train"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                train_dir,
+                _snap("TR-1", "fam_tr", cohort="train"),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
             with self.assertRaisesRegex(ValueError, "unapproved_snapshots_forbidden_in_training"):
                 load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
 
@@ -100,9 +106,24 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             {"kind": "region", "gaps": ["suspicious_text_layer"]},
             {"kind": "native", "layer": "visible", "number": 1, "text": "noisy fullpage"},
             {"kind": "native", "layer": "hidden", "number": 2, "text": "hidden layer"},
-            {"kind": "word", "profile": "ocr", "text": "100,00", "pdf_mpt": [[10, 20], [50, 20], [50, 30], [10, 30]]},  # row 4
-            {"kind": "word", "profile": "ocr", "text": "Heading", "pdf_mpt": [[10, 5], [90, 5], [90, 15], [10, 15]]},  # row 5
-            {"kind": "word", "profile": "ocr", "text": "Line2", "pdf_mpt": [[10, 100], [90, 100], [90, 110], [10, 110]]},  # row 6
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "100,00",
+                "pdf_mpt": [[10, 20], [50, 20], [50, 30], [10, 30]],
+            },  # row 4
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "Heading",
+                "pdf_mpt": [[10, 5], [90, 5], [90, 15], [10, 15]],
+            },  # row 5
+            {
+                "kind": "word",
+                "profile": "ocr",
+                "text": "Line2",
+                "pdf_mpt": [[10, 100], [90, 100], [90, 110], [10, 110]],
+            },  # row 6
             {"kind": "table"},
             {
                 "kind": "cell",
@@ -149,7 +170,9 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
 
             # Reject confidence < 1.0 or discrepancies under default strict ModelVisaPolicy.
             with self.assertRaisesRegex(ValueError, "model_visa_confidence_too_low"):
-                stamp_model_visa(_snap("TR-LOW", "fam_tr", cohort="train"), model_id="gemini-neon-high", confidence=Decimal("0.95"))
+                stamp_model_visa(
+                    _snap("TR-LOW", "fam_tr", cohort="train"), model_id="gemini-neon-high", confidence=Decimal("0.95")
+                )
             with_disc = _snap("TR-DISC", "fam_tr", cohort="train")
             with_disc["provenance"]["discrepancies"] = [{"kind": "ocr_mismatch"}]
             with self.assertRaisesRegex(ValueError, "model_visa_discrepancies_exceeded"):
@@ -169,7 +192,13 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             self.assertEqual(m_snap["provenance"]["part_visas"]["page:1"]["verifier_id"], "gemini-neon-high")
 
             # Formal eval ALWAYS rejects model-verified silver.
-            save_snapshot(val_dir, stamp_model_visa(_snap("VAL-M", "fam_val_m"), model_id="gemini-neon-high"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                val_dir,
+                stamp_model_visa(_snap("VAL-M", "fam_val_m"), model_id="gemini-neon-high"),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
             eval_gold, eval_stats = load_approved_gold_for_eval(val_dir)
             self.assertEqual(eval_gold, [])
             self.assertFalse(eval_stats["eligible_for_formal_eval"])
@@ -204,15 +233,24 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             self.assertEqual(rep_opt["training_unique_families"], 2)
 
             # Un-visa'd raw silver still fails closed even with allow_model_verified_silver=True.
-            save_snapshot(train_dir, _snap("TR-RAW", "fam_r", cohort="train"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                train_dir,
+                _snap("TR-RAW", "fam_r", cohort="train"),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
             with self.assertRaisesRegex(ValueError, "unapproved_snapshots_forbidden_in_training"):
-                load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir, allow_model_verified_silver=True)
+                load_approved_gold_for_training(
+                    train_dir, validation_snapshots_dir=val_dir, allow_model_verified_silver=True
+                )
 
     def test_bundle_relative_path_and_processor_mapping(self) -> None:
+        import os
+
         from tools.learning.amendments import load_amendment_bundle
         from tools.learning.dev_cohort import _build_bundle_entries
         from tools.learning.isolate import PROCESSOR
-        import os
 
         with Scratch() as tmp:
             root = Path(tmp)
@@ -220,11 +258,35 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             orig_dir.mkdir()
             crop_dir.mkdir()
             s1 = approve_snapshot(_snap("S1", "fam1", cohort="train"), reviewer="alice")
-            s1["pages"][0]["blocks"] = [{"block_id": "b1", "role": "paragraph", "bbox": [0, 0, 10, 10], "text": "123", "visibility": "visible", "criticality": "normal"}]
+            s1["pages"][0]["blocks"] = [
+                {
+                    "block_id": "b1",
+                    "role": "paragraph",
+                    "bbox": [0, 0, 10, 10],
+                    "text": "123",
+                    "visibility": "visible",
+                    "criticality": "normal",
+                }
+            ]
             s2 = approve_snapshot(_snap("S2", "fam2", cohort="train"), reviewer="alice")
-            s2["pages"][0]["blocks"] = [{"block_id": "b1", "role": "paragraph", "bbox": [0, 0, 10, 10], "text": "123", "visibility": "visible", "criticality": "normal"}]
+            s2["pages"][0]["blocks"] = [
+                {
+                    "block_id": "b1",
+                    "role": "paragraph",
+                    "bbox": [0, 0, 10, 10],
+                    "text": "123",
+                    "visibility": "visible",
+                    "criticality": "normal",
+                }
+            ]
             origins, records, perms, _val_items, visa, skipped = _build_bundle_entries(
-                [s1, s2], originals_dir=orig_dir, crops_dir=crop_dir, unpacked_dir=None, purpose="general", eff_processor=PROCESSOR["critic_v2"], exp=9e12
+                [s1, s2],
+                originals_dir=orig_dir,
+                crops_dir=crop_dir,
+                unpacked_dir=None,
+                purpose="general",
+                eff_processor=PROCESSOR["critic_v2"],
+                exp=9e12,
             )
             self.assertEqual(skipped, 1)
             self.assertEqual(len(records), 1)
@@ -232,7 +294,16 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             only_perm = next(iter(perms.values()))
             self.assertEqual(only_perm["scope"][2], "multitask-critic-v2")
             (root / "bundle.json").write_text(
-                __import__("json").dumps({"v": 1, "origins": origins, "records": records, "permissions": perms, "originals_dir": "originals", "crops_dir": "crops"}),
+                __import__("json").dumps(
+                    {
+                        "v": 1,
+                        "origins": origins,
+                        "records": records,
+                        "permissions": perms,
+                        "originals_dir": "originals",
+                        "crops_dir": "crops",
+                    }
+                ),
                 encoding="utf-8",
             )
             rel = os.path.relpath(root, Path.cwd())
@@ -241,9 +312,11 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             self.assertTrue(resolve_crop(records["S1"]["target"]))
 
     def test_critic_eval_fails_closed_without_error_label_and_train_unwraps_dict_label(self) -> None:
-        from PIL import Image
-        import json
         import hashlib
+        import json
+
+        from PIL import Image
+
         from tools.learning.evaluate import evaluate_predictions
         from tools.learning.train import _extract_label_text, train_critic_v2_contour_a
 
@@ -269,20 +342,30 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
                 Image.new("RGB", (64, 24), color).save(ds / fname, format="PNG")
                 sha_hex = hashlib.sha256((ds / fname).read_bytes()).hexdigest()
                 is_err = bool(i % 2)
-                rows.append({
-                    "issue": f"i{i}",
-                    "family": f"f{i}",
-                    "cohort": "development",
-                    "split": "train",
-                    "file": fname,
-                    "target": {"original": sha_hex, "crop_sha": sha_hex},
-                    "label": {"text": "100,00"},
-                    "y1": "bad" if is_err else "100,00",
-                    "y2": "100,00",
-                    "is_error": is_err,
-                })
+                rows.append(
+                    {
+                        "issue": f"i{i}",
+                        "family": f"f{i}",
+                        "cohort": "development",
+                        "split": "train",
+                        "file": fname,
+                        "target": {"original": sha_hex, "crop_sha": sha_hex},
+                        "label": {"text": "100,00"},
+                        "y1": "bad" if is_err else "100,00",
+                        "y2": "100,00",
+                        "is_error": is_err,
+                    }
+                )
             (ds / "manifest.json").write_text(
-                json.dumps({"v": 1, "purpose": "general", "processor": "multitask-critic-v2", "cohorts": ["development"], "rows": rows}),
+                json.dumps(
+                    {
+                        "v": 1,
+                        "purpose": "general",
+                        "processor": "multitask-critic-v2",
+                        "cohorts": ["development"],
+                        "rows": rows,
+                    }
+                ),
                 encoding="utf-8",
             )
             metrics = train_critic_v2_contour_a(ds, out, epochs=8, lr=0.1, base_model_dir=Path(tmp) / "nobase")

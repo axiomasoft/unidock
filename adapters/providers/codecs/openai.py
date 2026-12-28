@@ -22,9 +22,7 @@ class Responses:
         content: list[dict[str, Any]] = [dict(type="input_text", text=packet.instruction())]
         for idx, img in enumerate(packet.all_images()):
             detail = "low" if packet.resolution_for(idx) == "low" else "high"
-            content.append(
-                dict(type="input_image", detail=detail, image_url="data:image/png;base64," + _b64(img))
-            )
+            content.append(dict(type="input_image", detail=detail, image_url="data:image/png;base64," + _b64(img)))
         if packet.pdf and not files:
             content.append(
                 dict(

@@ -50,16 +50,18 @@ def evaluate_domain_module(
             if len(result.conflicts) >= exp_conflicts:
                 conflict_hits += 1
 
-        details.append({
-            "doc_id": doc.doc_id,
-            "family_id": doc.family_id,
-            "cohort": doc.cohort,
-            "expected_entities": exp_count,
-            "actual_entities": act_count,
-            "matched": matched,
-            "conflicts": len(result.conflicts),
-            "gaps": len(result.gaps),
-        })
+        details.append(
+            {
+                "doc_id": doc.doc_id,
+                "family_id": doc.family_id,
+                "cohort": doc.cohort,
+                "expected_entities": exp_count,
+                "actual_entities": act_count,
+                "matched": matched,
+                "conflicts": len(result.conflicts),
+                "gaps": len(result.gaps),
+            }
+        )
 
     return {
         "module": module.descriptor.family,

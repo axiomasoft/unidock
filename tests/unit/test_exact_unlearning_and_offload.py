@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from adapters.wire import sha
 from ops.scratch import Scratch
@@ -134,13 +134,28 @@ class ExactUnlearningTests(unittest.TestCase):
             auth, journal, originals, grant_keys, resolve = _make_multi_issue_family_fixture(root)
             ds_dir, _ = auth.export(root / "datasets", "general", "multitask-critic-v2", resolve)
             reg = Registry(root / "models", auth, {ds_dir.name: ds_dir})
-            v0 = reg.register("multitask-critic", "critic_v2", {"w": b"v0"}, _critic_contract(), "v0", "Apache-2.0", "base")
+            v0 = reg.register(
+                "multitask-critic", "critic_v2", {"w": b"v0"}, _critic_contract(), "v0", "Apache-2.0", "base"
+            )
             v1 = reg.register(
-                "multitask-critic", "critic_v2", {"w": b"v1"}, _critic_contract(), "v1", "Apache-2.0", "dev",
-                parents=(v0,), run={"dataset": ds_dir.name, "processor": "multitask-critic-v2"},
+                "multitask-critic",
+                "critic_v2",
+                {"w": b"v1"},
+                _critic_contract(),
+                "v1",
+                "Apache-2.0",
+                "dev",
+                parents=(v0,),
+                run={"dataset": ds_dir.name, "processor": "multitask-critic-v2"},
             )
             v2 = reg.register(
-                "multitask-critic", "critic_v2", {"w": b"v2"}, _critic_contract(), "v2", "Apache-2.0", "dev",
+                "multitask-critic",
+                "critic_v2",
+                {"w": b"v2"},
+                _critic_contract(),
+                "v2",
+                "Apache-2.0",
+                "dev",
                 parents=(v1,),
             )
             cache = root / "staging_cache"
@@ -186,10 +201,19 @@ class ExactUnlearningTests(unittest.TestCase):
             root = Path(tmp)
             auth, _j, _orig, _gk, _res = _make_multi_issue_family_fixture(root)
             reg = Registry(root / "models", auth, {})
-            gpu_ver = reg.register("vlm", "critic_v2", {"w": b"g"}, _critic_contract(gpu=True), "v0-gpu", "Apache-2.0", "base")
+            gpu_ver = reg.register(
+                "vlm", "critic_v2", {"w": b"g"}, _critic_contract(gpu=True), "v0-gpu", "Apache-2.0", "base"
+            )
             addr = {"rev": "r1", "page": 1}
             policy = {("operation", "critic_v2"): gpu_ver}
-            base_budget = {"allow": [sha(addr)], "placement": "local", "online": True, "memory_mib": 256, "cpu_ms": 10, "usd8": 0}
+            base_budget = {
+                "allow": [sha(addr)],
+                "placement": "local",
+                "online": True,
+                "memory_mib": 256,
+                "cpu_ms": 10,
+                "usd8": 0,
+            }
             with self.assertRaisesRegex(ValueError, "limit"):
                 reg.choose(policy, "critic_v2", addr, base_budget)
             chosen, _ = reg.choose(policy, "critic_v2", addr, {**base_budget, "gpu_allowed": True})

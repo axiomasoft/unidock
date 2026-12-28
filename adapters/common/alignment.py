@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
 import hashlib
 import json
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from adapters.common.bbox import box_iou
@@ -80,8 +80,12 @@ def set_iou(
     """Exact coordinate-grid set_IoU over unions of axis-aligned boxes (1:N splits / N:1 merges)."""
     if not old_boxes or not new_boxes:
         return 0.0
-    xs = sorted({b[0] for b in old_boxes} | {b[2] for b in old_boxes} | {b[0] for b in new_boxes} | {b[2] for b in new_boxes})
-    ys = sorted({b[1] for b in old_boxes} | {b[3] for b in old_boxes} | {b[1] for b in new_boxes} | {b[3] for b in new_boxes})
+    xs = sorted(
+        {b[0] for b in old_boxes} | {b[2] for b in old_boxes} | {b[0] for b in new_boxes} | {b[2] for b in new_boxes}
+    )
+    ys = sorted(
+        {b[1] for b in old_boxes} | {b[3] for b in old_boxes} | {b[1] for b in new_boxes} | {b[3] for b in new_boxes}
+    )
     inter = 0.0
     union = 0.0
     for i in range(len(xs) - 1):
@@ -191,7 +195,9 @@ def align_versions(
                 cov = io_new(o_box, n_box)
                 certainty = max(iou, min(1.0, cov))
                 if iou >= min_iou or cov >= min_io_new:
-                    links.append(AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_link", method, certainty, cov, iou))
+                    links.append(
+                        AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_link", method, certainty, cov, iou)
+                    )
                     matched_old.add(o_ref)
                     matched_new.add(n_ref)
         else:
@@ -199,7 +205,9 @@ def align_versions(
             if siou >= min_iou:
                 for n_ref in sorted(n_refs):
                     cov = io_new(o_box, new_boxes[n_ref])
-                    links.append(AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_split", method, siou, cov, siou))
+                    links.append(
+                        AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_split", method, siou, cov, siou)
+                    )
                     matched_new.add(n_ref)
                 matched_old.add(o_ref)
 
@@ -210,7 +218,9 @@ def align_versions(
             if siou >= min_iou:
                 for o_ref in sorted(o_refs):
                     cov = io_new(old_boxes[o_ref], n_box)
-                    links.append(AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_merge", method, siou, cov, siou))
+                    links.append(
+                        AlignmentLink(src_snap, o_ref, dst_snap, n_ref, "alignment_merge", method, siou, cov, siou)
+                    )
                     matched_old.add(o_ref)
                 matched_new.add(n_ref)
 

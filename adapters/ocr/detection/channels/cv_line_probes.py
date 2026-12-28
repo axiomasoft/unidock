@@ -173,7 +173,7 @@ def _probe_wide_x_gaps(
     y_mid = 0.5 * (ya + yb)
     added: list[float] = []
     min_run = max(20, int(span * 0.55))
-    for left_x, right_x in zip(existing_x, existing_x[1:]):
+    for left_x, right_x in zip(existing_x, existing_x[1:], strict=False):
         if (right_x - left_x) / t_span <= policy.wide_gap_ratio:
             continue
         x_lo, x_hi = int(round(left_x + max(tol, 12.0))), int(round(right_x - max(tol, 12.0)))
@@ -183,8 +183,17 @@ def _probe_wide_x_gaps(
         best_slope, best_rank = 0.0, (0, -1)
         for sl in policy.band_slopes:
             cols, psum = _sharp_slanted_columns(
-                raw_ink, w, h, ya, yb, slope=sl, min_ratio=policy.slanted_probe_min_ratio,
-                tol=max(tol, 5.0), require_continuous_run=min_run, x_lo=x_lo, x_hi=x_hi,
+                raw_ink,
+                w,
+                h,
+                ya,
+                yb,
+                slope=sl,
+                min_ratio=policy.slanted_probe_min_ratio,
+                tol=max(tol, 5.0),
+                require_continuous_run=min_run,
+                x_lo=x_lo,
+                x_hi=x_hi,
             )
             if cols and (len(cols), psum) > best_rank:
                 best_cols, best_slope, best_rank = cols, sl, (len(cols), psum)
@@ -192,7 +201,11 @@ def _probe_wide_x_gaps(
             vp = sheared_v_prob(raw_ink, w, h, cx, float(ya), float(yb), slope=best_slope, y_mid=y_mid)
             if vp < 0.85:
                 continue
-            if tokens and vp < 0.90 and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > policy.slanted_probe_max_cut:
+            if (
+                tokens
+                and vp < 0.90
+                and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > policy.slanted_probe_max_cut
+            ):
                 continue
             if not any(abs(cx - ex) <= max(tol, 8.0) for ex in (*existing_x, *added)):
                 added.append(cx)
@@ -219,7 +232,11 @@ def probe_band_vertical_axes(
     if n_rows <= 4:
         bands.append((max(0, int(round(y_axes[0]))), min(h, int(round(y_axes[-1]))), (-0.010, 0.0, 0.010)))
     has_wide_gap = len(existing_x) < 3 or (
-        (max(b - a for a, b in zip(existing_x, existing_x[1:])) / max(1.0, existing_x[-1] - existing_x[0])) > policy.wide_gap_ratio
+        (
+            max(b - a for a, b in zip(existing_x, existing_x[1:], strict=False))
+            / max(1.0, existing_x[-1] - existing_x[0])
+        )
+        > policy.wide_gap_ratio
     )
     if has_wide_gap:
         for r in range(min(3, n_rows)):
@@ -238,19 +255,40 @@ def probe_band_vertical_axes(
         best_slope, best_rank = 0.0, (0, -1)
         for sl in slopes:
             c_try, psum = _sharp_slanted_columns(
-                raw_ink, w, h, ya, yb, slope=sl, min_ratio=0.78,
-                tol=max(tol, 5.0), require_continuous_run=max(14, int(span * 0.68)),
+                raw_ink,
+                w,
+                h,
+                ya,
+                yb,
+                slope=sl,
+                min_ratio=0.78,
+                tol=max(tol, 5.0),
+                require_continuous_run=max(14, int(span * 0.68)),
             )
             if 3 <= len(c_try) <= 24 and (len(c_try), psum) > best_rank:
                 best_cols, best_slope, best_rank = c_try, sl, (len(c_try), psum)
         y_mid = 0.5 * (ya + yb)
         for cx in best_cols:
-            if tokens and sheared_v_prob(raw_ink, w, h, cx, float(ya), float(yb), slope=best_slope, y_mid=y_mid) < 0.94 and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > 0.25:
+            if (
+                tokens
+                and sheared_v_prob(raw_ink, w, h, cx, float(ya), float(yb), slope=best_slope, y_mid=y_mid) < 0.94
+                and _token_cut_ratio("V", cx, float(ya), float(yb), tokens) > 0.25
+            ):
                 continue
             if (
                 n_rows > 4
                 and tokens
-                and sheared_v_prob(raw_ink, w, h, cx, float(y_axes[0]), float(y_axes[-1]), slope=best_slope, y_mid=0.5 * (y_axes[0] + y_axes[-1])) < 0.50
+                and sheared_v_prob(
+                    raw_ink,
+                    w,
+                    h,
+                    cx,
+                    float(y_axes[0]),
+                    float(y_axes[-1]),
+                    slope=best_slope,
+                    y_mid=0.5 * (y_axes[0] + y_axes[-1]),
+                )
+                < 0.50
                 and _token_cut_ratio("V", cx, float(y_axes[0]), float(y_axes[-1]), tokens) > 0.15
             ):
                 continue

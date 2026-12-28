@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
+import resource
 from collections.abc import Sequence
 from dataclasses import dataclass
-import importlib.util
 from pathlib import Path
-import resource
 from typing import Any
 
 from adapters.ocr.verifier.models import (
@@ -93,7 +93,7 @@ def _solve_component_ortools(
 ) -> CpsatPrecheckResult | None:
     """Optional OR-Tools CP-SAT v9.15+ backend (num_workers=1, binary-candidate linearization)."""
     try:
-        from ortools.sat.python import cp_model  # type: ignore[import-not-found]
+        from ortools.sat.python import cp_model
     except ImportError:
         return None
     model = cp_model.CpModel()
@@ -111,7 +111,9 @@ def _solve_component_ortools(
         if f.kind != "sum" or f.output not in cand_vars or any(i not in cand_vars for i in f.inputs):
             return None
         tol_f = (
-            policy_b_tolerance(len(f.inputs), f.decimals, f.rounding_mode, any(s < 0 for s in f.signs), graph.scale_unit)
+            policy_b_tolerance(
+                len(f.inputs), f.decimals, f.rounding_mode, any(s < 0 for s in f.signs), graph.scale_unit
+            )
             if f.sum_policy == "B"
             else policy_a_tolerance(f.decimals, graph.scale_unit)
         )

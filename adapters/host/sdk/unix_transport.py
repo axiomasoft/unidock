@@ -5,14 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
 import socket
 import struct
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Any
 
 from adapters.wire import encode
+
 from .errors import AuthorityUnavailableError, ReceiptConflictError, SchemaError, TransportLostError
 from .schemas import _READ_VALIDATOR, _RESPONSE_VALIDATOR, _ROOT, ValidatedReply
 
@@ -224,7 +225,7 @@ class UnidockBinaryTransport:
 
     def _run_binary(self, cmd: list[str], *, pass_fds: tuple[int, ...] = ()) -> dict[str, Any]:
         try:
-            proc = subprocess.run(
+            proc = subprocess.run(  # noqa: S603
                 cmd,
                 env=self._env(),
                 capture_output=True,
@@ -306,7 +307,7 @@ class UnidockBinaryTransport:
         request = {"v": 1, "op": "host.read", "id": "read", "payload": {"receipt": receipt, "query": query}}
         _READ_VALIDATOR.validate(request)
         try:
-            proc = subprocess.run(
+            proc = subprocess.run(  # noqa: S603
                 [self.binary, "host-read"],
                 input=encode(request),
                 env=self._env(),

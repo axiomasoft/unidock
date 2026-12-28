@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import re
+from collections.abc import Sequence
 from typing import Any
 
-from adapters.common.bbox import group_boxes_into_lines, horiz_overlap_ratio as _horiz_overlap_ratio, poly_bbox_mpt, union_bbox
-from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS, classify_value_state
+from adapters.common.bbox import group_boxes_into_lines, poly_bbox_mpt, union_bbox
+from adapters.common.bbox import horiz_overlap_ratio as _horiz_overlap_ratio
+from adapters.common.numeric import DASH_TOKENS as _DASH_TOKENS
+from adapters.common.numeric import classify_value_state
 from adapters.ocr.assembly.config import BlockGroupingPolicy
 from adapters.ocr.geometry.affine import device, pt
+
+_DEFAULT_BLOCK_GROUPING_POLICY = BlockGroupingPolicy()
 
 
 def _parse_crop(raw_crop: Any) -> list[float] | None:
@@ -54,7 +58,8 @@ def pdf_mpt_poly_to_visual_bbox(
     if crop is None:
         return poly_bbox_mpt(poly)
     mat = device_matrix if device_matrix is not None else compute_page_device_matrix(crop, unit=unit, rotate=rotate)
-    assert mat is not None
+    if mat is None:
+        raise RuntimeError("page_device_matrix_unavailable")
     vis_pts = [pt(mat, (float(p[0]) / 1000.0, float(p[1]) / 1000.0)) for p in poly]
     xs = [max(0.0, min(w_mpt, vx * 1000.0)) for vx, _ in vis_pts]
     ys = [max(0.0, min(h_mpt, vy * 1000.0)) for _, vy in vis_pts]
@@ -122,7 +127,7 @@ def _group_ocr_lines(
     line_items: list[tuple[str, list[float]]],
     *,
     w_mpt: float,
-    policy: BlockGroupingPolicy = BlockGroupingPolicy(),
+    policy: BlockGroupingPolicy = _DEFAULT_BLOCK_GROUPING_POLICY,
 ) -> list[list[tuple[str, list[float]]]]:
     """Group OCR lines geometrically while isolating wide-to-narrow breaks and small captions."""
     if not line_items:
@@ -153,7 +158,7 @@ def _group_ocr_lines(
     group_last_h: list[float] = [max(1.0, ordered[0][1][3] - ordered[0][1][1])]
     group_is_cap: list[bool] = [cap_flags[0]]
 
-    for (txt, bb), is_cap in zip(ordered[1:], cap_flags[1:]):
+    for (txt, bb), is_cap in zip(ordered[1:], cap_flags[1:], strict=False):
         bb_h = max(1.0, bb[3] - bb[1])
         bb_w = max(0.0, bb[2] - bb[0])
         best_idx, best_dist = -1, float("inf")
@@ -201,10 +206,7 @@ def _join_block_lines(line_items: Sequence[tuple[str, list[float]]]) -> str:
 
 
 def _has_numeric_value(text: str) -> bool:
-    for tok in re.split(r"[\s;:()\[\]]+", text or ""):
-        if tok and classify_cell_decimal(tok)[1]:
-            return True
-    return False
+    return any(tok and classify_cell_decimal(tok)[1] for tok in re.split(r"[\s;:()\[\]]+", text or ""))
 
 
 def _assign_block_role(bbox: Sequence[float], text: str, *, w_mpt: float, h_mpt: float, h_med: float) -> str:

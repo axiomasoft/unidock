@@ -28,9 +28,7 @@ class Profile:
 
     def prepare(self, packet, uploads):
         adapter = CHANNELS[self.route]
-        require(
-            self.synthetic and self.isolation and self.expires > time.time(), "closed"
-        )
+        require(self.synthetic and self.isolation and self.expires > time.time(), "closed")
         required = {"text"} | ({"pixels"} if packet.png else set())
         if packet.pdf or uploads and not isinstance(adapter, Hub):
             required.update({"whole", "hidden", "attachments", "inventory"})
@@ -44,16 +42,13 @@ class Profile:
             "uploads",
         )
         require(
-            len(uploads) <= 2
-            and all(uploads)
-            and len({sha(f) for f in uploads}) == len(uploads),
+            len(uploads) <= 2 and all(uploads) and len({sha(f) for f in uploads}) == len(uploads),
             "attachments",
         )
         require(not packet.pdf or not uploads, "ambiguous PDF")
         body = adapter.prepare(self.model, packet, [sha(f) for f in uploads])
         require(
-            len(encode(body)) + len(packet.png) + sum(map(len, uploads))
-            <= self.max_bytes,
+            len(encode(body)) + len(packet.png) + sum(map(len, uploads)) <= self.max_bytes,
             "bytes",
         )
         return adapter
@@ -134,12 +129,7 @@ class Ledger:
             )
         )
         usage = receipt.get("usage")
-        if (
-            type(usage) is not int
-            or usage < 0
-            or usage > 2**63 - 1
-            or receipt.get("unit") != profile.unit
-        ):
+        if type(usage) is not int or usage < 0 or usage > 2**63 - 1 or receipt.get("unit") != profile.unit:
             usage = None
 
         def string(k):
@@ -162,13 +152,10 @@ class Ledger:
         )
         require(valid, "unverified_identity")
         require(
-            usage is not None
-            and usage <= (1 if profile.unit == "launch" else profile.cap),
+            usage is not None and usage <= (1 if profile.unit == "launch" else profile.cap),
             "usage",
         )
-        require(
-            receipt["image_sha"] == (sha(packet.png) if packet.png else None), "layer"
-        )
+        require(receipt["image_sha"] == (sha(packet.png) if packet.png else None), "layer")
 
     def settle(self, key, bundle, invoice):
         require(
@@ -274,7 +261,7 @@ def execute(profile, packet, key, ledger, journal, authority, pinned, peer, uplo
     try:
         step("arm", 0, lambda: None)
         for i, data in enumerate(uploads):
-            ack = step("upload.armed", i, lambda: peer.upload(sha([key, i]), data))
+            ack = step("upload.armed", i, lambda i=i, data=data: peer.upload(sha([key, i]), data))
             require(ack["sha"] == sha(data), "upload")
             files.append(ack["id"])
             ledger.db.execute("UPDATE cleanup SET file_id=? WHERE id=? AND slot=?", (ack["id"], key, i))

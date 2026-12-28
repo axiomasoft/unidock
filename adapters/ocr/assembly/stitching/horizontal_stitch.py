@@ -7,10 +7,10 @@ preserving all `address/1` entries in `source_addresses[]`, and Semi-Markov NW a
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from adapters.ocr.assembly.stitching.column_align import (
@@ -83,7 +83,7 @@ def row_height_correlation(left_heights: Sequence[float], right_heights: Sequenc
         return 1.0 if DEFAULT_H_SCALE_BOUNDS[0] <= ratio <= DEFAULT_H_SCALE_BOUNDS[1] else 0.0
     if vx <= 1e-12 or vy <= 1e-12:
         return 0.0
-    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=False))
     return round(cov / math.sqrt(vx * vy), 6)
 
 
@@ -199,8 +199,16 @@ def _merge_stitched_rows(
         for a in r_addrs:
             if a not in row_addrs:
                 row_addrs.append(a)
-        l_cells_src = left_rows[op.left_indices[0]].get("cells") or () if op.left_indices and op.left_indices[0] < len(left_rows) else ()
-        r_cells_src = right_rows[op.right_indices[0]].get("cells") or () if op.right_indices and op.right_indices[0] < len(right_rows) else ()
+        l_cells_src = (
+            left_rows[op.left_indices[0]].get("cells") or ()
+            if op.left_indices and op.left_indices[0] < len(left_rows)
+            else ()
+        )
+        r_cells_src = (
+            right_rows[op.right_indices[0]].get("cells") or ()
+            if op.right_indices and op.right_indices[0] < len(right_rows)
+            else ()
+        )
 
         merged_cells: list[dict[str, Any]] = []
         for c in range(l_ncols):
@@ -214,13 +222,15 @@ def _merge_stitched_rows(
             src_cell = r_cells_src[c] if c < len(r_cells_src) else {"text": ""}
             merged_cells.append(_cell_dict(src_cell, r_addrs))
 
-        merged_rows.append({
-            "row_index": len(merged_rows),
-            "op": op.op,
-            "inferred_border": op.inferred_border,
-            "cells": merged_cells,
-            "source_addresses": row_addrs,
-        })
+        merged_rows.append(
+            {
+                "row_index": len(merged_rows),
+                "op": op.op,
+                "inferred_border": op.inferred_border,
+                "cells": merged_cells,
+                "source_addresses": row_addrs,
+            }
+        )
     return merged_rows, l_ncols + len(r_keep)
 
 
@@ -277,7 +287,9 @@ def stitch_horizontal_pair(
     if l_hnums and r_hnums:
         is_prog, rep_len = detect_header_col_progression(l_hnums, r_hnums)
         if not is_prog:
-            return HorizontalStitchResult("horizontal_align_gap", False, "horizontal_align_gap", fit, r_h, (), 0, (), y_ops)
+            return HorizontalStitchResult(
+                "horizontal_align_gap", False, "horizontal_align_gap", fit, r_h, (), 0, (), y_ops
+            )
         if rep_len > len(deduped_cols):
             deduped_cols = tuple(range(rep_len))
 
@@ -286,14 +298,25 @@ def stitch_horizontal_pair(
     src_ref, dst_ref = left_page.get("anchor_ref"), right_page.get("anchor_ref")
     if snap and src_ref and dst_ref:
         link = GraphLink(
-            src=snap, a=str(src_ref), dst=snap, b=str(dst_ref),
-            relation="continues_horizontal", method=_METHOD_HORIZONTAL,
+            src=snap,
+            a=str(src_ref),
+            dst=snap,
+            b=str(dst_ref),
+            relation="continues_horizontal",
+            method=_METHOD_HORIZONTAL,
             certainty=round(max(0.0, min(1.0, min(fit.inlier_ratio, r_h))), 6),
         )
     return HorizontalStitchResult(
-        status="stitched", stitched=True, gap_reason=None, y_affine=fit, row_height_corr=r_h,
-        deduped_left_cols=deduped_cols, merged_col_count=merged_cols,
-        merged_rows=tuple(merged_rows), y_ops=y_ops, link=link,
+        status="stitched",
+        stitched=True,
+        gap_reason=None,
+        y_affine=fit,
+        row_height_corr=r_h,
+        deduped_left_cols=deduped_cols,
+        merged_col_count=merged_cols,
+        merged_rows=tuple(merged_rows),
+        y_ops=y_ops,
+        link=link,
     )
 
 
@@ -324,10 +347,7 @@ def stitch_wide_table_pages(
             prev = groups[-1][-1]
             pno_l = int(prev.get("page_no", 0))
             pno_r = int(pg.get("page_no", 0))
-            same_band = (
-                (pno_l, pno_r) not in barriers
-                and prev.get("band_id", 0) == pg.get("band_id", 0)
-            )
+            same_band = (pno_l, pno_r) not in barriers and prev.get("band_id", 0) == pg.get("band_id", 0)
             if same_band:
                 groups[-1].append(pg)
             else:

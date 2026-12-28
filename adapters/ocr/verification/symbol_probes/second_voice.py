@@ -62,6 +62,9 @@ def recognize_numeric_voice(
     return txt, stats
 
 
+_DEFAULT_SYMBOL_PROBE_POLICY = SymbolProbePolicy()
+
+
 def prefer_numeric_consensus(
     base_text: str,
     eslav_text: str | None,
@@ -69,7 +72,7 @@ def prefer_numeric_consensus(
     v6_text: str | None,
     v6_stats: dict[str, Any] | None,
     *,
-    policy: SymbolProbePolicy = SymbolProbePolicy(),
+    policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY,
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Arbitrate ASCII numeric/formula cells via neutral eslav + pp_ocrv6 consensus."""
     base = (base_text or "").strip()
@@ -91,7 +94,7 @@ def prefer_numeric_consensus(
     if v6 == base_norm:
         return None, None
 
-    agreed_exact = (v6_c == esl_c)
+    agreed_exact = v6_c == esl_c
     d_v6 = parse_decimal_strict(v6_c, reject_ambiguous_three_digit=False)
     d_esl = parse_decimal_strict(esl_c, reject_ambiguous_three_digit=False)
     agreed_dec = d_v6 is not None and d_esl is not None and d_v6 == d_esl
@@ -99,11 +102,19 @@ def prefer_numeric_consensus(
     reason = ""
     if agreed_exact or agreed_dec:
         if len(v6_c) == 1 and v6_c.isdigit():
-            if not (agreed_exact and v6_conf >= policy.dual_digit_min_conf and esl_conf >= policy.dual_digit_min_conf and min(v6_margin, esl_margin) >= policy.dual_digit_min_margin):
+            if not (
+                agreed_exact
+                and v6_conf >= policy.dual_digit_min_conf
+                and esl_conf >= policy.dual_digit_min_conf
+                and min(v6_margin, esl_margin) >= policy.dual_digit_min_margin
+            ):
                 return None, None
-        elif len(v6_c) <= 8 and (v6_conf < policy.dual_digit_min_conf or min(v6_margin, esl_margin) < policy.dual_digit_min_margin):
-            if not any(ch in "+-*/()" for ch in v6_c):
-                return None, None
+        elif (
+            len(v6_c) <= 8
+            and (v6_conf < policy.dual_digit_min_conf or min(v6_margin, esl_margin) < policy.dual_digit_min_margin)
+            and not any(ch in "+-*/()" for ch in v6_c)
+        ):
+            return None, None
         reason = "dual_onnx_exact_consensus" if agreed_exact else "dual_onnx_decimal_consensus"
     elif any(ch in "+-*/()" for ch in v6_c) and _balanced_parens(v6_c):
         sim = SequenceMatcher(None, v6_c, esl_c).ratio()
@@ -121,9 +132,19 @@ def prefer_numeric_consensus(
         before_text=base,
         after_text=v6,
         confidence=min(v6_conf, esl_conf),
-        evidence={"v6_conf": round(v6_conf, 4), "eslav_conf": round(esl_conf, 4), "v6_margin": round(v6_margin, 4), "eslav_margin": round(esl_margin, 4)},
+        evidence={
+            "v6_conf": round(v6_conf, 4),
+            "eslav_conf": round(esl_conf, 4),
+            "v6_margin": round(v6_margin, 4),
+            "eslav_margin": round(esl_margin, 4),
+        },
     )
-    return v6, {"kind": "pp_ocrv6_num_consensus", "verified": True, "conf": round(min(v6_conf, esl_conf), 4), "receipt": receipt.to_dict()}
+    return v6, {
+        "kind": "pp_ocrv6_num_consensus",
+        "verified": True,
+        "conf": round(min(v6_conf, esl_conf), 4),
+        "receipt": receipt.to_dict(),
+    }
 
 
 def tight_ink_line_crops(clean_crop: Image.Image, *, dark_thr: int = 175) -> list[Image.Image]:
@@ -168,7 +189,7 @@ def recognize_eslav_lines(
     clean_crop: Image.Image,
     *,
     eslav_engine: Any = None,
-    policy: SymbolProbePolicy = SymbolProbePolicy(),
+    policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY,
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Run an injected EngineRegistry EslavLineRecognizer on tight line crops (no global cache)."""
     if eslav_engine is None:
@@ -212,7 +233,7 @@ def prefer_eslav_second_voice(
     eslav_text: str | None,
     ctc_stats: dict[str, Any] | None,
     *,
-    policy: SymbolProbePolicy = SymbolProbePolicy(),
+    policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY,
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Arbitrate in favor of high-confidence 2nd voice when base text contains an OCR unknown marker."""
     base, cand = (base_text or "").strip(), (eslav_text or "").strip()
@@ -227,10 +248,20 @@ def prefer_eslav_second_voice(
     if len(cand) < max(1, int(policy.eslav_min_len_ratio * len(base))):
         return None, None
     receipt = VerificationReceipt(
-        verifier="eslav_high_conf", verified=True, reason="ctc_margin_ok",
-        before_text=base, after_text=cand, confidence=mean_conf, evidence={"min_margin": min_margin},
+        verifier="eslav_high_conf",
+        verified=True,
+        reason="ctc_margin_ok",
+        before_text=base,
+        after_text=cand,
+        confidence=mean_conf,
+        evidence={"min_margin": min_margin},
     )
-    return cand, {"kind": "eslav_high_conf", "verified": True, "conf": round(mean_conf, 4), "receipt": receipt.to_dict()}
+    return cand, {
+        "kind": "eslav_high_conf",
+        "verified": True,
+        "conf": round(mean_conf, 4),
+        "receipt": receipt.to_dict(),
+    }
 
 
 __all__ = [

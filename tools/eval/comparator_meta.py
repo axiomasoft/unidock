@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Mapping
 import copy
 import json
-from pathlib import Path
 import sys
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from tools.eval.comparator import CrossFamilyArbiter, TwoLevelComparator
@@ -216,13 +216,7 @@ def run_comparator_meta_eval(
     alpha_gray_res = eval_alpha_role(iaa_units, n_boot=500, seed=20261224, threshold=0.85)
     alpha_gray = float(alpha_gray_res["alpha"])
 
-    passed = (
-        len(dataset) == 50
-        and fnr_crit == 0.0
-        and pc >= 0.95
-        and calm_rr >= 0.95
-        and alpha_gray >= 0.85
-    )
+    passed = len(dataset) == 50 and fnr_crit == 0.0 and pc >= 0.95 and calm_rr >= 0.95 and alpha_gray >= 0.85
     return {
         "schema": "comparator-meta-eval/1",
         "dataset": "comparator_meta_eval_v1",

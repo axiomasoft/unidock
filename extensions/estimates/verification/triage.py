@@ -56,9 +56,8 @@ def build_repair_targets(
         code = str(_diag_field(diag, "code", ""))
         severity = str(_diag_field(diag, "severity", ""))
         non_reaskable = bool(_diag_field(diag, "non_reaskable", False)) or code in DEFAULT_NON_REASKABLE_CODES
-        if severity != "error" or non_reaskable:
-            if code != "position_number_gap":
-                continue
+        if (severity != "error" or non_reaskable) and code != "position_number_gap":
+            continue
         ridx = _diag_field(diag, "row_index")
         delta = _diag_field(diag, "delta")
         expected = _diag_field(diag, "expected")
@@ -133,9 +132,7 @@ def decide_reask(
         raise ValueError("reask_count_must_be_non_negative")
     cap_ratio = min(Decimal(str(budget_cap_ratio)), Decimal("0.35"))
     effective_max = min(max_reasks, 1)
-    triage_cls = triage_discrepancies(
-        verification_result, analysis_track=analysis_track, ocr_page_ratio=ocr_page_ratio
-    )
+    triage_cls = triage_discrepancies(verification_result, analysis_track=analysis_track, ocr_page_ratio=ocr_page_ratio)
     targets = list(verification_result.get("repair_targets") or ())
     notes = verification_result.get("validation_notes") or ()
 

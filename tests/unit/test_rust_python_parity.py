@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 from PIL import Image
 
@@ -19,9 +20,12 @@ DOC_GEOM_BIN = ROOT / "target/debug/doc-geom"
 def _ensure_doc_geom_bin() -> Path:
     if DOC_GEOM_BIN.is_file():
         return DOC_GEOM_BIN
+    cargo_bin = shutil.which("cargo")
+    if cargo_bin is None:
+        raise FileNotFoundError("cargo executable not found on PATH")
     try:
-        proc = subprocess.run(
-            ["cargo", "build", "--locked", "--offline", "-p", "unidock-doc-geom", "--bin", "doc-geom"],
+        proc = subprocess.run(  # noqa: S603
+            [cargo_bin, "build", "--locked", "--offline", "-p", "unidock-doc-geom", "--bin", "doc-geom"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -42,7 +46,7 @@ def _ensure_doc_geom_bin() -> Path:
 
 
 def _call_parity(payload: dict) -> dict:
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [str(_ensure_doc_geom_bin()), "parity"],
         input=json.dumps(payload),
         text=True,
@@ -73,8 +77,12 @@ class RustPythonParityTests(unittest.TestCase):
         w, h = 24, 16
         # Include bright paper (>238) and dark horizontal stroke (<100) to verify the 238.0 clamp.
         pixels = [245 if (y != 8 or x < 4 or x > 19) else 40 for y in range(h) for x in range(w)]
-        py_out = list(nick_binarize_lines_only(Image.frombytes("L", (w, h), bytes(pixels)), window=15, k=-0.15).tobytes())
-        rs_out = _call_parity({"op": "nick_binarize", "width": w, "height": h, "window": 15, "k": -0.15, "pixels": pixels})["pixels"]
+        py_out = list(
+            nick_binarize_lines_only(Image.frombytes("L", (w, h), bytes(pixels)), window=15, k=-0.15).tobytes()
+        )
+        rs_out = _call_parity(
+            {"op": "nick_binarize", "width": w, "height": h, "window": 15, "k": -0.15, "pixels": pixels}
+        )["pixels"]
         self.assertEqual(py_out, rs_out)
 
     def test_affine_roundtrip_parity(self) -> None:

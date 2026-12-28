@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import unittest
 
+from PIL import Image
+
+from adapters.ocr.arbitration.config import RetryPolicy
 from adapters.ocr.arbitration.reading_arbiter import ReadingArbiter
 from adapters.ocr.arbitration.triggers import FormulaCellTrigger, TriggerContext
-from adapters.ocr.arbitration.config import RetryPolicy
 from adapters.ocr.detection.config import EdgeTrimPolicy, QualityGatePolicy
 from adapters.ocr.detection.filters.edge_trim import trim_table_edges
 from adapters.ocr.detection.filters.quality_gate import passes_borderless_row_density
@@ -22,7 +24,6 @@ from adapters.ocr.verification.symbol_probes import (
     SymbolProbePolicy,
     prefer_numeric_consensus,
 )
-from PIL import Image
 
 
 class T22Part2OcrFixesTests(unittest.TestCase):
@@ -65,13 +66,15 @@ class T22Part2OcrFixesTests(unittest.TestCase):
         self.assertTrue(rec.verified)
         self.assertEqual(rec.after_text, "(41 + 46 + 5) * 7,7")
 
-        arb = ReadingArbiter().arbitrate({
-            "readings": {
-                "prepared": {"text": "(41 +46 + 5) * 7,7", "words": [1]},
-                "eslav": {"text": "(41 + 46 + 5) * 7,7", "ctc_stats": ctx.ctc_stats},
-                "pp_ocrv6_num": {"text": "(41 + 46 + 5) * 7,7", "ctc_stats": ctx.v6_stats},
+        arb = ReadingArbiter().arbitrate(
+            {
+                "readings": {
+                    "prepared": {"text": "(41 +46 + 5) * 7,7", "words": [1]},
+                    "eslav": {"text": "(41 + 46 + 5) * 7,7", "ctc_stats": ctx.ctc_stats},
+                    "pp_ocrv6_num": {"text": "(41 + 46 + 5) * 7,7", "ctc_stats": ctx.v6_stats},
+                }
             }
-        })
+        )
         self.assertEqual(arb.winner, "pp_ocrv6_num")
         self.assertEqual(arb.text, "(41 + 46 + 5) * 7,7")
         self.assertTrue(arb.resolved_conflict)
@@ -105,7 +108,8 @@ class T22Part2OcrFixesTests(unittest.TestCase):
         # Real borderless table: all 5 rows span >= 2 columns.
         table_toks = [
             (r * 2 + c, (10 + c * 110, r * 20 + 5, 50 + c * 110, r * 20 + 15), f"v{r}{c}")
-            for r in range(5) for c in range(2)
+            for r in range(5)
+            for c in range(2)
         ]
         self.assertTrue(passes_borderless_row_density(rects, xs, ys, table_toks, QualityGatePolicy()))
 
@@ -173,9 +177,9 @@ class T22Part2OcrFixesTests(unittest.TestCase):
         self.assertEqual([w["text"] for w in merged], ["2", "200"])
         self.assertEqual((merged[0]["block"], merged[0]["paragraph"], merged[0]["line"]), (1, 0, 0))
 
-
     def test_agy_driver_stages_antigravity_cli_config_in_isolated_home(self) -> None:
         from pathlib import Path
+
         from adapters.providers.drivers.agy import AgyDriver
         from adapters.providers.models import AgentProfile
         from ops.scratch import Scratch

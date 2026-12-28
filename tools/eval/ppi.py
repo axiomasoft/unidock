@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 import math
 import random
-from typing import Any, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 NEYMAN_60_STRATA: dict[str, int] = {
     "xlsx": 6,
@@ -142,10 +143,7 @@ def evaluate_pilot_icc_rho(pilot_records: Sequence[Mapping[str, Any]]) -> dict[s
     else:
         grand = _mean(ys)
         ss_between = sum(len(vs) * (_mean([p[0] for p in vs]) - grand) ** 2 for vs in by_fam.values())
-        ss_within = sum(
-            sum((p[0] - _mean([q[0] for q in vs])) ** 2 for p in vs)
-            for vs in by_fam.values()
-        )
+        ss_within = sum(sum((p[0] - _mean([q[0] for q in vs])) ** 2 for p in vs) for vs in by_fam.values())
         msb = ss_between / (k - 1)
         msw = ss_within / (n_tot - k)
         n0 = (n_tot - sum(len(vs) ** 2 for vs in by_fam.values()) / n_tot) / (k - 1)
@@ -253,7 +251,7 @@ def predict_then_debias_bootstrap(
     weights = _calc_strata_weights(lab_c, unlab_c, strata_weights)
     point, lambdas, _, classical_var = _compute_strat_point(lab_c, unlab_c, weights)
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic bootstrap seed, non-crypto
     boot_vals: list[float] = []
     for _ in range(n_boot):
         b_lab = {s: [rows[rng.randrange(len(rows))] for _ in range(len(rows))] for s, rows in lab_c.items()}

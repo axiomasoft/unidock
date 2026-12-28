@@ -16,6 +16,8 @@ from adapters.ocr.contracts import (
 )
 
 _BORDER_NOISE_CHARS = frozenset("|[]()!^")
+_DEFAULT_ARBITRATION_POLICY = ArbitrationPolicy()
+_DEFAULT_COLUMN_CASE_POLICY = ColumnCasePolicy()
 
 
 def _retry_fixes_numeric(base_text: str, retry_text: str) -> bool:
@@ -100,7 +102,7 @@ def winning_word_confs(cell: Mapping[str, Any], word_confs: Mapping[int, float])
 class ReadingArbiter:
     """Single source of truth choosing the winning reading and conflict resolution status."""
 
-    def __init__(self, policy: ArbitrationPolicy = ArbitrationPolicy()) -> None:
+    def __init__(self, policy: ArbitrationPolicy = _DEFAULT_ARBITRATION_POLICY) -> None:
         self.policy = policy
 
     def _try_verified_symbol(
@@ -117,7 +119,9 @@ class ReadingArbiter:
         cand_text = _reading_text(cand)
         if not (cand_text and att and att.get("verified") is True):
             return None
-        if len(base_text) > self.policy.symbol_long_base_chars and len(cand_text) < self.policy.symbol_min_len_ratio * len(base_text):
+        if len(base_text) > self.policy.symbol_long_base_chars and len(
+            cand_text
+        ) < self.policy.symbol_min_len_ratio * len(base_text):
             return None
         conf = float(att.get("conf", _reading_conf(cand) or 0.9))
         receipt = VerificationReceipt(
@@ -243,9 +247,15 @@ class ReadingArbiter:
             if att is not None and att.get("status") not in (None, "read"):
                 continue
             cand_text = _reading_text(cand)
-            if raw_conflict and base_text and cand_text and normalize_whitespace(cand_text) == normalize_whitespace(base_text):
+            if (
+                raw_conflict
+                and base_text
+                and cand_text
+                and normalize_whitespace(cand_text) == normalize_whitespace(base_text)
+            ):
                 other_non_ocr = any(
-                    k not in ("ocr", rkey) and normalize_whitespace(_reading_text(v)) not in ("", normalize_whitespace(base_text))
+                    k not in ("ocr", rkey)
+                    and normalize_whitespace(_reading_text(v)) not in ("", normalize_whitespace(base_text))
                     for k, v in merged.items()
                     if isinstance(v, Mapping) and k != "prepared"
                 )
@@ -301,7 +311,8 @@ class ReadingArbiter:
             fallback = str(cell_row.get("text") or cell_row.get("combined") or "").strip()
             vstate = str(cell_row.get("value_state") or ("empty" if not fallback else "present"))
             return ArbitratedReading(None, fallback, "empty" if not fallback else "fallback", False, False, vstate)
-        attempts = cell_row.get("attempts") if isinstance(cell_row.get("attempts"), Mapping) else {}
+        raw_attempts = cell_row.get("attempts")
+        attempts: Mapping[str, Any] = raw_attempts if isinstance(raw_attempts, Mapping) else {}
         base_key = "prepared" if "prepared" in merged else ("ocr" if "ocr" in merged else next(iter(merged)))
         base_text = _reading_text(merged.get(base_key))
         ocr_text = _reading_text(merged.get("ocr"))
@@ -339,14 +350,14 @@ class ReadingArbiter:
 def reconcile_column_base_case(
     cells: Sequence[dict[str, Any]],
     *,
-    policy: ColumnCasePolicy = ColumnCasePolicy(),
+    policy: ColumnCasePolicy = _DEFAULT_COLUMN_CASE_POLICY,
     arbiter: ReadingArbiter | None = None,
 ) -> int:
     """Align single uppercase letter cells to dominant lowercase+superscript siblings in the same column."""
     arb = arbiter or ReadingArbiter()
     by_col: dict[int, list[tuple[dict[str, Any], ArbitratedReading]]] = defaultdict(list)
     for cell in cells:
-        cols = cell.get("columns") or ()
+        cols = list(cell.get("columns") or ())
         if len(cols) != 2 or int(cols[1]) - int(cols[0]) != 1:
             continue
         res = arb.arbitrate(cell)

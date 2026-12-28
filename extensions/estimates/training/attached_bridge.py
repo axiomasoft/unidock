@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.extensions.base import DomainModelArtifact, guard_domain_training_cohort
 from adapters.extensions.linear_head import LinearMultiClassHead, evaluate_linear_head
+
 from extensions.estimates.contracts.wire_v3 import hydrate_compact_v3
 from extensions.estimates.training.classifiers import train_estimate_classifiers
 from extensions.estimates.training.weights import save_classifier_weights
@@ -129,9 +130,15 @@ def train_and_evaluate(
         "weights_dir": str(weights_dir) if weights_dir is not None else None,
         "weights_manifest": saved_manifest,
         "metrics": {
-            "column_role_classifier": _evaluate_head(LinearMultiClassHead.from_dict(trained_cw["column_role_classifier"]), col_s),
-            "row_type_classifier": _evaluate_head(LinearMultiClassHead.from_dict(trained_cw["row_type_classifier"]), row_s),
-            "total_kind_classifier": _evaluate_head(LinearMultiClassHead.from_dict(trained_cw["total_kind_classifier"]), tot_s),
+            "column_role_classifier": _evaluate_head(
+                LinearMultiClassHead.from_dict(trained_cw["column_role_classifier"]), col_s
+            ),
+            "row_type_classifier": _evaluate_head(
+                LinearMultiClassHead.from_dict(trained_cw["row_type_classifier"]), row_s
+            ),
+            "total_kind_classifier": _evaluate_head(
+                LinearMultiClassHead.from_dict(trained_cw["total_kind_classifier"]), tot_s
+            ),
         },
         "classifier_weights": trained_cw,
     }

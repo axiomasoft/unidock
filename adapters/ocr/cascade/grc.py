@@ -145,7 +145,11 @@ def evaluate_grc_readings(
     dispersion = sum(_levenshtein(t, mode_text) / float(max_len) for t in texts) / float(k)
     grc_score = max(0.0, min(1.0, q_support * (1.0 - dispersion)))
     req = (1.0 if criticality == "critical_numeric" else (2.0 / 3.0)) if min_support is None else float(min_support)
-    accepted = bool(mode_text) and q_support >= req and dispersion == 0.0 if req >= 1.0 else (bool(mode_text) and grc_score > req)
+    accepted = (
+        bool(mode_text) and q_support >= req and dispersion == 0.0
+        if req >= 1.0
+        else (bool(mode_text) and grc_score > req)
+    )
     return GrcResult(
         mode_reading=mode_text,
         mode_support_q=q_support,

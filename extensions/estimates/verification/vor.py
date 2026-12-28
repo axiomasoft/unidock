@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
+
 from extensions.estimates.normalization.units import normalize_unit
 from extensions.estimates.verification.formula_eval import evaluate_quantity_formula
 from extensions.estimates.verification.models import ZERO, VerificationDiagnostic, norm_text, total_amount_raw
@@ -80,11 +81,21 @@ def _check_row_forbidden_prices(row: Mapping[str, Any], diags: list[Verification
         for field in _RES_PRICE_FIELDS:
             val = res.get(field)
             if val is not None and parse_decimal_exact(str(val)) is not None:
-                diags.append(_vor_price_diag(f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит цену {field}={val}.", val, ridx))
+                diags.append(
+                    _vor_price_diag(
+                        f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит цену {field}={val}.",
+                        val,
+                        ridx,
+                    )
+                )
         for field in _RES_SURCHARGE_FIELDS:
             nz = _has_nonzero_decimal(res.get(field))
             if nz is not None:
-                diags.append(_vor_price_diag(f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит {field}={nz}.", nz, ridx))
+                diags.append(
+                    _vor_price_diag(
+                        f"ВОР (row_index={ridx}, ресурс «{res.get('name', '')}») содержит {field}={nz}.", nz, ridx
+                    )
+                )
 
 
 def _check_forbidden_prices(
@@ -98,7 +109,9 @@ def _check_forbidden_prices(
     for node in estimate.get("totals", ()):
         raw_v = total_amount_raw(node)
         if raw_v is not None and parse_decimal_exact(str(raw_v)) is not None:
-            diags.append(_vor_price_diag(f"ВОР (концевик «{node.get('label', '')}») не должен содержать сумму ({raw_v}).", raw_v))
+            diags.append(
+                _vor_price_diag(f"ВОР (концевик «{node.get('label', '')}») не должен содержать сумму ({raw_v}).", raw_v)
+            )
     for row in items:
         _check_row_forbidden_prices(row, diags)
     return diags
@@ -136,11 +149,42 @@ def _check_vor_formula(
         return
     ev = evaluate_quantity_formula(formula)
     if not ev.valid or ev.value is None:
-        diags.append(VerificationDiagnostic("vor_formula_invalid", 4, "warning", f"Некорректная формула ВОР (row_index={ridx}): {ev.error_message}", non_reaskable=True, row_index=ridx))
+        diags.append(
+            VerificationDiagnostic(
+                "vor_formula_invalid",
+                4,
+                "warning",
+                f"Некорректная формула ВОР (row_index={ridx}): {ev.error_message}",
+                non_reaskable=True,
+                row_index=ridx,
+            )
+        )
     elif qty is None:
-        diags.append(VerificationDiagnostic("vor_missing_quantity", 4, "warning", f"ВОР (row_index={ridx}): формула «{formula}» = {ev.value}, но количество отсутствует.", non_reaskable=True, row_index=ridx, expected=str(ev.value)))
+        diags.append(
+            VerificationDiagnostic(
+                "vor_missing_quantity",
+                4,
+                "warning",
+                f"ВОР (row_index={ridx}): формула «{formula}» = {ev.value}, но количество отсутствует.",
+                non_reaskable=True,
+                row_index=ridx,
+                expected=str(ev.value),
+            )
+        )
     elif abs(qty - ev.value) > quantity_tolerance:
-        diags.append(VerificationDiagnostic("vor_formula_mismatch", 4, "warning", f"Формула ВОР (row_index={ridx}): расчёт «{formula}» = {ev.value} != объёму {qty}.", non_reaskable=True, row_index=ridx, expected=str(ev.value), actual=str(qty), delta=str(qty - ev.value)))
+        diags.append(
+            VerificationDiagnostic(
+                "vor_formula_mismatch",
+                4,
+                "warning",
+                f"Формула ВОР (row_index={ridx}): расчёт «{formula}» = {ev.value} != объёму {qty}.",
+                non_reaskable=True,
+                row_index=ridx,
+                expected=str(ev.value),
+                actual=str(qty),
+                delta=str(qty - ev.value),
+            )
+        )
 
 
 def _check_vor_vs_lsr(
@@ -159,12 +203,35 @@ def _check_vor_vs_lsr(
     lsr_units = {u for _, u in matches if u}
     if v_base and lsr_units and v_base not in lsr_units:
         lsr_u = sorted(lsr_units)[0]
-        diags.append(VerificationDiagnostic("vor_lsr_unit_mismatch", 4, "warning", f"ВОР↔ЛСР (row_index={ridx}): несовместимые ед. изм. «{v_base}» и «{lsr_u}».", non_reaskable=True, row_index=ridx, expected=lsr_u, actual=v_base))
+        diags.append(
+            VerificationDiagnostic(
+                "vor_lsr_unit_mismatch",
+                4,
+                "warning",
+                f"ВОР↔ЛСР (row_index={ridx}): несовместимые ед. изм. «{v_base}» и «{lsr_u}».",
+                non_reaskable=True,
+                row_index=ridx,
+                expected=lsr_u,
+                actual=v_base,
+            )
+        )
         return
     lsr_total = sum((q for q, _ in matches), ZERO)
     vor_scaled = qty * v_mult
     if abs(vor_scaled - lsr_total) > quantity_tolerance:
-        diags.append(VerificationDiagnostic("vor_lsr_volume_mismatch", 4, "warning", f"ВОР↔ЛСР (row_index={ridx}): объём ВОР {vor_scaled} != ЛСР {lsr_total}.", non_reaskable=True, row_index=ridx, expected=str(lsr_total), actual=str(vor_scaled), delta=str(vor_scaled - lsr_total)))
+        diags.append(
+            VerificationDiagnostic(
+                "vor_lsr_volume_mismatch",
+                4,
+                "warning",
+                f"ВОР↔ЛСР (row_index={ridx}): объём ВОР {vor_scaled} != ЛСР {lsr_total}.",
+                non_reaskable=True,
+                row_index=ridx,
+                expected=str(lsr_total),
+                actual=str(vor_scaled),
+                delta=str(vor_scaled - lsr_total),
+            )
+        )
 
 
 def verify_vor(

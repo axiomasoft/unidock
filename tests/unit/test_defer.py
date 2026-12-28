@@ -5,9 +5,11 @@ from ops.batch import schedule
 
 class Deferred(unittest.TestCase):
     def test_primary_before_trial(self):
-        rows = [dict(signature=s, bytes=b) for s,b in
-                [("pdf",7),("ole",9),(None,None),("pdf",3),("pdf",3),("zip",2)]]
-        self.assertEqual(schedule(rows), [1,2,5,3,4,0])
+        rows = [
+            dict(signature=s, bytes=b)
+            for s, b in [("pdf", 7), ("ole", 9), (None, None), ("pdf", 3), ("pdf", 3), ("zip", 2)]
+        ]
+        self.assertEqual(schedule(rows), [1, 2, 5, 3, 4, 0])
 
     def test_schedule_preserves_non_pdf_order_and_defers_pdfs(self):
         rows = [

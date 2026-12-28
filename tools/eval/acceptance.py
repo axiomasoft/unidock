@@ -15,10 +15,10 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
-from pathlib import Path
 import sys
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 from tools.eval.comparator_meta import run_comparator_meta_eval
@@ -166,7 +166,7 @@ def cmd_promote_archive(
         raw_boxes = _read_json(boxes_path)
         for snap_id, pages_map in raw_boxes.items():
             boxes_by_snap[str(snap_id)] = {
-                int(pno): [tuple(float(v) for v in b) for b in boxes]
+                int(pno): [(float(b[0]), float(b[1]), float(b[2]), float(b[3])) for b in boxes]
                 for pno, boxes in pages_map.items()
             }
 

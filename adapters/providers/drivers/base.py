@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import contextlib
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import subprocess
 import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Protocol
 
 from adapters.providers.media import PreparedMedia
@@ -223,7 +223,7 @@ class CliDriverBase:
         stdout_path = cwd / "stdout.bin"
         stderr_path = cwd / "stderr.bin"
         with stdout_path.open("xb") as out_fh, stderr_path.open("xb") as err_fh:
-            proc = subprocess.Popen(
+            proc = subprocess.Popen(  # noqa: S603
                 full_cmd,
                 stdin=subprocess.PIPE,
                 stdout=out_fh,
@@ -328,36 +328,58 @@ class CliDriverBase:
         if binary is None:
             return AgentResponse("ENGINE_UNAVAILABLE", gaps=(f"{self.driver_id}_binary_not_found",))
         payload = dict(task_meta or {})
-        payload.update({"instruction": rendered_prompt, "blind_pixels_only": bool(task_spec.blind_first), "max_retries": 0})
+        payload.update(
+            {"instruction": rendered_prompt, "blind_pixels_only": bool(task_spec.blind_first), "max_retries": 0}
+        )
         if task_spec.blind_first:
             assert_no_forbidden_keys(payload)
         wire_schema = self._prepare_schema(schema_doc)
         try:
             with Scratch() as folder:
                 root = Path(folder)
-                task_path, schema_path, img_paths, pdf_path, out_path = self._stage_workspace(root, media, payload, wire_schema)
-                argv, stdin_bytes = self._build_command(
-                    binary, profile, task_path=task_path, schema_path=schema_path, image_paths=img_paths,
-                    pdf_path=pdf_path, out_path=out_path, work_dir=root, rendered_prompt=rendered_prompt,
-                    targets=targets, response_mode=task_spec.response_mode,
+                task_path, schema_path, img_paths, pdf_path, out_path = self._stage_workspace(
+                    root, media, payload, wire_schema
                 )
-                rc, stdout, stderr = self._run_subprocess(argv, stdin_bytes, root, self._prepare_env(root, binary, profile), profile)
+                argv, stdin_bytes = self._build_command(
+                    binary,
+                    profile,
+                    task_path=task_path,
+                    schema_path=schema_path,
+                    image_paths=img_paths,
+                    pdf_path=pdf_path,
+                    out_path=out_path,
+                    work_dir=root,
+                    rendered_prompt=rendered_prompt,
+                    targets=targets,
+                    response_mode=task_spec.response_mode,
+                )
+                rc, stdout, stderr = self._run_subprocess(
+                    argv, stdin_bytes, root, self._prepare_env(root, binary, profile), profile
+                )
                 elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
                 if rc != 0:
                     prov = self._make_provenance(profile, media, schema_sha, elapsed_ms)
-                    return AgentResponse("CLI_ERROR", provenance=prov, gaps=(f"{self.driver_id}_exit_{rc}",),
-                                         raw_meta={"stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256]})
+                    return AgentResponse(
+                        "CLI_ERROR",
+                        provenance=prov,
+                        gaps=(f"{self.driver_id}_exit_{rc}",),
+                        raw_meta={"stderr_excerpt": stderr.decode("utf-8", errors="replace")[:256]},
+                    )
                 parsed, reported_model = self._parse_output(stdout, out_path, profile, task_spec, schema_doc, targets)
         except subprocess.TimeoutExpired:
             elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
-            return AgentResponse("TIMEOUT", provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
-                                 gaps=(f"{self.driver_id}_timeout",))
+            return AgentResponse(
+                "TIMEOUT",
+                provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
+                gaps=(f"{self.driver_id}_timeout",),
+            )
         except Exception as exc:
             elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
             if isinstance(exc, RuntimeError) and str(exc) == "prlimit_unavailable":
                 return AgentResponse("ENGINE_UNAVAILABLE", gaps=("prlimit_unavailable",))
             return AgentResponse(
-                "INVALID_OUTPUT", provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
+                "INVALID_OUTPUT",
+                provenance=self._make_provenance(profile, media, schema_sha, elapsed_ms),
                 gaps=(f"{self.driver_id}_invalid_output:{type(exc).__name__}",),
                 raw_meta={"error_detail": " ".join(str(exc).split())[:200]},
             )

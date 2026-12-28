@@ -170,12 +170,10 @@ def _solve_dcel_fallback(h_scores, v_scores, *, gamma_cont: float):
     n_rows = len(v_scores) if v_scores else len(h_scores) + 1
     n_cols = len(h_scores[0]) if h_scores and h_scores[0] else (len(v_scores[0]) + 1 if v_scores and v_scores[0] else 1)
     h_int = [
-        [1 if h_scores[r][c] + gamma_cont * 0.5 >= 0.0 else 0 for c in range(n_cols)]
-        for r in range(max(0, n_rows - 1))
+        [1 if h_scores[r][c] + gamma_cont * 0.5 >= 0.0 else 0 for c in range(n_cols)] for r in range(max(0, n_rows - 1))
     ]
     v_int = [
-        [1 if v_scores[r][c] + gamma_cont * 0.5 >= 0.0 else 0 for c in range(max(0, n_cols - 1))]
-        for r in range(n_rows)
+        [1 if v_scores[r][c] + gamma_cont * 0.5 >= 0.0 else 0 for c in range(max(0, n_cols - 1))] for r in range(n_rows)
     ]
 
     changed = True

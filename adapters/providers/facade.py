@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
 import itertools
 import threading
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from adapters.providers.config import AgentConfigBundle
@@ -54,7 +54,7 @@ class FacadeEngineAdapter:
 
     max_retries: int = 0
 
-    def __init__(self, facade: "AgentFacade", profile_id: str, *, task_id: str = "observation_first") -> None:
+    def __init__(self, facade: AgentFacade, profile_id: str, *, task_id: str = "observation_first") -> None:
         self._facade = facade
         self.profile_id = profile_id
         self.task_id = task_id

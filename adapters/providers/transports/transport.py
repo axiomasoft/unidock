@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from http.client import HTTPSConnection
 import io
 import ipaddress
 import secrets
 import socket
 import ssl
+from dataclasses import dataclass
+from http.client import HTTPSConnection
 from typing import Any
 from urllib.parse import urlparse
 
@@ -111,11 +111,12 @@ class _PinnedHTTPSConnection(HTTPSConnection):
         super().__init__(pinned_ip, port=port, timeout=timeout, context=context)
         self._pinned_ip = pinned_ip
         self._sni_host = sni_host
+        self._tls_context = context
 
     def connect(self) -> None:
-        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
+        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
         try:
-            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._sni_host)
+            self.sock = self._tls_context.wrap_socket(raw_sock, server_hostname=self._sni_host)
         except BaseException:
             raw_sock.close()
             raise
@@ -130,16 +131,17 @@ class HttpsTransport:
     def __init__(self, base_url: str, key: str, policy: TransportPolicy) -> None:
         require(policy.enabled is True, "transport_disabled")
         parsed = urlparse(base_url)
-        require(
-            parsed.scheme == "https"
-            and parsed.hostname is not None
-            and not parsed.username
-            and not parsed.password
-            and not parsed.query
-            and not parsed.fragment,
-            "invalid_endpoint",
-        )
-        host = parsed.hostname.lower().rstrip(".")
+        hostname = parsed.hostname
+        if (
+            parsed.scheme != "https"
+            or hostname is None
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("invalid_endpoint")
+        host = hostname.lower().rstrip(".")
         allowed = {h.lower().rstrip(".") for h in policy.allowed_hosts}
         require(host in allowed, "host_not_allowlisted")
         self.base_url = base_url.rstrip("/")
@@ -161,7 +163,8 @@ class HttpsTransport:
                 require(not is_forbidden_ip(ip_str), "forbidden_ip")
             if chosen is None:
                 chosen = ip_str
-        assert chosen is not None
+        if chosen is None:
+            raise RuntimeError("dns_empty")
         return chosen
 
     def _headers(self, path: str, send_key: str) -> dict[str, str]:

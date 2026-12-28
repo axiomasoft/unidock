@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from decimal import Decimal
-import math
 from typing import Any
 
 from extensions.estimates.contracts.mapping_provenance import (
@@ -143,8 +143,16 @@ def nullable_int(val: Any) -> int | None:
 
 
 _NR_SP_KEYS = (
-    "fot_curr", "nr_rate_base", "nr_coeff", "nr_rate_applied", "nr_amount",
-    "nr_table_item", "sp_rate_base", "sp_coeff", "sp_rate_applied", "sp_amount",
+    "fot_curr",
+    "nr_rate_base",
+    "nr_coeff",
+    "nr_rate_applied",
+    "nr_amount",
+    "nr_table_item",
+    "sp_rate_base",
+    "sp_coeff",
+    "sp_rate_applied",
+    "sp_amount",
 )
 
 
@@ -203,7 +211,9 @@ def _attached_row_to_unidock(row: Mapping[str, Any], source_address: Mapping[str
     return rec
 
 
-def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def attached_v2_to_unidock(
+    est: Mapping[str, Any], *, source_address: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Convert one Canonical Attached Estimate v2 object into unidock estimates schema.json shape."""
     pp = dict(est.get("passport") or {})
     if "estimate_type" in pp and "type" not in pp and pp["estimate_type"] is not None:
@@ -261,7 +271,8 @@ def attached_v2_to_unidock(est: Mapping[str, Any], *, source_address: Mapping[st
 
 
 def _unidock_row_to_attached(idx: int, row: Mapping[str, Any], include_provenance: bool) -> dict[str, Any]:
-    attrs = row.get("attributes") if isinstance(row.get("attributes"), Mapping) else {}
+    raw_attrs = row.get("attributes")
+    attrs = raw_attrs if isinstance(raw_attrs, Mapping) else {}
     t_cost, z_cost = attrs.get("equipment_transport_cost"), attrs.get("equipment_zsr_cost")
     eq = {"transport_cost": t_cost, "zsr_cost": z_cost} if (t_cost is not None or z_cost is not None) else None
     res_out: list[dict[str, Any]] = []
@@ -311,7 +322,8 @@ def _unidock_row_to_attached(idx: int, row: Mapping[str, Any], include_provenanc
     if include_provenance:
         attach_provenance(row, out_row, ROW_PROVENANCE_KEYS)
         merge_extra_attrs(attrs, out_row)
-    nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else {}
+    raw_nr_sp = attrs.get("nr_sp")
+    nr_sp = raw_nr_sp if isinstance(raw_nr_sp, Mapping) else {}
     for _, full in EXT_ROW_FIELDS:
         if nr_sp.get(full) is not None:
             out_row[full] = nr_sp[full]
@@ -335,15 +347,24 @@ def unidock_to_attached_v2(
     passport: dict[str, Any] = {full: pp_in.get(full) for _, full in PASSPORT_PAIRS}
     passport["estimate_type"] = pp_in.get("estimate_type") or pp_in.get("type")
     for field in (
-        "calc_method", "tax_regime", "price_level", "regulatory_base",
-        "labor_hours_workers", "labor_hours_machinists",
-        "document_number", "document_date", "period_start", "period_end",
+        "calc_method",
+        "tax_regime",
+        "price_level",
+        "regulatory_base",
+        "labor_hours_workers",
+        "labor_hours_machinists",
+        "document_number",
+        "document_date",
+        "period_start",
+        "period_end",
     ):
         passport[field] = est.get(field) or pp_in.get(field)
     passport["vat_rate"] = est.get("tax_rate") or pp_in.get("vat_rate")
     passport["base_year"] = est.get("base_year") if est.get("base_year") is not None else pp_in.get("base_year")
     passport["unit_scale_rub"] = 1000 if pp_in.get("unit_scale_rub") == 1000 else 1
-    passport["rows_expected"] = est.get("rows_expected") if est.get("rows_expected") is not None else pp_in.get("rows_expected")
+    passport["rows_expected"] = (
+        est.get("rows_expected") if est.get("rows_expected") is not None else pp_in.get("rows_expected")
+    )
 
     rows_out = [
         _unidock_row_to_attached(idx, row, include_provenance)

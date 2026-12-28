@@ -1,11 +1,12 @@
 """Tests for neutral D12 extension SDK and detached extensions/{estimates,tz}."""
+
 from __future__ import annotations
 
 import ast
-from decimal import Decimal
 import json
-from pathlib import Path
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 import jsonschema
 
@@ -75,9 +76,7 @@ class DomainExtensionsTests(unittest.TestCase):
 
         # Dynamically verify standard D12 contract for every extension directory.
         ext_dirs = sorted(
-            p
-            for p in (ROOT / "extensions").iterdir()
-            if p.is_dir() and not p.name.startswith(("__", "."))
+            p for p in (ROOT / "extensions").iterdir() if p.is_dir() and not p.name.startswith(("__", "."))
         )
         self.assertGreaterEqual(len(ext_dirs), 3)
         for ext_dir in ext_dirs:
@@ -94,19 +93,37 @@ class DomainExtensionsTests(unittest.TestCase):
         blocks: list[DomainBlock] = []
         # Shuffled pages: logical page 2 placed physically before logical page 1.
         blocks.append(
-            DomainBlock("t2", page=1, logical_page=2, role="table", text="", table=_detached_body_table("2", "3", "50,00", "160,00"))
+            DomainBlock(
+                "t2",
+                page=1,
+                logical_page=2,
+                role="table",
+                text="",
+                table=_detached_body_table("2", "3", "50,00", "160,00"),
+            )
         )
         blocks.append(DomainBlock("t1_title", page=2, logical_page=1, role="title", text="Локальная смета № 101"))
-        blocks.append(DomainBlock("t1_hdr", page=2, logical_page=1, role="table", text="", table=_estimate_header_table()))
+        blocks.append(
+            DomainBlock("t1_hdr", page=2, logical_page=1, role="table", text="", table=_estimate_header_table())
+        )
 
         for p in range(3, 519):
             blocks.append(
-                DomainBlock(f"b{p}", page=p, logical_page=p, role="table", text="", table=_detached_body_table(str(p), "1", "10,00", "10,00"))
+                DomainBlock(
+                    f"b{p}",
+                    page=p,
+                    logical_page=p,
+                    role="table",
+                    text="",
+                    table=_detached_body_table(str(p), "1", "10,00", "10,00"),
+                )
             )
 
         # Second estimate inside the same file.
         blocks.append(DomainBlock("t2_title", page=519, logical_page=519, role="title", text="Объектная смета № 202"))
-        blocks.append(DomainBlock("t2_hdr", page=519, logical_page=519, role="table", text="", table=_estimate_header_table()))
+        blocks.append(
+            DomainBlock("t2_hdr", page=519, logical_page=519, role="table", text="", table=_estimate_header_table())
+        )
         blocks.append(
             DomainBlock(
                 "t2_vat",

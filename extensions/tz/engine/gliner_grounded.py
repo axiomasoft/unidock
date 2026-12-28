@@ -46,7 +46,7 @@ class Gliner2Extractor:
 
         if model_path:
             try:
-                from gliner import GLiNER  # type: ignore[import-not-found]
+                from gliner import GLiNER
 
                 self._gliner = GLiNER.from_pretrained(model_path)
             except Exception:
@@ -65,15 +65,14 @@ class Gliner2Extractor:
             return []
         for group in label_groups:
             if len(group) > MAX_GLINER_LABELS_PER_PASS:
-                raise ValueError(
-                    f"gliner_label_limit_exceeded:{len(group)}>{MAX_GLINER_LABELS_PER_PASS}"
-                )
+                raise ValueError(f"gliner_label_limit_exceeded:{len(group)}>{MAX_GLINER_LABELS_PER_PASS}")
         if self._gliner is not None:
             return self._extract_native(text, label_groups)
         return self._extract_offline(text, label_groups)
 
     def _extract_native(self, text: str, label_groups: Sequence[Sequence[str]]) -> list[ExtractedSpan]:
-        assert self._gliner is not None
+        if self._gliner is None:
+            raise RuntimeError("gliner_model_unavailable")
         spans: list[ExtractedSpan] = []
         for group in label_groups:
             for pred in self._gliner.predict_entities(text, list(group)):
@@ -97,7 +96,9 @@ class Gliner2Extractor:
         if "equipment" in active_labels:
             for match in self._equipment_matcher.find_all(text):
                 out.append(
-                    ExtractedSpan("equipment", text[match.start : match.end], match.start, match.end, 0.85, self.backend)
+                    ExtractedSpan(
+                        "equipment", text[match.start : match.end], match.start, match.end, 0.85, self.backend
+                    )
                 )
         if "protection_rating" in active_labels:
             for tok in self._dfa.scan(text):
@@ -144,14 +145,16 @@ def classify_gost_stamp(
                 best_id, best_score, best_sig_hits = stamp_id, score, sig_hits
         if best_id is not None:
             spec = stamp_defs[best_id]
-            results.append({
-                "stamp_kind": best_id,
-                "standard": spec.get("standard"),
-                "family": spec.get("family"),
-                "page": block.page,
-                "block_id": block.block_id,
-                "score": best_score,
-                "signature_hits": best_sig_hits,
-                "source_address": block.address,
-            })
+            results.append(
+                {
+                    "stamp_kind": best_id,
+                    "standard": spec.get("standard"),
+                    "family": spec.get("family"),
+                    "page": block.page,
+                    "block_id": block.block_id,
+                    "score": best_score,
+                    "signature_hits": best_sig_hits,
+                    "source_address": block.address,
+                }
+            )
     return results

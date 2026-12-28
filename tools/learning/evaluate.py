@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -104,15 +104,17 @@ def evaluate_predictions(
             critic_scores=critic_scores,
         )
         reports.append(rep)
-        details.append({
-            "id": item.get("id", stem[:12]),
-            "family": item.get("family"),
-            "correct": is_correct,
-            "action": rep.decisions[0].action if rep.decisions else "gap",
-            "confidence": round(conf, 4),
-            "ms": ms,
-            "error": err,
-        })
+        details.append(
+            {
+                "id": item.get("id", stem[:12]),
+                "family": item.get("family"),
+                "correct": is_correct,
+                "action": rep.decisions[0].action if rep.decisions else "gap",
+                "confidence": round(conf, 4),
+                "ms": ms,
+                "error": err,
+            }
+        )
     return reports, correct_count, wrong_address, details
 
 
@@ -127,9 +129,7 @@ def _write_eval_metadata(inputs_dir: Path, validation_items: list[dict[str, Any]
         }
         for idx, item in enumerate(validation_items)
     }
-    (inputs_dir / "metadata.json").write_text(
-        json.dumps(meta_map, ensure_ascii=False), encoding="utf-8"
-    )
+    (inputs_dir / "metadata.json").write_text(json.dumps(meta_map, ensure_ascii=False), encoding="utf-8")
 
 
 def _compute_critic_aurocs(
@@ -214,12 +214,19 @@ def cmd_evaluate(
         tuned_preds = json.loads((tuned_out / "results.json").read_text(encoding="utf-8"))
 
     if branch_id in ("critic_v2", "l1_lora"):
-        base_reps, base_ok, base_wa, base_det = evaluate_predictions(branch_id, validation_items, base_preds, threshold=threshold)
-        tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(branch_id, validation_items, tuned_preds, threshold=threshold)
+        base_reps, base_ok, base_wa, base_det = evaluate_predictions(
+            branch_id, validation_items, base_preds, threshold=threshold
+        )
+        tuned_reps, tuned_ok, tuned_wa, tuned_det = evaluate_predictions(
+            branch_id, validation_items, tuned_preds, threshold=threshold
+        )
         offload = measure_cascade_offloading(
-            base_reps, tuned_reps,
-            baseline_correct=base_ok, tuned_correct=tuned_ok,
-            baseline_wrong_address=base_wa, tuned_wrong_address=tuned_wa,
+            base_reps,
+            tuned_reps,
+            baseline_correct=base_ok,
+            tuned_correct=tuned_ok,
+            baseline_wrong_address=base_wa,
+            tuned_wrong_address=tuned_wa,
         )
         return {
             "action": "evaluate",

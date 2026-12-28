@@ -4,13 +4,13 @@ and logistic `missing_page_gap` hard barrier.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-import hashlib
-import json
-import math
 from typing import Any
 
 from adapters.ocr.pipeline.headers import tokenize_num_slots
@@ -97,7 +97,11 @@ def _pair_evidence(u: PageStructuralSummary, v: PageStructuralSummary) -> tuple[
         if (tu is None or tv is None or tu == tv) and pv == pu + 1:
             weight += WEIGHT_PAGINATION
             reasons.append("pagination_next")
-    if u.carry_forward is not None and v.brought_forward is not None and Decimal(u.carry_forward) == Decimal(v.brought_forward):
+    if (
+        u.carry_forward is not None
+        and v.brought_forward is not None
+        and Decimal(u.carry_forward) == Decimal(v.brought_forward)
+    ):
         weight += WEIGHT_CF_BF
         reasons.append("cf_eq_bf")
     if u.last_row_index is not None and v.first_row_index is not None and v.first_row_index == u.last_row_index + 1:
@@ -229,17 +233,24 @@ def recover_page_order(
 
     missing_gaps: list[MissingPageGap] = []
     hard_barriers: set[tuple[int, int]] = set()
-    for left, right in zip(ordered_all, ordered_all[1:]):
+    for left, right in zip(ordered_all, ordered_all[1:], strict=False):
         prob, feats = missing_page_probability(left, right)
         if prob >= missing_threshold:
             proof = hashlib.sha256(
-                json.dumps({"left": left.page_no, "right": right.page_no, "prob": prob, "feats": feats}, sort_keys=True).encode("utf-8")
+                json.dumps(
+                    {"left": left.page_no, "right": right.page_no, "prob": prob, "feats": feats}, sort_keys=True
+                ).encode("utf-8")
             ).hexdigest()
             part_gap = PartGapRecord(
                 snap=snap,
                 part=f"gap-{left.page_no}-{right.page_no}",
                 ordinal=ord_counter,
-                locator={"kind": "missing_page_gap", "after_page": left.page_no, "before_page": right.page_no, "prob": prob},
+                locator={
+                    "kind": "missing_page_gap",
+                    "after_page": left.page_no,
+                    "before_page": right.page_no,
+                    "prob": prob,
+                },
                 acl="acl",
                 reason="missing_page_gap",
                 proof=proof,
@@ -248,8 +259,13 @@ def recover_page_order(
             )
             ord_counter += 1
             link = GraphLink(
-                src=snap, a=left.anchor_ref, dst=snap, b=right.anchor_ref,
-                relation="missing_gap_before", method=_METHOD_MISSING, certainty=prob,
+                src=snap,
+                a=left.anchor_ref,
+                dst=snap,
+                b=right.anchor_ref,
+                relation="missing_gap_before",
+                method=_METHOD_MISSING,
+                certainty=prob,
             )
             missing_gaps.append(MissingPageGap(left.page_no, right.page_no, prob, feats, part_gap, link))
             hard_barriers.add((left.page_no, right.page_no))

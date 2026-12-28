@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 from typing import Any
-import unicodedata
 
 SCHEMA_INDUCTION_MAX_RETRIES = 0
 

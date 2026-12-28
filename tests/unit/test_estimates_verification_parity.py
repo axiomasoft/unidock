@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import unittest
+from decimal import Decimal
 
 from extensions.estimates import (
     calculate_usn_input_vat_compensation,
@@ -59,7 +59,9 @@ class EstimatesVerificationParityTests(unittest.TestCase):
                 }
             ],
         }
-        self.assertNotIn("nr_calculation_mismatch", {n["code"] for n in verify_estimate(est_mode_b)["validation_notes"]})
+        self.assertNotIn(
+            "nr_calculation_mismatch", {n["code"] for n in verify_estimate(est_mode_b)["validation_notes"]}
+        )
 
         est_bad = {
             **est_ok,

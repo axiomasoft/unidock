@@ -6,7 +6,7 @@ Zero domain keywords, zero Russian regexes, zero assumptions about document type
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_flexible
@@ -70,7 +70,7 @@ def signature_similarity(sig_a: Sequence[str], sig_b: Sequence[str]) -> float:
     if not sig_a or len(sig_a) != len(sig_b):
         return 0.0
     matches = 0.0
-    for a, b in zip(sig_a, sig_b):
+    for a, b in zip(sig_a, sig_b, strict=False):
         if a == b:
             matches += 1.0
         elif {a, b} == {"index", "numeric"} or "empty" in (a, b):
@@ -118,7 +118,7 @@ def _score_arithmetic_triple(
 ) -> tuple[int, int]:
     checked = 0
     ok = 0
-    for idx, (row, qrow) in enumerate(zip(raw_rows, quant_rows)):
+    for idx, (row, qrow) in enumerate(zip(raw_rows, quant_rows, strict=False)):
         if ca not in row or cb not in row or cc not in row:
             continue
         checked += 1

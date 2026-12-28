@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from adapters.common.alignment import box_iou
 
@@ -39,8 +40,7 @@ def _poly_area(poly: Sequence[tuple[float, float]]) -> float:
 def _ensure_ccw(poly: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
     pts = [(float(p[0]), float(p[1])) for p in poly]
     signed = sum(
-        pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
-        for i in range(len(pts))
+        pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts))
     )
     return list(reversed(pts)) if signed < 0 else pts
 

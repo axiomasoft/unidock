@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import math
+from collections.abc import Sequence
 from typing import Any
 
 from PIL import Image
@@ -51,7 +51,14 @@ def _score_ring(cov: float, out_d: float, interior: float, row_stripe: float, *,
 
 
 def _detect_rings_numpy(
-    np: Any, ink_arr: Any, min_r: int, max_r: int, scale: float, full_w: int, full_h: int, policy: SealPolicy,
+    np: Any,
+    ink_arr: Any,
+    min_r: int,
+    max_r: int,
+    scale: float,
+    full_w: int,
+    full_h: int,
+    policy: SealPolicy,
 ) -> list[tuple[tuple[int, int, int, int], float, float]]:
     h, w = ink_arr.shape
     angles = np.linspace(0.0, 2.0 * math.pi, 36, endpoint=False)
@@ -82,18 +89,30 @@ def _detect_rings_numpy(
             if sub.size == 0:
                 continue
             interior = float(sub.mean())
-            conf = _score_ring(float(cov[idx]), out_d, interior, float(sub.mean(axis=1).max()), cov_min=policy.mono_ring_cov_min)
+            conf = _score_ring(
+                float(cov[idx]), out_d, interior, float(sub.mean(axis=1).max()), cov_min=policy.mono_ring_cov_min
+            )
             if conf is not None:
                 box = (
-                    max(0, int(round((cx - r - 2) / scale))), max(0, int(round((cy - r - 2) / scale))),
-                    min(full_w, int(round((cx + r + 2) / scale))), min(full_h, int(round((cy + r + 2) / scale))),
+                    max(0, int(round((cx - r - 2) / scale))),
+                    max(0, int(round((cy - r - 2) / scale))),
+                    min(full_w, int(round((cx + r + 2) / scale))),
+                    min(full_h, int(round((cy + r + 2) / scale))),
                 )
                 cands.append((box, round(interior, 4), round(conf, 4)))
     return cands
 
 
 def _detect_rings_py(
-    cleaned: list[bytearray], sw: int, sh: int, min_r: int, max_r: int, scale: float, full_w: int, full_h: int, policy: SealPolicy,
+    cleaned: list[bytearray],
+    sw: int,
+    sh: int,
+    min_r: int,
+    max_r: int,
+    scale: float,
+    full_w: int,
+    full_h: int,
+    policy: SealPolicy,
 ) -> list[tuple[tuple[int, int, int, int], float, float]]:
     trig = [(math.cos(2.0 * math.pi * k / 36.0), math.sin(2.0 * math.pi * k / 36.0)) for k in range(36)]
     cands: list[tuple[tuple[int, int, int, int], float, float]] = []
@@ -103,13 +122,24 @@ def _detect_rings_py(
                 hits = 0
                 q_hits = [0, 0, 0, 0]
                 for k, (ca, sa) in enumerate(trig):
-                    if any(0 <= cx + int(round((r + dr) * ca)) < sw and 0 <= cy + int(round((r + dr) * sa)) < sh and cleaned[cy + int(round((r + dr) * sa))][cx + int(round((r + dr) * ca))] for dr in (-1, 0, 1)):
+                    if any(
+                        0 <= cx + int(round((r + dr) * ca)) < sw
+                        and 0 <= cy + int(round((r + dr) * sa)) < sh
+                        and cleaned[cy + int(round((r + dr) * sa))][cx + int(round((r + dr) * ca))]
+                        for dr in (-1, 0, 1)
+                    ):
                         hits += 1
                         q_hits[k // 9] += 1
                 cov = hits / 36.0
                 if cov < policy.mono_ring_cov_min or any(q / 9.0 < policy.mono_quadrant_cov_min for q in q_hits):
                     continue
-                out_hits = sum(1 for ca, sa in trig if cleaned[max(0, min(sh - 1, cy + int(round((r + 5) * sa))))][max(0, min(sw - 1, cx + int(round((r + 5) * ca))))])
+                out_hits = sum(
+                    1
+                    for ca, sa in trig
+                    if cleaned[max(0, min(sh - 1, cy + int(round((r + 5) * sa))))][
+                        max(0, min(sw - 1, cx + int(round((r + 5) * ca))))
+                    ]
+                )
                 rows_in = [cleaned[y][cx - r + 2 : cx + r - 2] for y in range(cy - r + 2, cy + r - 2)]
                 if not rows_in or not rows_in[0]:
                     continue
@@ -118,11 +148,16 @@ def _detect_rings_py(
                 conf = _score_ring(cov, out_hits / 36.0, interior, max(row_means), cov_min=policy.mono_ring_cov_min)
                 if conf is not None:
                     box = (
-                        max(0, int(round((cx - r - 2) / scale))), max(0, int(round((cy - r - 2) / scale))),
-                        min(full_w, int(round((cx + r + 2) / scale))), min(full_h, int(round((cy + r + 2) / scale))),
+                        max(0, int(round((cx - r - 2) / scale))),
+                        max(0, int(round((cy - r - 2) / scale))),
+                        min(full_w, int(round((cx + r + 2) / scale))),
+                        min(full_h, int(round((cy + r + 2) / scale))),
                     )
                     cands.append((box, round(interior, 4), round(conf, 4)))
     return cands
+
+
+_DEFAULT_SEAL_POLICY = SealPolicy()
 
 
 def detect_monochrome_circular_seals(
@@ -131,7 +166,7 @@ def detect_monochrome_circular_seals(
     exclude_boxes: Sequence[tuple[int, int, int, int]] = (),
     seal_cls: Any = None,
     max_seals: int | None = None,
-    policy: SealPolicy = SealPolicy(),
+    policy: SealPolicy = _DEFAULT_SEAL_POLICY,
 ) -> tuple[Any, ...]:
     """Detect monochrome circular stamps on full-resolution pages."""
     full_w, full_h = gray.size
@@ -147,8 +182,11 @@ def detect_monochrome_circular_seals(
     min_r = max(16, int(round(0.055 * min(sw, sh))))
     max_r = max(min_r + 2, int(round(0.115 * min(sw, sh))))
     try:
-        import numpy as np  # type: ignore[import-not-found]
-        raw_cands = _detect_rings_numpy(np, np.array(cleaned, dtype=np.bool_), min_r, max_r, scale, full_w, full_h, policy)
+        import numpy as np
+
+        raw_cands = _detect_rings_numpy(
+            np, np.array(cleaned, dtype=np.bool_), min_r, max_r, scale, full_w, full_h, policy
+        )
     except Exception:
         raw_cands = _detect_rings_py(cleaned, sw, sh, min_r, max_r, scale, full_w, full_h, policy)
     raw_cands.sort(key=lambda item: item[2], reverse=True)

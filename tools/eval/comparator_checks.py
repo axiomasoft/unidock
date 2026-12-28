@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from adapters.common.numeric import parse_decimal_strict
 from adapters.common.alignment import set_iou
+from adapters.common.numeric import parse_decimal_strict
 
 
 def norm_text(text: str) -> str:
@@ -184,10 +184,9 @@ def evaluate_reading_order_dag(
     exp_blocks = list(exp_page.get("blocks", []))
     raw_edges = exp_page.get("strict_order_edges")
     strict_mode = raw_edges is not None
-    if strict_mode:
-        edges = [(str(e[0]), str(e[1])) for e in raw_edges]
-    else:
-        edges = _xy_cut_precedence_edges(exp_blocks)
+    edges = (
+        [(str(e[0]), str(e[1])) for e in raw_edges] if raw_edges is not None else _xy_cut_precedence_edges(exp_blocks)
+    )
 
     reach = _dag_reachable(edges)
     violations: list[dict[str, Any]] = []
@@ -209,8 +208,8 @@ def evaluate_reading_order_dag(
                 )
 
     # Check global pairwise order preservation among strictly ordered pairs (GSDR/ISDR).
-    e_boxes = [tuple(float(v) for v in b["bbox"]) for b in exp_blocks]
-    a_boxes = [tuple(float(v) for v in b["bbox"]) for b in act_blocks]
+    e_boxes = [(float(b["bbox"][0]), float(b["bbox"][1]), float(b["bbox"][2]), float(b["bbox"][3])) for b in exp_blocks]
+    a_boxes = [(float(b["bbox"][0]), float(b["bbox"][1]), float(b["bbox"][2]), float(b["bbox"][3])) for b in act_blocks]
     page_siou = set_iou(e_boxes, a_boxes) if (e_boxes and a_boxes) else (1.0 if not e_boxes and not a_boxes else 0.0)
     isdr = (satisfied_edges / checked_edges) if checked_edges > 0 else 1.0
     gsdr_total = 0
@@ -309,7 +308,9 @@ def build_facade_semantic_arbiter(
         preferred_profile=profile_id,
         exclude_model_families=frozenset({candidate_family}),
     )
-    probe_art = MediaArtifact(artifact_id="arbiter-probe", address={"scope": "semantic_arbiter"}, packing_mode="text_only")
+    probe_art = MediaArtifact(
+        artifact_id="arbiter-probe", address={"scope": "semantic_arbiter"}, packing_mode="text_only"
+    )
     decision = facade.select("semantic_arbiter", probe_art, policy)
     judge_family = decision.profile.model_family if decision.ok and decision.profile is not None else "unavailable"
 

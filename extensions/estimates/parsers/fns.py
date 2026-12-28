@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any
-import xml.etree.ElementTree as ET
 
 from extensions.estimates.parsers.xml_common import (
     local_tag,
@@ -75,11 +75,13 @@ def parse_fns_xml(
 
     profile = _detect_profile(root, form_ver, knd)
     if profile == "fns_unknown":
-        gaps.append({
-            "reason": "fns_unrecognized_profile",
-            "detail": f"form_ver={form_ver!r}, knd={knd!r}",
-            "address": make_address(part=part, ref="root", path="/Файл[1]", snap=snap),
-        })
+        gaps.append(
+            {
+                "reason": "fns_unrecognized_profile",
+                "detail": f"form_ver={form_ver!r}, knd={knd!r}",
+                "address": make_address(part=part, ref="root", path="/Файл[1]", snap=snap),
+            }
+        )
 
     idx = 0
     for elem in root.iter():
@@ -93,21 +95,23 @@ def parse_fns_xml(
         net = parse_four_state_decimal(elem.attrib.get("СтТовБезНДС") or elem.attrib.get("СтБезНДС"))
         total = parse_four_state_decimal(elem.attrib.get("СтТовУчНал") or elem.attrib.get("СтВсего"))
         unit_code = elem.attrib.get("ОКЕИ_Тов") or elem.attrib.get("ОКЕИ")
-        rows.append({
-            "row": idx,
-            "name": name,
-            "unit_code": unit_code,
-            "quantity": qty.to_dict(),
-            "price": price.to_dict(),
-            "amount_no_tax": net.to_dict(),
-            "total": total.to_dict(),
-            "address": make_address(
-                part=part,
-                ref=f"row{idx}",
-                path=f"/Файл[1]/{tag}[{idx}]",
-                snap=snap,
-            ),
-        })
+        rows.append(
+            {
+                "row": idx,
+                "name": name,
+                "unit_code": unit_code,
+                "quantity": qty.to_dict(),
+                "price": price.to_dict(),
+                "amount_no_tax": net.to_dict(),
+                "total": total.to_dict(),
+                "address": make_address(
+                    part=part,
+                    ref=f"row{idx}",
+                    path=f"/Файл[1]/{tag}[{idx}]",
+                    snap=snap,
+                ),
+            }
+        )
 
     return ParsedFnsDocument(
         profile=profile,

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import hashlib
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +23,7 @@ class IngestManifestBuilder:
         sha: str,
         version_no: int,
     ) -> str:
-        digest = hashlib.sha256(
-            f"{object_key}:{version_key}:{occurrence}:{version_no}:{sha}".encode("utf-8")
-        ).hexdigest()[:24]
+        digest = hashlib.sha256(f"{object_key}:{version_key}:{occurrence}:{version_no}:{sha}".encode()).hexdigest()[:24]
         return f"dlv_{digest}"
 
     def make_acl(

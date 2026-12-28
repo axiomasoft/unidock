@@ -1,20 +1,21 @@
 """Tests for HTTPS model transports (T-01..T-10), VisionCanary, and USD-8 billing."""
+
 from __future__ import annotations
 
 import datetime
-from decimal import Decimal
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import ipaddress
 import json
-from pathlib import Path
 import ssl
 import threading
 import unittest
+from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-import ipaddress
 
 from adapters.providers.billing import (
     BillingDiscrepancyError,
@@ -37,7 +38,7 @@ from ops.scratch import Scratch
 def _self_signed_cert(directory: Path) -> tuple[Path, Path]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)

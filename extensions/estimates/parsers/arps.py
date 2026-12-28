@@ -63,11 +63,13 @@ def parse_arps_1_10(
     sig_ok = first.startswith(ARPS_SIGNATURE)
     diagnostics: list[dict[str, Any]] = []
     if not sig_ok:
-        diagnostics.append({
-            "reason": "arps_invalid_signature",
-            "raw": first[:64],
-            "address": make_address(part=part, ref="line1", path="/line[1]", snap=snap),
-        })
+        diagnostics.append(
+            {
+                "reason": "arps_invalid_signature",
+                "raw": first[:64],
+                "address": make_address(part=part, ref="line1", path="/line[1]", snap=snap),
+            }
+        )
     header_fields = tuple(first.split("#"))
     rows: list[dict[str, Any]] = []
 
@@ -84,18 +86,20 @@ def parse_arps_1_10(
         qty = _parse_arps_numeric(qty_raw, "quantity", line_no, addr, diagnostics)
         price = _parse_arps_numeric(price_raw, "price", line_no, addr, diagnostics)
         total = _parse_arps_numeric(total_raw, "total", line_no, addr, diagnostics)
-        rows.append({
-            "line": line_no,
-            "record_type": rec_type,
-            "position": _field(fields, 1),
-            "code": _field(fields, 2),
-            "name": _field(fields, 3),
-            "unit": _field(fields, 4),
-            "quantity": qty,
-            "price": price,
-            "total": total,
-            "address": addr,
-        })
+        rows.append(
+            {
+                "line": line_no,
+                "record_type": rec_type,
+                "position": _field(fields, 1),
+                "code": _field(fields, 2),
+                "name": _field(fields, 3),
+                "unit": _field(fields, 4),
+                "quantity": qty,
+                "price": price,
+                "total": total,
+                "address": addr,
+            }
+        )
 
     return ParsedArps(
         encoding=used_enc,
@@ -114,11 +118,13 @@ def _parse_arps_numeric(
     diagnostics: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if raw is None or raw.strip() == "":
-        diagnostics.append({
-            "reason": "arps_empty_coerced_zero",
-            "field": field_name,
-            "line": line_no,
-            "address": addr,
-        })
+        diagnostics.append(
+            {
+                "reason": "arps_empty_coerced_zero",
+                "field": field_name,
+                "line": line_no,
+                "address": addr,
+            }
+        )
         return {"state": "absent"}
     return parse_four_state_decimal(raw).to_dict()

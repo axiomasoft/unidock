@@ -1,4 +1,5 @@
 """Protocol-conformant in-memory D18 server simulator for independent client tests."""
+
 from __future__ import annotations
 
 import hashlib
@@ -20,9 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _RESPONSE_SCHEMA = jsonschema.Draft202012Validator(
     json.loads((ROOT / "schemas/host/v1/host-response.json").read_bytes())
 )
-_READ_SCHEMA = jsonschema.Draft202012Validator(
-    json.loads((ROOT / "schemas/host/v1/host-read.json").read_bytes())
-)
+_READ_SCHEMA = jsonschema.Draft202012Validator(json.loads((ROOT / "schemas/host/v1/host-read.json").read_bytes()))
 
 
 def _sha(raw: bytes) -> str:
@@ -75,9 +74,7 @@ class SimulatedD18Server:
         return reply
 
     def _cursor_checksum(self, req_sha: str, snap: str, ordinal: int, block: int, index: int) -> str:
-        return hashlib.sha256(
-            encode(["host-read/1", self.space, req_sha, snap, ordinal, block, index])
-        ).hexdigest()
+        return hashlib.sha256(encode(["host-read/1", self.space, req_sha, snap, ordinal, block, index])).hexdigest()
 
     def revoke(self, source: str, kind: str, key: str, version: str | None = None) -> None:
         self.revoked_paths.add((source, kind, key, version))
@@ -236,9 +233,7 @@ class SimulatedD18Server:
                     "ordinal": ordinal,
                     "block": 0,
                     "index": index + limit,
-                    "checksum": self._cursor_checksum(
-                        receipt["request_sha"], snap_id, ordinal, 0, index + limit
-                    ),
+                    "checksum": self._cursor_checksum(receipt["request_sha"], snap_id, ordinal, 0, index + limit),
                 }
             elif ordinal + 1 < len(snap["parts"]):
                 next_cur = {
@@ -246,9 +241,7 @@ class SimulatedD18Server:
                     "ordinal": ordinal + 1,
                     "block": 0,
                     "index": 0,
-                    "checksum": self._cursor_checksum(
-                        receipt["request_sha"], snap_id, ordinal + 1, 0, 0
-                    ),
+                    "checksum": self._cursor_checksum(receipt["request_sha"], snap_id, ordinal + 1, 0, 0),
                 }
             else:
                 next_cur = None
@@ -268,12 +261,7 @@ class SimulatedD18Server:
         else:
             addr = query["address"]
             snap = self.snapshots.get(addr["snap"])
-            if (
-                snap is None
-                or snap["rev"] != rev["rev"]
-                or addr["space"] != self.space
-                or addr["rev"] != rev["rev"]
-            ):
+            if snap is None or snap["rev"] != rev["rev"] or addr["space"] != self.space or addr["rev"] != rev["rev"]:
                 return self._error("read", "Denied")
             found = None
             for part_entry in snap["parts"]:

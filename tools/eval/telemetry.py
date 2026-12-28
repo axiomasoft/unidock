@@ -8,11 +8,12 @@ and cost per accepted document (CPA) without exposing PII or raw document bytes.
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
 import json
-from pathlib import Path
 import sys
-from typing import Any, Sequence
+from collections import defaultdict
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
 from jsonschema import Draft202012Validator
 

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-import hashlib
 import json
 import math
-from pathlib import Path
 import platform
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from adapters.common.onnx_factory import verify_sha256sums_manifest
@@ -91,11 +90,17 @@ def select_cpu_backend(
     return CpuBackendSelection(norm_arch, "unavailable", "fp32", False, False)
 
 
-def select_l1_recognizer(cer_v6_6pt: float, cer_v5_6pt: float, *, max_degradation_pp: float = FALLBACK_CER_DELTA_PP) -> str:
+def select_l1_recognizer(
+    cer_v6_6pt: float, cer_v5_6pt: float, *, max_degradation_pp: float = FALLBACK_CER_DELTA_PP
+) -> str:
     """Switch L1 to `eslav_pp_ocrv5_mobile_rec` if PP-OCRv6 degrades > 0.5 pp CER on 6 pt."""
     if not (math.isfinite(cer_v6_6pt) and math.isfinite(cer_v5_6pt)):
         raise ValueError("non_finite_cer")
-    return "eslav_pp_ocrv5_mobile_rec" if ((cer_v6_6pt - cer_v5_6pt) * 100.0) > max_degradation_pp else "pp_ocrv6_rec_cyrillic"
+    return (
+        "eslav_pp_ocrv5_mobile_rec"
+        if ((cer_v6_6pt - cer_v5_6pt) * 100.0) > max_degradation_pp
+        else "pp_ocrv6_rec_cyrillic"
+    )
 
 
 def _softmax(row: Sequence[float]) -> list[float]:
@@ -123,10 +128,13 @@ class CtcDecodedLine:
 
     def to_summary_dict(self) -> dict[str, Any]:
         return {
-            "text": self.text, "timesteps": len(self.logits),
+            "text": self.text,
+            "timesteps": len(self.logits),
             "vocab_size": len(self.logits[0]) if self.logits else 0,
-            "min_margin": round(self.min_margin, 6), "mean_margin": round(self.mean_margin, 6),
-            "mean_confidence": round(self.mean_confidence, 6), "mean_entropy": round(self.mean_entropy, 6),
+            "min_margin": round(self.min_margin, 6),
+            "mean_margin": round(self.mean_margin, 6),
+            "mean_confidence": round(self.mean_confidence, 6),
+            "mean_entropy": round(self.mean_entropy, 6),
             "mixed_script": self.mixed_script,
         }
 
@@ -165,14 +173,23 @@ def decode_ctc_logits(logits: Sequence[Sequence[float]], vocab: Sequence[str]) -
         prev_idx = best_idx
     text = "".join(chars).strip()
     return CtcDecodedLine(
-        text=text, logits=tuple(raw_rows), top1_probs=tuple(top1_list), top2_probs=tuple(top2_list),
-        step_margins=tuple(margins), min_margin=min(margins), mean_margin=sum(margins) / len(margins),
-        mean_confidence=sum(top1_list) / len(top1_list), mean_entropy=sum(entropies) / len(entropies),
-        mixed_script=detect_mixed_script(text), token_indices=tuple(indices),
+        text=text,
+        logits=tuple(raw_rows),
+        top1_probs=tuple(top1_list),
+        top2_probs=tuple(top2_list),
+        step_margins=tuple(margins),
+        min_margin=min(margins),
+        mean_margin=sum(margins) / len(margins),
+        mean_confidence=sum(top1_list) / len(top1_list),
+        mean_entropy=sum(entropies) / len(entropies),
+        mixed_script=detect_mixed_script(text),
+        token_indices=tuple(indices),
     )
 
 
-def should_trigger_second_voice(decoded: CtcDecodedLine, *, margin_threshold: float = DEFAULT_MARGIN_THRESHOLD) -> tuple[bool, str | None]:
+def should_trigger_second_voice(
+    decoded: CtcDecodedLine, *, margin_threshold: float = DEFAULT_MARGIN_THRESHOLD
+) -> tuple[bool, str | None]:
     """Trigger conditional 2nd voice strictly on low top-1/top-2 CTC margin or mixed script."""
     if decoded.mixed_script:
         return True, "mixed_script"
@@ -198,7 +215,10 @@ class SecondVoiceResult:
 
 
 def run_conditional_second_voice(
-    image: Any, decoded: CtcDecodedLine, *, preferred_engine: str = "parseq_ru",
+    image: Any,
+    decoded: CtcDecodedLine,
+    *,
+    preferred_engine: str = "parseq_ru",
     margin_threshold: float = DEFAULT_MARGIN_THRESHOLD,
     second_voice_fn: Callable[[Any, str], dict[str, Any]] | None = None,
 ) -> SecondVoiceResult:
@@ -235,13 +255,20 @@ class PaddleOcrV6Runner:
     """Fail-closed offline runner for PP-OCRv6 (`OpenVINO FP32`/`ORT`) + fallback + 2nd voice."""
 
     def __init__(
-        self, *, base_dir: Path = PADDLE_ENGINES_DIR, weights_dir: Path | None = None,
+        self,
+        *,
+        base_dir: Path = PADDLE_ENGINES_DIR,
+        weights_dir: Path | None = None,
         det_fn: Callable[[Any], Sequence[tuple[int, int, int, int]]] | None = None,
         rec_fn: Callable[[Any], Sequence[Sequence[float]]] | None = None,
         second_voice_fn: Callable[[Any, str], dict[str, Any]] | None = None,
-        active_recognizer: str = "pp_ocrv6_rec_cyrillic", preferred_second_voice: str = "parseq_ru",
-        margin_threshold: float = DEFAULT_MARGIN_THRESHOLD, arch: str | None = None,
-        has_openvino: bool | None = None, has_ort: bool | None = None, precision: str = "fp32",
+        active_recognizer: str = "pp_ocrv6_rec_cyrillic",
+        preferred_second_voice: str = "parseq_ru",
+        margin_threshold: float = DEFAULT_MARGIN_THRESHOLD,
+        arch: str | None = None,
+        has_openvino: bool | None = None,
+        has_ort: bool | None = None,
+        precision: str = "fp32",
     ) -> None:
         if precision.lower() != "fp32":
             raise ValueError("static_int8_forbidden_without_profile")
@@ -254,7 +281,9 @@ class PaddleOcrV6Runner:
         self.verified_manifests = verify_paddle_manifests(base_dir)
         self.manifest = json.loads((base_dir / "manifest.json").read_text(encoding="utf-8"))
         self.vocab = load_cyrillic_dictionary(base_dir)
-        self.backend_info = select_cpu_backend(arch=arch, has_openvino=has_openvino, has_ort=has_ort, precision=precision)
+        self.backend_info = select_cpu_backend(
+            arch=arch, has_openvino=has_openvino, has_ort=has_ort, precision=precision
+        )
         self._onnx_sessions: PaddleOnnxSessions | None = None
 
     def _try_bind_onnx(self) -> bool:
@@ -280,13 +309,36 @@ class PaddleOcrV6Runner:
         if not self._try_bind_onnx():
             diag = {"arch": self.backend_info.arch, "precision": "fp32"}
             if not self.backend_info.runtime_installed:
-                return PaddleRunResult("RUNTIME_UNAVAILABLE", self.backend_info.backend, self.active_recognizer, gaps=("paddle_runtime_unavailable",), diagnostics=diag)
+                return PaddleRunResult(
+                    "RUNTIME_UNAVAILABLE",
+                    self.backend_info.backend,
+                    self.active_recognizer,
+                    gaps=("paddle_runtime_unavailable",),
+                    diagnostics=diag,
+                )
             layout = discover_paddle_weights(self.weights_dir) if self.weights_dir is not None else None
-            if layout is None or layout.det_path is None or self.active_recognizer not in layout.available_recognizers():
-                return PaddleRunResult("WEIGHTS_UNAVAILABLE", self.backend_info.backend, self.active_recognizer, gaps=("paddle_weights_unavailable",), diagnostics=diag)
-            return PaddleRunResult("RUNTIME_UNAVAILABLE", self.backend_info.backend, self.active_recognizer, gaps=("paddle_session_loader_unconfigured",), diagnostics=diag)
+            if (
+                layout is None
+                or layout.det_path is None
+                or self.active_recognizer not in layout.available_recognizers()
+            ):
+                return PaddleRunResult(
+                    "WEIGHTS_UNAVAILABLE",
+                    self.backend_info.backend,
+                    self.active_recognizer,
+                    gaps=("paddle_weights_unavailable",),
+                    diagnostics=diag,
+                )
+            return PaddleRunResult(
+                "RUNTIME_UNAVAILABLE",
+                self.backend_info.backend,
+                self.active_recognizer,
+                gaps=("paddle_session_loader_unconfigured",),
+                diagnostics=diag,
+            )
 
-        assert self.det_fn is not None and self.rec_fn is not None
+        if self.det_fn is None or self.rec_fn is None:
+            raise RuntimeError("paddle_runner_uninitialized")
         boxes = list(self.det_fn(image))
         if not boxes:
             return PaddleRunResult("OCR_EMPTY", self.backend_info.backend, self.active_recognizer, gaps=("ocr_empty",))
@@ -297,36 +349,73 @@ class PaddleOcrV6Runner:
             crop = image.crop((x0, y0, x1, y1)) if hasattr(image, "crop") else image
             decoded = decode_ctc_logits(self.rec_fn(crop), self.vocab)
             sv = run_conditional_second_voice(
-                crop, decoded, preferred_engine=self.preferred_second_voice,
-                margin_threshold=self.margin_threshold, second_voice_fn=self.second_voice_fn,
+                crop,
+                decoded,
+                preferred_engine=self.preferred_second_voice,
+                margin_threshold=self.margin_threshold,
+                second_voice_fn=self.second_voice_fn,
             )
             sv_calls += int(sv.triggered)
-            words.append({
-                "text": decoded.text, "confidence": round(decoded.mean_confidence, 4),
-                "mixed_script": decoded.mixed_script, "ctc_min_margin": round(decoded.min_margin, 6),
-                "ctc_mean_margin": round(decoded.mean_margin, 6), "ctc_entropy": round(decoded.mean_entropy, 6),
-                "ctc_logits": [list(row) for row in decoded.logits], "model_id": self.active_recognizer,
-                "second_voice": {
-                    "triggered": sv.triggered, "reason": sv.reason, "engine_id": sv.engine_id,
-                    "text": sv.text, "confidence": round(sv.confidence, 4), "alternatives": list(sv.alternatives),
-                },
-                "quad": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
-            })
+            words.append(
+                {
+                    "text": decoded.text,
+                    "confidence": round(decoded.mean_confidence, 4),
+                    "mixed_script": decoded.mixed_script,
+                    "ctc_min_margin": round(decoded.min_margin, 6),
+                    "ctc_mean_margin": round(decoded.mean_margin, 6),
+                    "ctc_entropy": round(decoded.mean_entropy, 6),
+                    "ctc_logits": [list(row) for row in decoded.logits],
+                    "model_id": self.active_recognizer,
+                    "second_voice": {
+                        "triggered": sv.triggered,
+                        "reason": sv.reason,
+                        "engine_id": sv.engine_id,
+                        "text": sv.text,
+                        "confidence": round(sv.confidence, 4),
+                        "alternatives": list(sv.alternatives),
+                    },
+                    "quad": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                }
+            )
         status = "OK" if any(w["text"].strip() for w in words) else "OCR_EMPTY"
         return PaddleRunResult(
-            status=status, backend=self.backend_info.backend, model_id=self.active_recognizer,
-            words=tuple(words), gaps=() if status == "OK" else ("ocr_empty",), second_voice_calls=sv_calls,
-            diagnostics={"arch": self.backend_info.arch, "precision": "fp32", "vocab_size": len(self.vocab), "box_count": len(boxes)},
+            status=status,
+            backend=self.backend_info.backend,
+            model_id=self.active_recognizer,
+            words=tuple(words),
+            gaps=() if status == "OK" else ("ocr_empty",),
+            second_voice_calls=sv_calls,
+            diagnostics={
+                "arch": self.backend_info.arch,
+                "precision": "fp32",
+                "vocab_size": len(self.vocab),
+                "box_count": len(boxes),
+            },
         )
 
 
 __all__ = [
-    "DEFAULT_MARGIN_THRESHOLD", "FALLBACK_CER_DELTA_PP", "LATIN_HOMOGLYPHS",
-    "PADDLE_ENGINES_DIR", "REQUIRED_DICT_SYMBOLS", "TESSERACT_555_ARGS",
-    "CpuBackendSelection", "CtcDecodedLine", "PaddleOcrV6Runner", "PaddleRunResult",
-    "SecondVoiceResult", "build_live_paddle_runner", "build_tesseract_second_voice_cmd",
-    "decode_ctc_logits", "detect_mixed_script", "discover_paddle_weights",
-    "load_cyrillic_dictionary", "load_yml_character_dict", "run_conditional_second_voice",
-    "select_cpu_backend", "select_l1_recognizer", "should_trigger_second_voice",
+    "DEFAULT_MARGIN_THRESHOLD",
+    "FALLBACK_CER_DELTA_PP",
+    "LATIN_HOMOGLYPHS",
+    "PADDLE_ENGINES_DIR",
+    "REQUIRED_DICT_SYMBOLS",
+    "TESSERACT_555_ARGS",
+    "CpuBackendSelection",
+    "CtcDecodedLine",
+    "PaddleOcrV6Runner",
+    "PaddleRunResult",
+    "SecondVoiceResult",
+    "build_live_paddle_runner",
+    "build_tesseract_second_voice_cmd",
+    "decode_ctc_logits",
+    "detect_mixed_script",
+    "discover_paddle_weights",
+    "load_cyrillic_dictionary",
+    "load_yml_character_dict",
+    "run_conditional_second_voice",
+    "select_cpu_backend",
+    "select_l1_recognizer",
+    "should_trigger_second_voice",
     "verify_paddle_manifests",
 ]

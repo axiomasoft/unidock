@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 from typing import Any
 
 from adapters.ocr.engines.paddle_runner import verify_paddle_manifests
@@ -111,11 +111,13 @@ def audit_learning_wheels(
     for whl in sorted(wdir.glob("*.whl")):
         exp = hashes.get(whl.name, "")
         if not exp:
-            results.append({
-                "wheel_name": whl.name,
-                "passed": False,
-                "errors": ["unpinned_wheel_sha256"],
-            })
+            results.append(
+                {
+                    "wheel_name": whl.name,
+                    "passed": False,
+                    "errors": ["unpinned_wheel_sha256"],
+                }
+            )
             continue
         res = audit_wheel_file(
             whl,
@@ -150,7 +152,7 @@ def check_python_env(
             "mismatches": {"__python__": "missing"},
             "extra": {},
         }
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [str(py_bin), "-B", "-c", _DIST_QUERY_SCRIPT],
         capture_output=True,
         text=True,
@@ -209,7 +211,7 @@ def check_bwrap() -> dict[str, Any]:
         "/usr/bin/true",
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)  # noqa: S603
     except FileNotFoundError:
         return {"ok": False, "reason": "bwrap_missing"}
     return {"ok": proc.returncode == 0, "returncode": proc.returncode}

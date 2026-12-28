@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shutil
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.security.check_spec_sync import check_spec_sync

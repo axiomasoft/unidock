@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 import gzip
 import hashlib
 import io
 import json
 import mimetypes
 import os
-from pathlib import Path
 import re
 import tempfile
 import threading
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import jsonschema
@@ -30,12 +30,7 @@ _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 def _safe_doc_id(doc_id: str) -> str:
-    if (
-        not isinstance(doc_id, str)
-        or not _SAFE_ID_RE.fullmatch(doc_id)
-        or ".." in doc_id
-        or doc_id.startswith(".")
-    ):
+    if not isinstance(doc_id, str) or not _SAFE_ID_RE.fullmatch(doc_id) or ".." in doc_id or doc_id.startswith("."):
         raise ValueError("unsafe_doc_id")
     return doc_id
 
@@ -145,7 +140,11 @@ class SnapshotArchiveReviewStore:
                 if cand.is_file() and not cand.is_symlink() and cand.resolve().is_relative_to(self.unpacked_dir):
                     return cand
         search_dir = self.unpacked_dir / group if group else self.unpacked_dir
-        if search_dir.is_dir() and not search_dir.is_symlink() and search_dir.resolve().is_relative_to(self.unpacked_dir):
+        if (
+            search_dir.is_dir()
+            and not search_dir.is_symlink()
+            and search_dir.resolve().is_relative_to(self.unpacked_dir)
+        ):
             prefix = f"{safe}."
             for p in sorted(search_dir.iterdir()):
                 if (
@@ -307,7 +306,9 @@ class SnapshotArchiveReviewStore:
                 elif field in ("cell_text", "cell_state"):
                     rr, cc = int(edit["row"]), int(edit["col"])
                     tbl = blk.get("table") or {}
-                    cell = next((c for c in tbl.get("cells") or () if int(c["row"]) == rr and int(c["col"]) == cc), None)
+                    cell = next(
+                        (c for c in tbl.get("cells") or () if int(c["row"]) == rr and int(c["col"]) == cc), None
+                    )
                     if cell is None:
                         raise ValueError(f"cell_not_found:{bid}:{rr}:{cc}")
                     if field == "cell_text":
@@ -326,7 +327,7 @@ class SnapshotArchiveReviewStore:
             if amendments:
                 prov = dict(after.get("provenance") or {})
                 prov["last_amended_by"] = rev
-                prov["last_amended_at"] = datetime.now(timezone.utc).isoformat()
+                prov["last_amended_at"] = datetime.now(UTC).isoformat()
                 after["provenance"] = prov
                 _save_gz_json_atomic(snap_path, after)
                 _rewrite_sha256sums(self.snapshots_dir)
@@ -359,7 +360,7 @@ class SnapshotArchiveReviewStore:
             else:
                 prov["human_verified"] = False
             prov["reviewer"] = rev
-            prov["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+            prov["reviewed_at"] = datetime.now(UTC).isoformat()
             if notes.strip():
                 prov["review_notes"] = notes.strip()
             snap["status"] = status

@@ -7,11 +7,11 @@ from .study import POLICY, paired
 
 
 def summarize(rows):
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for r in rows:
         counts.update(r["details"])
     outcomes = Counter(r["status"] for r in rows)
-    costs = Counter()
+    costs: Counter[str] = Counter()
     for r in rows:
         costs.update(r["metrics"])
     exact = sum(r["result"]["exact"] for r in rows)
@@ -25,11 +25,7 @@ def summarize(rows):
     denom = 2 * tp + counts["fp"] + counts["fn"]
     eligible = [r for r in rows if not r["result"]["mask"]]
     micro = tp / counts["expected"] if counts["expected"] else None
-    macro = [
-        r["result"]["tp"] / r["details"]["expected"]
-        for r in eligible
-        if r["details"]["expected"]
-    ]
+    macro = [r["result"]["tp"] / r["details"]["expected"] for r in eligible if r["details"]["expected"]]
     return dict(
         exact=exact,
         unsafe=unsafe,
@@ -57,9 +53,7 @@ def summarize(rows):
         usd8=costs["usd8"],
         frozen_usd8=costs["frozen"],
         unknown_price=costs["unpriced"],
-        usd8_per_exact=costs["usd8"] / exact
-        if exact and not costs["unpriced"]
-        else None,
+        usd8_per_exact=costs["usd8"] / exact if exact and not costs["unpriced"] else None,
     )
 
 
@@ -68,10 +62,7 @@ def report(rows):
     for route in sorted({r["route"] for r in rows}):
         subset = [r for r in rows if r["route"] == route]
         summary = summarize(subset)
-        summary["classes"] = {
-            s: summarize([r for r in subset if r["stratum"] == s])
-            for s in POLICY["strata"]
-        }
+        summary["classes"] = {s: summarize([r for r in subset if r["stratum"] == s]) for s in POLICY["strata"]}
         result[route] = summary
     pairs = {}
     for track in POLICY["tracks"]:
@@ -85,18 +76,10 @@ def report(rows):
                 stops.add("unsafe/" + s)
             if (candidate["micro_joint"] or 0) < POLICY["min_joint_per_class"]:
                 stops.add("joint/" + s)
-            if (
-                candidate["exact"]
-                < baseline["exact"]
-                - candidate["assigned"] * POLICY["max_loss_per_class"]
-            ):
+            if candidate["exact"] < baseline["exact"] - candidate["assigned"] * POLICY["max_loss_per_class"]:
                 stops.add("loss/" + s)
         for k in ("peak_mib", "wall_ms", "cpu_ms"):
-            if any(
-                r["metrics"].get(k, 0) > POLICY["limits"][k]
-                for r in rows
-                if r["route"] == first
-            ):
+            if any(r["metrics"].get(k, 0) > POLICY["limits"][k] for r in rows if r["route"] == first):
                 stops.add("limit/" + k)
         comparison["stops"] = sorted(stops | {"simulation"})
         pairs[track] = comparison

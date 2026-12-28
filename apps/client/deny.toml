@@ -2,7 +2,14 @@
 
 [advisories]
 yanked = "deny"
-ignore = []
+ignore = [
+    # Unfixed upstream as of 2026-12-28: cpui (even upstream HEAD c0818e718)
+    # depends on accesskit_winit 0.34.3 -> accesskit_unix 0.24.2 -> zbus ^5.19
+    # with no feature flag to disable it. unidock-client is a local desktop UI
+    # talking only to loopback 127.0.0.1, not a privileged system D-Bus daemon.
+    # Remove once accesskit_unix/cpui upgrades to zbus >= 6.9.0.
+    "RUSTSEC-2026-0724",
+]
 
 [licenses]
 allow = [

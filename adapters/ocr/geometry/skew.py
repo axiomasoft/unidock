@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 from PIL import Image
 
@@ -65,12 +65,20 @@ def _gradient_ortho_skew(small: Image.Image) -> tuple[float, int, float]:
         row_d = (y + 1) * w
         for x in range(1, w - 1, 2):
             gx = (
-                data[row_u + x + 1] + 2 * data[row_m + x + 1] + data[row_d + x + 1]
-                - data[row_u + x - 1] - 2 * data[row_m + x - 1] - data[row_d + x - 1]
+                data[row_u + x + 1]
+                + 2 * data[row_m + x + 1]
+                + data[row_d + x + 1]
+                - data[row_u + x - 1]
+                - 2 * data[row_m + x - 1]
+                - data[row_d + x - 1]
             )
             gy = (
-                data[row_d + x - 1] + 2 * data[row_d + x] + data[row_d + x + 1]
-                - data[row_u + x - 1] - 2 * data[row_u + x] - data[row_u + x + 1]
+                data[row_d + x - 1]
+                + 2 * data[row_d + x]
+                + data[row_d + x + 1]
+                - data[row_u + x - 1]
+                - 2 * data[row_u + x]
+                - data[row_u + x + 1]
             )
             mag = math.hypot(gx, gy) * 0.25
             if mag < 24.0:
@@ -102,7 +110,10 @@ def _dual_projection_energy(gray: Image.Image, angle_deg: float) -> float:
     return sum((255 - x) * (255 - x) for x in proj_h) + sum((255 - x) * (255 - x) for x in proj_v)
 
 
-def estimate_skew(image: Image.Image, *, policy: SkewPolicy = SkewPolicy()) -> SkewEstimate:
+_DEFAULT_SKEW_POLICY = SkewPolicy()
+
+
+def estimate_skew(image: Image.Image, *, policy: SkewPolicy = _DEFAULT_SKEW_POLICY) -> SkewEstimate:
     """Estimate full-range deskew angle in `(-45°, +45°]` without the legacy `±2.5°` ceiling."""
     gray = image.convert("L")
     small = box_area_downscale(gray, max_dim=640)
@@ -119,9 +130,13 @@ def estimate_skew(image: Image.Image, *, policy: SkewPolicy = SkewPolicy()) -> S
         if cand_e > base_e * 1.02 or abs(coarse) >= SKEW_DEAD_ZONE_DEG:
             chosen = fold_to_pm45(cand[1] if cand_e >= _dual_projection_energy(small, coarse) else coarse)
             # Reject extreme skew (> 12 deg) or unverified angles on sparse pages.
-            if abs(chosen) > policy.extreme_angle_deg and (n_inliers < policy.extreme_min_inliers or cand_e < base_e * policy.extreme_min_proj_gain):
-                final = 0.0
-            elif n_inliers < policy.sparse_inliers_max and abs(chosen) > policy.sparse_max_angle_deg and cand_e < base_e * policy.sparse_min_proj_gain:
+            if (
+                abs(chosen) > policy.extreme_angle_deg
+                and (n_inliers < policy.extreme_min_inliers or cand_e < base_e * policy.extreme_min_proj_gain)
+                or n_inliers < policy.sparse_inliers_max
+                and abs(chosen) > policy.sparse_max_angle_deg
+                and cand_e < base_e * policy.sparse_min_proj_gain
+            ):
                 final = 0.0
             else:
                 final = 0.0 if abs(chosen) < SKEW_DEAD_ZONE_DEG else chosen
@@ -256,9 +271,7 @@ def glyph_nn_anisotropy_probs(gray: Image.Image) -> tuple[float, float, float, f
         if by0 >= by1 or len(centroids) >= 384:
             break
         centroids.extend(
-            _sample_band_centroids(
-                data, visited, w, h, by0, by1, per_band_cap=64, remaining_cap=384 - len(centroids)
-            )
+            _sample_band_centroids(data, visited, w, h, by0, by1, per_band_cap=64, remaining_cap=384 - len(centroids))
         )
     if len(centroids) < 4:
         return (0.25, 0.25, 0.25, 0.25)

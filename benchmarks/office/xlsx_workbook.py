@@ -1,20 +1,20 @@
 """Offline XLSX profile. Originals and expected rows enter only after extraction."""
+
 import argparse
+import json
+import re
 from collections import Counter
 from decimal import Decimal
 from fractions import Fraction
 from io import BytesIO
 from itertools import groupby
-import json
 from pathlib import Path
-import re
 
 from adapters.host.projections.workbook import Sheet, numeric
-from benchmarks.storage import batch
-from benchmarks.corpus import ROOT, ARCHIVE, VERSION, scan, documents, unpack, check
+from benchmarks.corpus import ARCHIVE, ROOT, VERSION, check, documents, scan, unpack
 from benchmarks.corpus.report import load
+from benchmarks.storage import batch
 from ops.volumes import digest
-
 
 DEFAULT_SHAPE = ("number", "text", "text", "number", "number?", "number?")
 
@@ -22,17 +22,23 @@ DEFAULT_SHAPE = ("number", "text", "text", "number", "number?", "number?")
 def parse_profile(spec):
     """Accept legacy CODE=ABCDEF or typed CODE=sheet1:field=COL:type,..."""
     if re.fullmatch("[A-Z]{6}", spec) and len(set(spec)) == 6:
-        return dict(part="sheet1", fields=batch.FIELDS,
-                    layout=dict(zip(spec, DEFAULT_SHAPE, strict=True)))
+        return dict(part="sheet1", fields=batch.FIELDS, layout=dict(zip(spec, DEFAULT_SHAPE, strict=True)))
     part, sep, mapping = spec.partition(":")
     check(sep and re.fullmatch(r"sheet[1-9][0-9]*", part), "profile part")
     fields, layout = [], {}
     for entry in mapping.split(","):
         field, eq, col_type = entry.partition("=")
         col, colon, kind = col_type.partition(":")
-        check(eq and colon and field in batch.FIELDS and field not in fields
-              and re.fullmatch("[A-Z]{1,3}", col) and col not in layout
-              and kind in ("text", "number", "code", "text?", "number?", "code?"), "profile entry")
+        check(
+            eq
+            and colon
+            and field in batch.FIELDS
+            and field not in fields
+            and re.fullmatch("[A-Z]{1,3}", col)
+            and col not in layout
+            and kind in ("text", "number", "code", "text?", "number?", "code?"),
+            "profile entry",
+        )
         fields.append(field)
         layout[col] = kind
     check(bool(fields), "empty profile")
@@ -42,8 +48,12 @@ def parse_profile(spec):
 def calculate(folder, row, profile):
     counts, candidates = Counter(), []
     path = folder / row["details"]
-    check(re.fullmatch("[0-9a-f]{64}", row["id"]) and row["details"] == row["id"]+".jsonl" and
-          digest(path) == row["pages_sha256"], "export")
+    check(
+        re.fullmatch("[0-9a-f]{64}", row["id"])
+        and row["details"] == row["id"] + ".jsonl"
+        and digest(path) == row["pages_sha256"],
+        "export",
+    )
     with path.open("rb") as stream:
         items = (item for line in stream for item in json.loads(line)["items"])
         for part, group in groupby(items, lambda item: item["address"]["part"]):
@@ -58,7 +68,7 @@ def calculate(folder, row, profile):
                     continue
                 counts["formulas"] += 1
                 result = sheet.calculate(key)
-                counts["result_"+result.state] += 1
+                counts["result_" + result.state] += 1
                 if result.value is None:
                     continue
                 counts["recalculated"] += 1
@@ -73,7 +83,7 @@ def calculate(folder, row, profile):
 def score(candidates, profile, code, files, counts):
     labels = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
     gold = next(x["gold_path"] for x in labels if x["code"] == code)
-    target = json.loads(files["evaluator/"+gold.removeprefix("resources/corpus/")], parse_float=Decimal)
+    target = json.loads(files["evaluator/" + gold.removeprefix("resources/corpus/")], parse_float=Decimal)
     rows = [r for es in target["estimates"] for r in es["rows"]]
     counts["candidates"] = len(candidates)
     counts["items"] = sum(row["row_type"] == "item" for row in rows)
@@ -86,10 +96,12 @@ def score(candidates, profile, code, files, counts):
             _, observed = next(selected)
             fields = dict(zip(profile["fields"], observed, strict=True))
             if all(fields.get(k) for k in ("quantity", "unit_price_curr", "total_price_curr")):
-                qty, rate, total = [numeric(fields[k]["value"].strip().replace(",", "."))
-                                    for k in ("quantity", "unit_price_curr", "total_price_curr")]
-                counts["product_equal" if qty*rate == total else "product_different"] += 1
-                counts["product_delta_below_half_cent"] += abs(qty*rate - total) < Fraction(1, 200)
+                qty, rate, total = [
+                    numeric(fields[k]["value"].strip().replace(",", "."))
+                    for k in ("quantity", "unit_price_curr", "total_price_curr")
+                ]
+                counts["product_equal" if qty * rate == total else "product_different"] += 1
+                counts["product_delta_below_half_cent"] += abs(qty * rate - total) < Fraction(1, 200)
         for key in batch.FIELDS:
             truth = row.get(key)
             if truth in (None, ""):
@@ -106,8 +118,10 @@ def score(candidates, profile, code, files, counts):
 
 
 def measure(folder, reference, profiles):
-    check(digest(reference) == json.loads((ROOT/"benchmarks/baseline/regression.json").read_bytes())["report"],
-          "stage 17 reference")
+    check(
+        digest(reference) == json.loads((ROOT / "benchmarks/baseline/regression.json").read_bytes())["report"],
+        "stage 17 reference",
+    )
     control = load(reference)["independent"]
     index, files = scan(ARCHIVE, True)
     manifest, rows = batch.read_run(folder)
@@ -120,27 +134,49 @@ def measure(folder, reference, profiles):
         if code not in sources:
             continue
         doc = sources[code]
-        check(code not in results and all(row[k] == doc[k] for k in ("bytes", "sha", "format"))
-              and row["state"] in ("partial", "stored"), "input mismatch")
+        check(
+            code not in results
+            and all(row[k] == doc[k] for k in ("bytes", "sha", "format"))
+            and row["state"] in ("partial", "stored"),
+            "input mismatch",
+        )
         profile = parsed.get(code)
         counts, candidates = calculate(folder, row, profile)
         # Verify exported cell addresses, formula sources, string table, caches,
         # styles, merging and XML byte ranges independently of the projection.
         records = ((part, r) for part, r in batch.pages(folder, row) if part.startswith("sheet"))
-        source = BytesIO(unpack(files["inputs/"+doc["path"]]))
+        source = BytesIO(unpack(files["inputs/" + doc["path"]]))
         actual = batch.xlsx(source, records, row, files, control[code])
         check(all(counts[k] == actual[k] for k in ("rows", "formulas")), "coverage")
         counts["cells"] = actual["cells"]
         if profile:
             outcomes = score(candidates, profile, code, files, counts)
-            evaluated.append(dict(code=code, accepted=True, complete=row["state"] == "stored", targets=outcomes,
-                                  cells=actual["cells"], external_calls=0, false_confirmations=0))
+            evaluated.append(
+                dict(
+                    code=code,
+                    accepted=True,
+                    complete=row["state"] == "stored",
+                    targets=outcomes,
+                    cells=actual["cells"],
+                    external_calls=0,
+                    false_confirmations=0,
+                )
+            )
         totals.update(counts)
         results[code] = counts
     check(results.keys() == sources.keys(), "missing books")
-    return (dict(client=manifest["client"], corpus=VERSION, method="sheet/1", documents=results,
-                 totals=totals, columns=profiles, confirmed=0),
-            dict(scope="probe", run="xlsx_workbook", modes=dict(code=evaluated)))
+    return (
+        dict(
+            client=manifest["client"],
+            corpus=VERSION,
+            method="sheet/1",
+            documents=results,
+            totals=totals,
+            columns=profiles,
+            confirmed=0,
+        ),
+        dict(scope="probe", run="xlsx_workbook", modes=dict(code=evaluated)),
+    )
 
 
 if __name__ == "__main__":

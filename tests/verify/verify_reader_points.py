@@ -1,19 +1,25 @@
 """Re-read stage 17 observations by exact address using a fresh D18 client."""
+
 import argparse
 import json
 from pathlib import Path
 
+from adapters.host.client import LOCAL, read
 from benchmarks.corpus import check
 from tests.verify.verify_batch import rows
 from tests.verify.verify_batch_points import verify
-from adapters.host.client import LOCAL, read
 
 
 def extended(folder, project):
     verify(folder, project)
-    points = {"EST-GSFX-LSR-001": ("part2",), "EST-GSFX-LSR-002": ("part2",),
-              "EST-XLSX-SSR-001": ("member5", "member10"), "EST-XLS-LSR-001": ("sheet1",),
-              "EST-XLS-SSR-002": ("sheet1",), "EST-DOC-LSR-001": ("sheet1",)}
+    points = {
+        "EST-GSFX-LSR-001": ("part2",),
+        "EST-GSFX-LSR-002": ("part2",),
+        "EST-XLSX-SSR-001": ("member5", "member10"),
+        "EST-XLS-LSR-001": ("sheet1",),
+        "EST-XLS-SSR-002": ("sheet1",),
+        "EST-DOC-LSR-001": ("sheet1",),
+    }
     seen = set()
     for row in rows(folder):
         code = row["code"]

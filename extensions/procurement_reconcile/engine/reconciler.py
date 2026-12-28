@@ -137,34 +137,38 @@ class ProcurementReconcileExtension(BaseDomainModule):
             )
         matched_keys.add(left.block_key)
         matched_keys.add(best.right.block_key)
-        work.entities.append({
-            "match_id": match_id,
-            "left_doc_type": left_t,
-            "right_doc_type": right_t,
-            "left_item_id": left.item_id,
-            "right_item_id": best.right.item_id,
-            "left_name": left.text,
-            "right_name": best.right.text,
-            "stage1_score": best.stage1_score,
-            "comem_score": best.comem_score,
-            "observed_decimal": best.discrepancy["observed_decimal"],
-            "recomputed_decimal": best.discrepancy["recomputed_decimal"],
-            "discrepancy_class": best.discrepancy["discrepancy_class"],
-            "unit_matched": best.unit_matched,
-            "source_revs": sorted({left.source_rev, best.right.source_rev}),
-            "lineage_edges": edges,
-            "left_address": left.address,
-            "right_address": best.right.address,
-        })
-        if best.discrepancy["discrepancy_class"] != "none":
-            work.conflicts.append({
-                "kind": "reconciliation_discrepancy",
+        work.entities.append(
+            {
                 "match_id": match_id,
-                "discrepancy_class": best.discrepancy["discrepancy_class"],
+                "left_doc_type": left_t,
+                "right_doc_type": right_t,
+                "left_item_id": left.item_id,
+                "right_item_id": best.right.item_id,
+                "left_name": left.text,
+                "right_name": best.right.text,
+                "stage1_score": best.stage1_score,
+                "comem_score": best.comem_score,
                 "observed_decimal": best.discrepancy["observed_decimal"],
                 "recomputed_decimal": best.discrepancy["recomputed_decimal"],
-                "address": left.address,
-            })
+                "discrepancy_class": best.discrepancy["discrepancy_class"],
+                "unit_matched": best.unit_matched,
+                "source_revs": sorted({left.source_rev, best.right.source_rev}),
+                "lineage_edges": edges,
+                "left_address": left.address,
+                "right_address": best.right.address,
+            }
+        )
+        if best.discrepancy["discrepancy_class"] != "none":
+            work.conflicts.append(
+                {
+                    "kind": "reconciliation_discrepancy",
+                    "match_id": match_id,
+                    "discrepancy_class": best.discrepancy["discrepancy_class"],
+                    "observed_decimal": best.discrepancy["observed_decimal"],
+                    "recomputed_decimal": best.discrepancy["recomputed_decimal"],
+                    "address": left.address,
+                }
+            )
         return len(edges)
 
     def extract(self, document: DomainDocument, work: WorkContext) -> None:
@@ -195,13 +199,15 @@ class ProcurementReconcileExtension(BaseDomainModule):
             else:
                 work.ignore_block(bkey, "unmatched_candidate")
 
-        work.stats.update({
-            "matches_found": len(work.entities),
-            "conflicts": len(work.conflicts),
-            "source_revs": sorted(all_revs),
-            "lineage_edges": lineage_edges_count,
-            "invalidated": False,
-        })
+        work.stats.update(
+            {
+                "matches_found": len(work.entities),
+                "conflicts": len(work.conflicts),
+                "source_revs": sorted(all_revs),
+                "lineage_edges": lineage_edges_count,
+                "invalidated": False,
+            }
+        )
 
     def _fit_weights(
         self,

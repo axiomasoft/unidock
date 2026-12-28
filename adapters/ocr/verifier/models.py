@@ -33,14 +33,16 @@ from adapters.ocr.verifier.rational import (
     round_fraction,
 )
 
-FORMAL_STATUSES = frozenset({
-    "verified_exact",
-    "rounding_policy_gap",
-    "ocr_error_confirmed",
-    "source_arithmetic_defect",
-    "structural_anomaly_suspected",
-    "unresolved_conflict",
-})
+FORMAL_STATUSES = frozenset(
+    {
+        "verified_exact",
+        "rounding_policy_gap",
+        "ocr_error_confirmed",
+        "source_arithmetic_defect",
+        "structural_anomaly_suspected",
+        "unresolved_conflict",
+    }
+)
 
 VALID_NODE_STATES = frozenset({"present", "zero", "empty", "absent", "gap"})
 VALID_FACTOR_KINDS = frozenset({"prod_round", "dual_prod_round", "sum", "ratio_round", "linear_exact"})
@@ -94,7 +96,11 @@ class MathNode:
         return {
             "node_id": self.node_id,
             "address": ensure_address(
-                self.address, fallback_part="math", fallback_ref=self.node_id, page=self.page or 1, row=self.row_index or 0
+                self.address,
+                fallback_part="math",
+                fallback_ref=self.node_id,
+                page=self.page or 1,
+                row=self.row_index or 0,
             ),
             "state": self.state,
             "observed_value": self.observed_value,
@@ -193,7 +199,11 @@ class ColumnRoleHypothesis:
     factors: tuple[MathFactor, ...]
 
     def to_dict(self) -> dict[str, Any]:
-        return {"hypothesis_id": self.hypothesis_id, "label": self.label, "factors": [f.to_dict() for f in self.factors]}
+        return {
+            "hypothesis_id": self.hypothesis_id,
+            "label": self.label,
+            "factors": [f.to_dict() for f in self.factors],
+        }
 
 
 @dataclass(frozen=True)
@@ -216,7 +226,7 @@ class MathGraph:
         return math_graph_to_dict(self)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "MathGraph":
+    def from_dict(cls, data: Mapping[str, Any]) -> MathGraph:
         return math_graph_from_dict(data)
 
 
@@ -232,9 +242,13 @@ class PrefilterAnomaly:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "code": self.code, "kind": self.kind, "factor_ids": list(self.factor_ids),
-            "node_ids": list(self.node_ids), "addresses": [dict(a) for a in self.addresses],
-            "delta": self.delta, "detail": self.detail,
+            "code": self.code,
+            "kind": self.kind,
+            "factor_ids": list(self.factor_ids),
+            "node_ids": list(self.node_ids),
+            "addresses": [dict(a) for a in self.addresses],
+            "delta": self.delta,
+            "detail": self.detail,
         }
 
 
@@ -248,8 +262,10 @@ class ComponentResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "component_id": self.component_id, "status": self.status,
-            "node_ids": list(self.node_ids), "factor_ids": list(self.factor_ids),
+            "component_id": self.component_id,
+            "status": self.status,
+            "node_ids": list(self.node_ids),
+            "factor_ids": list(self.factor_ids),
             "mus_factors": list(self.mus_factors),
         }
 
@@ -262,7 +278,12 @@ class Assumption:
     suggested_value: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": self.kind, "target_id": self.target_id, "cost": self.cost, "suggested_value": self.suggested_value}
+        return {
+            "kind": self.kind,
+            "target_id": self.target_id,
+            "cost": self.cost,
+            "suggested_value": self.suggested_value,
+        }
 
 
 @dataclass(frozen=True)
@@ -274,8 +295,10 @@ class Diagnosis:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "rank": int(self.rank), "assumptions": [a.to_dict() for a in self.assumptions],
-            "total_cost": self.total_cost, "posterior_weight": self.posterior_weight,
+            "rank": int(self.rank),
+            "assumptions": [a.to_dict() for a in self.assumptions],
+            "total_cost": self.total_cost,
+            "posterior_weight": self.posterior_weight,
         }
 
 
@@ -293,10 +316,15 @@ class NodeFinding:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "node_id": self.node_id, "address": dict(self.address), "status": self.status,
-            "observed_value": self.observed_value, "expected_value": self.expected_value,
-            "delta": self.delta, "applied_to_observed": False,
-            "requires_visual_proof": bool(self.requires_visual_proof), "detail": self.detail,
+            "node_id": self.node_id,
+            "address": dict(self.address),
+            "status": self.status,
+            "observed_value": self.observed_value,
+            "expected_value": self.expected_value,
+            "delta": self.delta,
+            "applied_to_observed": False,
+            "requires_visual_proof": bool(self.requires_visual_proof),
+            "detail": self.detail,
         }
 
 
@@ -311,8 +339,11 @@ class ProbeCandidate:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "node_id": self.node_id, "address": dict(self.address), "voi_score": self.voi_score,
-            "entropy_reduction": self.entropy_reduction, "probe_cost": self.probe_cost,
+            "node_id": self.node_id,
+            "address": dict(self.address),
+            "voi_score": self.voi_score,
+            "entropy_reduction": self.entropy_reduction,
+            "probe_cost": self.probe_cost,
             "priority": int(self.priority),
         }
 
@@ -331,10 +362,15 @@ class OverlayRecord:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "overlay_id": self.overlay_id, "node_id": self.node_id, "address": dict(self.address),
-            "layer": self.layer, "observed_value": self.observed_value,
-            "verified_value": self.verified_value, "status": self.status,
-            "applied_to_observed": False, "requires_visual_proof": bool(self.requires_visual_proof),
+            "overlay_id": self.overlay_id,
+            "node_id": self.node_id,
+            "address": dict(self.address),
+            "layer": self.layer,
+            "observed_value": self.observed_value,
+            "verified_value": self.verified_value,
+            "status": self.status,
+            "applied_to_observed": False,
+            "requires_visual_proof": bool(self.requires_visual_proof),
         }
 
 

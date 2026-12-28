@@ -7,10 +7,10 @@ strictly optional and isolated from core containers.
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-import importlib.util
 from typing import Any
 
 from extensions.estimates.parsers.xml_common import make_address, parse_four_state_decimal

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-import hashlib
-import json
 
 from adapters.ocr.pipeline.incremental import GraphLink
 from adapters.ocr.pipeline.summary import PageStructuralSummary, hamming_hex, minhash_jaccard
@@ -82,7 +82,7 @@ def _split_64bit_hex_7(hex_str: str) -> tuple[str, ...]:
     val = int(hex_str, 16)
     shifts = (0, 9, 18, 27, 36, 45, 54)
     masks = (0x1FF, 0x1FF, 0x1FF, 0x1FF, 0x1FF, 0x1FF, 0x3FF)
-    return tuple(f"{i}:{(val >> s) & m}" for i, (s, m) in enumerate(zip(shifts, masks)))
+    return tuple(f"{i}:{(val >> s) & m}" for i, (s, m) in enumerate(zip(shifts, masks, strict=False)))
 
 
 @dataclass(frozen=True)
@@ -129,7 +129,10 @@ def _collect_dedup_candidates(
         for b in range(n_bands):
             band = page.minhash_sig[b * band_width : (b + 1) * band_width]
             for prev_idx in by_minhash_band.get((b, band), ()):
-                if prev_idx not in cands and minhash_jaccard(summaries[prev_idx].minhash_sig, page.minhash_sig) >= minhash_threshold:
+                if (
+                    prev_idx not in cands
+                    and minhash_jaccard(summaries[prev_idx].minhash_sig, page.minhash_sig) >= minhash_threshold
+                ):
                     cands[prev_idx] = "minhash_lsh"
 
     if len(page.phash) == 16 and len(page.dhash) == 16:
@@ -138,7 +141,10 @@ def _collect_dedup_candidates(
         for prev_idx in p_hits & d_hits:
             if prev_idx not in cands:
                 prev = summaries[prev_idx]
-                if hamming_hex(prev.phash, page.phash) <= phash_max and hamming_hex(prev.dhash, page.dhash) <= dhash_max:
+                if (
+                    hamming_hex(prev.phash, page.phash) <= phash_max
+                    and hamming_hex(prev.dhash, page.dhash) <= dhash_max
+                ):
                     cands[prev_idx] = "perceptual_hash"
     return cands
 
@@ -189,9 +195,17 @@ def deduplicate_pages(
 
     for idx, page in enumerate(summaries):
         cands = _collect_dedup_candidates(
-            page, summaries, by_raster, by_minhash_band, by_phash_chunk, by_dhash_chunk,
-            n_bands=n_bands, band_width=band_width, minhash_threshold=minhash_threshold,
-            phash_max=phash_max, dhash_max=dhash_max,
+            page,
+            summaries,
+            by_raster,
+            by_minhash_band,
+            by_phash_chunk,
+            by_dhash_chunk,
+            n_bands=n_bands,
+            band_width=band_width,
+            minhash_threshold=minhash_threshold,
+            phash_max=phash_max,
+            dhash_max=dhash_max,
         )
         matched = False
         for prev_idx in sorted(cands):
@@ -200,21 +214,38 @@ def deduplicate_pages(
             ok, verifier_reason, dec_ratio = verify_decimal_duplicate(canon, page)
             if ok:
                 duplicate_of[page.page_no] = canon.page_no
-                links.append(GraphLink(
-                    src=snap, a=page.anchor_ref, dst=snap, b=canon.anchor_ref,
-                    relation="duplicate_of", method=method, certainty=float(dec_ratio),
-                ))
+                links.append(
+                    GraphLink(
+                        src=snap,
+                        a=page.anchor_ref,
+                        dst=snap,
+                        b=canon.anchor_ref,
+                        relation="duplicate_of",
+                        method=method,
+                        certainty=float(dec_ratio),
+                    )
+                )
                 matched = True
                 break
-            rejected.append(RejectedDuplicate(
-                candidate_page=page.page_no, canonical_page=canon.page_no,
-                candidate_reason=cands[prev_idx], verifier_reason=verifier_reason,
-                decimal_jaccard=f"{dec_ratio:.4f}",
-            ))
+            rejected.append(
+                RejectedDuplicate(
+                    candidate_page=page.page_no,
+                    canonical_page=canon.page_no,
+                    candidate_reason=cands[prev_idx],
+                    verifier_reason=verifier_reason,
+                    decimal_jaccard=f"{dec_ratio:.4f}",
+                )
+            )
         if not matched:
             _index_canonical_page(
-                idx, page, by_raster, by_minhash_band, by_phash_chunk, by_dhash_chunk,
-                n_bands=n_bands, band_width=band_width,
+                idx,
+                page,
+                by_raster,
+                by_minhash_band,
+                by_phash_chunk,
+                by_dhash_chunk,
+                n_bands=n_bands,
+                band_width=band_width,
             )
 
     return DedupResult(

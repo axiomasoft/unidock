@@ -1,7 +1,11 @@
 """Transactional installation and queue checks, invoked by verify-database.sh."""
+
 import os
-from pathlib import Path
+import shutil
 import subprocess
+import sys
+from pathlib import Path
+
 from tests.cluster import isolated
 
 
@@ -11,17 +15,25 @@ def main():
     socket = Path(os.environ["FS_SOCKET"])
     if not isolated(socket):
         raise RuntimeError("expected isolated test cluster")
-    plan = subprocess.check_output(
-        ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "unidock-pg",
-         "--bin", "migration-plan"], text=True)
+    cargo_bin = shutil.which("cargo")
+    psql_bin = shutil.which("psql")
+    if cargo_bin is None or psql_bin is None:
+        raise FileNotFoundError("cargo and psql executables must be on PATH")
+    plan = subprocess.check_output(  # noqa: S603
+        [cargo_bin, "run", "--quiet", "--offline", "--locked", "-p", "unidock-pg", "--bin", "migration-plan"],
+        text=True,
+    )
     entries = Path("migrations/pg19/SHA256SUMS").read_text().splitlines()
     history = "\n".join(f"{i}|{row.split()[0]}" for i, row in enumerate(entries, 1))
     read = "SELECT version,sha FROM install.history ORDER BY version;"
 
     def sql(statement, *, error=None, db="fs"):
-        result = subprocess.run(
-            ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", str(socket), "-U", "postgres",
-             "-d", db, "-f", "-"], input=statement, text=True, capture_output=True)
+        result = subprocess.run(  # noqa: S603
+            [psql_bin, "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", str(socket), "-U", "postgres", "-d", db, "-f", "-"],
+            input=statement,
+            text=True,
+            capture_output=True,
+        )
         if error is None:
             assert result.returncode == 0, result.stderr
         else:
@@ -43,31 +55,47 @@ def main():
     prefix, end = plan.rsplit("COMMIT;", 1)
     assert not end.strip()
     sql(prefix + "SELECT 1/0; COMMIT;", error="division by zero", db="empty_install")
-    assert sql("SELECT to_regnamespace('fs') IS NULL AND to_regnamespace('install') IS NULL;",
-               db="empty_install") == "t"
+    assert (
+        sql("SELECT to_regnamespace('fs') IS NULL AND to_regnamespace('install') IS NULL;", db="empty_install") == "t"
+    )
     print(f"PASS {len(entries)} migrations, replay, checksum, gap, unknown version, atomic rollback")
 
     sql("CREATE DATABASE seed_check TEMPLATE fs;", db="postgres")
     try:
-        subprocess.check_call([
-            "python3", "-B", "-m", "ops.seed", "--socket", str(socket), "--db", "seed_check"
-        ])
+        subprocess.check_call([sys.executable, "-B", "-m", "ops.seed", "--socket", str(socket), "--db", "seed_check"])  # noqa: S603
         for _ in range(2):
-            subprocess.check_call([
-                "python3", "-B", "-m", "ops.seed", "--socket", str(socket), "--db", "seed_check",
-                "--with-extension", "extensions/estimates",
-                "--with-extension", "extensions/tz",
-            ])
-        assert sql(
-            "SELECT count(*) FROM fs.pol_version WHERE activated_by='seed';",
-            db="seed_check",
-        ) == "1"
-        assert sql(
-            "SELECT e.family || ':' || e.narrowing_only || ':' || h.status "
-            "FROM fs.pol_extension_registration e JOIN fs.lib_handler h USING(spec) "
-            "ORDER BY e.family;",
-            db="seed_check",
-        ) == "estimates_domain:true:enabled\ntz_domain:true:enabled"
+            subprocess.check_call(  # noqa: S603
+                [
+                    sys.executable,
+                    "-B",
+                    "-m",
+                    "ops.seed",
+                    "--socket",
+                    str(socket),
+                    "--db",
+                    "seed_check",
+                    "--with-extension",
+                    "extensions/estimates",
+                    "--with-extension",
+                    "extensions/tz",
+                ]
+            )
+        assert (
+            sql(
+                "SELECT count(*) FROM fs.pol_version WHERE activated_by='seed';",
+                db="seed_check",
+            )
+            == "1"
+        )
+        assert (
+            sql(
+                "SELECT e.family || ':' || e.narrowing_only || ':' || h.status "
+                "FROM fs.pol_extension_registration e JOIN fs.lib_handler h USING(spec) "
+                "ORDER BY e.family;",
+                db="seed_check",
+            )
+            == "estimates_domain:true:enabled\ntz_domain:true:enabled"
+        )
         print("PASS idempotent core and extension SQL seeds")
     finally:
         sql("DROP DATABASE IF EXISTS seed_check;", db="postgres")
@@ -93,7 +121,7 @@ def main():
     {metrics}
     EXECUTE take_next;
     ROLLBACK;
-    """
+    """  # noqa: S608  # test SQL from trusted crates/pg/sql fixtures
     lines = sql(setup + checks).splitlines()
     assert [s for s in lines if s.isdigit()] == ["4991", "4992"], lines
     assert any('"queue": 9' in s and '"lost": 1' in s for s in lines), lines

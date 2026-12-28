@@ -16,21 +16,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import Any
 
-from adapters.common.alignment import box_iou
 from tools.eval.comparator_checks import (
     CrossFamilyArbiter,
     PollArbiter,
     adjudicate_with_swap_ab,
     check_global_modifiers,
     check_state_tetrad,
-    detect_silent_swaps,
-    effective_scale_factor,
     evaluate_reading_order_dag,
-    norm_decimal,
-    norm_text,
+)
+from tools.eval.comparator_tables import (
+    _table_signature,
+    _texts_equal,
+    check_numeric_veto,
+    compare_table,
+    match_blocks,
 )
 
 __all__ = [
@@ -38,6 +39,8 @@ __all__ = [
     "CrossFamilyArbiter",
     "PollArbiter",
     "TwoLevelComparator",
+    "_table_signature",
+    "_texts_equal",
 ]
 
 _VETO_KEYS = (
@@ -48,24 +51,6 @@ _VETO_KEYS = (
     "author_error_faithfulness",
     "global_modifier_recall",
 )
-
-
-def _texts_equal(expected: str, actual: str, *, critical: bool) -> bool:
-    if critical:
-        d_exp, d_act = norm_decimal(expected), norm_decimal(actual)
-        if d_exp is not None and d_act is not None:
-            return d_exp == d_act
-        return " ".join(expected.split()) == " ".join(actual.split())
-    return norm_text(expected) == norm_text(actual)
-
-
-def _table_signature(table: Mapping[str, Any] | None) -> list[dict[str, Any]]:
-    if not table:
-        return []
-    return sorted(
-        table.get("cells", []),
-        key=lambda c: (int(c["row"]), int(c["col"])),
-    )
 
 
 @dataclass(frozen=True)
@@ -148,69 +133,7 @@ class TwoLevelComparator:
         veto: dict[str, list[dict[str, Any]]],
     ) -> bool:
         """Apply exact decimal, scale-normalized, and author-error checks. Returns True if mismatch."""
-        e_txt = str(exp_item.get("text", ""))
-        a_txt = str(act_item.get("text", ""))
-        is_author_err = bool(exp_item.get("author_error_in_source", False))
-
-        # State-tetrad check runs regardless of numeric parsing.
-        tetrad_err = check_state_tetrad(exp_item, act_item, location=location)
-        if tetrad_err is not None:
-            veto["state_tetrad_exact_match"].append(tetrad_err)
-            return True
-
-        d_exp = norm_decimal(e_txt)
-        d_act = norm_decimal(a_txt)
-        e_scale = effective_scale_factor(exp_item, exp_mods)
-        a_scale = effective_scale_factor(act_item, act_mods)
-
-        if d_exp is not None and d_act is not None:
-            if d_exp != d_act:
-                if is_author_err:
-                    veto["author_error_faithfulness"].append(
-                        {
-                            "veto": "author_error_faithfulness",
-                            **location,
-                            "expected_authored": e_txt,
-                            "actual": a_txt,
-                        }
-                    )
-                else:
-                    veto["key_bound_exact_decimal"].append(
-                        {
-                            "veto": "key_bound_exact_decimal",
-                            **location,
-                            "expected": e_txt,
-                            "actual": a_txt,
-                        }
-                    )
-                return True
-            if (d_exp * e_scale) != (d_act * a_scale):
-                veto["scale_normalized_exact_decimal"].append(
-                    {
-                        "veto": "scale_normalized_exact_decimal",
-                        **location,
-                        "expected_scaled": format(d_exp * e_scale, "f"),
-                        "actual_scaled": format(d_act * a_scale, "f"),
-                    }
-                )
-                return True
-            return False
-
-        if " ".join(e_txt.split()) != " ".join(a_txt.split()):
-            key = "author_error_faithfulness" if is_author_err else "key_bound_exact_decimal"
-            veto[key].append({"veto": key, **location, "expected": e_txt, "actual": a_txt})
-            return True
-        if e_scale != a_scale and e_scale != Decimal("1"):
-            veto["scale_normalized_exact_decimal"].append(
-                {
-                    "veto": "scale_normalized_exact_decimal",
-                    **location,
-                    "expected_scale": format(e_scale, "f"),
-                    "actual_scale": format(a_scale, "f"),
-                }
-            )
-            return True
-        return False
+        return check_numeric_veto(exp_item, act_item, exp_mods, act_mods, location=location, veto=veto)
 
     def _compare_table(
         self,
@@ -222,98 +145,14 @@ class TwoLevelComparator:
         act_mods: list[Mapping[str, Any]],
         veto: dict[str, list[dict[str, Any]]],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], float]:
-        if not exp_table and not act_table:
-            return [], [], [], 1.0
-        topo_diffs: list[dict[str, Any]] = []
-        crit_diffs: list[dict[str, Any]] = []
-        gray_diffs: list[dict[str, Any]] = []
-
-        exp_cells = _table_signature(exp_table)
-        act_cells = _table_signature(act_table)
-        exp_map: dict[tuple[int, int], Mapping[str, Any]] = {}
-        act_map: dict[tuple[int, int], Mapping[str, Any]] = {}
-        for c in exp_cells:
-            coord = (int(c["row"]), int(c["col"]))
-            if coord in exp_map:
-                topo_diffs.append({"page": page_no, "block_id": block_id, "coord": list(coord), "reason": "duplicate_cell_coord"})
-                return topo_diffs, crit_diffs, gray_diffs, 0.0
-            exp_map[coord] = c
-        for c in act_cells:
-            coord = (int(c["row"]), int(c["col"]))
-            if coord in act_map:
-                topo_diffs.append({"page": page_no, "block_id": block_id, "coord": list(coord), "reason": "duplicate_cell_coord"})
-                return topo_diffs, crit_diffs, gray_diffs, 0.0
-            act_map[coord] = c
-        if set(exp_map) != set(act_map):
-            topo_diffs.append({"page": page_no, "block_id": block_id, "reason": "cell_coords_mismatch"})
-            return topo_diffs, crit_diffs, gray_diffs, 0.0
-
-        swaps = detect_silent_swaps(exp_table, act_table, page_no=page_no, block_id=block_id)
-        if swaps:
-            veto["silent_swap_detector"].extend(swaps)
-
-        matched_top = 0
-        for coord, ec in exp_map.items():
-            ac = act_map[coord]
-            e_span = (int(ec.get("rowspan", 1)), int(ec.get("colspan", 1)))
-            a_span = (int(ac.get("rowspan", 1)), int(ac.get("colspan", 1)))
-            if e_span != a_span:
-                topo_diffs.append({"page": page_no, "block_id": block_id, "coord": list(coord), "reason": "span_mismatch"})
-                continue
-            matched_top += 1
-            is_crit = bool(ec.get("critical", False)) or bool(ec.get("author_error_in_source", False))
-            has_tetrad = ec.get("value_state") is not None or ac.get("value_state") is not None
-            loc = {"page": page_no, "block_id": block_id, "coord": list(coord)}
-            if is_crit:
-                if self._check_numeric_veto(ec, ac, exp_mods, act_mods, location=loc, veto=veto):
-                    crit_diffs.append({**loc, "expected": ec.get("text", ""), "actual": ac.get("text", "")})
-            else:
-                if has_tetrad:
-                    t_err = check_state_tetrad(ec, ac, location=loc)
-                    if t_err is not None:
-                        veto["state_tetrad_exact_match"].append(t_err)
-                        crit_diffs.append({**loc, "expected": ec.get("text", ""), "actual": ac.get("text", "")})
-                        continue
-                if not _texts_equal(str(ec.get("text", "")), str(ac.get("text", "")), critical=False):
-                    gray_diffs.append(
-                        {
-                            "page": page_no,
-                            "block_id": block_id,
-                            "coord": list(coord),
-                            "expected_role": "cell",
-                            "actual_role": "cell",
-                            "expected_text": str(ec.get("text", "")),
-                            "actual_text": str(ac.get("text", "")),
-                        }
-                    )
-        grits_top = matched_top / len(exp_map) if exp_map else 1.0
-        return topo_diffs, crit_diffs, gray_diffs, grits_top
+        return compare_table(page_no, block_id, exp_table, act_table, exp_mods, act_mods, veto)
 
     def _match_blocks(
         self,
         e_blocks: list[Mapping[str, Any]],
         a_blocks: list[Mapping[str, Any]],
     ) -> tuple[list[tuple[float, int, int]], set[int], set[int]]:
-        pairs: list[tuple[float, float, int, int]] = []
-        for ei, eb in enumerate(e_blocks):
-            e_box = tuple(float(v) for v in eb["bbox"])
-            for ai, ab in enumerate(a_blocks):
-                a_box = tuple(float(v) for v in ab["bbox"])
-                score = box_iou(e_box, a_box)
-                if score >= self.min_iou:
-                    role_bonus = 0.01 if eb["role"] == ab["role"] else 0.0
-                    pairs.append((score + role_bonus, score, ei, ai))
-        pairs.sort(key=lambda t: (-t[0], t[2], t[3]))
-        used_e: set[int] = set()
-        used_a: set[int] = set()
-        matched_pairs: list[tuple[float, int, int]] = []
-        for _, raw_iou, ei, ai in pairs:
-            if ei in used_e or ai in used_a:
-                continue
-            used_e.add(ei)
-            used_a.add(ai)
-            matched_pairs.append((raw_iou, ei, ai))
-        return matched_pairs, used_e, used_a
+        return match_blocks(e_blocks, a_blocks, min_iou=self.min_iou)
 
     def _compare_page(
         self,
@@ -367,11 +206,16 @@ class TwoLevelComparator:
                 elif _texts_equal(eb["text"], ab["text"], critical=False):
                     acc["matched"] += 1
                 else:
-                    acc["gray"].append({
-                        "page": page_no, "block_id": eb["block_id"],
-                        "expected_role": eb["role"], "actual_role": ab["role"],
-                        "expected_text": eb["text"], "actual_text": ab["text"],
-                    })
+                    acc["gray"].append(
+                        {
+                            "page": page_no,
+                            "block_id": eb["block_id"],
+                            "expected_role": eb["role"],
+                            "actual_role": ab["role"],
+                            "expected_text": eb["text"],
+                            "actual_text": ab["text"],
+                        }
+                    )
 
         for ei, eb in enumerate(e_blocks):
             if ei not in used_e:
@@ -389,7 +233,9 @@ class TwoLevelComparator:
             e_ids = [str(b["block_id"]) for b in e_blocks if str(b["block_id"]) in matched_e_to_a]
             a_order = [b_id for b_id, _ in sorted(matched_e_to_a.items(), key=lambda kv: kv[1])]
             if e_ids != a_order:
-                acc["dag_reorders"].append({"page": page_no, "kind": "dag_independent_reorder", "set_iou": ro_diag["page_set_iou"]})
+                acc["dag_reorders"].append(
+                    {"page": page_no, "kind": "dag_independent_reorder", "set_iou": ro_diag["page_set_iou"]}
+                )
 
     def _adjudicate_gray_zone(
         self,
@@ -430,14 +276,29 @@ class TwoLevelComparator:
         exp_pages = {int(p["page"]): p for p in expected.get("pages", [])}
         act_pages = {int(p["page"]): p for p in actual.get("pages", [])}
         acc: dict[str, Any] = {
-            "matched": 0, "critical": [], "missing": [], "extra": [], "gray": [],
-            "topology": [], "ro": [], "grits_top": [], "grits_loc": [],
-            "isdr": [], "gsdr": [], "siou": [], "dag_reorders": [],
+            "matched": 0,
+            "critical": [],
+            "missing": [],
+            "extra": [],
+            "gray": [],
+            "topology": [],
+            "ro": [],
+            "grits_top": [],
+            "grits_loc": [],
+            "isdr": [],
+            "gsdr": [],
+            "siou": [],
+            "dag_reorders": [],
         }
         for page_no in sorted(set(exp_pages) | set(act_pages)):
             self._compare_page(
-                page_no, exp_pages.get(page_no, {}), act_pages.get(page_no, {}),
-                doc_exp_mods, doc_act_mods, veto, acc,
+                page_no,
+                exp_pages.get(page_no, {}),
+                act_pages.get(page_no, {}),
+                doc_exp_mods,
+                doc_act_mods,
+                veto,
+                acc,
             )
 
         layout_eq, semantic_loss, unresolved, escalations, arbiter_calls, raw_invocations, swap_checks = (
@@ -446,18 +307,30 @@ class TwoLevelComparator:
         avg = lambda vals: round(sum(vals) / len(vals), 6) if vals else 1.0  # noqa: E731
         matched, crit, missing, topo = acc["matched"], acc["critical"], acc["missing"], acc["topology"]
         diagnostics = {
-            "grits_top": avg(acc["grits_top"]), "grits_loc": avg(acc["grits_loc"]),
+            "grits_top": avg(acc["grits_top"]),
+            "grits_loc": avg(acc["grits_loc"]),
             "teds_struct": round(1.0 if not topo else max(0.0, 1.0 - 0.25 * len(topo)), 6),
             "cdm": round(matched / max(1, matched + len(crit) + len(missing)), 6),
-            "isdr": avg(acc["isdr"]), "gsdr": avg(acc["gsdr"]), "page_set_iou": avg(acc["siou"]),
-            "dag_independent_reorders": acc["dag_reorders"], "gray_zone_count": len(acc["gray"]),
+            "isdr": avg(acc["isdr"]),
+            "gsdr": avg(acc["gsdr"]),
+            "page_set_iou": avg(acc["siou"]),
+            "dag_independent_reorders": acc["dag_reorders"],
+            "gray_zone_count": len(acc["gray"]),
         }
         return ComparisonReport(
-            matched=matched, critical_mismatches=tuple(crit), missing_blocks=tuple(missing),
-            extra_blocks=tuple(acc["extra"]), layout_equivalent=tuple(layout_eq),
-            semantic_losses=tuple(semantic_loss), unresolved_gray_zone=tuple(unresolved),
-            human_escalations=tuple(escalations), reading_order_violations=tuple(acc["ro"]),
-            arbiter_calls=arbiter_calls, arbiter_raw_invocations=raw_invocations,
-            swap_ab_checks=swap_checks, topology_diffs=tuple(topo),
-            veto_vector=veto, diagnostics=diagnostics,
+            matched=matched,
+            critical_mismatches=tuple(crit),
+            missing_blocks=tuple(missing),
+            extra_blocks=tuple(acc["extra"]),
+            layout_equivalent=tuple(layout_eq),
+            semantic_losses=tuple(semantic_loss),
+            unresolved_gray_zone=tuple(unresolved),
+            human_escalations=tuple(escalations),
+            reading_order_violations=tuple(acc["ro"]),
+            arbiter_calls=arbiter_calls,
+            arbiter_raw_invocations=raw_invocations,
+            swap_ab_checks=swap_checks,
+            topology_diffs=tuple(topo),
+            veto_vector=veto,
+            diagnostics=diagnostics,
         )

@@ -1,15 +1,16 @@
 """Live Docker Compose verification for UnixSocketTransport <-> /unidock serve and atomic revoke."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+import shutil
 import subprocess
 import time
+from pathlib import Path
 
-from adapters.host import AllowAllPolicyHook, HostClient, SourceDeniedError
-from adapters.host.sdk.errors import SchemaError, TransportLostError
-from adapters.host.sdk.unix_transport import MAX_INGEST_BYTES, UnixSocketTransport
+from adapters.host import HostClient
+from adapters.host.sdk.unix_transport import MAX_INGEST_BYTES
 from benchmarks.corpus import RUNS, check, private
 from benchmarks.corpus.fixture import fixture
 from ops.scratch import Scratch
@@ -31,7 +32,7 @@ def _compose(
     if overlay is not None and compose_file == "deploy/compose.yaml":
         cmd.extend(["-f", str(overlay)])
     cmd.extend(args)
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)  # noqa: S603
     if bool(res.returncode) != fail:
         raise RuntimeError(f"{project} {args} rc={res.returncode}\nstdout={res.stdout}\nstderr={res.stderr}")
     return res.stdout.strip() or res.stderr.strip()
@@ -130,25 +131,47 @@ except (SchemaError, TransportLostError):
 print(json.dumps(r1))
 """
         run_cmd = [
-            "docker", "run", "--rm", "--network", "none", "--read-only",
-            "--cap-drop=ALL", "--security-opt=no-new-privileges",
-            "--user", "11002:33", "--group-add", "33",
-            "-v", f"{ipc_vol}:/ipc:ro",
-            "-v", f"{input_dir}:/input:ro",
-            "-v", f"{ROOT / 'adapters'}:/opt/unidock/adapters:ro",
-            "-v", f"{ROOT / 'schemas'}:/opt/unidock/schemas:ro",
-            "-e", "PYTHONPATH=/opt/unidock",
-            "-e", "PYTHONDONTWRITEBYTECODE=1",
-            "python:3.12-slim", "python3", "-B", "-c", probe_script,
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--user",
+            "11002:33",
+            "--group-add",
+            "33",
+            "-v",
+            f"{ipc_vol}:/ipc:ro",
+            "-v",
+            f"{input_dir}:/input:ro",
+            "-v",
+            f"{ROOT / 'adapters'}:/opt/unidock/adapters:ro",
+            "-v",
+            f"{ROOT / 'schemas'}:/opt/unidock/schemas:ro",
+            "-e",
+            "PYTHONPATH=/opt/unidock",
+            "-e",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "python:3.12-slim",
+            "python3",
+            "-B",
+            "-c",
+            probe_script,
         ]
+        docker_bin = shutil.which("docker")
+        if docker_bin is None:
+            raise FileNotFoundError("docker executable not found on PATH")
         probe_image = None
         for candidate in ("unidock/bridge:current", "python:3.12-slim"):
-            if subprocess.run(["docker", "image", "inspect", candidate], capture_output=True).returncode == 0:
+            if subprocess.run([docker_bin, "image", "inspect", candidate], capture_output=True).returncode == 0:  # noqa: S603
                 probe_image = candidate
                 break
         if probe_image is not None:
             run_cmd[run_cmd.index("python:3.12-slim")] = probe_image
-            out = subprocess.run(run_cmd, capture_output=True, text=True, timeout=60, check=True)
+            out = subprocess.run(run_cmd, capture_output=True, text=True, timeout=60, check=True)  # noqa: S603
             receipt_host = json.loads(out.stdout.strip())
             print(f"PASS verify_unix_transport ({probe_image})", receipt_host["rev"])
         else:
@@ -172,8 +195,15 @@ print(json.dumps(r1))
         host_json.chmod(0o444)
         host_accepted = json.loads(
             _compose(
-                host_project, "run", "--rm", "--no-deps", "sender", "send",
-                "/input/book.xlsx", "@/input/host.json", compose_file="deploy/host.yaml",
+                host_project,
+                "run",
+                "--rm",
+                "--no-deps",
+                "sender",
+                "send",
+                "/input/book.xlsx",
+                "@/input/host.json",
+                compose_file="deploy/host.yaml",
             )
         )["data"]
         check(host_accepted["state"] == "accepted", f"unexpected host ingest: {host_accepted}")
@@ -186,8 +216,16 @@ print(json.dumps(r1))
         check(ready_after["epoch"] == 2, f"unexpected ready epoch: {ready_after}")
         denied_out = json.loads(
             _compose(
-                host_project, "run", "--rm", "--no-deps", "sender", "status",
-                "/input/book.xlsx", "@/input/host.json", fail=True, compose_file="deploy/host.yaml",
+                host_project,
+                "run",
+                "--rm",
+                "--no-deps",
+                "sender",
+                "status",
+                "/input/book.xlsx",
+                "@/input/host.json",
+                fail=True,
+                compose_file="deploy/host.yaml",
             )
         )
         check(denied_out["error"] == "Denied", f"expected Denied after atomic revoke: {denied_out}")
@@ -198,8 +236,23 @@ print(json.dumps(r1))
         print("PASS verify_unix_transport atomic_revoke", json.dumps(rev_out))
     finally:
         compose(host_project, "down", "-v")
-        subprocess.run(
-            ["docker", "compose", "-p", project, "-f", str(ROOT / "deploy/compose.yaml"), "-f", str(overlay), "down", "-v", "--remove-orphans"],
+        docker_bin = shutil.which("docker")
+        if docker_bin is None:
+            raise FileNotFoundError("docker executable not found on PATH")
+        subprocess.run(  # noqa: S603
+            [
+                docker_bin,
+                "compose",
+                "-p",
+                project,
+                "-f",
+                str(ROOT / "deploy/compose.yaml"),
+                "-f",
+                str(overlay),
+                "down",
+                "-v",
+                "--remove-orphans",
+            ],
             capture_output=True,
             text=True,
             timeout=120,

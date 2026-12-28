@@ -18,8 +18,10 @@ from adapters.ocr.service.local_table import (
 from adapters.ocr.service.page_pipeline import (
     build_pdf_requests,
     crop_dims_mpt,
-    minimal_region as _minimal_region,
     observe_page,
+)
+from adapters.ocr.service.page_pipeline import (
+    minimal_region as _minimal_region,
 )
 from adapters.ocr.service.socket_server import (
     DEFAULT_MAX_OCR_PAGES,

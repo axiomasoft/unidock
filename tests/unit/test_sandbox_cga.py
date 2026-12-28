@@ -35,18 +35,13 @@ class SandboxCgaTests(unittest.TestCase):
         self.assertEqual(report["render_worker_symbols"]["forbidden_libs"], [])
 
     def test_scan_nm_catches_defined_rust_stdlib_and_undefined_libc_symbols(self) -> None:
-        defined_out = (
-            "0000000000123400 T std::process::Command::new\n"
-            "0000000000123500 T std::net::TcpStream::connect\n"
-        )
+        defined_out = "0000000000123400 T std::process::Command::new\n0000000000123500 T std::net::TcpStream::connect\n"
         undef_out = (
             "                 U prctl@GLIBC_2.2.5\n"
             "                 U execve@GLIBC_2.2.5\n"
             "                 U socket@GLIBC_2.2.5\n"
         )
-        forbidden, missing = _scan_nm_outputs(
-            undef_out, defined_out, required_symbols=("memfd_create", "prctl")
-        )
+        forbidden, missing = _scan_nm_outputs(undef_out, defined_out, required_symbols=("memfd_create", "prctl"))
         self.assertIn("std::process::Command", forbidden)
         self.assertIn("std::net::TcpStream", forbidden)
         self.assertIn("execve", forbidden)

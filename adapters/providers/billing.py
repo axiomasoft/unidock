@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
 import threading
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 USD_8_SCALE = 100_000_000  # 1 USD = 10^8 micro-nano units
@@ -337,9 +337,7 @@ class BillingReconciler:
                 "budget_usd8": self.budget_usd8,
                 "committed_prod_usd8": self.committed_usd8(include_probes=False),
                 "committed_probe_usd8": sum(
-                    (e.paid_usd8 if e.paid_usd8 is not None else e.cap_usd8)
-                    for e in self.entries.values()
-                    if e.probe
+                    (e.paid_usd8 if e.paid_usd8 is not None else e.cap_usd8) for e in self.entries.values() if e.probe
                 ),
                 "frozen_usd8": self.frozen_usd8(),
                 "remaining_usd8": self.remaining_usd8(),

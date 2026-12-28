@@ -1,9 +1,10 @@
 """Tests for direct AGY/Codex CLI adapters, HybridCascadeExecutor, and offloading."""
+
 from __future__ import annotations
 
-from pathlib import Path
 import stat
 import unittest
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 

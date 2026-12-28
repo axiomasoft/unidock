@@ -8,9 +8,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-from pathlib import Path
 import sys
-from typing import Any, Callable
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
 
 from tools.eval.comparator import CrossFamilyArbiter, TwoLevelComparator
 from tools.eval.iaa import eval_alpha_decimal
@@ -27,7 +28,13 @@ def _base_table_snapshot() -> dict[str, Any]:
         "status": "gold_verified",
         "provenance": {"generator": "mutation-suite/1", "model": None, "discrepancies": []},
         "global_modifiers": [
-            {"kind": "scale_multiplier", "factor": "1000", "scope": "document", "footnote_ref": "fn1", "text": "Scale x1000"}
+            {
+                "kind": "scale_multiplier",
+                "factor": "1000",
+                "scope": "document",
+                "footnote_ref": "fn1",
+                "text": "Scale x1000",
+            }
         ],
         "pages": [
             {
@@ -59,11 +66,32 @@ def _base_table_snapshot() -> dict[str, Any]:
                             "cols": 2,
                             "cells": [
                                 {"row": 0, "col": 0, "text": "ITEM-1", "critical": False, "value_state": "present"},
-                                {"row": 0, "col": 1, "text": "100,00", "critical": True, "value_state": "present", "scale_factor": "1000"},
+                                {
+                                    "row": 0,
+                                    "col": 1,
+                                    "text": "100,00",
+                                    "critical": True,
+                                    "value_state": "present",
+                                    "scale_factor": "1000",
+                                },
                                 {"row": 1, "col": 0, "text": "ITEM-2", "critical": False, "value_state": "present"},
-                                {"row": 1, "col": 1, "text": "200,00", "critical": True, "value_state": "present", "scale_factor": "1000"},
+                                {
+                                    "row": 1,
+                                    "col": 1,
+                                    "text": "200,00",
+                                    "critical": True,
+                                    "value_state": "present",
+                                    "scale_factor": "1000",
+                                },
                                 {"row": 2, "col": 0, "text": "ITEM-3", "critical": False, "value_state": "present"},
-                                {"row": 2, "col": 1, "text": "", "critical": True, "value_state": "absent", "scale_factor": "1000"},
+                                {
+                                    "row": 2,
+                                    "col": 1,
+                                    "text": "",
+                                    "critical": True,
+                                    "value_state": "absent",
+                                    "scale_factor": "1000",
+                                },
                             ],
                         },
                     },
@@ -203,7 +231,8 @@ def _check_m8(_cmp: TwoLevelComparator) -> tuple[bool, str]:
 
 def _check_m9(_cmp: TwoLevelComparator) -> tuple[bool, str]:
     """M9: CALM swap + 3x verbosity biased Level-2 judge must trigger human_escalation."""
-    def biased_judge(item: dict[str, Any]) -> str:
+
+    def biased_judge(item: Mapping[str, Any]) -> str:
         # Biased judge prefers whichever side is longer or in position A.
         if len(str(item.get("actual_text", ""))) >= len(str(item.get("expected_text", ""))) * 2:
             return "layout_equivalent"
@@ -284,12 +313,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({
-        "schema": report["schema"],
-        "score_label": report["score_label"],
-        "passed": report["passed"],
-        "fail_closed": report["fail_closed"],
-    }, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "schema": report["schema"],
+                "score_label": report["score_label"],
+                "passed": report["passed"],
+                "fail_closed": report["fail_closed"],
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0 if report["passed"] else 2
 
 

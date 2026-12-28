@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import io
 import math
 import random
-from typing import Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
@@ -38,7 +38,7 @@ def warp_params_for_severity(
 ) -> WarpParams:
     if severity == "none":
         return WarpParams(width_pt=width_pt, height_pt=height_pt)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic warp seed, non-crypto
     sign = lambda: -1.0 if rng.random() < 0.5 else 1.0  # noqa: E731
     if severity == "mild":
         return WarpParams(
@@ -192,11 +192,7 @@ def verify_inverse_warp_error(
     """Self-check max round-trip error ||W^-1(W(p)) - p||_2 < 0.00051 pt."""
     if points_mpt is None:
         w, h = params.width_pt, params.height_pt
-        pts_pt = [
-            (w * fx, h * fy)
-            for fx in (0.02, 0.25, 0.5, 0.75, 0.98)
-            for fy in (0.02, 0.25, 0.5, 0.75, 0.98)
-        ]
+        pts_pt = [(w * fx, h * fy) for fx in (0.02, 0.25, 0.5, 0.75, 0.98) for fy in (0.02, 0.25, 0.5, 0.75, 0.98)]
     else:
         pts_pt = [(x / MPT_PER_PT, y / MPT_PER_PT) for x, y in points_mpt]
 
@@ -259,7 +255,7 @@ def render_and_warp_scan_page(
             meshes.append(((dx0, dy0, dx1, dy1), tuple(quad)))
 
     warped = canvas.transform((w_px, h_px), Image.Transform.MESH, meshes, fillcolor=(245, 245, 242))
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic degradation seed, non-crypto
     fmt = "PNG"
     save_kwargs: dict[str, object] = {}
 

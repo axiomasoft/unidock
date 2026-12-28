@@ -48,11 +48,7 @@ class DisputedRegion:
 
 def criticality_weight(region: DisputedRegion) -> Decimal:
     """Domain-neutral weight: (1 + 9*Centrality_eq + 2*Scale_digits) * pi_ext."""
-    return (
-        Decimal("1")
-        + Decimal("9") * region.eq_centrality
-        + Decimal("2") * region.magnitude_score
-    ) * region.pi_ext
+    return (Decimal("1") + Decimal("9") * region.eq_centrality + Decimal("2") * region.magnitude_score) * region.pi_ext
 
 
 @dataclass(frozen=True)
@@ -139,7 +135,7 @@ def _build_blind_bundles(
     max_per_sheet: int = CONTACT_SHEET_MAX_SLOTS,
 ) -> list[dict[str, Any]]:
     bundles: list[dict[str, Any]] = []
-    cs_queue = [r for r, a in zip(regions, chosen) if a == "contact_sheet_cheap"]
+    cs_queue = [r for r, a in zip(regions, chosen, strict=False) if a == "contact_sheet_cheap"]
     for b_idx in range(0, len(cs_queue), max_per_sheet):
         chunk = cs_queue[b_idx : b_idx + max_per_sheet]
         slots = [
@@ -160,7 +156,7 @@ def _build_blind_bundles(
         assert_no_forbidden_keys(bundle)
         bundles.append(bundle)
 
-    for r, a in zip(regions, chosen):
+    for r, a in zip(regions, chosen, strict=False):
         if a in ("two_scale_strong", "gpu_vlm"):
             bundle = {
                 "bundle_id": f"ts-{r.target_id}",
@@ -254,9 +250,7 @@ def plan_voi_mckp(
     upgrades: list[tuple[Decimal, int, int, str, int, str, str]] = []
     free_upgrades: list[tuple[Decimal, int, str]] = []
     for idx, r in enumerate(regions):
-        fu, pu = _convex_hull_upgrades(
-            idx, r, chosen[idx], allowed_actions, profiles, l_silent=l_silent, l_gap=l_gap
-        )
+        fu, pu = _convex_hull_upgrades(idx, r, chosen[idx], allowed_actions, profiles, l_silent=l_silent, l_gap=l_gap)
         free_upgrades.extend(fu)
         upgrades.extend(pu)
 
@@ -273,11 +267,14 @@ def plan_voi_mckp(
             reserved += dc
 
     total_loss = sum(
-        (expected_loss(r, a, action_profiles=profiles, l_silent=l_silent, l_gap=l_gap) for r, a in zip(regions, chosen)),
+        (
+            expected_loss(r, a, action_profiles=profiles, l_silent=l_silent, l_gap=l_gap)
+            for r, a in zip(regions, chosen, strict=False)
+        ),
         Decimal("0"),
     )
     return RoutingPlan(
-        decisions={r.target_id: a for r, a in zip(regions, chosen)},
+        decisions={r.target_id: a for r, a in zip(regions, chosen, strict=False)},
         bundles=tuple(_build_blind_bundles(regions, chosen, max_per_sheet=max_per_sheet)),
         reserved_primary_usd8=reserved,
         total_expected_loss=total_loss,

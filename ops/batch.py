@@ -1,14 +1,14 @@
 """Deliver a local directory via D18."""
 
 import argparse
-from collections import Counter
 import json
 import os
-from pathlib import Path
 import re
 import sys
 import tempfile
 import time
+from collections import Counter
+from pathlib import Path
 
 from adapters.batch.client import process
 from adapters.batch.inventory import DIRECTORY, inventory, opened
@@ -23,19 +23,35 @@ def client(project):
     image = docker("image", "inspect", "--format", "{{.Id}}", IMAGES[0], stdout=-1, text=True).stdout.strip()
     local = os.environ.get("FS_LOCAL", "11001:33:local")
     return [
-        "docker", "run", "--rm", "-i", "--pull=never", "--network=none", "--log-driver=none",
-        "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=512m",
-        "--user", local.rsplit(":", 1)[0], "-e", "FS_LOCAL=" + local,
-        "-e", "FS_HOST=" + os.environ.get("FS_HOST", "11002:33:host"), "-v", volume + ":/ipc:ro", image,
+        "docker",
+        "run",
+        "--rm",
+        "-i",
+        "--pull=never",
+        "--network=none",
+        "--log-driver=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--memory=512m",
+        "--user",
+        local.rsplit(":", 1)[0],
+        "-e",
+        "FS_LOCAL=" + local,
+        "-e",
+        "FS_HOST=" + os.environ.get("FS_HOST", "11002:33:host"),
+        "-v",
+        volume + ":/ipc:ro",
+        image,
     ]
 
 
 def summary(rows):
     states = Counter(r["state"] for r in rows)
     yield (
-        f'Входов {len(rows)}, все части stored {states["stored"]}, частично {states["partial"]}, '
-        f'отказы {states["refused"]}, недоступно {states["unavailable"]}, '
-        f'повторов {sum(r["replay"] for r in rows)}'
+        f"Входов {len(rows)}, все части stored {states['stored']}, частично {states['partial']}, "
+        f"отказы {states['refused']}, недоступно {states['unavailable']}, "
+        f"повторов {sum(r['replay'] for r in rows)}"
     )
     yield "Анализ отключён. Техническое чтение без сверки с эталоном. Подробности в results.jsonl."
     yield "В первой колонке указано состояние, затем число stored / ожидаемое число частей."
@@ -47,8 +63,8 @@ def summary(rows):
         if r["duplicate_of"]:
             note += "дубль "
         yield (
-            f'{r["state"]:11} {r["counts"]["stored"]}/{total} {json.dumps(r["path"], ensure_ascii=False)} '
-            f'{note}{r["stage"]} {r["reason"] or ""} {reasons} {r.get("details", "")}'
+            f"{r['state']:11} {r['counts']['stored']}/{total} {json.dumps(r['path'], ensure_ascii=False)} "
+            f"{note}{r['stage']} {r['reason'] or ''} {reasons} {r.get('details', '')}"
         ).rstrip()
 
 
@@ -90,7 +106,7 @@ def run_batch(root, project, out_dir, *, corpus=None, defer_pdf=False):
                 },
             )
             (out / "schedule.json").write_text(json.dumps(plan))
-        rows = []
+        rows: list[dict[str, object]] = []
         completed = {}
         with (out / "results.jsonl").open("x") as results:
             for index in order:

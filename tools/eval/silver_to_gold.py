@@ -10,15 +10,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import copy
-from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 import random
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from typing import Any
 
-from adapters.common.numeric import parse_decimal_strict
 from adapters.common.alignment import io_new, set_iou
+from adapters.common.numeric import parse_decimal_strict
 from tools.eval.silver_providers import (
     AgentDraftProvider,
     AgyNeonDraftProvider,
@@ -107,7 +107,7 @@ def stratified_page_sample(
     if total_pages <= 0 or budget <= 0:
         raise ValueError("total_pages and budget must be positive")
     eff_budget = min(total_pages, budget)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic sampling seed, non-crypto
 
     groups: dict[str, list[int]] = {}
     for pno in range(1, total_pages + 1):
@@ -179,7 +179,7 @@ def inject_decoys(
     if not tasks:
         return [], set()
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  # deterministic sampling seed, non-crypto
     n_decoys = max(1, int(round(len(tasks) * fraction)))
     out = [copy.deepcopy(dict(t)) for t in tasks]
     decoy_ids: set[str] = set()
@@ -296,22 +296,32 @@ def audit_table_decimals(pages: Sequence[Mapping[str, Any]]) -> list[dict[str, A
                     b = _parse_decimal(str(chk.get("b", "")))
                     expected = _parse_decimal(str(chk.get("total", "")))
                     if a is None or b is None or expected is None or not _product_matches(a, b, expected):
-                        issues.append({
-                            "type": "decimal_mismatch",
-                            "page": page["page"],
-                            "block_id": block["block_id"],
-                            "check": dict(chk),
-                        })
+                        issues.append(
+                            {
+                                "type": "decimal_mismatch",
+                                "page": page["page"],
+                                "block_id": block["block_id"],
+                                "check": dict(chk),
+                            }
+                        )
                 elif kind == "sum":
-                    vals = [_parse_decimal(str(v)) for v in chk.get("terms", [])]
+                    raw_vals = [_parse_decimal(str(v)) for v in chk.get("terms", [])]
                     expected = _parse_decimal(str(chk.get("total", "")))
-                    if not vals or any(v is None for v in vals) or expected is None or sum(vals, Decimal(0)) != expected:
-                        issues.append({
-                            "type": "decimal_sum_mismatch",
-                            "page": page["page"],
-                            "block_id": block["block_id"],
-                            "check": dict(chk),
-                        })
+                    vals = [v for v in raw_vals if v is not None]
+                    if (
+                        not raw_vals
+                        or len(vals) != len(raw_vals)
+                        or expected is None
+                        or sum(vals, Decimal(0)) != expected
+                    ):
+                        issues.append(
+                            {
+                                "type": "decimal_sum_mismatch",
+                                "page": page["page"],
+                                "block_id": block["block_id"],
+                                "check": dict(chk),
+                            }
+                        )
     return issues
 
 
@@ -333,7 +343,11 @@ def audit_geometry(
             issues.append({"type": "missing_page", "page": pno, "ref_count": len(ref_boxes)})
             continue
         page = pages_by_no[pno]
-        draft_boxes = [tuple(float(v) for v in b["bbox"]) for b in page.get("blocks", []) if b.get("bbox")]
+        draft_boxes = [
+            (float(b["bbox"][0]), float(b["bbox"][1]), float(b["bbox"][2]), float(b["bbox"][3]))
+            for b in page.get("blocks", [])
+            if b.get("bbox")
+        ]
         if not draft_boxes:
             issues.append({"type": "missing_all_boxes", "page": pno, "ref_count": len(ref_boxes)})
             continue
@@ -343,21 +357,25 @@ def audit_geometry(
             best_io_new = max((io_new(dbox, rbox) for dbox in draft_boxes), default=0.0)
             if best_io_new < max_uncovered_io_new:
                 page_issue_count += 1
-                issues.append({
-                    "type": "missed_reference_region",
-                    "page": pno,
-                    "ref_index": idx,
-                    "bbox": list(rbox),
-                    "best_io_new": round(best_io_new, 4),
-                    "page_set_iou": round(overall_set_iou, 4),
-                })
+                issues.append(
+                    {
+                        "type": "missed_reference_region",
+                        "page": pno,
+                        "ref_index": idx,
+                        "bbox": list(rbox),
+                        "best_io_new": round(best_io_new, 4),
+                        "page_set_iou": round(overall_set_iou, 4),
+                    }
+                )
         if overall_set_iou < min_set_iou and page_issue_count == 0:
-            issues.append({
-                "type": "low_page_set_iou",
-                "page": pno,
-                "page_set_iou": round(overall_set_iou, 4),
-                "min_set_iou": min_set_iou,
-            })
+            issues.append(
+                {
+                    "type": "low_page_set_iou",
+                    "page": pno,
+                    "page_set_iou": round(overall_set_iou, 4),
+                    "min_set_iou": min_set_iou,
+                }
+            )
     return issues
 
 
@@ -432,9 +450,7 @@ class SilverToGoldPipeline:
         )
         discrepancies = audit_table_decimals(snap["pages"])
         if reference_boxes_by_page:
-            discrepancies.extend(
-                audit_geometry(snap["pages"], reference_boxes_by_page, min_set_iou=self.min_set_iou)
-            )
+            discrepancies.extend(audit_geometry(snap["pages"], reference_boxes_by_page, min_set_iou=self.min_set_iou))
         unresolved: list[dict[str, Any]] = []
         for disc in discrepancies:
             if self.arbiter is not None:

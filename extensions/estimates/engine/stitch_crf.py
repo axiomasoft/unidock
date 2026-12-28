@@ -227,7 +227,7 @@ class RowSequenceCrf:
         self._tagger: Any | None = None
         if self.model_path is not None and self.model_path.is_file():
             try:
-                import pycrfsuite  # type: ignore[import-not-found]
+                import pycrfsuite
 
                 tagger = pycrfsuite.Tagger()
                 tagger.open(str(self.model_path))
@@ -288,7 +288,7 @@ class RowSequenceCrf:
         # Hard FSM post-mask: guarantee zero illegal continuations across gaps or without active B_ITEM.
         masked: list[str] = []
         active_item = False
-        for feat, label in zip(feats, raw_labels):
+        for feat, label in zip(feats, raw_labels, strict=False):
             if label in ("B_SECTION", "B_SUBSECTION", "SUB_SECTION", "GRAND_TOTAL"):
                 active_item = False
                 masked.append(label)
@@ -314,7 +314,7 @@ class RowSequenceCrf:
         u0 = _unary_scores(feats[0], has_active_item=False)
         dp.append({st: (u0[st] - 50.0 if st in _CONTINUATION_STATES else u0[st]) for st in STITCH_STATES})
         back.append({st: "" for st in STITCH_STATES})
-        if max(dp[0], key=dp[0].get) == "B_ITEM":
+        if max(dp[0], key=lambda k: dp[0][k]) == "B_ITEM":
             active_item = True
 
         for t in range(1, n):
@@ -330,7 +330,12 @@ class RowSequenceCrf:
                         trans = 1.5
                     elif st in RESOURCE_STATES and pst in ("B_ITEM", *RESOURCE_STATES):
                         trans = 1.2
-                    elif st in _CONTINUATION_STATES and pst in ("B_SECTION", "B_SUBSECTION", "SUB_SECTION", "GRAND_TOTAL"):
+                    elif st in _CONTINUATION_STATES and pst in (
+                        "B_SECTION",
+                        "B_SUBSECTION",
+                        "SUB_SECTION",
+                        "GRAND_TOTAL",
+                    ):
                         trans = -50.0
                     if feats[t]["crossed_gap"] and st in _CONTINUATION_STATES:
                         trans = -100.0
@@ -342,14 +347,14 @@ class RowSequenceCrf:
                 cur_back[st] = best_prev
             dp.append(cur_dp)
             back.append(cur_back)
-            top = max(cur_dp, key=cur_dp.get)
+            top = max(cur_dp, key=lambda k: cur_dp[k])
             if top == "B_ITEM":
                 active_item = True
             elif top in ("B_SECTION", "B_SUBSECTION", "SUB_SECTION", "GRAND_TOTAL"):
                 active_item = False
 
         labels = [""] * n
-        labels[-1] = max(dp[-1], key=dp[-1].get)
+        labels[-1] = max(dp[-1], key=lambda k: dp[-1][k])
         for t in range(n - 2, -1, -1):
             labels[t] = back[t + 1][labels[t + 1]]
         return labels

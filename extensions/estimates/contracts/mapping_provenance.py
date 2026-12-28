@@ -65,7 +65,15 @@ TOTAL_PROVENANCE_KEYS = (
 )
 
 _KNOWN_ROW_ATTRS = frozenset(
-    {"vor_formula", "vor_project_link", "ks3_amounts", "modifiers", "equipment_transport_cost", "equipment_zsr_cost", "nr_sp"}
+    {
+        "vor_formula",
+        "vor_project_link",
+        "ks3_amounts",
+        "modifiers",
+        "equipment_transport_cost",
+        "equipment_zsr_cost",
+        "nr_sp",
+    }
 )
 
 
@@ -83,7 +91,9 @@ def merge_extra_attrs(src_attrs: Mapping[str, Any], dst: dict[str, Any]) -> None
         dst["attributes"] = extras
 
 
-def restore_row_provenance(src: Mapping[str, Any], dst: dict[str, Any], *, fallback_address: Mapping[str, Any] | None) -> None:
+def restore_row_provenance(
+    src: Mapping[str, Any], dst: dict[str, Any], *, fallback_address: Mapping[str, Any] | None
+) -> None:
     for key in ROW_PROVENANCE_KEYS:
         if key in src:
             dst[key] = deepcopy(src[key])

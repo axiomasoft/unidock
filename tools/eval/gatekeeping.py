@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 
 def holm_bonferroni(
@@ -14,7 +15,14 @@ def holm_bonferroni(
     if not (0.0 < alpha < 1.0):
         raise ValueError(f"invalid alpha={alpha}")
     if not p_values:
-        return {"method": "holm_bonferroni", "alpha": alpha, "rejected": {}, "adjusted_p": {}, "any_rejected": False, "all_rejected": False}
+        return {
+            "method": "holm_bonferroni",
+            "alpha": alpha,
+            "rejected": {},
+            "adjusted_p": {},
+            "any_rejected": False,
+            "all_rejected": False,
+        }
 
     ordered = sorted(p_values.items(), key=lambda kv: (float(kv[1]), kv[0]))
     m = len(ordered)
@@ -55,7 +63,14 @@ def e_holm(
     if not (0.0 < alpha < 1.0):
         raise ValueError(f"invalid alpha={alpha}")
     if not e_values:
-        return {"method": "e_holm", "alpha": alpha, "rejected": {}, "thresholds": {}, "any_rejected": False, "all_rejected": False}
+        return {
+            "method": "e_holm",
+            "alpha": alpha,
+            "rejected": {},
+            "thresholds": {},
+            "any_rejected": False,
+            "all_rejected": False,
+        }
 
     # Largest e-values first; compare e_(k) >= (m - k + 1) / alpha.
     ordered = sorted(e_values.items(), key=lambda kv: (-float(kv[1]), kv[0]))
@@ -115,10 +130,7 @@ def benjamini_hochberg(
         running_min = adj
         adjusted[name] = round(adj, 6)
 
-    rejected = {
-        name: (rank <= max_pass_rank)
-        for rank, (name, _) in enumerate(ordered, 1)
-    }
+    rejected = {name: (rank <= max_pass_rank) for rank, (name, _) in enumerate(ordered, 1)}
     return {
         "method": "benjamini_hochberg",
         "q": q,
@@ -144,9 +156,7 @@ def two_level_gatekeeping(
         raise ValueError(f"unsupported gate_mode:{gate_mode}")
 
     primary_res = (
-        holm_bonferroni(primary_p, alpha=alpha)
-        if primary_p is not None
-        else e_holm(primary_e or {}, alpha=alpha)
+        holm_bonferroni(primary_p, alpha=alpha) if primary_p is not None else e_holm(primary_e or {}, alpha=alpha)
     )
     unlocked = bool(primary_res["all_rejected"] if gate_mode == "all" else primary_res["any_rejected"])
     if unlocked and secondary_p:

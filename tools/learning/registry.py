@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-import json
 from pathlib import Path
 from typing import Any
 
@@ -37,12 +37,7 @@ class Version:
     version: str
 
     def path(self, root: Path) -> Path:
-        return (
-            Path(root)
-            / component(self.engine)
-            / component(self.task)
-            / component(self.version)
-        )
+        return Path(root) / component(self.engine) / component(self.task) / component(self.version)
 
     def to_dict(self) -> dict[str, str]:
         return {"engine": self.engine, "task": self.task, "version": self.version}
@@ -89,9 +84,7 @@ class Registry:
             return
         for item in data.get("disabled_versions") or ():
             if isinstance(item, Mapping) and item.get("engine") and item.get("task") and item.get("version"):
-                self.disabled.add(
-                    Version(str(item["engine"]), str(item["task"]), str(item["version"]))
-                )
+                self.disabled.add(Version(str(item["engine"]), str(item["task"]), str(item["version"])))
         for entry in (data.get("catalog") or {}).values():
             if not isinstance(entry, Mapping):
                 continue
@@ -101,9 +94,7 @@ class Registry:
                 or str(entry.get("status") or "").lower() in ("disabled", "revoked")
             )
             if is_rev and entry.get("engine") and entry.get("task") and entry.get("version"):
-                self.disabled.add(
-                    Version(str(entry["engine"]), str(entry["task"]), str(entry["version"]))
-                )
+                self.disabled.add(Version(str(entry["engine"]), str(entry["task"]), str(entry["version"])))
 
     def _persist_revocations(
         self,
@@ -125,11 +116,14 @@ class Registry:
                 "revoked_versions": [],
                 "rollouts": {},
             }
-        disabled_triples = {
-            (v.engine, v.task, v.version): v.to_dict() for v in self.disabled
-        }
+        disabled_triples = {(v.engine, v.task, v.version): v.to_dict() for v in self.disabled}
         for existing in state.get("disabled_versions") or ():
-            if isinstance(existing, Mapping) and existing.get("engine") and existing.get("task") and existing.get("version"):
+            if (
+                isinstance(existing, Mapping)
+                and existing.get("engine")
+                and existing.get("task")
+                and existing.get("version")
+            ):
                 key = (str(existing["engine"]), str(existing["task"]), str(existing["version"]))
                 disabled_triples.setdefault(key, {"engine": key[0], "task": key[1], "version": key[2]})
         state["disabled_versions"] = [disabled_triples[k] for k in sorted(disabled_triples)]
@@ -234,12 +228,9 @@ class Registry:
     def _manifest(self, version: Version) -> dict[str, Any]:
         folder = version.path(self.root)
         require(folder.resolve() == folder, "unsafe model")
-        meta = json.loads(
-            verified(folder / "manifest.json", version.version).read_bytes()
-        )
+        meta = json.loads(verified(folder / "manifest.json", version.version).read_bytes())
         require(
-            (meta["engine"], meta["task"], meta["v"])
-            == (version.engine, version.task, 1)
+            (meta["engine"], meta["task"], meta["v"]) == (version.engine, version.task, 1)
             and meta["admission"] in ADMISSIONS,
             "incompatible version",
         )
@@ -337,14 +328,10 @@ class Registry:
             manifest = self.authority.open(data)
             expected_purpose = run.get("purpose", "general")
             require(
-                manifest["processor"] == run["processor"]
-                and manifest["purpose"] == expected_purpose,
+                manifest["processor"] == run["processor"] and manifest["purpose"] == expected_purpose,
                 "wrong grant",
             )
-        return meta, {
-            k: verified(folder / component(k), digest)
-            for k, digest in meta["files"].items()
-        }
+        return meta, {k: verified(folder / component(k), digest) for k, digest in meta["files"].items()}
 
     def _allowed_outputs(self) -> dict[str, str]:
         from .trainers.registry import default_trainer_registry
@@ -363,17 +350,18 @@ class Registry:
         region = sha(address)
         require(budget["allow"] and region in budget["allow"], "access")
         require(
-            budget["placement"] == "local"
-            or (budget["placement"] == "worker" and budget["remote_grant"]),
+            budget["placement"] == "local" or (budget["placement"] == "worker" and budget["remote_grant"]),
             "placement",
         )
         require(budget["online"], "offline")
+        selected_reason = ""
         for key, reason in [
             (("region", operation, region), "region"),
             (("document", operation, address["rev"]), "document"),
             (("operation", operation), "operation"),
         ]:
             if key in policy:
+                selected_reason = reason
                 break
         else:
             raise ValueError("no route")
@@ -388,11 +376,7 @@ class Registry:
         )
         gpu_ok = (c["gpu"] is False) or (c["gpu"] is True and bool(budget.get("gpu_allowed", False)))
         require(
-            all(
-                type(c[k]) is int and 0 <= c[k] <= budget[k]
-                for k in ("memory_mib", "cpu_ms", "usd8")
-            )
-            and gpu_ok,
+            all(type(c[k]) is int and 0 <= c[k] <= budget[k] for k in ("memory_mib", "cpu_ms", "usd8")) and gpu_ok,
             "limit",
         )
         meta, files = self.resolve(version)
@@ -401,7 +385,7 @@ class Registry:
             "address": address,
             "method": version.to_dict(),
             "contract": c,
-            "reason": reason,
+            "reason": selected_reason,
             "profile": profile,
             "placement": budget["placement"],
             "lineage": meta["lineage"],

@@ -10,9 +10,19 @@ from adapters.common.cc import connected_components_dark
 from adapters.ocr.verification.symbol_probes.config import SymbolProbePolicy
 
 _SUP_MAP = {
-    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
-    "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
-    "+": "⁺", "-": "⁻", "−": "⁻",
+    "0": "⁰",
+    "1": "¹",
+    "2": "²",
+    "3": "³",
+    "4": "⁴",
+    "5": "⁵",
+    "6": "⁶",
+    "7": "⁷",
+    "8": "⁸",
+    "9": "⁹",
+    "+": "⁺",
+    "-": "⁻",
+    "−": "⁻",
 }
 
 
@@ -24,14 +34,19 @@ def ink_components(
     w, h = luma.size
     if w < 3 or h < 3:
         return []
-    raw_comps = connected_components_dark(luma.tobytes(), w, h, thresh=thr, connectivity=4, min_area=min_pixels, keep_pixels=True)
+    raw_comps = connected_components_dark(
+        luma.tobytes(), w, h, thresh=thr, connectivity=4, min_area=min_pixels, keep_pixels=True
+    )
     out = [(*c.bbox, c.area, list(c.pixels)) for c in raw_comps]
     out.sort(key=lambda q: (q[0], q[1]))
     return out
 
 
+_DEFAULT_SYMBOL_PROBE_POLICY = SymbolProbePolicy()
+
+
 def find_raised_superscript_comps(
-    clean_crop: Image.Image, *, policy: SymbolProbePolicy = SymbolProbePolicy()
+    clean_crop: Image.Image, *, policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY
 ) -> tuple[list[tuple[int, int, int, int, int, list[tuple[int, int]]]], int] | None:
     """Locate raised rightmost superscript CC(s) and baseline height, or return None."""
     comps = ink_components(clean_crop, thr=policy.dark_threshold)
@@ -43,8 +58,10 @@ def find_raised_superscript_comps(
         if bh < 8:
             return None
         sups = [
-            q for q in comps
-            if q != base and q[0] >= base[2] - 2
+            q
+            for q in comps
+            if q != base
+            and q[0] >= base[2] - 2
             and 0.5 * (q[1] + q[3]) <= base[1] + 0.35 * bh
             and q[3] <= base[1] + 0.55 * bh
             and (q[3] - q[1]) <= 0.95 * bh
@@ -73,7 +90,7 @@ def probe_superscript_cc(
     dpi: int = 300,
     eslav_engine: Any = None,
     tess_fn: Any = None,
-    policy: SymbolProbePolicy = SymbolProbePolicy(),
+    policy: SymbolProbePolicy = _DEFAULT_SYMBOL_PROBE_POLICY,
 ) -> tuple[str | None, Image.Image | None, float]:
     """Recognize an isolated raised superscript and return `(unicode_sup, base_crop, conf)`."""
     found = find_raised_superscript_comps(clean_crop, policy=policy)
@@ -85,7 +102,9 @@ def probe_superscript_cc(
     sx1, sy1 = min(gray.width, max(q[2] for q in sups) + 1), min(gray.height, max(q[3] for q in sups) + 1)
     if sx1 <= sx0 + 2 or sy1 <= sy0 + 2:
         return None, None, 0.0
-    sc_big = gray.crop((sx0, sy0, sx1, sy1)).resize((max(4, (sx1 - sx0) * 4), max(4, (sy1 - sy0) * 4)), Image.Resampling.BICUBIC)
+    sc_big = gray.crop((sx0, sy0, sx1, sy1)).resize(
+        (max(4, (sx1 - sx0) * 4), max(4, (sy1 - sy0) * 4)), Image.Resampling.BICUBIC
+    )
     pad = Image.new("L", (sc_big.width + 32, sc_big.height + 32), 255)
     pad.paste(sc_big, (16, 16))
     sup_digit: str | None = None

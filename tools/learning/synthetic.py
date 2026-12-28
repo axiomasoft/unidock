@@ -2,32 +2,30 @@
 
 from __future__ import annotations
 
+import random
+import struct
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-import random
-import struct
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from adapters.ocr.engines.critic_v2 import CRITIC_IMAGE_HEIGHT, CRITIC_IMAGE_WIDTH, DEFECT_HEAD_NAMES
 
-REQUIRED_ALPHABET = (
-    "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
-    "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-    "0123456789−–—-,.×²³№%∅±°"
-)
+REQUIRED_ALPHABET = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789−–—-,.×²³№%∅±°"
 FORBIDDEN_FONT_PATTERNS: tuple[str, ...] = ("osifont",)
-ALLOWED_FONT_LICENSES = frozenset({
-    "OFL-1.1",
-    "Apache-2.0",
-    "MIT",
-    "Liberation",
-    "DejaVu",
-    "Bitstream-Vera",
-    "UFL",
-    "URW-AFPL-Free",
-})
+ALLOWED_FONT_LICENSES = frozenset(
+    {
+        "OFL-1.1",
+        "Apache-2.0",
+        "MIT",
+        "Liberation",
+        "DejaVu",
+        "Bitstream-Vera",
+        "UFL",
+        "URW-AFPL-Free",
+    }
+)
 INK_BLEED_MIN = 0.1
 INK_BLEED_MAX = 0.3
 
@@ -83,7 +81,7 @@ def extract_font_codepoints(font_path: Path | str) -> set[int]:
                 continue
             end_codes = struct.unpack(f">{seg_count}H", data[end_off : end_off + seg_count_x2])
             start_codes = struct.unpack(f">{seg_count}H", data[start_off : start_off + seg_count_x2])
-            for s, e in zip(start_codes, end_codes):
+            for s, e in zip(start_codes, end_codes, strict=False):
                 if s != 0xFFFF and s <= e:
                     codepoints.update(range(s, e + 1))
         elif fmt == 12 and t + 16 <= len(data):
@@ -270,6 +268,9 @@ def _apply_scan_noise(
     return Image.frombytes("RGB", image.size, bytes(raw))
 
 
+_DEFAULT_DEGRADATION_POLICY = SyntheticDegradationPolicy()
+
+
 def _apply_degradations(
     image: Image.Image,
     rng: random.Random,
@@ -278,7 +279,7 @@ def _apply_degradations(
     apply_grid: bool = False,
     apply_stamp: bool = False,
     apply_blur: bool = False,
-    policy: SyntheticDegradationPolicy = SyntheticDegradationPolicy(),
+    policy: SyntheticDegradationPolicy = _DEFAULT_DEGRADATION_POLICY,
 ) -> tuple[Image.Image, dict[str, int]]:
     """Apply deterministic scan degradations (uses Pillow fallback when Augraphy absent)."""
     intensity = clamp_ink_bleed_intensity(ink_bleed_intensity)
@@ -336,13 +337,13 @@ class SyntheticCellGenerator:
         font_paths: Sequence[Path | str] | None = None,
         lexicon_provider: Callable[[], Sequence[str]] | None = None,
         seed: int = 20261224,
-        policy: SyntheticDegradationPolicy = SyntheticDegradationPolicy(),
+        policy: SyntheticDegradationPolicy = _DEFAULT_DEGRADATION_POLICY,
     ) -> None:
-        self.rng = random.Random(seed)
+        self.rng = random.Random(seed)  # noqa: S311  # deterministic synthetic generator seed, non-crypto
         self.lexicon_provider = lexicon_provider
         self.policy = policy
         chosen_fonts: list[Path] = []
-        for fp in (font_paths or ()):
+        for fp in font_paths or ():
             rep = verify_font_alphabet(fp)
             if not rep.passed:
                 raise ValueError(rep.forbidden_reason or f"invalid_font:{fp}")
@@ -378,7 +379,10 @@ class SyntheticCellGenerator:
             return f"{self.rng.randint(1, 99)}{sym}", hints
         if kind == "wide_label":
             w1, w2 = self.rng.choice(NEUTRAL_LABELS), self.rng.choice(NEUTRAL_LABELS)
-            return f"{w1} {self.rng.randint(1, 99)} — {w2} {self.rng.randint(1, 999)},{self.rng.randint(0, 99):02d}", hints
+            return (
+                f"{w1} {self.rng.randint(1, 99)} — {w2} {self.rng.randint(1, 999)},{self.rng.randint(0, 99):02d}",
+                hints,
+            )
         return f"{self.rng.choice(NEUTRAL_LABELS)} {self.rng.randint(1, 99)}", hints
 
     def _load_font(self, size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
@@ -412,7 +416,15 @@ class SyntheticCellGenerator:
         for li, ln_txt in enumerate(lines):
             bb = draw.textbbox((0, 0), ln_txt, font=font, stroke_width=stroke_w)
             tw = max(0, bb[2] - bb[0])
-            x = max(2, (cw - tw) // 2) if align == "center" else (max(2, cw - tw - self.rng.randint(2, 10)) if align == "right" else self.rng.randint(2, max(3, min(14, cw // 8))))
+            x = (
+                max(2, (cw - tw) // 2)
+                if align == "center"
+                else (
+                    max(2, cw - tw - self.rng.randint(2, 10))
+                    if align == "right"
+                    else self.rng.randint(2, max(3, min(14, cw // 8)))
+                )
+            )
             draw.text((x, y_start + li * line_h), ln_txt, fill=(ink, ink, ink), font=font, stroke_width=stroke_w)
         if canvas.size != (CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT):
             canvas = canvas.resize((CRITIC_IMAGE_WIDTH, CRITIC_IMAGE_HEIGHT), Image.Resampling.BICUBIC)
@@ -428,14 +440,15 @@ class SyntheticCellGenerator:
             canvas = self._render_cell_canvas(text)
             ink_bleed = round(self.rng.uniform(INK_BLEED_MIN, INK_BLEED_MAX), 4)
             degraded, img_defects = _apply_degradations(
-                canvas, self.rng, ink_bleed_intensity=ink_bleed,
-                apply_grid=self.rng.random() < 0.30, apply_stamp=self.rng.random() < 0.15,
-                apply_blur=self.rng.random() < self.policy.heavy_blur_prob, policy=self.policy,
+                canvas,
+                self.rng,
+                ink_bleed_intensity=ink_bleed,
+                apply_grid=self.rng.random() < 0.30,
+                apply_stamp=self.rng.random() < 0.15,
+                apply_blur=self.rng.random() < self.policy.heavy_blur_prob,
+                policy=self.policy,
             )
-            merged_defects = {
-                name: int(bool(text_defects[name] or img_defects[name]))
-                for name in DEFECT_HEAD_NAMES
-            }
+            merged_defects = {name: int(bool(text_defects[name] or img_defects[name])) for name in DEFECT_HEAD_NAMES}
             samples.append(
                 SyntheticSample(
                     sample_id=f"syn-{idx:06d}",

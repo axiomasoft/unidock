@@ -14,7 +14,7 @@ from adapters.common.onnx_factory import (
     verify_sha256sums_manifest,
 )
 from adapters.ocr.engines.manifest_onnx import ManifestOnnxRuntime
-from adapters.ocr.geometry.dag import DEWARP_CURVATURE_GATE, GridMesh, GridQuality
+from adapters.ocr.geometry.grid_mesh import DEWARP_CURVATURE_GATE, GridMesh, GridQuality
 
 ROOT = Path(__file__).resolve().parents[3]
 GEOMETRY_ENGINES_DIR = ROOT / "engines/geometry"

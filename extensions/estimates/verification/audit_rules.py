@@ -100,9 +100,12 @@ def verify_nmck(
     nmck_limit: Decimal | str | None = None,
 ) -> list[VerificationDiagnostic]:
     """Verify authoritative grand total against NMCK ceiling and optional deflator index."""
-    passport = estimate.get("passport") if isinstance(estimate.get("passport"), Mapping) else {}
-    raw_limit = nmck_limit if nmck_limit is not None else (
-        estimate.get("nmck_limit") if estimate.get("nmck_limit") is not None else passport.get("nmck_limit")
+    raw_passport = estimate.get("passport")
+    passport = raw_passport if isinstance(raw_passport, Mapping) else {}
+    raw_limit = (
+        nmck_limit
+        if nmck_limit is not None
+        else (estimate.get("nmck_limit") if estimate.get("nmck_limit") is not None else passport.get("nmck_limit"))
     )
     limit = _dec(raw_limit)
     total = _dec(auth_total)
@@ -167,9 +170,14 @@ def _check_single_item_209_210(
     order_209_active: bool,
     order_210_active: bool,
 ) -> list[VerificationDiagnostic]:
-    attrs = it.get("attributes") if isinstance(it.get("attributes"), Mapping) else {}
-    nr_sp = attrs.get("nr_sp") if isinstance(attrs.get("nr_sp"), Mapping) else (
-        it.get("nr_sp") if isinstance(it.get("nr_sp"), Mapping) else {}
+    raw_attrs = it.get("attributes")
+    attrs = raw_attrs if isinstance(raw_attrs, Mapping) else {}
+    raw_attr_nr_sp = attrs.get("nr_sp")
+    raw_it_nr_sp = it.get("nr_sp")
+    nr_sp = (
+        raw_attr_nr_sp
+        if isinstance(raw_attr_nr_sp, Mapping)
+        else (raw_it_nr_sp if isinstance(raw_it_nr_sp, Mapping) else {})
     )
     if not attrs and not nr_sp:
         return []
@@ -177,10 +185,18 @@ def _check_single_item_209_210(
     ridx = it.get("row_index", it.get("row"))
     row_i = ridx if isinstance(ridx, int) else None
     nr_item_raw = nr_sp.get("nr_table_item") if nr_sp.get("nr_table_item") is not None else attrs.get("nr_table_item")
-    nr_item = int(nr_item_raw) if isinstance(nr_item_raw, int) or (isinstance(nr_item_raw, str) and nr_item_raw.isdigit()) else None
+    nr_item = (
+        int(nr_item_raw)
+        if isinstance(nr_item_raw, int) or (isinstance(nr_item_raw, str) and nr_item_raw.isdigit())
+        else None
+    )
     if order_209_active and nr_item in policy.order_209_banned_nr_items:
         candidates = [_dec(nr_sp.get("nr_coeff") if nr_sp.get("nr_coeff") is not None else attrs.get("nr_coeff"))]
-        candidates.extend(_dec(mod["value"]) for mod in attrs.get("modifiers", ()) if isinstance(mod, Mapping) and mod.get("value") is not None)
+        candidates.extend(
+            _dec(mod["value"])
+            for mod in attrs.get("modifiers", ())
+            if isinstance(mod, Mapping) and mod.get("value") is not None
+        )
         banned_hit = next((cv for cv in candidates if cv is not None and cv in policy.order_209_banned_coeffs), None)
         if banned_hit is not None:
             out.append(
@@ -195,7 +211,11 @@ def _check_single_item_209_210(
                 )
             )
     sp_val = _dec(nr_sp.get("sp_rate_base") if nr_sp.get("sp_rate_base") is not None else attrs.get("sp_rate_base"))
-    if order_210_active and sp_val is not None and (sp_val < policy.order_210_sp_min or sp_val > policy.order_210_sp_max):
+    if (
+        order_210_active
+        and sp_val is not None
+        and (sp_val < policy.order_210_sp_min or sp_val > policy.order_210_sp_max)
+    ):
         out.append(
             VerificationDiagnostic(
                 code="audit_210_pr_sp_range",

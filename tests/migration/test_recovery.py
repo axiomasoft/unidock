@@ -1,8 +1,9 @@
 """Small offline negative controls, separate from the load run."""
 
 import unittest
-from ops.scratch import Scratch
 from pathlib import Path
+
+from ops.scratch import Scratch
 
 from .recovery import Effects, Witness
 

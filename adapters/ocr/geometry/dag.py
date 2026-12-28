@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from decimal import Decimal
 import json
 import math
+from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
 from adapters.ocr.geometry.grid_mesh import (
-    DET_RATIO_MAX,
-    DET_RATIO_MIN,
-    DEWARP_CURVATURE_GATE,
     GRID_ENCODING,
-    MAX_ANISOTROPY,
-    STRAIGHTNESS_RATIO_MAX,
     GridMesh,
     GridQuality,
 )
@@ -76,16 +71,18 @@ class Affine2D:
         )
 
     def then(self, other: Affine2D) -> Affine2D:
-        g, h, i, j, k, l = self.m
+        g, h, i, j, k, ty = self.m
         a, b, c, d, e, f = other.m
-        return Affine2D((
-            g * a + i * b,
-            h * a + j * b,
-            g * c + i * d,
-            h * c + j * d,
-            g * e + i * f + k,
-            h * e + j * f + l,
-        ))
+        return Affine2D(
+            (
+                g * a + i * b,
+                h * a + j * b,
+                g * c + i * d,
+                h * c + j * d,
+                g * e + i * f + k,
+                h * e + j * f + ty,
+            )
+        )
 
     def apply(self, pt: tuple[float, float]) -> tuple[float, float]:
         a, b, c, d, e, f = self.m
@@ -96,14 +93,16 @@ class Affine2D:
         det = a * d - b * c
         if not all(math.isfinite(x) for x in self.m) or abs(det) <= 1e-14:
             raise ValueError("singular_affine")
-        return Affine2D((
-            d / det,
-            -b / det,
-            -c / det,
-            a / det,
-            (c * f - d * e) / det,
-            (b * e - a * f) / det,
-        ))
+        return Affine2D(
+            (
+                d / det,
+                -b / det,
+                -c / det,
+                a / det,
+                (c * f - d * e) / det,
+                (b * e - a * f) / det,
+            )
+        )
 
     def to_decimals(self) -> list[str]:
         return [_fmt_dec(x) for x in self.m]
@@ -162,10 +161,7 @@ class Homography3x3:
         return x / w, y / w
 
     def mul(self, rhs: Homography3x3) -> Homography3x3:
-        out = tuple(
-            tuple(sum(self.h[r][k] * rhs.h[k][c] for k in range(3)) for c in range(3))
-            for r in range(3)
-        )
+        out = tuple(tuple(sum(self.h[r][k] * rhs.h[k][c] for k in range(3)) for c in range(3)) for r in range(3))
         return Homography3x3(out)  # type: ignore[arg-type]
 
     def inverse(self) -> Homography3x3:
@@ -177,11 +173,25 @@ class Homography3x3:
         if not math.isfinite(det) or abs(det) <= 1e-14:
             raise ValueError("singular_homography")
         inv = 1.0 / det
-        return Homography3x3((
-            (c00 * inv, -(m[0][1] * m[2][2] - m[0][2] * m[2][1]) * inv, (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv),
-            (c01 * inv, (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv, -(m[0][0] * m[1][2] - m[0][2] * m[1][0]) * inv),
-            (c02 * inv, -(m[0][0] * m[2][1] - m[0][1] * m[2][0]) * inv, (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv),
-        ))
+        return Homography3x3(
+            (
+                (
+                    c00 * inv,
+                    -(m[0][1] * m[2][2] - m[0][2] * m[2][1]) * inv,
+                    (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv,
+                ),
+                (
+                    c01 * inv,
+                    (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv,
+                    -(m[0][0] * m[1][2] - m[0][2] * m[1][0]) * inv,
+                ),
+                (
+                    c02 * inv,
+                    -(m[0][0] * m[2][1] - m[0][1] * m[2][0]) * inv,
+                    (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
+                ),
+            )
+        )
 
     def condition_number(self) -> float:
         ata = [[sum(self.h[k][r] * self.h[k][c] for k in range(3)) for c in range(3)] for r in range(3)]
@@ -223,7 +233,7 @@ def fit_normalized_dlt(
         raise ValueError("invalid_dlt_inputs")
     sx, sy = 1.0 / width, 1.0 / height
     ata = [[0.0] * 9 for _ in range(9)]
-    for (x, y), (u, v) in zip(src, dst):
+    for (x, y), (u, v) in zip(src, dst, strict=False):
         xn, yn, un, vn = x * sx, y * sy, u * sx, v * sy
         for r in (
             (-xn, -yn, -1.0, 0.0, 0.0, 0.0, un * xn, un * yn, un),
@@ -311,18 +321,20 @@ class TransformNode:
             base["min_corner_w"] = self.min_corner_w
         elif self.kind == "grid_mesh" and self.mesh is not None and self.quality is not None:
             origin, b64, raw_len, cmp_len = self.mesh.encode_delta_b64()
-            base.update({
-                "cols": self.mesh.cols,
-                "rows": self.mesh.rows,
-                "interpolation": self.mesh.interpolation,
-                "encoding": GRID_ENCODING,
-                "origin_deci_mpt": origin,
-                "grid_b64": b64,
-                "uncompressed_bytes": raw_len,
-                "compressed_bytes": cmp_len,
-                "quality": self.quality.to_dict(),
-                "rolled_back": self.rolled_back,
-            })
+            base.update(
+                {
+                    "cols": self.mesh.cols,
+                    "rows": self.mesh.rows,
+                    "interpolation": self.mesh.interpolation,
+                    "encoding": GRID_ENCODING,
+                    "origin_deci_mpt": origin,
+                    "grid_b64": b64,
+                    "uncompressed_bytes": raw_len,
+                    "compressed_bytes": cmp_len,
+                    "quality": self.quality.to_dict(),
+                    "rolled_back": self.rolled_back,
+                }
+            )
         return base
 
 

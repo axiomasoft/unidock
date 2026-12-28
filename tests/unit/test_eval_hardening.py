@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 import random
 import unittest
+from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.eval.comparator import TwoLevelComparator
@@ -129,7 +129,7 @@ class EvalHardeningTests(unittest.TestCase):
         self.assertEqual(sum(alloc.values()), 40)
         self.assertGreater(alloc["b"], alloc["a"])
 
-        rng = random.Random(123)
+        rng = random.Random(123)  # noqa: S311  # deterministic test seed, non-crypto
         labeled = []
         unlabeled = []
         for s in ("s1", "s2"):
@@ -261,26 +261,37 @@ class EvalHardeningTests(unittest.TestCase):
             source_sha="a" * 64,
             family_id="fam_ae",
             cohort="holdout",
-            pages=[{
-                "page": 1,
-                "width_mpt": 100,
-                "height_mpt": 100,
-                "blocks": [{
-                    "block_id": "b1",
-                    "role": "paragraph",
-                    "bbox": [0, 0, 50, 50],
-                    "text": "25",
-                    "visibility": "visible",
-                    "criticality": "critical",
-                    "numeric_checks": [{"kind": "product", "a": "3", "b": "8", "total": "25", "author_error_in_source": True}],
-                }],
-            }],
+            pages=[
+                {
+                    "page": 1,
+                    "width_mpt": 100,
+                    "height_mpt": 100,
+                    "blocks": [
+                        {
+                            "block_id": "b1",
+                            "role": "paragraph",
+                            "bbox": [0, 0, 50, 50],
+                            "text": "25",
+                            "visibility": "visible",
+                            "criticality": "critical",
+                            "numeric_checks": [
+                                {"kind": "product", "a": "3", "b": "8", "total": "25", "author_error_in_source": True}
+                            ],
+                        }
+                    ],
+                }
+            ],
         )
         self.assertEqual(pipe.promote(sil)["status"], "gold_verified")
 
     def test_passport_emit_sign_verify_and_tamper_rejection(self) -> None:
         priv, pub = generate_ed25519_keypair()
-        verdict = {"schema": "d15-acceptance-verdict/1", "admitted": True, "stops": [], "strata": dict(NEYMAN_60_STRATA)}
+        verdict = {
+            "schema": "d15-acceptance-verdict/1",
+            "admitted": True,
+            "stops": [],
+            "strata": dict(NEYMAN_60_STRATA),
+        }
         payload = build_passport_payload(
             verdict,
             mutation_report=run_mutation_suite(),
@@ -303,6 +314,7 @@ class EvalHardeningTests(unittest.TestCase):
 
 def math_sin_proxy(i: int) -> float:
     import math
+
     return math.sin(i * 0.7)
 
 

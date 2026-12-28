@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-import os
 from pathlib import Path
 from typing import Any
 
@@ -207,9 +207,7 @@ def load_tools_config_from_env(cls: type[Any], environ: Mapping[str, str] | None
     return cls(
         **tool_updates,
         pdf_ocr_enabled=_opt_bool(env, "FS_TOOL_PDF_OCR_ENABLED", cfg.pdf_ocr_enabled),
-        physical_deletion_enabled=_opt_bool(
-            env, "FS_TOOL_PHYSICAL_DELETION_ENABLED", cfg.physical_deletion_enabled
-        ),
+        physical_deletion_enabled=_opt_bool(env, "FS_TOOL_PHYSICAL_DELETION_ENABLED", cfg.physical_deletion_enabled),
         cascade_scheme=scheme,
         agent_grant=agent_grant,
         preferred_agent=preferred_agent,

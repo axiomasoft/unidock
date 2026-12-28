@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-import hashlib
-import json
-import math
 from typing import Any
 
 from PIL import Image
 
-from adapters.common.numeric import DASH_TOKENS as _DASH_CHARS, format_decimal_plain, parse_decimal_flexible
+from adapters.common.numeric import DASH_TOKENS as _DASH_CHARS
+from adapters.common.numeric import format_decimal_plain, parse_decimal_flexible
 
 _MINHASH_PRIME = (1 << 61) - 1
+_LOG = logging.getLogger(__name__)
 _MINHASH_COEFFS: tuple[tuple[int, int], ...] = tuple(
     (((i * 2654435761 + 104729) % (_MINHASH_PRIME - 1)) + 1, (i * 2246822519 + 3266489917) % _MINHASH_PRIME)
     for i in range(64)
 )
+
+
 def parse_exact_decimal(text: str) -> Decimal | None:
     """Strict non-regex, non-float Decimal parser for table numbers."""
     return parse_decimal_flexible(text, reject_single_digit_dot3=True) if isinstance(text, str) else None
@@ -43,26 +48,32 @@ def compute_minhash(tokens: Sequence[str], *, num_perm: int = 64) -> tuple[int, 
     if not shingles:
         return ()
     try:
-        from datasketch import MinHash  # type: ignore[import-not-found]
+        from datasketch import MinHash
 
         mh = MinHash(num_perm=num_perm)
         for sh in shingles:
             mh.update(sh.encode("utf-8"))
         return tuple(int(v) for v in mh.hashvalues)
-    except Exception:
-        pass
-    coeffs = _MINHASH_COEFFS[:num_perm] if num_perm <= len(_MINHASH_COEFFS) else tuple(
-        (((i * 2654435761 + 104729) % (_MINHASH_PRIME - 1)) + 1, (i * 2246822519 + 3266489917) % _MINHASH_PRIME)
-        for i in range(num_perm)
+    except Exception as exc:
+        _LOG.debug("datasketch_minhash_fallback: %s", exc)
+    coeffs = (
+        _MINHASH_COEFFS[:num_perm]
+        if num_perm <= len(_MINHASH_COEFFS)
+        else tuple(
+            (((i * 2654435761 + 104729) % (_MINHASH_PRIME - 1)) + 1, (i * 2246822519 + 3266489917) % _MINHASH_PRIME)
+            for i in range(num_perm)
+        )
     )
-    hashed = [int.from_bytes(hashlib.blake2b(sh.encode("utf-8"), digest_size=8).digest(), "big") for sh in set(shingles)]
+    hashed = [
+        int.from_bytes(hashlib.blake2b(sh.encode("utf-8"), digest_size=8).digest(), "big") for sh in set(shingles)
+    ]
     return tuple(min((a * h + b) % _MINHASH_PRIME for h in hashed) & 0xFFFFFFFF for a, b in coeffs)
 
 
 def minhash_jaccard(sig_a: Sequence[int], sig_b: Sequence[int]) -> float:
     if not sig_a or not sig_b or len(sig_a) != len(sig_b):
         return 0.0
-    return sum(1 for a, b in zip(sig_a, sig_b) if a == b) / len(sig_a)
+    return sum(1 for a, b in zip(sig_a, sig_b, strict=False) if a == b) / len(sig_a)
 
 
 def _dct_1d(vec: Sequence[float]) -> list[float]:
@@ -73,11 +84,11 @@ def _dct_1d(vec: Sequence[float]) -> list[float]:
 def compute_phash(image: Image.Image) -> str:
     """Compute 64-bit perceptual DCT hash as 16 lowercase hex characters."""
     try:
-        import imagehash  # type: ignore[import-not-found]
+        import imagehash
 
         return str(imagehash.phash(image)).lower().zfill(16)
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.debug("imagehash_phash_fallback: %s", exc)
     raw = image.convert("L").resize((32, 32), Image.Resampling.BOX).tobytes()
     rows = [_dct_1d([float(raw[r * 32 + c]) for c in range(32)]) for r in range(32)]
     cols = [_dct_1d([rows[r][c] for r in range(32)]) for c in range(8)]
@@ -93,11 +104,11 @@ def compute_phash(image: Image.Image) -> str:
 def compute_dhash(image: Image.Image) -> str:
     """Compute 64-bit horizontal difference hash as 16 lowercase hex characters."""
     try:
-        import imagehash  # type: ignore[import-not-found]
+        import imagehash
 
         return str(imagehash.dhash(image)).lower().zfill(16)
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.debug("imagehash_dhash_fallback: %s", exc)
     raw = image.convert("L").resize((9, 8), Image.Resampling.BOX).tobytes()
     bits, bit_idx = 0, 63
     for r in range(8):
@@ -162,11 +173,15 @@ def _extract_code_tokens(tokens: Sequence[str]) -> tuple[str, ...]:
     seen: set[str] = set()
     for tok in tokens:
         t = tok.strip()
-        if 4 <= len(t) <= 32 and any(c.isdigit() for c in t) and any(c.isalpha() or c in "-_." for c in t):
-            if parse_exact_decimal(t) is None:
-                seen.add(t.upper())
-                if len(seen) >= 32:
-                    break
+        if (
+            4 <= len(t) <= 32
+            and any(c.isdigit() for c in t)
+            and any(c.isalpha() or c in "-_." for c in t)
+            and parse_exact_decimal(t) is None
+        ):
+            seen.add(t.upper())
+            if len(seen) >= 32:
+                break
     return tuple(sorted(seen))
 
 
@@ -212,24 +227,33 @@ class PageStructuralSummary:
     def to_graph_dict(self) -> dict[str, Any]:
         """Graph-relevant structural fields only (invariant to internal cell edits -> early cutoff)."""
         return {
-            "page_no": self.page_no, "part": self.part, "anchor_ref": self.anchor_ref,
-            "orientation": self.orientation, "top_lines": list(self.top_lines),
+            "page_no": self.page_no,
+            "part": self.part,
+            "anchor_ref": self.anchor_ref,
+            "orientation": self.orientation,
+            "top_lines": list(self.top_lines),
             "bottom_lines": list(self.bottom_lines),
             "x_axes_norm": [round(v, 5) for v in self.x_axes_norm],
             "y_axes_norm": [round(v, 5) for v in self.y_axes_norm],
             "table_header_rows": [list(r) for r in self.table_header_rows],
             "table_col_types": list(self.table_col_types),
-            "first_row_index": self.first_row_index, "last_row_index": self.last_row_index,
-            "carry_forward": self.carry_forward, "brought_forward": self.brought_forward,
-            "outline_titles": list(self.outline_titles), "has_title_block": self.has_title_block,
+            "first_row_index": self.first_row_index,
+            "last_row_index": self.last_row_index,
+            "carry_forward": self.carry_forward,
+            "brought_forward": self.brought_forward,
+            "outline_titles": list(self.outline_titles),
+            "has_title_block": self.has_title_block,
             "title_text": self.title_text,
             "page_number_label": list(self.page_number_label) if self.page_number_label else None,
-            "has_trailing_wrap": self.has_trailing_wrap, "has_leading_wrap": self.has_leading_wrap,
+            "has_trailing_wrap": self.has_trailing_wrap,
+            "has_leading_wrap": self.has_leading_wrap,
             "schema_epoch": self.schema_epoch,
         }
 
     def to_graph_summary_bytes(self) -> bytes:
-        return json.dumps(self.to_graph_dict(), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        return json.dumps(self.to_graph_dict(), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode(
+            "utf-8"
+        )
 
     def summary_sha256(self) -> str:
         return hashlib.sha256(self.to_graph_summary_bytes()).hexdigest()
@@ -237,13 +261,19 @@ class PageStructuralSummary:
     def to_dict(self) -> dict[str, Any]:
         return {
             **self.to_graph_dict(),
-            "width_pt": round(self.width_pt, 2), "height_pt": round(self.height_pt, 2),
-            "raster_sha256": self.raster_sha256, "phash": self.phash, "dhash": self.dhash,
+            "width_pt": round(self.width_pt, 2),
+            "height_pt": round(self.height_pt, 2),
+            "raster_sha256": self.raster_sha256,
+            "phash": self.phash,
+            "dhash": self.dhash,
             "minhash_sig": list(self.minhash_sig),
             "decimal_multiset": [[k, v] for k, v in self.decimal_multiset],
-            "code_tokens": list(self.code_tokens), "declared_total": self.declared_total,
-            "first_row_cells": list(self.first_row_cells), "last_row_cells": list(self.last_row_cells),
-            "body_text_excerpt": self.body_text_excerpt, "input_fingerprint": self.input_fingerprint,
+            "code_tokens": list(self.code_tokens),
+            "declared_total": self.declared_total,
+            "first_row_cells": list(self.first_row_cells),
+            "last_row_cells": list(self.last_row_cells),
+            "body_text_excerpt": self.body_text_excerpt,
+            "input_fingerprint": self.input_fingerprint,
         }
 
     def serialized_bytes(self) -> bytes:
@@ -309,7 +339,11 @@ def build_page_summary(
     top_lines = tuple(str(x).strip()[:160] for x in (page.get("top_lines") or lines[:2]))
     bottom_lines = tuple(str(x).strip()[:160] for x in (page.get("bottom_lines") or lines[-2:]))
     rows = [tuple(str(c or "").strip() for c in r) for r in (page.get("rows") or ()) if r]
-    header_rows = tuple(tuple(str(c or "").strip()[:80] for c in r) for r in (page.get("table_header_rows") or page.get("header_rows") or ()) if r)
+    header_rows = tuple(
+        tuple(str(c or "").strip()[:80] for c in r)
+        for r in (page.get("table_header_rows") or page.get("header_rows") or ())
+        if r
+    )
 
     dec_counter: Counter[str] = Counter()
     all_tokens: list[str] = text.split()
@@ -330,7 +364,9 @@ def build_page_summary(
         if dec is not None:
             dec_counter[canonical_decimal_str(dec)] += 1
 
-    codes = tuple(sorted(set(str(c).upper() for c in (page.get("code_tokens") or ())))) or _extract_code_tokens(all_tokens)
+    codes = tuple(sorted(set(str(c).upper() for c in (page.get("code_tokens") or ())))) or _extract_code_tokens(
+        all_tokens
+    )
     image = page.get("image")
     raster_sha = str(page.get("raster_sha256") or "")
     phash, dhash = str(page.get("phash") or ""), str(page.get("dhash") or "")
@@ -350,7 +386,10 @@ def build_page_summary(
 
     label_ov = page.get("page_number_label")
     if isinstance(label_ov, (tuple, list)) and len(label_ov) == 2:
-        pnum_label: tuple[int, int | None] | None = (int(label_ov[0]), int(label_ov[1]) if label_ov[1] is not None else None)
+        pnum_label: tuple[int, int | None] | None = (
+            int(label_ov[0]),
+            int(label_ov[1]) if label_ov[1] is not None else None,
+        )
     else:
         pnum_label = extract_page_number_label((*top_lines, *bottom_lines))
 
@@ -359,33 +398,56 @@ def build_page_summary(
     full_fp = hashlib.sha256(
         json.dumps(
             {
-                "page_no": pno, "text": text, "rows": [list(r) for r in rows],
-                "top_lines": list(top_lines), "bottom_lines": list(bottom_lines),
-                "x_axes": list(page.get("x_axes") or ()), "y_axes": list(page.get("y_axes") or ()),
-                "declared_total": declared_total, "carry_forward": cf_val,
-                "brought_forward": bf_val, "raster_sha256": raster_sha,
+                "page_no": pno,
+                "text": text,
+                "rows": [list(r) for r in rows],
+                "top_lines": list(top_lines),
+                "bottom_lines": list(bottom_lines),
+                "x_axes": list(page.get("x_axes") or ()),
+                "y_axes": list(page.get("y_axes") or ()),
+                "declared_total": declared_total,
+                "carry_forward": cf_val,
+                "brought_forward": bf_val,
+                "raster_sha256": raster_sha,
             },
-            sort_keys=True, ensure_ascii=False,
+            sort_keys=True,
+            ensure_ascii=False,
         ).encode("utf-8")
     ).hexdigest()
 
     return PageStructuralSummary(
-        page_no=pno, part=part_id, anchor_ref=anchor, orientation=orientation,
-        width_pt=width_pt, height_pt=height_pt, raster_sha256=raster_sha,
-        phash=phash, dhash=dhash, minhash_sig=minhash_sig,
-        decimal_multiset=tuple(sorted(dec_counter.items())), code_tokens=codes,
-        declared_total=declared_total, top_lines=top_lines, bottom_lines=bottom_lines,
+        page_no=pno,
+        part=part_id,
+        anchor_ref=anchor,
+        orientation=orientation,
+        width_pt=width_pt,
+        height_pt=height_pt,
+        raster_sha256=raster_sha,
+        phash=phash,
+        dhash=dhash,
+        minhash_sig=minhash_sig,
+        decimal_multiset=tuple(sorted(dec_counter.items())),
+        code_tokens=codes,
+        declared_total=declared_total,
+        top_lines=top_lines,
+        bottom_lines=bottom_lines,
         x_axes_norm=_normalize_axes(page.get("x_axes") or ()),
         y_axes_norm=_normalize_axes(page.get("y_axes") or ()),
-        table_header_rows=header_rows, table_col_types=col_types,
-        first_row_cells=first_row, last_row_cells=last_row,
+        table_header_rows=header_rows,
+        table_col_types=col_types,
+        first_row_cells=first_row,
+        last_row_cells=last_row,
         first_row_index=int(first_idx) if first_idx is not None else None,
         last_row_index=int(last_idx) if last_idx is not None else None,
-        carry_forward=cf_val, brought_forward=bf_val,
+        carry_forward=cf_val,
+        brought_forward=bf_val,
         outline_titles=tuple(str(t).strip()[:160] for t in (page.get("outline_titles") or ()) if str(t).strip()),
-        body_text_excerpt=text[:512], has_title_block=bool(page.get("has_title_block", False)),
-        title_text=str(page.get("title_text") or "")[:160], page_number_label=pnum_label,
+        body_text_excerpt=text[:512],
+        has_title_block=bool(page.get("has_title_block", False)),
+        title_text=str(page.get("title_text") or "")[:160],
+        page_number_label=pnum_label,
         has_trailing_wrap=bool(page.get("has_trailing_wrap", False)),
         has_leading_wrap=bool(page.get("has_leading_wrap", False)),
-        schema_epoch=schema_epoch, input_fingerprint=full_fp,
+        schema_epoch=schema_epoch,
+        input_fingerprint=full_fp,
     )

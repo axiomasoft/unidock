@@ -5,32 +5,36 @@ Domain-neutral and regex-free: safe to share across all D12/v2 extensions.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Context, Decimal, ROUND_HALF_UP, localcontext
-import hashlib
-import json
+from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Any
 
 DECIMAL_PREC = 256
 DECIMAL_ROUNDING = ROUND_HALF_UP
 
-PROV_ROLES = frozenset({
-    "primary_value",
-    "header_context",
-    "modifier",
-    "tax_rule",
-    "unit_scale",
-    "arithmetic_evidence",
-    "reconciliation_input",
-})
+PROV_ROLES = frozenset(
+    {
+        "primary_value",
+        "header_context",
+        "modifier",
+        "tax_rule",
+        "unit_scale",
+        "arithmetic_evidence",
+        "reconciliation_input",
+    }
+)
 
-VALID_DISCREPANCY_CLASSES = frozenset({
-    "none",
-    "source_author_error",
-    "extraction_uncertainty",
-})
+VALID_DISCREPANCY_CLASSES = frozenset(
+    {
+        "none",
+        "source_author_error",
+        "extraction_uncertainty",
+    }
+)
 
 VALID_CELL_STATES = frozenset({"present", "zero", "empty", "absent", "gap"})
 
@@ -213,12 +217,14 @@ class ProvDagBuilder:
         source_rev: str | None = None,
         address: Mapping[str, Any] | None = None,
     ) -> None:
-        self._entities.append({
-            "id": entity_id,
-            "kind": kind,
-            "source_rev": source_rev,
-            "address": dict(address) if address is not None else None,
-        })
+        self._entities.append(
+            {
+                "id": entity_id,
+                "kind": kind,
+                "source_rev": source_rev,
+                "address": dict(address) if address is not None else None,
+            }
+        )
 
     def add_derivation(
         self,
@@ -249,12 +255,14 @@ class ProvDagBuilder:
         epoch: int | None = None,
         source_rev: str | None = None,
     ) -> None:
-        self._invalidations.append({
-            "entity_id": entity_id,
-            "reason": reason,
-            "epoch": int(self.gate_epoch if epoch is None else epoch),
-            "source_rev": source_rev,
-        })
+        self._invalidations.append(
+            {
+                "entity_id": entity_id,
+                "reason": reason,
+                "epoch": int(self.gate_epoch if epoch is None else epoch),
+                "source_rev": source_rev,
+            }
+        )
 
     def build(self) -> dict[str, Any]:
         ensure_acyclic(self._edges)

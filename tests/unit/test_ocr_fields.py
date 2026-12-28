@@ -1,5 +1,5 @@
-from decimal import Decimal
 import unittest
+from decimal import Decimal
 
 from adapters.host.projections.tables import Reading, Table, decimal, key
 from benchmarks.ocr.ocr_fields import correct, score
@@ -17,11 +17,7 @@ class Tables(unittest.TestCase):
     def test_duplicate_value_in_wrong_column(self):
         # Same row and same number. Only the last column carries the total.
         def amount(x):
-            obs = {
-                "pdf_mpt": [
-                    [x, y] for x, y in [(x, 495000), (x + 1000, 495000), (x + 1000, 499000), (x, 499000)]
-                ]
-            }
+            obs = {"pdf_mpt": [[x, y] for x, y in [(x, 495000), (x + 1000, 495000), (x + 1000, 499000), (x, 499000)]]}
             words = (dict(value=dict(observation=obs)),)
             return Reading({"ref": "point"}, "prepared", "21,50", words, False)
 
@@ -48,9 +44,7 @@ class Tables(unittest.TestCase):
                     ref=f"ocr1-row{n}",
                     selector=dict(kind="record", path=[str(n)]),
                 ),
-                value=dict(
-                    source_sha="src", method=version, v=1, row=n, page=1, observation=dict(kind="region")
-                ),
+                value=dict(source_sha="src", method=version, v=1, row=n, page=1, observation=dict(kind="region")),
             )
 
         with self.assertRaises(ValueError):
@@ -93,23 +87,56 @@ class Tables(unittest.TestCase):
         def w(row_num, text, x0, x1, y_top, crop_h=800):
             y0, y1 = crop_h - y_top - 8, crop_h - y_top
             return dict(
-                address=dict(rev="r", snap="s", space="sp", part="ocr1",
-                             ref=f"ocr1-row{row_num}", selector=dict(kind="record", path=[str(row_num)])),
-                value=dict(source_sha="src", method="m", v=1, row=row_num, page=1,
-                           observation=dict(
-                               kind="word", profile="prepared", text=text,
-                               pdf_mpt=[[x0 * 1000, y0 * 1000], [x1 * 1000, y0 * 1000],
-                                        [x1 * 1000, y1 * 1000], [x0 * 1000, y1 * 1000]],
-                           )),
+                address=dict(
+                    rev="r",
+                    snap="s",
+                    space="sp",
+                    part="ocr1",
+                    ref=f"ocr1-row{row_num}",
+                    selector=dict(kind="record", path=[str(row_num)]),
+                ),
+                value=dict(
+                    source_sha="src",
+                    method="m",
+                    v=1,
+                    row=row_num,
+                    page=1,
+                    observation=dict(
+                        kind="word",
+                        profile="prepared",
+                        text=text,
+                        pdf_mpt=[
+                            [x0 * 1000, y0 * 1000],
+                            [x1 * 1000, y0 * 1000],
+                            [x1 * 1000, y1 * 1000],
+                            [x0 * 1000, y1 * 1000],
+                        ],
+                    ),
+                ),
             )
 
-        recs = [dict(
-            address=dict(rev="r", snap="s", space="sp", part="ocr1",
-                         ref="ocr1-row1", selector=dict(kind="record", path=["1"])),
-            value=dict(source_sha="src", method="m", v=1, row=1, page=1,
-                       observation=dict(kind="region", crop=["0", "0", "600", "800"],
-                                        profiles=dict(prepared=dict(correction=0)))),
-        )]
+        recs = [
+            dict(
+                address=dict(
+                    rev="r",
+                    snap="s",
+                    space="sp",
+                    part="ocr1",
+                    ref="ocr1-row1",
+                    selector=dict(kind="record", path=["1"]),
+                ),
+                value=dict(
+                    source_sha="src",
+                    method="m",
+                    v=1,
+                    row=1,
+                    page=1,
+                    observation=dict(
+                        kind="region", crop=["0", "0", "600", "800"], profiles=dict(prepared=dict(correction=0))
+                    ),
+                ),
+            )
+        ]
         row_id = 2
         for text, x0, x1 in [("Сметная", 100, 150), ("стоимость", 160, 220)]:
             recs.append(w(row_id, text, x0, x1, 50))
@@ -119,8 +146,12 @@ class Tables(unittest.TestCase):
             row_id += 1
         # Data row: 100,50 + 20,25 == 120,75
         for text, x0, x1 in [
-            ("1", 57, 63), ("Код", 95, 120), ("Работа", 180, 230),
-            ("100,50", 295, 325), ("20,25", 350, 380), ("120,75", 510, 545),
+            ("1", 57, 63),
+            ("Код", 95, 120),
+            ("Работа", 180, 230),
+            ("100,50", 295, 325),
+            ("20,25", 350, 380),
+            ("120,75", 510, 545),
         ]:
             recs.append(w(row_id, text, x0, x1, 110))
             row_id += 1

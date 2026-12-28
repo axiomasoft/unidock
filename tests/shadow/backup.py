@@ -2,9 +2,8 @@
 
 import json
 
-from ops.volumes import OWNERS, compose, digest, docker, fresh, images, utility
-
 from adapters.wire import encode, require
+from ops.volumes import OWNERS, compose, digest, docker, fresh, images, utility
 from tests.migration.recovery import durable
 
 

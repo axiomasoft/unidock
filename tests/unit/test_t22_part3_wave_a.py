@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import unittest
 from dataclasses import dataclass
 from types import SimpleNamespace
-import unittest
 
 from PIL import Image, ImageDraw
 
@@ -44,7 +44,9 @@ class TestWaveAColumnAndNoise(unittest.TestCase):
             {"rows": [4, 5], "columns": [5, 6], "readings": {"prepared": {"words": [5], "text": "м³"}}},
             {"rows": [5, 6], "columns": [5, 6], "readings": {"prepared": {"words": [6], "text": "М"}}},
         ]
-        updated = reconcile_column_base_case(cells, policy=ColumnCasePolicy(min_matching_siblings=4, min_sibling_ratio=0.60))
+        updated = reconcile_column_base_case(
+            cells, policy=ColumnCasePolicy(min_matching_siblings=4, min_sibling_ratio=0.60)
+        )
         self.assertEqual(updated, 1)
         arb = ReadingArbiter().arbitrate(cells[5])
         self.assertEqual(arb.text, "м")
@@ -82,13 +84,15 @@ class TestWaveAColumnAndNoise(unittest.TestCase):
         self.assertNotIn(1, num_cols)
         trig = NumericColumnSingleCharTrigger()
         im = Image.new("L", (40, 40), 255)
-        self.assertEqual(trig.evaluate(TriggerContext(im, cells[2], (0, 0, 20, 20), ("З",), is_numeric_col=True), None), 0)  # type: ignore[arg-type]
-        self.assertIsNone(trig.evaluate(TriggerContext(im, cells[6], (0, 0, 20, 20), ("В",), is_numeric_col=False), None))  # type: ignore[arg-type]
+        self.assertEqual(
+            trig.evaluate(TriggerContext(im, cells[2], (0, 0, 20, 20), ("З",), is_numeric_col=True), None), 0
+        )  # type: ignore[arg-type]
+        self.assertIsNone(
+            trig.evaluate(TriggerContext(im, cells[6], (0, 0, 20, 20), ("В",), is_numeric_col=False), None)
+        )  # type: ignore[arg-type]
 
     def test_filter_cell_micro_specks(self) -> None:
-        hits = [
-            (i, (i * 40.0, 100.0, i * 40.0 + 30.0, 126.0), f"word{i}") for i in range(8)
-        ] + [
+        hits = [(i, (i * 40.0, 100.0, i * 40.0 + 30.0, 126.0), f"word{i}") for i in range(8)] + [
             (9, (10.0, 105.0, 18.0, 110.0), "В"),
             (10, (50.0, 112.0, 62.0, 115.0), "-"),
             (11, (70.0, 120.0, 74.0, 124.0), ","),
@@ -137,7 +141,16 @@ class TestWaveASkewSparseAndBlocks(unittest.TestCase):
         ]
         cap_groups = _group_ocr_lines(cap_items, w_mpt=600000.0)
         self.assertEqual(len(cap_groups), 3)
-        self.assertEqual(_assign_block_role([250000.0, 315000.0, 380000.0, 321000.0], "(small centered caption)", w_mpt=600000.0, h_mpt=800000.0, h_med=9000.0), "footnote")
+        self.assertEqual(
+            _assign_block_role(
+                [250000.0, 315000.0, 380000.0, 321000.0],
+                "(small centered caption)",
+                w_mpt=600000.0,
+                h_mpt=800000.0,
+                h_med=9000.0,
+            ),
+            "footnote",
+        )
 
         # Short centered wrapped word close to subtitle above must NOT split as a caption.
         wrap_items = [
@@ -152,10 +165,34 @@ class TestWaveASkewSparseAndBlocks(unittest.TestCase):
 class TestWaveATilingAndHorizontalRuled(unittest.TestCase):
     def test_stitch_tiled_lines(self) -> None:
         words = [
-            {"text": "Hello", "block": 1, "paragraph": 1, "line": 1, "quad": [[100, 100], [160, 100], [160, 120], [100, 120]]},
-            {"text": "world", "block": 1001, "paragraph": 1, "line": 1, "quad": [[175, 101], [235, 101], [235, 121], [175, 121]]},
-            {"text": "Other", "block": 1002, "paragraph": 1, "line": 1, "quad": [[100, 200], [160, 200], [160, 220], [100, 220]]},
-            {"text": "Far", "block": 2001, "paragraph": 1, "line": 1, "quad": [[400, 100], [440, 100], [440, 120], [400, 120]]},
+            {
+                "text": "Hello",
+                "block": 1,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[100, 100], [160, 100], [160, 120], [100, 120]],
+            },
+            {
+                "text": "world",
+                "block": 1001,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[175, 101], [235, 101], [235, 121], [175, 121]],
+            },
+            {
+                "text": "Other",
+                "block": 1002,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[100, 200], [160, 200], [160, 220], [100, 220]],
+            },
+            {
+                "text": "Far",
+                "block": 2001,
+                "paragraph": 1,
+                "line": 1,
+                "quad": [[400, 100], [440, 100], [440, 120], [400, 120]],
+            },
         ]
         out = stitch_tiled_lines(words)
         by_txt = {w["text"]: (w["block"], w["paragraph"], w["line"]) for w in out}
@@ -190,7 +227,10 @@ class TestWaveATilingAndHorizontalRuled(unittest.TestCase):
         self.assertGreaterEqual(len(cells), 6)
 
         # Negative: plain text with underlines and no left/right river must be rejected.
-        plain_toks = [(i, (100.0, float(y), 850.0, float(y + 20)), f"ContinuousLine{i}") for i, y in enumerate((160, 220, 280, 340))]
+        plain_toks = [
+            (i, (100.0, float(y), 850.0, float(y + 20)), f"ContinuousLine{i}")
+            for i, y in enumerate((160, 220, 280, 340))
+        ]
         self.assertEqual(detect_horizontal_ruled_table(ev, plain_toks, 1000, 800), [])
 
 

@@ -3,10 +3,11 @@
 Contains zero domain schemas, header lexicons, or field rules. Optional row
 projection is driven solely by an external JSON specification (`--spec`).
 """
+
 import argparse
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 from adapters.host.projections.docx_tables import extract_tables, project_rows
 from benchmarks.corpus import ARCHIVE, VERSION, check, documents, scan
@@ -52,16 +53,8 @@ def measure(folder: Path, spec: dict | None = None):
                     p = it["address"]["part"]
                     if p.startswith("part"):
                         by_part.setdefault(p, []).append(it)
-        tables = [
-            t
-            for p in sorted(by_part, key=lambda x: int(x[4:]))
-            for t in extract_tables(by_part[p])
-        ]
-        projected_rows = (
-            project_rows(tables, header=spec["header"], fields=spec["fields"])
-            if spec is not None
-            else []
-        )
+        tables = [t for p in sorted(by_part, key=lambda x: int(x[4:])) for t in extract_tables(by_part[p])]
+        projected_rows = project_rows(tables, header=spec["header"], fields=spec["fields"]) if spec is not None else []
         details[code] = {
             "tables": len(tables),
             "rows": sum(len(t.rows) for t in tables),

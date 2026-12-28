@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-import math
 from typing import Any
 
 DEFAULT_PROXY_NAMES: tuple[str, ...] = (
@@ -81,14 +81,17 @@ def weighted_crc_narrowing_lambda(
         return b
     a_d = Decimal(str(alpha))
     bnd = Decimal(str(bound))
-    cleaned = [(_clamp01(s), max(Decimal("0"), min(bnd, Decimal(str(l)))), max(0.0, float(w))) for s, l, w in weighted_samples]
+    cleaned = [
+        (_clamp01(s), max(Decimal("0"), min(bnd, Decimal(str(loss)))), max(0.0, float(w)))
+        for s, loss, w in weighted_samples
+    ]
     w_sum = sum(w for _, _, w in cleaned)
     if w_sum <= 0.0:
         return 1.0
     for lam in sorted({s for s, _, _ in cleaned if s >= b} | {1.0}):
         if lam >= 1.0:
             return 1.0
-        num = sum((Decimal(str(w)) * l for s, l, w in cleaned if s > lam), Decimal("0")) + bnd
+        num = sum((Decimal(str(w)) * loss for s, loss, w in cleaned if s > lam), Decimal("0")) + bnd
         den = Decimal(str(w_sum)) + Decimal("1")
         if num <= a_d * den:
             return max(b, lam)
@@ -141,8 +144,14 @@ class FamilyECusumMonitor:
         if obs.family_id in self._seen_families:
             eff = 1.0 if self._stage == "red" else self.base_lambda
             return DriftAction(
-                self._stage, self.current_e_value(), self.proxy_e_values(),
-                self.base_lambda, eff, False, self._stage == "red", True,
+                self._stage,
+                self.current_e_value(),
+                self.proxy_e_values(),
+                self.base_lambda,
+                eff,
+                False,
+                self._stage == "red",
+                True,
             )
         self._seen_families.add(obs.family_id)
         for name, z in obs.as_map().items():
@@ -167,7 +176,9 @@ class FamilyECusumMonitor:
         if m_val >= self.amber_threshold:
             self._stage = "amber"
             narrow = weighted_crc_narrowing_lambda(self.base_lambda, weighted_crc_samples, alpha=alpha)
-            return DriftAction("amber", m_val, p_vals, self.base_lambda, max(self.base_lambda, narrow), False, False, False)
+            return DriftAction(
+                "amber", m_val, p_vals, self.base_lambda, max(self.base_lambda, narrow), False, False, False
+            )
         self._stage = "green"
         return DriftAction("green", m_val, p_vals, self.base_lambda, self.base_lambda, False, False, False)
 
@@ -201,9 +212,7 @@ class DelayedLabelConfidenceSequence:
                 lam = min(0.5, math.sqrt(max(0.0, 2.0 * thresh / (n * v_prev))))
                 # Two-sided predictable betting wealth process.
                 sgn = 1.0 if (m_prev - mu) >= 0.0 else -1.0
-                if mu <= 0.0 and sgn < 0.0:
-                    cap = 0.0
-                elif mu >= 1.0 and sgn > 0.0:
+                if mu <= 0.0 and sgn < 0.0 or mu >= 1.0 and sgn > 0.0:
                     cap = 0.0
                 else:
                     lim = 0.9 / max(mu, 1e-6) if sgn > 0.0 else 0.9 / max(1.0 - mu, 1e-6)

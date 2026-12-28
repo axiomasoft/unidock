@@ -58,12 +58,14 @@ class PaddleLocalizationAndConsensusTests(unittest.TestCase):
         self.assertEqual([deg for deg, _ in candidate_orientations(tall, pol)], [90, 270, 0])
 
     def test_filter_and_order_det_boxes_drops_noise_and_orders_reading_rows(self) -> None:
-        pol = CropLocalizationPolicy(min_box_height_ratio=0.35, min_box_width_px=8, min_box_height_px=8, box_expand_px=2)
+        pol = CropLocalizationPolicy(
+            min_box_height_ratio=0.35, min_box_width_px=8, min_box_height_px=8, box_expand_px=2
+        )
         raw = [
             (120, 44, 190, 68),  # row 1 right
-            (2, 4, 8, 8),        # tiny noise
-            (10, 42, 90, 66),    # row 1 left
-            (12, 8, 80, 30),     # row 0
+            (2, 4, 8, 8),  # tiny noise
+            (10, 42, 90, 66),  # row 1 left
+            (12, 8, 80, 30),  # row 0
         ]
         ordered = filter_and_order_det_boxes(raw, 200, 100, pol)
         self.assertEqual(
@@ -143,8 +145,8 @@ class PaddleLocalizationAndConsensusTests(unittest.TestCase):
         vocab = ("", "Ο", "О", "А", "A", " ")  # U+039F Greek Omicron vs U+041E Cyrillic O
         mask = build_vocab_mask(vocab, CtcScriptPolicy())
         self.assertFalse(bool(mask[1]))  # Greek excluded via Unicode name prefix
-        self.assertTrue(bool(mask[2]))   # Cyrillic kept
-        self.assertTrue(bool(mask[4]))   # Latin kept
+        self.assertTrue(bool(mask[2]))  # Cyrillic kept
+        self.assertTrue(bool(mask[4]))  # Latin kept
 
         probs = np.array(
             [

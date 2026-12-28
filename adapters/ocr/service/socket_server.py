@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
 import socket
 import struct
 import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
@@ -98,17 +98,16 @@ def handle(
             and 1 <= request["page"] <= max_ocr_pages(),
             "method",
         )
-        with worker.capture_stats() as req_stats:
-            with Scratch() as tmp:
-                path = Path(tmp) / "source.pdf"
-                worker.stream_pdf_to_path(
-                    stream,
-                    request["bytes"],
-                    path,
-                    request["sha"],
-                    deadline=deadline,
-                )
-                rows = list(observe_page(path, request, registry=registry).records)
+        with worker.capture_stats() as req_stats, Scratch() as tmp:
+            path = Path(tmp) / "source.pdf"
+            worker.stream_pdf_to_path(
+                stream,
+                request["bytes"],
+                path,
+                request["sha"],
+                deadline=deadline,
+            )
+            rows = list(observe_page(path, request, registry=registry).records)
         frame = worker.encode(dict(request=request, records=rows))
         worker.require(len(frame) <= MAX_RESPONSE_BYTES, "response")
         if request.get("chunked"):
