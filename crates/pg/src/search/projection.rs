@@ -54,7 +54,7 @@ impl Projection {
         };
         let (rev, blocks_count): (String, i32) = sqlx::query_as(
             "SELECT rev::text,blocks FROM lib_snapshot JOIN lib_part USING(snap)
-             WHERE snap=$1 AND part=$2 AND acl='acl' AND lib_snapshot.state='sealed' AND path_ok(rev) AND readable(snap)",
+             WHERE snap=$1 AND part=$2 AND acl='acl' AND lib_snapshot.state IN ('sealed','superseded') AND path_ok(rev) AND readable(snap)",
         )
         .bind(snap)
         .bind(part)

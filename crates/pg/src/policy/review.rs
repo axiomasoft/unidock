@@ -416,7 +416,7 @@ impl Review<'_> {
             LEFT JOIN fs.lib_ir_raster_ref rr ON (rr.snap,rr.part,rr.anchor_ref)=(u.snap,u.part,u.ref)
             JOIN lib_snapshot s ON s.snap=i.snap JOIN lib_revision r USING(rev)
             WHERE a.issue=$1 AND i.role='target' AND (b.codec='png1' OR rr.blob_sha IS NOT NULL)
-              AND s.state='sealed' AND u.locator=b.bounds AND f.kind IN ('ocr','consumer')
+              AND s.state IN ('sealed','superseded') AND u.locator=b.bounds AND f.kind IN ('ocr','consumer')
               AND (a.observation->'inputs'->a.item->>'original_sha')=encode(r.sha,'hex')
               AND (a.observation->'inputs'->a.item->'address'->'selector')=u.locator",
         )

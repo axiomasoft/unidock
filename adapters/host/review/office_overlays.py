@@ -32,6 +32,9 @@ class OverlayAlignmentPolicy:
     max_span_gap: int = 16
 
 
+DEFAULT_OVERLAY_ALIGNMENT_POLICY = OverlayAlignmentPolicy()
+
+
 def _normalize_token(raw: str) -> str:
     return _TOKEN_RE.sub("", raw.lower()).strip("_")
 
@@ -220,7 +223,7 @@ def align_snapshot_to_pdf_spans(
     snapshot: Mapping[str, Any],
     pdf_spans: Mapping[str, Any],
     *,
-    policy: OverlayAlignmentPolicy = OverlayAlignmentPolicy(),
+    policy: OverlayAlignmentPolicy = DEFAULT_OVERLAY_ALIGNMENT_POLICY,
 ) -> dict[str, Any]:
     """Map visible snapshot blocks and individual table rows onto LibreOffice print-page coordinates."""
     stream, dims = _flatten_spans(pdf_spans)
@@ -239,7 +242,9 @@ def align_snapshot_to_pdf_spans(
                 for (r_idx, pno), bbs in sorted(grouped.items()):
                     w_mpt, h_mpt = dims.get(pno, (595000.0, 842000.0))
                     boxes_by_page[pno].append(
-                        _make_overlay_box(blk, snap_page_no, _union_bbox(bbs, w_mpt, h_mpt, policy.bbox_pad_mpt), row=r_idx)
+                        _make_overlay_box(
+                            blk, snap_page_no, _union_bbox(bbs, w_mpt, h_mpt, policy.bbox_pad_mpt), row=r_idx
+                        )
                     )
             else:
                 grouped_p, cursor = _align_paragraph_block(blk, stream, cursor, policy)

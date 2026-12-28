@@ -213,11 +213,17 @@ class SnapshotArchiveReviewStore:
                 pages = snap.get("pages") or []
                 n_blocks = sum(len(pg.get("blocks") or ()) for pg in pages)
                 n_gaps = sum(1 for pg in pages for b in (pg.get("blocks") or ()) if b.get("value_state") == "gap")
+                orig_path_str: str | None = None
+                try:
+                    orig_path_str = str(self._find_original_path(doc_id, group))
+                except FileNotFoundError:
+                    orig_path_str = None
                 items.append(
                     {
                         "doc_id": doc_id,
                         "group": group,
                         "title": _extract_doc_title(snap),
+                        "original_path": orig_path_str,
                         "format": doc_fmt,
                         "family_id": str(snap["family_id"]),
                         "status": st,
@@ -263,18 +269,18 @@ class SnapshotArchiveReviewStore:
             snap = _load_gz_json(snap_path)
             meta = self._meta_by_id.get(safe) or {}
             doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
-            has_original = False
+            orig_path_str: str | None = None
             try:
-                self._find_original_path(safe, group)
-                has_original = True
+                orig_path_str = str(self._find_original_path(safe, group))
             except FileNotFoundError:
-                pass
+                orig_path_str = None
             return {
                 "schema": "review-document/1",
                 "doc_id": safe,
                 "group": group,
                 "format": doc_fmt,
-                "has_original": has_original,
+                "has_original": orig_path_str is not None,
+                "original_path": orig_path_str,
                 "is_visual": doc_fmt.lower() in ("pdf", "jpg", "jpeg", "png"),
                 "snapshot": snap,
             }
@@ -414,7 +420,7 @@ class SnapshotArchiveReviewStore:
             prov = dict(snap.get("provenance") or {})
             discs = list(prov.get("discrepancies") or ())
             if status == "gold_verified":
-                if discs and not (allow_with_discrepancies and notes.strip()):
+                if discs and not allow_with_discrepancies:
                     raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
                 prov["human_verified"] = True
             else:

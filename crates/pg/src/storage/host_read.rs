@@ -52,13 +52,14 @@ pub(crate) async fn read(
     let snap: String = row.try_get(1)?;
     let state: String = row.try_get(2)?;
     ensure!(
-        row.try_get::<bool, _>(5)? && (pinned.is_none() || state == "sealed"),
+        row.try_get::<bool, _>(5)?
+            && (pinned.is_none() || matches!(state.as_str(), "sealed" | "superseded")),
         Error::Denied
     );
     match state.as_str() {
         "building" => return Ok(json!({"state":"pending"})),
         "failed" => return Ok(json!({"state":"failed","reason":row.try_get::<String,_>(3)?})),
-        "sealed" => (),
+        "sealed" | "superseded" => (),
         _ => anyhow::bail!(Error::Corrupt),
     }
     let mut data: Value = row.try_get(4)?;

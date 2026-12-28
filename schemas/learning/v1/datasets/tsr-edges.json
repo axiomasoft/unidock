@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/datasets/tsr-edges.json",
+  "title": "unidock TSR Edge Classifier Dataset Storage Schema v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "records_file",
+    "feature_dim",
+    "requires_image_crops",
+    "row_schema"
+  ],
+  "properties": {
+    "schema": {
+      "const": "learning-dataset-tsr-edges/1"
+    },
+    "records_file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "feature_dim": {
+      "const": 14
+    },
+    "requires_image_crops": {
+      "const": false
+    },
+    "row_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "family_id",
+        "cohort",
+        "split",
+        "features_14",
+        "label",
+        "weight"
+      ],
+      "properties": {
+        "family_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cohort": {
+          "enum": ["synthetic", "development", "train"]
+        },
+        "split": {
+          "enum": ["train", "validation"]
+        },
+        "features_14": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "weight": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

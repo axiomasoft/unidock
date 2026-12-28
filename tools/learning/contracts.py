@@ -62,6 +62,9 @@ class ModelFamilySpec:
     implementation_status: str = "production_cpu"
     default_base_artifact: str = ""
     default_license: str = "Apache-2.0"
+    dataset_storage_schema: str = ""
+    dataset_storage_format: str = "directory"
+    requires_image_crops: bool = True
 
     def to_registry_contract(self) -> dict[str, Any]:
         return {
@@ -101,6 +104,11 @@ class ModelFamilySpec:
             "contract_stub": self.contract_stub,
             "implementation_status": self.implementation_status,
             "default_license": self.default_license,
+            "storage": {
+                "dataset_schema": self.dataset_storage_schema,
+                "format": self.dataset_storage_format,
+                "requires_image_crops": self.requires_image_crops,
+            },
         }
 
 

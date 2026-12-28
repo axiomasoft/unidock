@@ -27,6 +27,7 @@ corpus/
 corpus/runs/
 corpus/unpacked/
 datasets/
+learning/
 models/
 materials/
 plan/

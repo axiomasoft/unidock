@@ -96,6 +96,22 @@ def cmd_build(args: argparse.Namespace) -> int:
             flush=True,
         )
 
+    filtered_docs: list[dict[str, Any]] = []
+    for idx, doc in enumerate(docs, 1):
+        existing_path = out_dir / str(doc["group"]) / f"{doc['code']}.snapshot.json.gz"
+        if not args.force_overwrite_gold and existing_path.is_file():
+            existing = load_snapshot(existing_path)
+            if existing.get("status") == "gold_verified" and (existing.get("provenance") or {}).get("human_verified") is True:
+                status_counts["gold_verified"] += 1
+                print(
+                    f"[{idx}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} "
+                    "SKIP (gold_verified preserved)",
+                    flush=True,
+                )
+                continue
+        filtered_docs.append(doc)
+    docs = filtered_docs
+
     if workers == 1 or len(docs) <= 1:
         for i, doc in enumerate(docs, 1):
             try:
@@ -364,6 +380,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_build.add_argument("--timeout", type=int, default=240)
     p_build.add_argument("--workers", type=int, default=1)
     p_build.add_argument("--page-workers", type=int, default=4)
+    p_build.add_argument("--force-overwrite-gold", action="store_true")
     p_build.set_defaults(func=cmd_build)
 
     p_approve = sub.add_parser("approve", help="Explicit human approval: silver -> gold_verified")

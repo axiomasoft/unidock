@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/datasets/l1-lora.json",
+  "title": "unidock PP-OCRv6 LoRA Dataset Storage Schema v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "base_v0_sha256",
+    "allow_lora_on_lora",
+    "shard_format",
+    "shards",
+    "rows"
+  ],
+  "properties": {
+    "schema": {
+      "const": "learning-dataset-l1-lora/1"
+    },
+    "base_v0_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "allow_lora_on_lora": {
+      "const": false
+    },
+    "shard_format": {
+      "enum": ["tar.gz", "directory"]
+    },
+    "shards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "count",
+          "bytes"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "family_id",
+          "cohort",
+          "split",
+          "crop_sha256",
+          "crop_ref",
+          "gold_text",
+          "script"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cohort": {
+            "enum": ["synthetic", "development", "train"]
+          },
+          "split": {
+            "enum": ["train", "validation"]
+          },
+          "crop_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "crop_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gold_text": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

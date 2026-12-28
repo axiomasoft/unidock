@@ -162,8 +162,8 @@ def init_dev_cohort(
         },
         "commands": {
             "review_studio": f"python3 -B -m adapters.host.review --snapshots {snaps_dir} --unpacked {unpacked_dir} --port 8766",
-            "check_gold": f"python3 -B -m tools.learning check-gold --train-snapshots {snaps_dir} --synthetic-dir target/learning/synthetic",
-            "export_bundle": f"python3 -B -m tools.learning export-dev-bundle --train-snapshots {snaps_dir} --synthetic-dir target/learning/synthetic --out target/learning/dev-bundle",
+            "check_gold": f"python3 -B -m tools.learning check-gold --train-snapshots {snaps_dir} --synthetic-dir learning/cache/synthetic",
+            "export_bundle": f"python3 -B -m tools.learning export-dev-bundle --train-snapshots {snaps_dir} --synthetic-dir learning/cache/synthetic --out learning/datasets/critic_v2/dev-bundle",
         },
     }
     _atomic_write_json(target / COHORT_POLICY_FILE, policy)

@@ -122,6 +122,7 @@ class DeploySecurityTests(unittest.TestCase):
             "tmp/",
             ".git/",
             "docs/",
+            "learning/",
             "corpus/runs/",
             "corpus/unpacked/",
         )

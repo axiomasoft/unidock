@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import dev_cohort, dev_cohort_intake, pipeline, repro, synthetic_train
+from . import backup, dev_cohort, dev_cohort_intake, layout, pipeline, repro, synthetic_train
 from .contracts import TrainingSpec
 from .trainers.registry import default_trainer_registry
 
@@ -29,23 +29,30 @@ def _add_cohort_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentPar
     p_gold.add_argument("--synthetic-dir", type=Path, default=None)
     p_gold.add_argument("--allow-model-verified-silver", action="store_true")
 
+    paths = layout.LearningPaths.from_root()
+    p_init_lay = sub.add_parser("init-layout", help="Initialize dedicated learning/ workspace and layout.json")
+    p_init_lay.add_argument("--root", type=Path, default=None)
+
+    p_chk_lay = sub.add_parser("check-layout", help="Validate learning/layout.json and per-family dataset schemas")
+    p_chk_lay.add_argument("--root", type=Path, default=None)
+
     p_syn = sub.add_parser("generate-synthetic", help="Generate deterministic 48x192 RGB synthetic crops outside Git")
-    p_syn.add_argument("--out", type=Path, default=Path("target/learning/synthetic"))
+    p_syn.add_argument("--out", type=Path, default=paths.synthetic_dir)
     p_syn.add_argument("--count", type=int, default=5000)
     p_syn.add_argument("--seed", type=int, default=20261224)
 
     p_init = sub.add_parser(
         "init-dev-cohort", help="Initialize isolated development cohort workspace disjoint from validation"
     )
-    p_init.add_argument("--out", type=Path, default=Path("target/learning/dev-cohort"))
+    p_init.add_argument("--out", type=Path, default=paths.dev_cohort_dir)
     p_init.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
 
     p_in = sub.add_parser(
         "intake-dev-cohort", help="Validate D15 non-overlap, register dev docs, and emit hard-case taxonomy report"
     )
-    p_in.add_argument("--dev-cohort", type=Path, default=Path("target/learning/dev-cohort"))
+    p_in.add_argument("--dev-cohort", type=Path, default=paths.dev_cohort_dir)
     p_in.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
-    p_in.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
+    p_in.add_argument("--synthetic-dir", type=Path, default=paths.synthetic_dir)
     p_in.add_argument("--register-file", type=Path, default=None)
     p_in.add_argument("--family-id", default=None)
     p_in.add_argument("--category", default=None)
@@ -56,9 +63,9 @@ def _add_cohort_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentPar
     p_eb = sub.add_parser("export-dev-bundle", help="Export human-approved development cohort into a D15 bundle.json")
     p_eb.add_argument("--train-snapshots", type=Path, required=True)
     p_eb.add_argument("--unpacked-dir", type=Path, default=None)
-    p_eb.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
+    p_eb.add_argument("--synthetic-dir", type=Path, default=paths.synthetic_dir)
     p_eb.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
-    p_eb.add_argument("--out", type=Path, default=Path("target/learning/dev-bundle"))
+    p_eb.add_argument("--out", type=Path, default=paths.dev_bundle_dir)
     p_eb.add_argument("--purpose", default="general")
     p_eb.add_argument("--processor", default="critic_v2")
     p_eb.add_argument("--allow-model-verified-silver", action="store_true")
@@ -68,10 +75,10 @@ def _add_cohort_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentPar
         "train-synthetic",
         help="Train tsr_edges and MultiTaskCellCriticV2 strictly on synthetic data in Contour A bwrap",
     )
-    p_ts.add_argument("--synthetic-dir", type=Path, default=Path("target/learning/synthetic"))
-    p_ts.add_argument("--models-dir", type=Path, default=Path("target/learning/models"))
+    p_ts.add_argument("--synthetic-dir", type=Path, default=paths.synthetic_dir)
+    p_ts.add_argument("--models-dir", type=Path, default=paths.models_dir)
     p_ts.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
-    p_ts.add_argument("--env-dir", type=Path, default=Path("target/learning/env"))
+    p_ts.add_argument("--env-dir", type=Path, default=layout.resolve_env_dir())
 
 
 def _add_training_subcommands(
@@ -141,7 +148,34 @@ def build_parser() -> argparse.ArgumentParser:
     branches = default_trainer_registry().list_ids()
     _add_cohort_subcommands(sub)
     _add_training_subcommands(sub, branches)
+    _add_backup_subcommand(sub)
     return parser
+
+
+def _add_backup_subcommand(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p_bak = sub.add_parser("backup", help="Create, inspect, or restore portable learning backups")
+    bak_sub = p_bak.add_subparsers(dest="backup_command", required=True)
+
+    p_create = bak_sub.add_parser("create", help="Create a deterministic tar.gz learning backup")
+    p_create.add_argument("--out", type=Path, default=None)
+    p_create.add_argument("--profile", choices=("weights-only", "full-learning"), default="weights-only")
+    p_create.add_argument("--model-family", default=None)
+    p_create.add_argument("--include-cache", action="store_true")
+    p_create.add_argument("--learning-root", type=Path, default=layout.resolve_learning_root())
+    p_create.add_argument("--extensions-root", type=Path, default=backup.DEFAULT_EXTENSIONS_ROOT)
+    p_create.add_argument("--include-extension-weights", action="store_true")
+    p_create.add_argument("--backup-epoch", type=int, default=None)
+
+    p_insp = bak_sub.add_parser("inspect", help="Verify backup manifest and SHA-256 checksums without restoring")
+    p_insp.add_argument("archive", type=Path)
+
+    p_rest = bak_sub.add_parser("restore", help="Restore a verified learning backup with anti-downgrade guard")
+    p_rest.add_argument("archive", type=Path)
+    p_rest.add_argument("--target-root", type=Path, default=layout.resolve_learning_root())
+    p_rest.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+    p_rest.add_argument("--dry-run", action="store_true")
+    p_rest.add_argument("--allow-downgrade", action="store_true")
+    p_rest.add_argument("--reason", default="")
 
 
 def _cmd_check_env(args: argparse.Namespace) -> int:
@@ -282,12 +316,71 @@ def _dispatch_simple(args: argparse.Namespace) -> dict | None:
     return None
 
 
+def _cmd_init_layout(args: argparse.Namespace) -> int:
+    _print_json(layout.init_learning_layout(args.root))
+    return 0
+
+
+def _cmd_check_layout(args: argparse.Namespace) -> int:
+    rep = layout.check_learning_layout(args.root)
+    _print_json(rep)
+    return 0 if rep["ok"] else 1
+
+
+def _cmd_backup(args: argparse.Namespace) -> int:
+    try:
+        if args.backup_command == "create":
+            policy = backup.BackupPolicy(
+                profile=args.profile,
+                include_extension_weights=bool(args.include_extension_weights),
+                include_cache=bool(args.include_cache),
+                model_family=args.model_family,
+            )
+            out_path = args.out or backup.default_backup_out_path(
+                args.learning_root,
+                profile=args.profile,
+                model_family=args.model_family,
+            )
+            rep = backup.create_learning_backup(
+                out_path,
+                profile=args.profile,
+                learning_root=args.learning_root,
+                extensions_root=args.extensions_root,
+                policy=policy,
+                backup_epoch=args.backup_epoch,
+            )
+            _print_json(rep)
+            return 0
+        if args.backup_command == "inspect":
+            _print_json(backup.inspect_learning_backup(args.archive))
+            return 0
+        restore_policy = backup.RestorePolicy(
+            dry_run=bool(args.dry_run),
+            allow_downgrade=bool(args.allow_downgrade),
+            downgrade_reason=str(args.reason or ""),
+        )
+        rep = backup.restore_learning_backup(
+            args.archive,
+            target_root=args.target_root,
+            validation_snapshots_dir=args.validation_snapshots,
+            policy=restore_policy,
+        )
+        _print_json(rep)
+        return 0
+    except (backup.DowngradeBlockedError, ValueError) as exc:
+        _print_json({"ok": False, "error": str(exc)})
+        return 2
+
+
 _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "init-layout": _cmd_init_layout,
+    "check-layout": _cmd_check_layout,
     "check-env": _cmd_check_env,
     "intake-dev-cohort": _cmd_intake,
     "list-models": _cmd_list_models,
     "run-spec": _cmd_run_spec,
     "cycle": _cmd_cycle,
+    "backup": _cmd_backup,
 }
 
 

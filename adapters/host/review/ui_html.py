@@ -97,16 +97,7 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
         <option value="disputed">disputed</option>
       </select>
       <select id="filterFmt" class="flt-fmt">
-        <option value="">Формат</option>
-        <option value="pdf">pdf</option>
-        <option value="jpg">jpg</option>
-        <option value="rtf">rtf</option>
-        <option value="docx">docx</option>
-        <option value="doc">doc</option>
-        <option value="xlsx">xlsx</option>
-        <option value="xls">xls</option>
-        <option value="ods">ods</option>
-        <option value="gsfx">gsfx</option>
+        <option value="">Тип</option>
       </select>
     </div>
     <div id="docList" class="doc-list"></div>
@@ -134,7 +125,7 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
   </section>
 </main>
 <script__CSP_NONCE_ATTR__>
-const state = { docs: [], cur: null, overlays: null, pageIdx: 0, printPage: 1, selectedBlock: null, hoveredBlock: null, edits: [], showJson: false, objUrl: null };
+const state = { docs: [], knownFormats: new Set(), cur: null, overlays: null, pageIdx: 0, printPage: 1, selectedBlock: null, hoveredBlock: null, edits: [], showJson: false, objUrl: null };
 const OFFICE_FMTS = new Set(['rtf','docx','doc','xlsx','xlsm','xlsb','xls','ods']);
 const $ = id => document.getElementById(id);
 const AUTH_TOKEN = (document.querySelector('meta[name="unidock-token"]')?.getAttribute('content') || '');
@@ -150,12 +141,34 @@ async function api(url, opts={}){
   if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
   return d;
 }
+function syncFormatSelect(docs){
+  const sel = $('filterFmt');
+  const prev = sel.value;
+  for(const d of docs){
+    const f = String(d.format || '').trim().toLowerCase();
+    if(f) state.knownFormats.add(f);
+  }
+  const frag = document.createDocumentFragment();
+  const allOpt = document.createElement('option');
+  allOpt.value = '';
+  allOpt.textContent = 'Тип';
+  frag.appendChild(allOpt);
+  for(const f of [...state.knownFormats].sort()){
+    const opt = document.createElement('option');
+    opt.value = f;
+    opt.textContent = f.toUpperCase();
+    frag.appendChild(opt);
+  }
+  sel.replaceChildren(frag);
+  sel.value = state.knownFormats.has(prev) ? prev : '';
+}
 async function loadList(){
   const qs = new URLSearchParams();
   if($('filterStatus').value) qs.set('status', $('filterStatus').value);
   if($('filterFmt').value) qs.set('fmt', $('filterFmt').value);
   const data = await api('/v1/review/documents?'+qs.toString());
   state.docs = data.documents;
+  syncFormatSelect(data.documents);
   $('progress').textContent = `${data.approved} / ${data.total} gold_verified`;
   const box = $('docList'); box.replaceChildren();
   for(const d of data.documents){

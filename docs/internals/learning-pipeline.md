@@ -101,4 +101,68 @@ flowchart LR
 - **`extensions/tz/engine/`:** `tune()` пополняет словари `equipment_tokens` и `unit_to_parameter` и пересобирает `AhoCorasickMatcher` (`aho_dfa.py`); `gliner_grounded.py` реализует fail-closed `GroundedVerifier`.
 - **`extensions/procurement_reconcile/`:** композитная 2-стадийная сверка поверх нейтрального `adapters.extensions.embeddings`.
 
+## 8. Выделенное хранилище `learning/` и схемы датасетов (`schemas/learning/v1/`)
+
+Долгоживущее состояние обучения отделено от сборочного каталога Rust `target/` и вынесено в корневую папку **`learning/`** (вне Git, переопределяется через `UNIDOCK_LEARNING_ROOT`), а пересобираемый Python venv (`2.0 GiB`) остаётся в `target/learning/env/` (`UNIDOCK_LEARNING_ENV`):
+
+```text
+learning/
+  layout.json                    # Манифест (learning-storage-layout/1)
+  state.json, backup-state.json  # Эпохи каталога/бэкапов и Exact Unlearning
+  cohorts/development/           # Источник правды D15 (snapshots/*.gz, unpacked/)
+  cohorts/sourcing/              # Журналы подбора кандидатов
+  models/<family_id>/            # Веса, манифесты и локальные backups/ модели
+  datasets/<family_id>/          # Датасеты по схеме семейства + dataset-envelope/1
+  workspace/                     # Единый Registry и состояние экспериментов
+  backups/                       # Общие переносимые бэкапы (tar.gz)
+  cache/synthetic/, cache/bundles/ # Перегенерируемый кэш (вне бэкапа по умолчанию)
+```
+
+Все контракты хранения закреплены в `schemas/learning/v1/`:
+- общая структура рабочего каталога — [storage-layout.json](../../schemas/learning/v1/storage-layout.json) (`learning-storage-layout/1`);
+- общая D15-обёртка датасета — [dataset-envelope.json](../../schemas/learning/v1/dataset-envelope.json) (`learning-dataset-envelope/1`, запрещает `validation`/`holdout`);
+- схемы хранения по семействам моделей (`TrainerRegistry` → `ModelFamilySpec.dataset_storage_schema`):
+  - `critic_v2` → [datasets/critic-v2.json](../../schemas/learning/v1/datasets/critic-v2.json) (дедуплицированные по SHA-256 `RGB8`-кропы, `tar.gz` / `directory`);
+  - `tsr_edges` → [datasets/tsr-edges.json](../../schemas/learning/v1/datasets/tsr-edges.json) (14-признаковые записи `jsonl.gz`, **без кропов**);
+  - `calibration` → [datasets/calibration.json](../../schemas/learning/v1/datasets/calibration.json) (стратифицированные наблюдения `jsonl.gz`, **без кропов**);
+  - `l1_lora` → [datasets/l1-lora.json](../../schemas/learning/v1/datasets/l1-lora.json) (шардированные пары `(crop, gold_text)` от замороженной `v0`, `allow_lora_on_lora: false`).
+
+Команды инициализации и проверки:
+```bash
+python3 -B -m tools.learning init-layout
+python3 -B -m tools.learning check-layout
+```
+
+**Политика кропов и сжатия:** в продакшене нужны только веса моделей (десятки КБ). Кропы требуются только во время обучения визуальных семейств (`critic_v2`, `l1_lora`), дедуплицируются по SHA-256 и хранятся в перегенерируемых `cache/` / датасетах (синтетика `learning/cache/synthetic/` не попадает в бэкап без явного `--include-cache`). Снимки хранятся в `gzip` (`.snapshot.json.gz`), архивы бэкапов — в детерминированном `tar.gz`.
+
+## 9. Переносимый бэкап и перенос обучений (`tools/learning/backup.py`)
+
+Для переноса обученных весов и/или датасетов между машинами без повторного обучения используется детерминированный `tar.gz`-архив с манифестом [schemas/learning/v1/backup-manifest.json](../../schemas/learning/v1/backup-manifest.json) (`learning-backup-manifest/1`, поддерживает `scope: "all" | "model-family"` и `model_family`):
+
+```bash
+# Общие бэкапы (по умолчанию пишутся в learning/backups/)
+python3 -B -m tools.learning backup create --profile weights-only
+python3 -B -m tools.learning backup create --profile full-learning  # добавь --include-cache для synthetic/
+
+# Бэкап отдельного семейства (по умолчанию в learning/models/<family>/backups/)
+python3 -B -m tools.learning backup create --profile weights-only --model-family critic_v2
+python3 -B -m tools.learning backup create --profile full-learning --model-family critic_v2
+
+# Быстрая проверка манифеста, безопасности и всех SHA-256 без распаковки
+python3 -B -m tools.learning backup inspect learning/backups/weights-only-<TS>.tar.gz
+
+# Безопасное восстановление (сначала dry-run, затем применение)
+python3 -B -m tools.learning backup restore learning/backups/weights-only-<TS>.tar.gz --dry-run
+python3 -B -m tools.learning backup restore learning/backups/weights-only-<TS>.tar.gz
+# Контролируемый обход anti-downgrade (обязателен --reason, пишется в restore-audit.jsonl)
+python3 -B -m tools.learning backup restore learning/backups/weights-only-<TS>.tar.gz --allow-downgrade --reason "rollback reason"
+```
+
+Ключевые гарантии (`BackupPolicy` / `RestorePolicy` в `tools/learning/backup.py`, архивный слой в `tools/learning/backup_archive.py`, состояния и откат в `tools/learning/backup_state.py`):
+
+- **Anti-downgrade (fail-closed):** сравнение `catalog_epoch`, `backup_epoch` и UTC `created_at` целевого каталога и архива; попытка распаковать более старый архив отклоняется с ошибкой `downgrade_blocked`.
+- **Exact Unlearning (`union`):** при восстановлении выполняется строгое объединение `revoked_families` целевой машины и архива (записывается в `backup-state.json`, `ws-dev/state.json` и `dev-bundle/journal.jsonl`), отозванные семейства не воскрешаются.
+- **Изоляция когорт `D15`:** проверка `cohort_guard.guard_validation_disjoint` против read-only `corpus/snapshots/`.
+- **Безопасность и атомарность:** временные файлы строго в `tmp/` через `ops/scratch.py`, запрет ZipSlip/traversal/symlink/архивных бомб, полная проверка SHA-256 до замены, локальная откатная копия `.pre-restore-backups/<timestamp>/` и автоматический откат при сбое.
+
 Текущий статус: контур `tools/learning/` проверен на когорте `development` (`admission=reviewed-shadow`) для актуальных веток **`critic_v2`** (`MultiTaskCellCriticV2` FP32 в Контуре A CPU `bwrap` с побитовым SHA-256) и **`l1_lora`** (`PP-OCRv6` LoRA от `v0`), с подтверждённым `Exact Unlearning` откатом по `family_id`. Устаревшие ветки `Keras/LiteRT` и `Tesseract lstmtraining` удалены. Промышленное включение штатного PDF/OCR остаётся закрытым до независимой выборки `D15` ([backlog/d15-independent-acceptance](../../backlog/d15-independent-acceptance/README.md)).

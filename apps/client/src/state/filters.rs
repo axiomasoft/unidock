@@ -1,5 +1,9 @@
 //! Master-Detail screen modes, status/format filters, reviewer queue, and Russian audit text.
 
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
 use crate::api::{AmendmentRequest, AuditRow, ReviewListItem, StatusRequest};
 use crate::state::AppState;
 
@@ -30,26 +34,6 @@ impl StatusFilter {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormatGroupFilter {
-    All,
-    Pdf,
-    Office,
-    Other,
-}
-
-impl FormatGroupFilter {
-    pub fn matches(self, fmt: &str) -> bool {
-        let lower = fmt.trim().to_ascii_lowercase();
-        match self {
-            Self::All => true,
-            Self::Pdf => lower == "pdf",
-            Self::Office => is_office_format(&lower),
-            Self::Other => lower != "pdf" && !is_office_format(&lower),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum PendingReviewerAction {
     SetStatus {
@@ -62,18 +46,52 @@ pub enum PendingReviewerAction {
     },
 }
 
-pub fn is_office_format(fmt: &str) -> bool {
-    matches!(
-        fmt.trim().to_ascii_lowercase().as_str(),
-        "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "docx" | "doc" | "rtf"
-    )
-}
-
 pub fn is_spreadsheet_format(fmt: &str) -> bool {
     matches!(
         fmt.trim().to_ascii_lowercase().as_str(),
         "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "csv"
     )
+}
+
+pub fn format_discrepancy_ru(val: &Value) -> String {
+    let disc_type = val.get("type").and_then(Value::as_str).unwrap_or("");
+    let reason = val.get("reason").and_then(Value::as_str).unwrap_or("");
+    let loc = val
+        .get("part")
+        .or_else(|| val.get("origin"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    let desc = match reason {
+        "unsupported_layer" => "неподдерживаемый вложенный файл или бинарный слой",
+        "biff_drawing_or_note" => "в листе есть рисунки, заметки или графика (BIFF)",
+        "biff_formula_projection" => "проекция формул старого формата Excel (BIFF)",
+        "biff_display" => "не удалось вычислить отображаемый формат числа (BIFF)",
+        "biff_missing_value" => "отсутствует сохранённое значение ячейки (BIFF)",
+        "crc_mismatch" => "ошибка контрольной суммы (CRC) файла в архиве",
+        "duplicate" => "дублирующееся имя файла внутри архива",
+        "missing_directory" => "отсутствует каталог или заголовок архива",
+        "unsupported" => "формат файла не поддерживается для автоматического разбора",
+        "embedded_layer" => "непрочитанный встроенный объект",
+        "binary_layer" => "непрочитанный бинарный блок",
+        "invalid_layer" => "повреждённый дополнительный слой документа",
+        "limit" => "превышен лимит размера или количества элементов",
+        "" => match disc_type {
+            "decimal_mismatch" => "ошибка арифметической проверки чисел",
+            "zip_entry_anomaly" => "аномалия файла внутри архива",
+            "archive_state" => "ошибка структуры архива",
+            "probe_not_supported" => "формат не поддерживается",
+            other if !other.is_empty() => other,
+            _ => "неустановленное расхождение",
+        },
+        other => other,
+    };
+
+    if loc.is_empty() {
+        desc.to_string()
+    } else {
+        format!("{loc}: {desc}")
+    }
 }
 
 pub fn format_audit_reason_ru(row: &AuditRow) -> String {
@@ -140,32 +158,33 @@ impl AppState {
         (self.docs.len(), silver, failed, gold, disputed)
     }
 
-    pub fn format_group_counts(&self) -> (usize, usize, usize) {
-        let mut pdf = 0;
-        let mut office = 0;
-        let mut other = 0;
+    pub fn unique_format_counts(&self) -> Vec<(String, usize)> {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for d in &self.docs {
-            let lower = d.format.to_ascii_lowercase();
-            if lower == "pdf" {
-                pdf += 1;
-            } else if is_office_format(&lower) {
-                office += 1;
-            } else {
-                other += 1;
+            let ext = d.format.trim().to_ascii_lowercase();
+            if !ext.is_empty() {
+                *counts.entry(ext).or_insert(0) += 1;
             }
         }
-        (pdf, office, other)
+        counts.into_iter().collect()
+    }
+
+    pub fn has_active_filters(&self) -> bool {
+        self.status_filter != StatusFilter::All
+            || !self.format_filter.is_empty()
+            || !self.search_query.trim().is_empty()
     }
 
     pub fn filtered_docs(&self) -> Vec<&ReviewListItem> {
         let q = self.search_query.trim().to_ascii_lowercase();
+        let fmt_filter = self.format_filter.trim().to_ascii_lowercase();
         self.docs
             .iter()
             .filter(|d| {
                 let audit_failed = self.audit_row_for(&d.doc_id).is_some_and(|r| !r.passed);
                 self.status_filter.matches_item(&d.status, audit_failed)
             })
-            .filter(|d| self.format_group.matches(&d.format))
+            .filter(|d| fmt_filter.is_empty() || d.format.trim().to_ascii_lowercase() == fmt_filter)
             .filter(|d| {
                 if q.is_empty() {
                     return true;
@@ -191,6 +210,8 @@ impl AppState {
 mod tests {
     use std::path::PathBuf;
 
+    use serde_json::json;
+
     use super::*;
     use crate::api::AuditSummary;
     use crate::state::AppState;
@@ -200,6 +221,7 @@ mod tests {
             doc_id: id.into(),
             group: "common".into(),
             title: format!("Title {id}"),
+            original_path: Some(format!("/tmp/{id}.{fmt}")),
             format: fmt.into(),
             family_id: fam.into(),
             status: status.into(),
@@ -217,13 +239,14 @@ mod tests {
     }
 
     #[test]
-    fn computes_status_pdf_counts_and_filters() {
+    fn computes_status_unique_format_counts_and_filters() {
         let mut st = AppState::new(
             "http://127.0.0.1:8765".into(),
             "".into(),
             PathBuf::from("tmp"),
         );
         assert_eq!(st.review_screen, ReviewScreen::List);
+        assert!(!st.has_active_filters());
         assert!(!st.has_reviewer());
         st.reviewer = "alice".into();
         assert!(st.has_reviewer());
@@ -232,12 +255,13 @@ mod tests {
             item("DOC-B", "gold_verified", "pdf", "fam_2"),
             item("DOC-C", "disputed", "xlsx", "fam_3"),
             item("DOC-D", "silver", "zip", "fam_4"),
+            item("DOC-E", "silver", "gsfx", "fam_5"),
         ];
         st.audit = Some(AuditSummary {
             schema: "control-audit/1".into(),
             available: true,
-            total: 4,
-            passed: 3,
+            total: 5,
+            passed: 4,
             failed: 1,
             by_format: Default::default(),
             rows: vec![AuditRow {
@@ -255,12 +279,20 @@ mod tests {
                 cdm: Some(0.5),
             }],
         });
-        assert_eq!(st.status_counts(), (4, 2, 1, 1));
-        assert_eq!(st.status_counts_ext(), (4, 2, 1, 1, 1));
+        assert_eq!(st.status_counts(), (5, 3, 1, 1));
+        assert_eq!(st.status_counts_ext(), (5, 3, 1, 1, 1));
         assert_eq!(st.pdf_counts(), (1, 2));
-        assert_eq!(st.format_group_counts(), (2, 1, 1));
+        assert_eq!(
+            st.unique_format_counts(),
+            vec![
+                ("gsfx".into(), 1),
+                ("pdf".into(), 2),
+                ("xlsx".into(), 1),
+                ("zip".into(), 1),
+            ]
+        );
         st.status_filter = StatusFilter::Silver;
-        assert_eq!(st.filtered_docs().len(), 2);
+        assert_eq!(st.filtered_docs().len(), 3);
         st.status_filter = StatusFilter::FailedAudit;
         assert_eq!(st.filtered_docs()[0].doc_id, "DOC-A");
         assert_eq!(
@@ -268,11 +300,26 @@ mod tests {
             "числа/поля: 1 · пропущено блоков: 2 · лишних блоков: 1"
         );
         st.status_filter = StatusFilter::All;
-        st.format_group = FormatGroupFilter::Office;
-        assert_eq!(st.filtered_docs()[0].doc_id, "DOC-C");
-        st.format_group = FormatGroupFilter::Pdf;
+        st.format_filter = "gsfx".into();
+        assert!(st.has_active_filters());
+        assert_eq!(st.filtered_docs()[0].doc_id, "DOC-E");
+        st.format_filter = "pdf".into();
         assert_eq!(st.filtered_docs().len(), 2);
         st.search_query = "Title DOC-B".into();
         assert_eq!(st.filtered_docs()[0].doc_id, "DOC-B");
+    }
+
+    #[test]
+    fn formats_discrepancies_in_plain_russian() {
+        let s1 = format_discrepancy_ru(
+            &json!({"type": "reader_gap", "part": "sheet1", "reason": "biff_drawing_or_note"}),
+        );
+        assert!(s1.contains("sheet1") && s1.contains("рисунки"));
+        let s2 = format_discrepancy_ru(
+            &json!({"type": "zip_entry_anomaly", "origin": "0/0", "reason": "crc_mismatch"}),
+        );
+        assert!(s2.contains("0/0") && s2.contains("CRC"));
+        let s3 = format_discrepancy_ru(&json!({"type": "decimal_mismatch"}));
+        assert!(s3.contains("арифметической"));
     }
 }

@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/backup-manifest.json",
+  "title": "unidock Learning Backup Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "created_at",
+    "backup_epoch",
+    "catalog_epoch",
+    "profile",
+    "unidock_git_rev",
+    "source_host_fingerprint",
+    "cohorts",
+    "revoked_families",
+    "items",
+    "files"
+  ],
+  "properties": {
+    "schema": {
+      "const": "learning-backup-manifest/1"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 20
+    },
+    "backup_epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "catalog_epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "profile": {
+      "enum": ["weights-only", "full-learning"]
+    },
+    "unidock_git_rev": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "source_host_fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cohorts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "revoked_families": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "include_extension_weights": {
+      "type": "boolean",
+      "default": false
+    },
+    "archive_format": {
+      "const": "tar.gz",
+      "default": "tar.gz"
+    },
+    "scope": {
+      "enum": ["all", "model-family"],
+      "default": "all"
+    },
+    "model_family": {
+      "type": ["string", "null"],
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$",
+      "default": null
+    },
+    "storage_layout_schema": {
+      "type": "string",
+      "minLength": 1,
+      "default": "learning-storage-layout/1"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "path", "bytes", "file_count", "sha256"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "file_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "bytes", "sha256"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

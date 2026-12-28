@@ -135,7 +135,7 @@ def _ensure_cached_pdf(orig: Path, *, cache_dir: Path | None = None) -> tuple[Pa
         if total_pages is None:
             inv = worker.inventory(pdf_path)
             total_pages = max(1, int(inv["pages"]))
-            _atomic_write_bytes(pages_path, f"{total_pages}\n".encode("utf-8"))
+            _atomic_write_bytes(pages_path, f"{total_pages}\n".encode())
         return pdf_path, total_pages
 
 

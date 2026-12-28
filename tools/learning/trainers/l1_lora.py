@@ -32,6 +32,9 @@ L1_LORA_SPEC = ModelFamilySpec(
     contract_stub=True,
     implementation_status="contour_b_stub",
     default_base_artifact="pp_ocrv6_rec_cyrillic.onnx",
+    dataset_storage_schema="schemas/learning/v1/datasets/l1-lora.json",
+    dataset_storage_format="tar.gz",
+    requires_image_crops=True,
 )
 
 

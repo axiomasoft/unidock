@@ -7,7 +7,7 @@ use cpui::{Color, Ui};
 use crate::api::SnapshotBlock;
 use crate::state::{
     AppState, BackgroundWorker, DocViewMode, InspectorMode, format_audit_reason_ru,
-    is_spreadsheet_format,
+    is_spreadsheet_doc,
 };
 use crate::views::block_editor::draw_editors;
 use crate::views::decision_bar::draw_decision_bar;
@@ -159,7 +159,7 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
 
             // Mode switcher: Readable vs Edit (+ snapshot sheet/page stepper for non-visual multi-page docs)
             let total_pages = state.total_pages();
-            let page_noun = if is_spreadsheet_format(&doc.format) {
+            let page_noun = if is_spreadsheet_doc(&doc) {
                 "Лист"
             } else {
                 "Стр."

@@ -3,6 +3,7 @@
 pub mod audit_view;
 pub mod benchmarks_view;
 pub mod block_editor;
+pub mod copy_menu;
 pub mod decision_bar;
 pub mod detail_view;
 pub mod doc_list;

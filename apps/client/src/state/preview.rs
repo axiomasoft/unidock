@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::api::{PreviewOverlayBox, PreviewOverlays};
+use crate::api::{PreviewOverlayBox, PreviewOverlays, ReviewDocument};
 use crate::spreadsheet::OriginalWorkbook;
-use crate::state::{AppState, BackgroundWorker, WorkerCmd};
+use crate::state::{AppState, BackgroundWorker, WorkerCmd, is_spreadsheet_format};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DocViewMode {
@@ -66,6 +66,26 @@ pub fn is_calamine_spreadsheet(fmt: &str) -> bool {
         fmt.trim().to_ascii_lowercase().as_str(),
         "xlsx" | "xlsm" | "xlsb" | "xls" | "ods"
     )
+}
+
+pub fn is_calamine_spreadsheet_doc(doc: &ReviewDocument) -> bool {
+    is_calamine_spreadsheet(&doc.format)
+        || doc
+            .snapshot
+            .provenance
+            .model
+            .as_deref()
+            .is_some_and(is_calamine_spreadsheet)
+}
+
+pub fn is_spreadsheet_doc(doc: &ReviewDocument) -> bool {
+    is_spreadsheet_format(&doc.format)
+        || doc
+            .snapshot
+            .provenance
+            .model
+            .as_deref()
+            .is_some_and(is_spreadsheet_format)
 }
 
 pub fn is_libreoffice_renderable(fmt: &str) -> bool {
@@ -135,10 +155,19 @@ impl AppState {
             return;
         }
         let doc_id = doc.doc_id.clone();
-        let format_ext = doc.format.clone();
+        let format_ext = if is_calamine_spreadsheet(&doc.format) {
+            doc.format.clone()
+        } else {
+            doc.snapshot
+                .provenance
+                .model
+                .clone()
+                .unwrap_or_else(|| doc.format.clone())
+        };
+        let is_sheet = is_calamine_spreadsheet_doc(doc);
         match mode {
             OfficePreviewMode::SpreadsheetGrid => {
-                if is_calamine_spreadsheet(&format_ext)
+                if is_sheet
                     && self.orig_preview.workbook.is_none()
                     && !self.orig_preview.workbook_loading
                 {
@@ -359,5 +388,35 @@ mod tests {
             assert!(!is_calamine_spreadsheet(ext));
             assert!(!is_libreoffice_renderable(ext));
         }
+        let disguised = crate::api::ReviewDocument {
+            schema: "review-document/1".into(),
+            doc_id: "EST-DOC-LSR-001".into(),
+            group: "estimates".into(),
+            format: "doc".into(),
+            has_original: true,
+            original_path: Some("/tmp/EST-DOC-LSR-001.doc".into()),
+            is_visual: false,
+            snapshot: crate::api::ReferenceSnapshot {
+                schema: "reference-snapshot/1".into(),
+                snapshot_id: "EST-DOC-LSR-001".into(),
+                source_sha: String::new(),
+                family_id: "fam".into(),
+                cohort: "validation".into(),
+                status: "silver".into(),
+                provenance: crate::api::SnapshotProvenance {
+                    generator: "reader-worker/1".into(),
+                    model: Some("xls".into()),
+                    reviewer: None,
+                    reviewed_at: None,
+                    human_verified: false,
+                    review_notes: None,
+                    discrepancies: vec![],
+                },
+                pages: vec![],
+                global_modifiers: vec![],
+            },
+        };
+        assert!(is_calamine_spreadsheet_doc(&disguised));
+        assert!(is_spreadsheet_doc(&disguised));
     }
 }

@@ -15,6 +15,7 @@ struct Group {
     uc: usize,
     encoding: Option<&'static Encoding>,
 }
+
 struct Paragraph {
     start: usize,
     units: Vec<u16>,
@@ -22,6 +23,7 @@ struct Paragraph {
     has_visible: bool,
     has_hidden: bool,
 }
+
 impl Paragraph {
     fn push_char(&mut self, ch: char, g: Group) {
         if g.skip {
@@ -37,10 +39,13 @@ impl Paragraph {
             }
         }
     }
+
     fn reset_flags(&mut self) {
         self.has_visible = false;
         self.has_hidden = false;
+        self.fallback = 0;
     }
+
     fn byte(&mut self, c: u8, g: Group) -> Result<()> {
         if self.fallback > 0 {
             self.fallback -= 1;
@@ -62,6 +67,7 @@ impl Paragraph {
         }
         Ok(())
     }
+
     fn flush(
         &mut self,
         parts: &mut [TextPart],
@@ -80,7 +86,7 @@ impl Paragraph {
                 "range": [self.start, end],
                 "groups": groups,
                 "encoding": enc_name,
-                "text": String::from_utf16(&self.units)?,
+                "text": String::from_utf16_lossy(&self.units),
             });
             if !self.has_visible && self.has_hidden {
                 rec["hidden"] = json!(true);
@@ -96,6 +102,7 @@ impl Paragraph {
         Ok(())
     }
 }
+
 struct CellDef {
     right_x: i32,
     vmerge: Option<&'static str>,
@@ -113,6 +120,7 @@ struct TableState {
     pending_vmerge: Option<&'static str>,
     pending_hmerge: Option<&'static str>,
     cells: Vec<String>,
+    cell_hidden: Vec<bool>,
 }
 
 impl TableState {
@@ -128,6 +136,7 @@ impl TableState {
             pending_vmerge: None,
             pending_hmerge: None,
             cells: Vec::new(),
+            cell_hidden: Vec::new(),
         }
     }
 
@@ -160,7 +169,11 @@ impl TableState {
             let mut table_cells = Vec::with_capacity(self.cells.len());
             let joined_text = self.cells.join("\t");
             for (ci, text) in self.cells.drain(..).enumerate() {
+                let is_hidden = self.cell_hidden.get(ci).copied().unwrap_or(false);
                 let mut cell_obj = json!({"col": ci, "text": text});
+                if is_hidden {
+                    cell_obj["hidden"] = json!(true);
+                }
                 if let Some(def) = self.defs.get(ci) {
                     cell_obj["right_x"] = json!(def.right_x);
                     if let Some(vm) = def.vmerge {
@@ -172,6 +185,7 @@ impl TableState {
                 }
                 table_cells.push(cell_obj);
             }
+            self.cell_hidden.clear();
             let start = self.row_start.unwrap_or(line.start);
             let groups = stack
                 .iter()
@@ -190,6 +204,8 @@ impl TableState {
                 "table_cells": table_cells,
             }))?;
             self.row_in_table += 1;
+        } else {
+            self.cell_hidden.clear();
         }
         self.row_start = None;
         self.in_table = false;
@@ -197,6 +213,36 @@ impl TableState {
         line.reset_flags();
         line.start = end;
         Ok(())
+    }
+}
+
+fn charset_encoding(cs: i32) -> Option<&'static Encoding> {
+    match cs {
+        0 | 1 => Some(WINDOWS_1252),
+        161 => Some(WINDOWS_1253),
+        162 => Some(WINDOWS_1254),
+        163 => Some(WINDOWS_1258),
+        177 => Some(WINDOWS_1255),
+        178 => Some(WINDOWS_1256),
+        186 => Some(WINDOWS_1257),
+        204 => Some(WINDOWS_1251),
+        238 => Some(WINDOWS_1250),
+        _ => None,
+    }
+}
+
+fn codepage_encoding(cp: Option<i32>) -> Result<&'static Encoding> {
+    match cp {
+        Some(1250) => Ok(WINDOWS_1250),
+        Some(1251) => Ok(WINDOWS_1251),
+        Some(1252) => Ok(WINDOWS_1252),
+        Some(1253) => Ok(WINDOWS_1253),
+        Some(1254) => Ok(WINDOWS_1254),
+        Some(1255) => Ok(WINDOWS_1255),
+        Some(1256) => Ok(WINDOWS_1256),
+        Some(1257) => Ok(WINDOWS_1257),
+        Some(1258) => Ok(WINDOWS_1258),
+        _ => bail!(Error::Unsupported),
     }
 }
 
@@ -213,7 +259,9 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
     };
     let mut fonts: BTreeMap<i32, Option<&'static Encoding>> = BTreeMap::new();
     let mut cur_font: Option<i32> = None;
-    let mut stack = vec![];
+    let mut deff: Option<i32> = None;
+    let mut default_encoding: Option<&'static Encoding> = Some(WINDOWS_1252);
+    let mut stack: Vec<Group> = vec![];
     let mut line = Paragraph {
         start: 0,
         units: vec![],
@@ -233,9 +281,11 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                 g.start = i - 1;
             }
             b'}' => {
-                if stack.len() == 1 && !tbl.in_table && tbl.cells.is_empty() {
-                    line.flush(&mut parts, i, &stack, g)?
+                let leaving_header = g.in_header && !stack.last().is_some_and(|p| p.in_header);
+                if (stack.len() == 1 || leaving_header) && !tbl.in_table && tbl.cells.is_empty() {
+                    line.flush(&mut parts, i, &stack, g)?;
                 }
+                line.fallback = 0;
                 g = stack.pop().context("rtf")?;
             }
             b'\n' | b'\r' => {}
@@ -255,7 +305,7 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                         }
                         b'*' => g.skip = true,
                         b'\\' | b'{' | b'}' => line.byte(sym, g)?,
-                        b'~' => line.byte(160, g)?,
+                        b'~' => line.push_char('\u{00A0}', g),
                         b'_' => line.push_char('\u{2011}', g),
                         _ => {}
                     }
@@ -296,46 +346,42 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                         g.fonttbl = true;
                         cur_font = None;
                     }
-                    b"colortbl" | b"stylesheet" | b"info" | b"fldinst" | b"listtable" => {
+                    b"colortbl"
+                    | b"stylesheet"
+                    | b"info"
+                    | b"fldinst"
+                    | b"listtable"
+                    | b"listoverridetable"
+                    | b"rsidtbl"
+                    | b"revtbl"
+                    | b"pgdsctbl"
+                    | b"themedata"
+                    | b"colorschememapping"
+                    | b"datastore"
+                    | b"latentstyles"
+                    | b"xmlnstbl"
+                    | b"mmathPr"
+                    | b"generator"
+                    | b"pnseclvl" => {
                         g.skip = true;
                     }
                     b"f" if g.fonttbl => cur_font = num,
                     b"fcharset" if g.fonttbl => {
                         if let (Some(f), Some(cs)) = (cur_font, num) {
-                            let enc = match cs {
-                                0 | 1 => Some(WINDOWS_1252),
-                                161 => Some(WINDOWS_1253),
-                                162 => Some(WINDOWS_1254),
-                                163 => Some(WINDOWS_1258),
-                                177 => Some(WINDOWS_1255),
-                                178 => Some(WINDOWS_1256),
-                                186 => Some(WINDOWS_1257),
-                                204 => Some(WINDOWS_1251),
-                                238 => Some(WINDOWS_1250),
-                                _ => None,
-                            };
-                            fonts.insert(f, enc);
+                            fonts.insert(f, charset_encoding(cs));
                         }
                     }
                     _ if g.skip => {}
+                    b"deff" => deff = num,
                     b"f" => {
                         if let Some(enc) = num.and_then(|n| fonts.get(&n)) {
                             g.encoding = *enc;
                         }
                     }
                     b"ansicpg" => {
-                        g.encoding = match num {
-                            Some(1250) => Some(WINDOWS_1250),
-                            Some(1251) => Some(WINDOWS_1251),
-                            Some(1252) => Some(WINDOWS_1252),
-                            Some(1253) => Some(WINDOWS_1253),
-                            Some(1254) => Some(WINDOWS_1254),
-                            Some(1255) => Some(WINDOWS_1255),
-                            Some(1256) => Some(WINDOWS_1256),
-                            Some(1257) => Some(WINDOWS_1257),
-                            Some(1258) => Some(WINDOWS_1258),
-                            _ => bail!(Error::Unsupported),
-                        }
+                        let enc = codepage_encoding(num)?;
+                        default_encoding = Some(enc);
+                        g.encoding = Some(enc);
                     }
                     b"uc" => {
                         g.uc = usize::try_from(num.context("uc")?)?;
@@ -347,6 +393,11 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                             line.push_char(ch, g);
                         } else if !g.skip {
                             line.units.push(code);
+                            if g.hidden {
+                                line.has_hidden = true;
+                            } else {
+                                line.has_visible = true;
+                            }
                         }
                         line.fallback = g.uc;
                     }
@@ -358,7 +409,13 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                     b"rdblquote" => line.push_char('\u{201D}', g),
                     b"bullet" => line.push_char('\u{2022}', g),
                     b"v" => g.hidden = num != Some(0),
-                    b"plain" => g.hidden = false,
+                    b"plain" => {
+                        g.hidden = false;
+                        g.encoding = deff
+                            .and_then(|f| fonts.get(&f).copied())
+                            .flatten()
+                            .or(default_encoding);
+                    }
                     b"headerr" | b"headerl" | b"headerf" | b"footerr" | b"footerl" | b"footerf" => {
                         g.in_header = true
                     }
@@ -383,16 +440,21 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                         }
                     }
                     b"tab" => line.byte(b'\t', g)?,
+                    b"nestcell" => line.push_char('\t', g),
+                    b"nestrow" => line.push_char('\n', g),
                     b"cell" => {
                         tbl.row_start.get_or_insert(line.start);
-                        let cell_text = String::from_utf16(&line.units)?;
+                        let cell_text = String::from_utf16_lossy(&line.units);
+                        let is_hidden = !line.has_visible && line.has_hidden;
                         tbl.cells.push(cell_text);
+                        tbl.cell_hidden.push(is_hidden);
                         line.units.clear();
                         line.reset_flags();
                         line.start = i;
                     }
                     b"row" => tbl.flush_row(&mut parts, &mut line, i, &stack, g)?,
                     b"par" | b"line" => {
+                        line.fallback = 0;
                         if tbl.in_table {
                             line.byte(b'\n', g)?;
                         } else {
@@ -403,6 +465,7 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
                         }
                     }
                     b"page" => {
+                        line.fallback = 0;
                         if !tbl.in_table && tbl.cells.is_empty() {
                             line.flush(&mut parts, i, &stack, g)?;
                         }
@@ -424,77 +487,4 @@ pub(super) fn parse(b: &[u8]) -> Result<Vec<TextPart>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rtf_fcharset204_decodes_cyrillic() -> Result<()> {
-        let raw =
-            br"{\rtf1\ansi\ansicpg1252{\fonttbl{\f1\fcharset204 X;}}\f1 \'d1\'ec\'e5\'f2\'e0\par}";
-        let parts = parse(raw)?;
-        assert_eq!(parts[0].records[0]["text"], "Смета");
-        Ok(())
-    }
-
-    #[test]
-    fn rtf_multi_charset_fonttbl_and_unknown_charset_fail_closed() -> Result<()> {
-        let raw = br"{\rtf1\ansi\ansicpg1251{\fonttbl{\f0\fcharset0 A;}{\f1\fcharset161 G;}{\f2\fcharset238 E;}{\f3\fcharset128 J;}{\f4\fcharset204 C;}}\f4 \'d2\'e5\'f1\'f2\par}";
-        let parts = parse(raw)?;
-        assert_eq!(parts[0].records[0]["text"], "Тест");
-        let bad = br"{\rtf1\ansi\ansicpg1251{\fonttbl{\f3\fcharset128 J;}}\f3 \'81\par}";
-        assert_eq!(
-            Error::from_anyhow(&parse(bad).err().unwrap()),
-            Some(Error::Unsupported)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn rtf_table_preserves_cells_merges_multiline_and_duplicate_trowd() -> Result<()> {
-        let raw = concat!(
-            r"{\rtf1\ansi\ansicpg1251 Title\par",
-            r"\trowd\irow0\clvmgf\cellx1000\cellx3000",
-            r"\pard\intbl A1\par A2\cell\pard\intbl B1\cell",
-            r"{\trowd\irow0\clvmgf\cellx1000\cellx3000\row}",
-            r"\trowd\irow1\clvmrg\cellx1000\cellx2000\cellx3000",
-            r"\pard\intbl \cell\pard\intbl B2\cell\pard\intbl C2\cell",
-            r"\trowd\irow1\clvmrg\cellx1000\cellx2000\cellx3000\row",
-            r"\pard After\par}",
-        );
-        let parts = parse(raw.as_bytes())?;
-        let recs = &parts[0].records;
-        assert_eq!(recs.len(), 4);
-        assert_eq!(recs[0]["text"], "Title");
-        assert_eq!(recs[1]["kind"], "table_row");
-        assert_eq!(recs[1]["table_row"], 0);
-        assert_eq!(recs[1]["table_cells"][0]["text"], "A1\nA2");
-        assert_eq!(recs[1]["table_cells"][0]["vmerge"], "start");
-        assert_eq!(recs[1]["table_cells"][0]["right_x"], 1000);
-        assert_eq!(recs[1]["table_cells"][1]["text"], "B1");
-        assert_eq!(recs[1]["table_cells"][1]["right_x"], 3000);
-        assert_eq!(recs[2]["kind"], "table_row");
-        assert_eq!(recs[2]["table_row"], 1);
-        assert_eq!(recs[2]["table_cells"][0]["vmerge"], "continue");
-        assert_eq!(recs[2]["table_cells"][1]["text"], "B2");
-        assert_eq!(recs[2]["table_cells"][2]["text"], "C2");
-        assert_eq!(recs[3]["text"], "After");
-        Ok(())
-    }
-
-    #[test]
-    fn rtf_decodes_dashes_hidden_text_and_running_headers() -> Result<()> {
-        let raw = concat!(
-            r"{\rtf1\ansi\ansicpg1251{\headerr 01-\par}",
-            r"{\v Hidden\par}{\v0 Shown\par}",
-            r"{\v Hidden2\plain Shown2\par}",
-            r"Dash\endash Em\emdash\par}",
-        );
-        let recs = &parse(raw.as_bytes())?[0].records;
-        assert_eq!(recs[0]["kind"], "header");
-        assert_eq!(recs[1]["hidden"], true);
-        assert!(recs[2].get("hidden").is_none());
-        assert!(recs[3].get("hidden").is_none());
-        assert_eq!(recs[4]["text"], "Dash\u{2013}Em\u{2014}");
-        Ok(())
-    }
-}
+mod tests;

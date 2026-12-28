@@ -15,7 +15,6 @@ COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
         "benchmarks/corpus/core.py:scan",
         "benchmarks/corpus/snapshot_native.py:read_native_document",
         "benchmarks/corpus/snapshot_native_builders.py:build_sheet_blocks",
-        "benchmarks/corpus/snapshot_native_builders.py:build_docx_blocks",
         "benchmarks/corpus/snapshot_visual_provider.py:synthesize_visual_with_provider",
         "benchmarks/ocr/ocr_summary.py:run_summary",
         "benchmarks/ocr/ocr_summary_agent.py:run_agent_escalation",

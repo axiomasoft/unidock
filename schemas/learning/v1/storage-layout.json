@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/storage-layout.json",
+  "title": "unidock Learning Workspace Storage Layout v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "root_name",
+    "directories",
+    "compression_policy",
+    "backup_layout",
+    "model_families"
+  ],
+  "properties": {
+    "schema": {
+      "const": "learning-storage-layout/1"
+    },
+    "root_name": {
+      "const": "learning"
+    },
+    "env_dir_default": {
+      "type": "string",
+      "minLength": 1,
+      "default": "target/learning/env"
+    },
+    "directories": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cohorts",
+        "models",
+        "datasets",
+        "workspace",
+        "backups",
+        "cache"
+      ],
+      "properties": {
+        "cohorts": {
+          "type": "string",
+          "minLength": 1
+        },
+        "models": {
+          "type": "string",
+          "minLength": 1
+        },
+        "datasets": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workspace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "backups": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cache": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "compression_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "snapshots",
+        "backups",
+        "deduplicate_crops",
+        "regenerable_cache_dirs"
+      ],
+      "properties": {
+        "snapshots": {
+          "enum": ["gzip", "zstd"]
+        },
+        "backups": {
+          "enum": ["tar.gz"]
+        },
+        "deduplicate_crops": {
+          "type": "boolean"
+        },
+        "regenerable_cache_dirs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "backup_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "global_backups_dir",
+        "per_family_backups_template",
+        "default_scope"
+      ],
+      "properties": {
+        "global_backups_dir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "per_family_backups_template": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default_scope": {
+          "enum": ["all", "model-family"]
+        }
+      }
+    },
+    "model_families": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataset_schema",
+          "model_dir",
+          "dataset_dir",
+          "backups_dir",
+          "storage_format",
+          "compression",
+          "requires_image_crops",
+          "contour"
+        ],
+        "properties": {
+          "dataset_schema": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model_dir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dataset_dir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "backups_dir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "storage_format": {
+            "enum": ["tar.gz", "jsonl.gz", "parquet", "directory"]
+          },
+          "compression": {
+            "enum": ["gzip", "zstd", "none"]
+          },
+          "requires_image_crops": {
+            "type": "boolean"
+          },
+          "contour": {
+            "enum": ["A", "B"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -26,7 +26,7 @@
     "numpy": {"version": "2.2.6", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
     "scipy": {"version": "1.15.2", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
     "scikit-learn": {"version": "1.6.1", "license": "BSD-3-Clause", "in_git": false, "pth_allowed": false, "wheels": {}},
-    "pillow": {"version": "11.3.0", "license": "MIT-CMU", "in_git": false, "pth_allowed": false, "wheels": {}},
+    "pillow": {"version": "13.0.0", "license": "MIT-CMU", "in_git": false, "pth_allowed": false, "wheels": {}},
     "peft": {"version": "0.14.0", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
     "safetensors": {"version": "0.5.3", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},
     "timm": {"version": "1.0.15", "license": "Apache-2.0", "in_git": false, "pth_allowed": false, "wheels": {}},

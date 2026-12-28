@@ -28,10 +28,10 @@ from tools.learning.synthetic_train_helpers import (
 from tools.learning.tsr_edge_trainer import EDGE_FEATURE_NAMES, train_tsr_weights_in_bwrap
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SYNTHETIC_DIR = ROOT / "target/learning/synthetic"
+DEFAULT_SYNTHETIC_DIR = ROOT / "learning/cache/synthetic"
 DEFAULT_VALIDATION_SNAPSHOTS = ROOT / "corpus/snapshots"
 DEFAULT_ENV_DIR = ROOT / "target/learning/env"
-DEFAULT_MODELS_DIR = ROOT / "target/learning/models"
+DEFAULT_MODELS_DIR = ROOT / "learning/models"
 DEFAULT_SEED = 20261224
 
 

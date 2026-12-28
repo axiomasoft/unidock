@@ -15,12 +15,12 @@ use crate::api::{
     ReviewListItem, SnapshotBlock, SnapshotPage, StatusRequest, TableCell, TrainingStatusView,
 };
 pub use filters::{
-    FormatGroupFilter, PendingReviewerAction, ReviewScreen, StatusFilter, doc_title_display,
-    format_audit_reason_ru, is_office_format, is_spreadsheet_format,
+    PendingReviewerAction, ReviewScreen, StatusFilter, doc_title_display, format_audit_reason_ru,
+    format_discrepancy_ru, is_spreadsheet_format,
 };
 pub use preview::{
     DocViewMode, OfficePreviewMode, OriginalPreviewState, is_calamine_spreadsheet,
-    is_libreoffice_renderable,
+    is_calamine_spreadsheet_doc, is_libreoffice_renderable, is_spreadsheet_doc,
 };
 pub use viewport::{ViewportState, rotate_bitmap_cw};
 pub use worker::{BackgroundWorker, WorkerCmd, WorkerEvent};
@@ -73,7 +73,7 @@ pub struct AppState {
     pub approved_count: usize,
     pub search_query: String,
     pub status_filter: StatusFilter,
-    pub format_group: FormatGroupFilter,
+    pub format_filter: String,
     pub list_loading: bool,
 
     // Reviewer prompt modal (unobtrusive, opened on demand)
@@ -133,7 +133,7 @@ impl AppState {
             approved_count: 0,
             search_query: String::new(),
             status_filter: StatusFilter::All,
-            format_group: FormatGroupFilter::All,
+            format_filter: String::new(),
             list_loading: false,
             open_reviewer_dialog: false,
             pending_reviewer_action: None,

@@ -54,6 +54,9 @@ CRITIC_V2_SPEC = ModelFamilySpec(
     contract_stub=False,
     implementation_status="production_cpu",
     default_base_artifact="critic_v2.weights.bin",
+    dataset_storage_schema="schemas/learning/v1/datasets/critic-v2.json",
+    dataset_storage_format="tar.gz",
+    requires_image_crops=True,
 )
 
 

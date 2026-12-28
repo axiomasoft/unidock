@@ -19,6 +19,7 @@ const sidebar = [
       { text: 'Обзор', link: '/architecture/overview' },
       { text: 'Стандарт структуры репозитория', link: '/architecture/repo-standard' },
       { text: 'Путь документа и изоляция', link: '/architecture/pipeline' },
+      { text: 'Как разбираются документы (простыми словами)', link: '/architecture/document-analysis-guide' },
       { text: '5-уровневый каскад и движки', link: '/architecture/cascade-schemes' },
       { text: 'Предметные модули (D12)', link: '/architecture/domain-modules' },
     ],

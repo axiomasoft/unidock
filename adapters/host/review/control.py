@@ -15,6 +15,7 @@ from typing import Any
 
 import jsonschema
 
+from adapters.host.review.control_storage import build_storage_telemetry
 from adapters.host.review.store import SnapshotArchiveReviewStore
 from adapters.ocr.engines.tools_config import ToolsConfig
 from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy
@@ -110,7 +111,8 @@ class ControlStore:
         runtime_tools_config: Path = _ROOT / "target/runtime/tools-active.json",
         audit_report_path: Path = _ROOT / "target/reports/corpus-synthesis-audit.json",
         matrix_report_path: Path = _ROOT / "target/reports/ocr-matrix.json",
-        learning_workspace: Path = _ROOT / "target/learning/workspace",
+        learning_workspace: Path = _ROOT / "learning/workspace",
+        run_store_dir: Path = _ROOT / "target/runs",
         audit_log_path: Path | None = None,
     ) -> None:
         self._lock = threading.RLock()
@@ -120,6 +122,7 @@ class ControlStore:
         self.audit_report_path = Path(audit_report_path)
         self.matrix_report_path = Path(matrix_report_path)
         self.learning_workspace = Path(learning_workspace)
+        self.run_store_dir = Path(run_store_dir)
         self.audit_log_path = (
             Path(audit_log_path)
             if audit_log_path is not None
@@ -484,3 +487,8 @@ class ControlStore:
             "registered_models": len(ws_state.get("catalog") or {}),
             "branches": branches,
         }
+
+    def get_storage_telemetry(self) -> dict[str, Any]:
+        payload = build_storage_telemetry(self.run_store_dir)
+        _validate_def("storage_view", payload)
+        return payload

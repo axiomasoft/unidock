@@ -165,6 +165,7 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             "/v1/control/providers": control.get_providers,
             "/v1/control/benchmarks/matrix": control.get_benchmark_matrix,
             "/v1/control/training/status": control.get_training_status,
+            "/v1/control/storage": control.get_storage_telemetry,
         }
         if path in static_ctrl:
             self._send_json(HTTPStatus.OK, static_ctrl[path]())

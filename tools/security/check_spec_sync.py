@@ -16,6 +16,7 @@ REQUIRED_INVARIANTS = (
     "NoLeakageOnPartialInfluence",
     "HoldAlwaysBlocksDelete",
     "FenceMonotonicity",
+    "PrunedNeverHeadOrUnacked",
 )
 REQUIRED_LIVENESS = (
     "EventualReapPreArm",

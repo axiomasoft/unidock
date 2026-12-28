@@ -4,7 +4,7 @@ use cpui::{Color, Corners, Frame, Rect, Sizing, StrokeStyle, Ui};
 
 use crate::original_opener::preferred_viewer_label;
 use crate::state::{
-    AppState, BackgroundWorker, OfficePreviewMode, ViewportState, is_calamine_spreadsheet,
+    AppState, BackgroundWorker, OfficePreviewMode, ViewportState, is_calamine_spreadsheet_doc,
 };
 use crate::views::spreadsheet_view::{
     draw_non_preview_original_pane, draw_spreadsheet_original_pane,
@@ -25,7 +25,12 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
         .as_ref()
         .map(|d| d.format.clone())
         .unwrap_or_default();
-    let is_spreadsheet = has_original && !is_visual_doc && is_calamine_spreadsheet(&doc_format);
+    let is_spreadsheet = has_original
+        && !is_visual_doc
+        && state
+            .active_doc
+            .as_ref()
+            .is_some_and(is_calamine_spreadsheet_doc);
     let is_lo_print = state.is_libreoffice_print_active();
     let uses_canvas = state.uses_visual_canvas();
     let viewer_name = preferred_viewer_label(&doc_format);

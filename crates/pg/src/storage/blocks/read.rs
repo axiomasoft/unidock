@@ -13,7 +13,7 @@ async fn packet(db: &mut PgConnection, p: &Permit, c: &HostCommand, a: &Address)
     resolve(db, c, &a.rev, p).await?;
     let r=query("SELECT b.codec,b.body,b.raw_size,b.raw_sha::bytea,b.packed_sha::bytea FROM lib_snapshot s JOIN lib_anchor a USING(snap) JOIN lib_block b USING(snap,part,n)
  JOIN lib_gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2
- WHERE s.rev=$3 AND s.snap=$4 AND a.part=$5 AND a.ref=$6 AND s.state='sealed' AND path_ok(s.rev) AND readable(s.snap,a.ref)
+ WHERE s.rev=$3 AND s.snap=$4 AND a.part=$5 AND a.ref=$6 AND s.state IN ('sealed','superseded') AND path_ok(s.rev) AND readable(s.snap,a.ref)
  AND b.codec IN ('json1','zstd1') AND b.packed_sha=sha256(b.body)
  AND (b.codec='zstd1' OR (b.raw_sha=b.packed_sha AND b.raw_size=octet_length(b.body))) AND a.locator=b.bounds")
  .bind(p.epoch).bind(&a.space).bind(&a.rev).bind(&a.snap).bind(&a.part).bind(&a.anchor).fetch_one(db).await?;
@@ -113,7 +113,7 @@ pub async fn search(
          JOIN lib_block b USING(snap)
          JOIN lib_anchor a USING(snap, part, n)
          JOIN lib_gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2
-         WHERE s.rev=$3 AND s.snap=$4 AND s.state='sealed' AND path_ok(s.rev)
+         WHERE s.rev=$3 AND s.snap=$4 AND s.state IN ('sealed','superseded') AND path_ok(s.rev)
            AND b.codec IN ('json1','zstd1') AND b.packed_sha=sha256(b.body)
            AND (b.codec='zstd1' OR (b.raw_sha=b.packed_sha AND b.raw_size=octet_length(b.body)))
          GROUP BY b.part, b.n, b.codec, b.body, b.raw_size, b.raw_sha, b.packed_sha

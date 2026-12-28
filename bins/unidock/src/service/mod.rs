@@ -22,6 +22,7 @@ use unidock_io::{Files, Worker, host, policy_client::Policy, record};
 use unidock_model::*;
 use unidock_pg::{self as pg, Cut, Ingress, installation as install};
 mod batch;
+mod gc;
 pub mod library;
 mod peer;
 mod pressure;
@@ -372,6 +373,8 @@ pub async fn run(op: &str) -> Result<Value> {
                 }
                 "metrics" => observability_report(&mut db, &space).await,
                 "storage" => pg::storage::usage(&mut db).await,
+                "storage-bloat" => gc::run_storage_bloat(&mut db).await,
+                "gc-snapshots" => gc::run_gc_snapshots(&mut db, &args).await,
                 "snapshot" | "record" | "read" | "search" => {
                     inspect(&mut db, &space, op, &args).await
                 }

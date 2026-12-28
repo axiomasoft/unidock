@@ -29,7 +29,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--runtime-tools-config", type=Path, default=ROOT / "target/runtime/tools-active.json")
     parser.add_argument("--audit-report", type=Path, default=ROOT / "target/reports/corpus-synthesis-audit.json")
     parser.add_argument("--matrix-report", type=Path, default=ROOT / "target/reports/ocr-matrix.json")
-    parser.add_argument("--learning-workspace", type=Path, default=ROOT / "target/learning/workspace")
+    parser.add_argument("--learning-workspace", type=Path, default=ROOT / "learning/workspace")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--unix-socket", type=Path, default=None)

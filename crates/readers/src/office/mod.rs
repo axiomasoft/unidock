@@ -234,4 +234,96 @@ mod tests {
         assert_eq!(recs[1]["source_range"], json!([6, 8]));
         Ok(())
     }
+
+    #[test]
+    fn docx_emits_spans_and_skips_bookkeeping_metadata() -> Result<()> {
+        use std::io::{Cursor, Write};
+        fn make_zip(entries: &[(&str, &[u8])]) -> Result<Vec<u8>> {
+            let mut w = zip::ZipWriter::new(Cursor::new(vec![]));
+            for (name, body) in entries {
+                w.start_file(*name, zip::write::SimpleFileOptions::default())?;
+                w.write_all(body)?;
+            }
+            Ok(w.finish()?.into_inner())
+        }
+        let doc_xml = concat!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>H</w:t></w:r></w:p></w:tc></w:tr>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t/></w:r></w:p></w:tc></w:tr>"#,
+            r#"</w:tbl></w:body></w:document>"#
+        );
+        let raw = make_zip(&[
+            ("[Content_Types].xml", br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#),
+            ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#),
+            ("word/document.xml", doc_xml.as_bytes()),
+            ("word/styles.xml", b"<w:styles/>"),
+            ("word/settings.xml", b"<w:settings/>"),
+            ("word/fontTable.xml", b"<w:fonts/>"),
+            ("word/webSettings.xml", b"<w:webSettings/>"),
+            ("word/numbering.xml", b"<w:numbering/>"),
+            ("word/theme/theme1.xml", b"<a:theme/>"),
+            ("customXml/itemProps1.xml", b"<ds:datastoreItem/>"),
+            ("customXml/item1.xml", b"<Sources><Title>Ref</Title></Sources>"),
+        ])?;
+        let mut scratch = vec![0u8; 65536];
+        let pkg = crate::archive::unpack(&raw, &mut scratch)?;
+        let mut gaps = vec![];
+        let mut tags = vec![];
+        let mut saw_custom = false;
+        word(
+            &pkg,
+            Some(&mut |ev| {
+                if ev["op"] == "Gap" {
+                    gaps.push(ev["reason"].clone());
+                }
+                if ev["op"] == "Block" {
+                    for r in unidock_model::records(&ev["data"]) {
+                        if let Some(t) = r["tag"].as_str() {
+                            tags.push(t.to_owned());
+                        }
+                        if r["text"] == "Ref" {
+                            saw_custom = true;
+                        }
+                    }
+                }
+                Ok(())
+            }),
+        )?;
+        assert!(gaps.is_empty(), "unexpected metadata gaps: {gaps:?}");
+        assert!(tags.iter().any(|t| t == "gridSpan"));
+        assert!(tags.iter().any(|t| t == "vMerge"));
+        assert!(saw_custom, "customXml/item1.xml content should be parsed");
+        Ok(())
+    }
+
+    #[test]
+    fn xlsx_skips_printer_settings_and_external_link_rels() -> Result<()> {
+        use std::io::{Cursor, Write};
+        let mut w = zip::ZipWriter::new(Cursor::new(vec![]));
+        for (name, body) in [
+            ("[Content_Types].xml", br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#.as_slice()),
+            ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#),
+            ("xl/workbook.xml", br#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="r1"/></sheets></workbook>"#),
+            ("xl/_rels/workbook.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
+            ("xl/worksheets/sheet1.xml", br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>"#),
+            ("xl/printerSettings/printerSettings1.bin", b"\x01\x02\x03"),
+            ("xl/externalLinks/_rels/externalLink1.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" TargetMode="External" Target="book.xlsx"/></Relationships>"#),
+            ("xl/externalLinks/externalLink1.xml", br#"<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><externalBook r:id="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetNames><sheetName val="Ext"/></sheetNames></externalBook></externalLink>"#),
+        ] {
+            w.start_file(name, zip::write::SimpleFileOptions::default())?;
+            w.write_all(body)?;
+        }
+        let raw = w.finish()?.into_inner();
+        let mut scratch = vec![0u8; 65536];
+        let office = crate::Office::new(&mut scratch);
+        let mut gaps = vec![];
+        unidock_reader_api::Reader::visit(&office, &raw, &mut |ev| {
+            if ev["op"] == "Gap" {
+                gaps.push(ev["reason"].clone());
+            }
+            Ok(())
+        })?;
+        assert!(gaps.is_empty(), "unexpected xlsx gaps: {gaps:?}");
+        Ok(())
+    }
 }

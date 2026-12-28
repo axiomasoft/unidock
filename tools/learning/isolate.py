@@ -36,7 +36,12 @@ def resolve_runtime_paths(
         if require_existing and not resolved_env.exists():
             raise FileNotFoundError(f"missing_pinned_learning_env:{resolved_env}")
     else:
-        cand = WORK / "env"
+        import os
+
+        from tools.learning.layout import ENV_LEARNING_VENV
+
+        env_override = os.environ.get(ENV_LEARNING_VENV, "").strip()
+        cand = Path(env_override) if env_override else (WORK / "env")
         if cand.exists():
             resolved_env = cand
         elif allow_system_python:

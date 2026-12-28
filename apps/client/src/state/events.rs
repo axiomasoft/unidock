@@ -2,7 +2,7 @@
 
 use crate::state::{
     AppState, BackgroundWorker, OfficePreviewMode, WorkerCmd, WorkerEvent, is_calamine_spreadsheet,
-    is_libreoffice_renderable,
+    is_calamine_spreadsheet_doc, is_libreoffice_renderable,
 };
 
 impl AppState {
@@ -31,12 +31,20 @@ impl AppState {
                         }
                         let is_visual = doc.is_visual && doc.has_original;
                         let is_sheet =
-                            !is_visual && doc.has_original && is_calamine_spreadsheet(&doc.format);
+                            !is_visual && doc.has_original && is_calamine_spreadsheet_doc(&doc);
                         let is_lo_doc = !is_visual
                             && !is_sheet
                             && doc.has_original
                             && is_libreoffice_renderable(&doc.format);
-                        let doc_fmt = doc.format.clone();
+                        let doc_fmt = if is_calamine_spreadsheet(&doc.format) {
+                            doc.format.clone()
+                        } else {
+                            doc.snapshot
+                                .provenance
+                                .model
+                                .clone()
+                                .unwrap_or_else(|| doc.format.clone())
+                        };
                         self.active_doc = Some(*doc);
                         self.render_error = None;
                         self.reset_original_preview();

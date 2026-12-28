@@ -112,6 +112,15 @@ class ReferenceSnapshotsTests(unittest.TestCase):
         self.assertEqual(disputed["status"], "disputed")
         self.assertEqual(disputed["provenance"]["discrepancies"][0]["type"], "decimal_mismatch")
 
+        # Explicit allow_with_discrepancies permits approval even without notes, while default still fails closed.
+        from tools.eval.snapshots import approve_snapshot
+
+        with self.assertRaisesRegex(ValueError, "cannot_approve_with_discrepancies"):
+            approve_snapshot(disputed, reviewer="alice")
+        approved_disc = approve_snapshot(disputed, reviewer="alice", notes="", allow_with_discrepancies=True)
+        self.assertEqual(approved_disc["status"], "gold_verified")
+        self.assertTrue(approved_disc["provenance"]["human_verified"])
+
     def test_comparator_order_independent_and_gray_zone_only_arbiter(self) -> None:
         expected = _sample_snapshot()
         actual = copy.deepcopy(expected)

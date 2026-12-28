@@ -1,8 +1,9 @@
 //! Full-screen Master-Detail detail view with breadcrumb bar, navigation, preview, and inspector.
 
-use cpui::{Color, Ui};
+use cpui::{Align, Color, Ui};
 
 use crate::state::{AppState, BackgroundWorker, doc_title_display};
+use crate::views::copy_menu::draw_copy_menu;
 use crate::views::{inspector, page_canvas, pill, status_colors, status_label_ru};
 
 pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
@@ -14,6 +15,11 @@ pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgrou
         .unwrap_or_else(|| "Документ".into());
     let list_meta = state.docs.iter().find(|d| d.doc_id == doc_code);
     let title = list_meta.map(doc_title_display).unwrap_or_default();
+    let original_path = state
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.original_path.clone())
+        .or_else(|| list_meta.and_then(|d| d.original_path.clone()));
     let fmt = state
         .active_doc
         .as_ref()
@@ -42,6 +48,16 @@ pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgrou
             .children(|ui| {
                 if ui.button("← К списку").small().outline().clicked() {
                     state.back_to_list();
+                }
+                let (_interacted, copied_notice) = draw_copy_menu(
+                    ui,
+                    &doc_code,
+                    &title,
+                    original_path.as_deref(),
+                    Align::Start,
+                );
+                if let Some(msg) = copied_notice {
+                    state.set_info(msg);
                 }
                 ui.vertical_separator();
                 ui.text(doc_code.as_str()).text_size(14).font_bold();

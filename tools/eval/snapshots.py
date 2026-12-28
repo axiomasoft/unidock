@@ -344,7 +344,7 @@ def approve_snapshot(
     obj = copy.deepcopy(validate_snapshot(snapshot))
     prov = dict(obj.get("provenance") or {})
     discs = list(prov.get("discrepancies") or [])
-    if discs and not (allow_with_discrepancies and notes.strip()):
+    if discs and not allow_with_discrepancies:
         raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
     now_iso = datetime.now(UTC).isoformat()
     prov["reviewer"] = rev

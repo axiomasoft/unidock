@@ -17,6 +17,7 @@
 | [Обзор архитектуры](architecture/overview.md) | Состав поставки, границы каталогов, движение документа и двухслойная модель |
 | [Стандарт структуры репозитория](architecture/repo-standard.md) | Роль каждого верхнеуровневого каталога, правила чистоты Python-пакетов и формат `backlog/{task}/` |
 | [Путь документа и изоляция](architecture/pipeline.md) | `reader-worker` (`seccomp`/mmap), PDF `OCG`/`OCMD`/`/Annots`, 3 состояния OCR, Office/TXT/архивы, `event v1` |
+| [Как разбираются документы (простыми словами)](architecture/document-analysis-guide.md) | Наглядная карта всех форматов, разбор 10–20-страничного перекошенного скана PDF, роль ИИ/Antigravity и усиление локальными моделями |
 | [5-уровневый каскад и движки](architecture/cascade-schemes.md) | `cpu-only` / `cpu-hybrid-agent` / `gpu-hybrid`, `EngineRegistry`, `EvidenceBundle`, результаты прогона |
 | [Предметные модули (D12)](architecture/domain-modules.md) | Универсальное ядро vs переносимые модули смет/ТЗ поверх БД, `reference-snapshot/1` и двухуровневый компаратор |
 

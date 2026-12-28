@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import unittest
 
-from benchmarks.corpus.snapshot_native_builders import build_sheet_blocks
-from benchmarks.corpus.snapshot_rtf_builder import build_rtf_blocks
+from benchmarks.corpus.snapshot_docx_builder import build_docx_blocks
+from benchmarks.corpus.snapshot_native_builders import (
+    build_sheet_blocks,
+    build_structured_blocks,
+    native_result_to_pages,
+)
+from benchmarks.corpus.snapshot_rtf_builder import RtfTablePolicy, build_rtf_blocks
 
 
 class TestNativeSnapshotBuilders(unittest.TestCase):
@@ -171,6 +176,160 @@ class TestNativeSnapshotBuilders(unittest.TestCase):
         self.assertNotIn("critical", by_rc[(0, 0)])
         self.assertEqual(by_rc[(0, 1)]["value_state"], "absent")
         self.assertEqual(by_rc[(0, 2)]["value_state"], "zero")
+
+    def test_docx_builder_handles_spans_multipara_hidden_and_roles(self) -> None:
+        records = [
+            {
+                "path": "/document[1]/body[1]/tbl[1]/tr[1]/tc[1]/tcPr[1]/gridSpan[1]",
+                "tag": "gridSpan",
+                "attributes": {"w:val": "2"},
+            },
+            {
+                "path": "/document[1]/body[1]/tbl[1]/tr[1]/tc[1]/tcPr[1]/vMerge[1]",
+                "tag": "vMerge",
+                "attributes": {"w:val": "restart"},
+            },
+            {"path": "/document[1]/body[1]/tbl[1]/tr[1]/tc[1]/p[1]/r[1]/t[1]", "tag": "t", "text": "Line1"},
+            {"path": "/document[1]/body[1]/tbl[1]/tr[1]/tc[1]/p[2]/r[1]/t[1]", "tag": "t", "text": "Line2"},
+            {"path": "/document[1]/body[1]/tbl[1]/tr[1]/tc[2]/p[1]/r[1]/t[1]", "tag": "t", "text": "100"},
+            {
+                "path": "/document[1]/body[1]/tbl[1]/tr[2]/tc[1]/tcPr[1]/gridSpan[1]",
+                "tag": "gridSpan",
+                "attributes": {"w:val": "2"},
+            },
+            {"path": "/document[1]/body[1]/tbl[1]/tr[2]/tc[1]/tcPr[1]/vMerge[1]", "tag": "vMerge", "attributes": {}},
+            {"path": "/document[1]/body[1]/tbl[1]/tr[2]/tc[2]/p[1]/r[1]/t[1]", "tag": "t", "text": "200"},
+            {"path": "/document[1]/body[1]/p[1]/r[1]/t[1]", "tag": "t", "text": "Hidden note", "hidden": True},
+        ]
+        blocks = build_docx_blocks("part1", records, part_path="word/document.xml")
+        self.assertEqual([b["role"] for b in blocks], ["table", "paragraph"])
+        tbl = blocks[0]["table"]
+        self.assertEqual((tbl["rows"], tbl["cols"]), (2, 3))
+        by_rc = {(c["row"], c["col"]): c for c in tbl["cells"]}
+        self.assertEqual(by_rc[(0, 0)]["colspan"], 2)
+        self.assertEqual(by_rc[(0, 0)]["rowspan"], 2)
+        self.assertEqual(by_rc[(0, 0)]["text"], "Line1\nLine2")
+        self.assertEqual(by_rc[(0, 2)]["text"], "100")
+        self.assertEqual(by_rc[(1, 2)]["text"], "200")
+        self.assertEqual(blocks[1]["visibility"], "hidden")
+
+        hdr_blocks = build_docx_blocks(
+            "part2",
+            [{"path": "/hdr[1]/p[1]/r[1]/t[1]", "tag": "t", "text": "Header"}],
+            part_path="word/header1.xml",
+        )
+        self.assertEqual(hdr_blocks[0]["role"], "header")
+
+    def test_rtf_builder_snaps_jittered_column_edges_and_marks_hidden_table(self) -> None:
+        records = [
+            {
+                "row": 1,
+                "kind": "table_row",
+                "irow": 0,
+                "table_cells": [
+                    {"col": 0, "text": "A", "right_x": 1000, "hidden": True},
+                    {"col": 1, "text": "B", "right_x": 3000, "hidden": True},
+                ],
+            },
+            {
+                "row": 2,
+                "kind": "table_row",
+                "irow": 1,
+                "table_cells": [
+                    {"col": 0, "text": "C", "right_x": 1012, "hidden": True},
+                    {"col": 1, "text": "D", "right_x": 2992, "hidden": True},
+                ],
+            },
+        ]
+        blocks = build_rtf_blocks("part1", records, policy=RtfTablePolicy(edge_tolerance_twips=20))
+        self.assertEqual(blocks[0]["table"]["cols"], 2)
+        self.assertEqual(blocks[0]["visibility"], "hidden")
+
+    def test_native_gap_policy_and_supplementary_ooxml_records(self) -> None:
+        # Informational biff_formula_projection suppressed when sheet has zero gap cells.
+        clean_res = {
+            "parts": [{"part": "sheet1", "locator": {"kind": "worksheet", "name": "S1"}}],
+            "blocks": [
+                {
+                    "part": "sheet1",
+                    "data": {
+                        "cells": {
+                            "A1": {
+                                "cell": "A1",
+                                "type": "n",
+                                "cache": {"state": "present", "lexeme": "42"},
+                                "formula": {"source": "SUM(B1:B2)"},
+                            }
+                        }
+                    },
+                }
+            ],
+            "gaps": [{"part": "sheet1", "reason": "biff_formula_projection"}],
+        }
+        pages, discs = native_result_to_pages("xls", clean_res)
+        self.assertEqual(discs, [])
+        self.assertEqual(len(pages[0]["blocks"]), 1)
+
+        # Genuine gap cell or biff_drawing_or_note must remain recorded.
+        bad_res = {
+            "parts": [{"part": "sheet1", "locator": {"kind": "worksheet", "name": "S1"}}],
+            "blocks": [
+                {
+                    "part": "sheet1",
+                    "data": {
+                        "cells": {
+                            "A1": {"cell": "A1", "type": "n", "cache": {"state": "absent"}, "formula": {"source": "B1"}}
+                        }
+                    },
+                }
+            ],
+            "gaps": [{"part": "sheet1", "reason": "biff_formula_projection"}],
+        }
+        _pages2, discs2 = native_result_to_pages("xls", bad_res)
+        self.assertEqual(len(discs2), 1)
+        self.assertEqual(discs2[0]["reason"], "biff_formula_projection")
+
+        # Drawing gap stays even with clean cells.
+        draw_res = dict(clean_res, gaps=[{"part": "sheet1", "reason": "biff_drawing_or_note"}])
+        _pages3, discs3 = native_result_to_pages("xls", draw_res)
+        self.assertEqual(len(discs3), 1)
+
+        # Empty non-worksheet DOCX .rels part is skipped and pages renumbered sequentially.
+        docx_res = {
+            "parts": [
+                {"part": "part1", "locator": {"path": "word/document.xml"}},
+                {"part": "part2", "locator": {"path": "word/_rels/document.xml.rels"}},
+                {"part": "part3", "locator": {"path": "word/footnotes.xml"}},
+            ],
+            "blocks": [
+                {"part": "part1", "data": {"path": "/document[1]/body[1]/p[1]/r[1]/t[1]", "tag": "t", "text": "Body"}},
+                {
+                    "part": "part3",
+                    "data": {"path": "/footnotes[1]/footnote[1]/p[1]/r[1]/t[1]", "tag": "t", "text": "Note"},
+                },
+            ],
+            "gaps": [],
+        }
+        dpages, ddiscs = native_result_to_pages("docx", docx_res)
+        self.assertEqual(ddiscs, [])
+        self.assertEqual([p["page"] for p in dpages], [1, 2])
+        self.assertEqual(dpages[1]["blocks"][0]["role"], "footnote")
+
+        # Supplementary OOXML records format cleanly and group external_link_cache into tables.
+        sblocks = build_structured_blocks(
+            "member11",
+            [
+                {"kind": "external_link_target", "target": "book.xlsx", "target_mode": "External", "row": 1},
+                {"kind": "external_link_cache", "sheet_name": "Ext", "cell": "B2", "lexeme": "123.45", "row": 2},
+            ],
+        )
+        self.assertEqual(len(sblocks), 2)
+        self.assertEqual(sblocks[0]["text"], "external_link:book.xlsx (External)")
+        self.assertEqual(sblocks[1]["role"], "table")
+        self.assertEqual(sblocks[1]["text"], "Ext")
+        self.assertEqual(sblocks[1]["table"]["cells"][0]["row"], 1)
+        self.assertEqual(sblocks[1]["table"]["cells"][0]["col"], 1)
+        self.assertEqual(sblocks[1]["table"]["cells"][0]["text"], "123.45")
 
 
 if __name__ == "__main__":

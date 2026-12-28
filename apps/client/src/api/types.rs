@@ -18,6 +18,8 @@ pub struct ReviewListItem {
     pub group: String,
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub original_path: Option<String>,
     pub format: String,
     pub family_id: String,
     pub status: String,
@@ -44,6 +46,8 @@ pub struct ReviewDocument {
     pub group: String,
     pub format: String,
     pub has_original: bool,
+    #[serde(default)]
+    pub original_path: Option<String>,
     pub is_visual: bool,
     pub snapshot: ReferenceSnapshot,
 }

@@ -2,7 +2,7 @@
 
 [Документация](../README.md) · [Архитектура](../architecture/overview.md) · [API хоста](../integration/host-api.md)
 
-Все **45** поставляемые JSON Schema (19 базовых + расширенные контракты) перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
+Все **52** поставляемые JSON Schema (19 базовых + расширенные контракты) перечислены в [schemas/SHA256SUMS](../../schemas/SHA256SUMS) и проверяются на этапе сборки (`ops/build.sh`) и в `./tests/verify.sh`.
 
 ## JSON Schema
 
@@ -30,7 +30,12 @@
 - **`schemas/eval/v1/`** (5 схем): [protocol.json](../../schemas/eval/v1/protocol.json) (машиночитаемый протокол D15), [reference-snapshot.json](../../schemas/eval/v1/reference-snapshot.json), `release-quality-passport.json`, [visual-page.json](../../schemas/eval/v1/visual-page.json) и `semantic-verdict.json`.
 - **`schemas/domain-module/v2/`** (1 схема): `contract.json` (`urn:unidock:domain-module:contract:2`).
 - **`schemas/providers/v1/`** (2 схемы): [tools-config.json](../../schemas/providers/v1/tools-config.json) (`tools-config/2`) и [cell-transcribe.json](../../schemas/providers/v1/cell-transcribe.json).
-- **`schemas/learning/v1/`** (1 схема): [training-spec.json](../../schemas/learning/v1/training-spec.json) (`TrainingSpec v1` для единой ML-платформы `tools/learning/`).
+- **`schemas/learning/v1/`** (8 схем):
+  - [training-spec.json](../../schemas/learning/v1/training-spec.json) — `TrainingSpec v1` для единой ML-платформы `tools/learning/`;
+  - [storage-layout.json](../../schemas/learning/v1/storage-layout.json) — `learning-storage-layout/1` для отдельного каталога `learning/` (`cohorts/`, `models/`, `datasets/`, `workspace/`, `backups/`, `cache/`);
+  - [dataset-envelope.json](../../schemas/learning/v1/dataset-envelope.json) — общая D15-обёртка датасета (`learning-dataset-envelope/1`, запрещающая `validation`/`holdout`);
+  - [backup-manifest.json](../../schemas/learning/v1/backup-manifest.json) — `learning-backup-manifest/1` (поддерживает `scope: "all" | "model-family"`);
+  - схемы хранения датасетов по семействам моделей: [datasets/critic-v2.json](../../schemas/learning/v1/datasets/critic-v2.json), [datasets/tsr-edges.json](../../schemas/learning/v1/datasets/tsr-edges.json), [datasets/calibration.json](../../schemas/learning/v1/datasets/calibration.json), [datasets/l1-lora.json](../../schemas/learning/v1/datasets/l1-lora.json).
 
 ## Миграции PostgreSQL 19
 

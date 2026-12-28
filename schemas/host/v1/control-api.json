@@ -235,6 +235,82 @@
           "items": {"$ref": "#/$defs/training_branch_view"}
         }
       }
+    },
+    "storage_run_store_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available", "total_runs", "clean_runs", "diagnostic_runs",
+        "pinned_runs", "total_bytes", "max_total_bytes",
+        "pass_clean_mode", "fail_or_gap_ttl_days"
+      ],
+      "properties": {
+        "available": {"type": "boolean"},
+        "total_runs": {"type": "integer", "minimum": 0},
+        "clean_runs": {"type": "integer", "minimum": 0},
+        "diagnostic_runs": {"type": "integer", "minimum": 0},
+        "pinned_runs": {"type": "integer", "minimum": 0},
+        "total_bytes": {"type": "integer", "minimum": 0},
+        "max_total_bytes": {"type": "integer", "minimum": 1},
+        "pass_clean_mode": {"enum": ["summary_only", "full"]},
+        "fail_or_gap_ttl_days": {"type": "integer", "minimum": 0}
+      }
+    },
+    "storage_scale_tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "documents", "runs_per_doc", "active_block_bytes", "active_block_gib",
+        "uncompacted_block_bytes", "uncompacted_block_gib",
+        "reclaimable_block_bytes", "reclaimable_block_gib",
+        "wrk_job_rows", "wrk_job_bytes", "wrk_job_gib",
+        "wrk_attempt_rows", "wrk_attempt_bytes", "wrk_attempt_gib",
+        "wrk_delivery_rows", "wrk_delivery_bytes", "wrk_delivery_gib",
+        "journal_total_gib"
+      ],
+      "properties": {
+        "documents": {"type": "integer", "minimum": 1},
+        "runs_per_doc": {"type": "integer", "minimum": 1},
+        "active_block_bytes": {"type": "integer", "minimum": 0},
+        "active_block_gib": {"type": "string"},
+        "uncompacted_block_bytes": {"type": "integer", "minimum": 0},
+        "uncompacted_block_gib": {"type": "string"},
+        "reclaimable_block_bytes": {"type": "integer", "minimum": 0},
+        "reclaimable_block_gib": {"type": "string"},
+        "wrk_job_rows": {"type": "integer", "minimum": 0},
+        "wrk_job_bytes": {"type": "integer", "minimum": 0},
+        "wrk_job_gib": {"type": "string"},
+        "wrk_attempt_rows": {"type": "integer", "minimum": 0},
+        "wrk_attempt_bytes": {"type": "integer", "minimum": 0},
+        "wrk_attempt_gib": {"type": "string"},
+        "wrk_delivery_rows": {"type": "integer", "minimum": 0},
+        "wrk_delivery_bytes": {"type": "integer", "minimum": 0},
+        "wrk_delivery_gib": {"type": "string"},
+        "journal_total_gib": {"type": "string"}
+      }
+    },
+    "storage_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "retention_policy_default", "pg_bloat_available",
+        "delivery_table_note", "run_store", "scale_projection", "partition_plan_tables"
+      ],
+      "properties": {
+        "schema": {"const": "control-storage/1"},
+        "retention_policy_default": {"const": "keep"},
+        "pg_bloat_available": {"type": "boolean"},
+        "delivery_table_note": {"type": "string"},
+        "run_store": {"$ref": "#/$defs/storage_run_store_view"},
+        "scale_projection": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/storage_scale_tier"}
+        },
+        "partition_plan_tables": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
     }
   }
 }

@@ -3,7 +3,7 @@
 use cpui::{Color, Ui};
 
 use crate::api::{ReviewDocument, StatusRequest};
-use crate::state::{AppState, BackgroundWorker, format_audit_reason_ru};
+use crate::state::{AppState, BackgroundWorker, format_audit_reason_ru, format_discrepancy_ru};
 
 pub fn draw_decision_bar(
     ui: &mut Ui<'_>,
@@ -12,9 +12,9 @@ pub fn draw_decision_bar(
     doc: &ReviewDocument,
     audit_failed: bool,
 ) {
-    let discs = doc.snapshot.provenance.discrepancies.len();
-    let approve_disabled =
-        discs > 0 && !(state.allow_with_discrepancies && !state.review_notes.trim().is_empty());
+    let disc_items = &doc.snapshot.provenance.discrepancies;
+    let discs = disc_items.len();
+    let approve_disabled = discs > 0 && !state.allow_with_discrepancies;
     let audit_reason = state
         .audit_row_for(&doc.doc_id)
         .filter(|r| !r.passed)
@@ -37,12 +37,33 @@ pub fn draw_decision_bar(
                 .text_color(Color::hex(0xFBBF24));
             }
             if discs > 0 {
+                ui.column()
+                    .w_fill()
+                    .p(8)
+                    .gap(3)
+                    .rounded(4)
+                    .bg(Color::hex(0x22171A))
+                    .border(1, Color::hex(0x5B232D))
+                    .children(|ui| {
+                        ui.text(format_args!("Найденные расхождения ({discs}):"))
+                            .text_size(11)
+                            .font_semibold()
+                            .text_color(Color::hex(0xFCA5A5));
+                        for item in disc_items.iter().take(3) {
+                            ui.text(format_args!("• {}", format_discrepancy_ru(item)))
+                                .text_size(11)
+                                .text_color(Color::hex(0xFECACA));
+                        }
+                        if discs > 3 {
+                            ui.text(format_args!("… и ещё {}", discs - 3))
+                                .text_size(10)
+                                .muted();
+                        }
+                    });
                 ui.row().w_fill().gap(6).items_center().children(|ui| {
                     ui.checkbox(
                         &mut state.allow_with_discrepancies,
-                        format!(
-                            "Разрешить утверждение с расхождениями ({discs}) — укажите причину в заметке"
-                        ),
+                        format!("Подтвердить с учётом расхождений ({discs})"),
                     );
                 });
             }
@@ -50,7 +71,7 @@ pub fn draw_decision_bar(
             ui.text_input(&mut state.review_notes)
                 .w_fill()
                 .small()
-                .placeholder("Заметка к решению (поможет коллегам понять причину правки или спора)...");
+                .placeholder("Заметка к решению (необязательно)...");
 
             // Prominent green approval button
             let approve_bg = if approve_disabled {

@@ -34,6 +34,9 @@ TSR_EDGES_SPEC = ModelFamilySpec(
     contract_stub=False,
     implementation_status="production_cpu",
     default_base_artifact="tsr_edge_model.json",
+    dataset_storage_schema="schemas/learning/v1/datasets/tsr-edges.json",
+    dataset_storage_format="jsonl.gz",
+    requires_image_crops=False,
 )
 
 

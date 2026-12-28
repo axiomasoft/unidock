@@ -131,11 +131,13 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertEqual(listing["total"], 1)
                 self.assertEqual(listing["approved"], 0)
                 self.assertEqual(listing["documents"][0]["title"], "Old Title")
+                self.assertTrue(str(listing["documents"][0]["original_path"]).endswith("DOC-1.txt"))
 
                 # Get
                 with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:  # noqa: S310
                     doc = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(doc["has_original"])
+                self.assertEqual(doc["original_path"], listing["documents"][0]["original_path"])
 
                 # Download original
                 with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1/original", timeout=5) as r:  # noqa: S310
@@ -191,6 +193,24 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertTrue(sres["human_verified"])
                 self.assertEqual(verify_sha256sums(snaps_dir, recursive=True), 1)
                 self.assertEqual(store.list_documents()["approved"], 1)
+
+                # Discrepancy doc requires explicit checkbox, notes remain optional.
+                disc_snap = _sample_snap("DOC-DISC")
+                disc_snap["provenance"]["discrepancies"] = [
+                    {"type": "reader_gap", "part": "sheet1", "reason": "biff_drawing_or_note"}
+                ]
+                save_snapshot(snaps_dir, disc_snap, compressed=True, subdir="common", update_manifest=True)
+                with self.assertRaisesRegex(ValueError, "cannot_approve_with_discrepancies"):
+                    store.set_status("DOC-DISC", "gold_verified", reviewer="ivan")
+                res_disc = store.set_status(
+                    "DOC-DISC",
+                    "gold_verified",
+                    reviewer="ivan",
+                    notes="",
+                    allow_with_discrepancies=True,
+                )
+                self.assertEqual(res_disc["status"], "gold_verified")
+                self.assertTrue(res_disc["human_verified"])
             finally:
                 srv.shutdown()
                 srv.server_close()
@@ -219,7 +239,8 @@ class ReviewApiTests(unittest.TestCase):
             th.start()
             try:
                 base = f"http://127.0.0.1:{port}"
-                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-RTF/pages/1/render?dpi=150", timeout=60) as r:  # noqa: S310
+                render_url = f"{base}/v1/review/documents/DOC-RTF/pages/1/render?dpi=150"
+                with urllib.request.urlopen(render_url, timeout=60) as r:  # noqa: S310
                     data = r.read()
                     self.assertEqual(r.status, 200)
                     self.assertEqual(r.headers.get("Content-Type"), "image/png")

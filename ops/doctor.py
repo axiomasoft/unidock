@@ -12,6 +12,9 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from ops.run_store import DiagnosticRunStore
+from ops.scale_telemetry import estimate_scale_projection
+
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "unidock-doctor/1"
 SETUP_HINT = "./engines/learning/setup_cpu_env.sh"
@@ -269,7 +272,9 @@ def _check_data_and_safety(root: Path) -> dict[str, Any]:
         if snap_sums.is_file()
         else 0
     )
-    syn_manifest = root / "target/learning/synthetic/manifest.json"
+    syn_manifest = root / "learning/cache/synthetic/manifest.json"
+    if not syn_manifest.is_file():
+        syn_manifest = root / "target/learning/synthetic/manifest.json"
     syn_count = 0
     if syn_manifest.is_file():
         try:
@@ -277,7 +282,10 @@ def _check_data_and_safety(root: Path) -> dict[str, Any]:
             syn_count = int(syn_doc.get("count") or len(syn_doc.get("rows") or ()))
         except (ValueError, OSError):
             syn_count = 0
-    dev_ok = (root / "target/learning/dev-cohort/cohort-policy.json").is_file()
+    dev_ok = (root / "learning/cohorts/development/cohort-policy.json").is_file() or (
+        root / "target/learning/dev-cohort/cohort-policy.json"
+    ).is_file()
+    layout_ok = (root / "learning/layout.json").is_file()
     tools_example = root / "deploy/tools.example.json"
     fail_closed_ok = False
     if tools_example.is_file():
@@ -305,6 +313,7 @@ def _check_data_and_safety(root: Path) -> dict[str, Any]:
         "snapshots_manifest_count": snap_count,
         "synthetic_count": syn_count,
         "dev_cohort_initialized": dev_ok,
+        "learning_layout_ok": layout_ok,
         "tools_example_fail_closed": fail_closed_ok,
         "scratch_clean": not active_tmp,
         "scratch_active": active_tmp,
@@ -312,13 +321,34 @@ def _check_data_and_safety(root: Path) -> dict[str, Any]:
     }
 
 
-def run_doctor(*, root: Path = ROOT, env_dir: Path | None = None, strict: bool = False) -> dict[str, Any]:
+def _check_storage_telemetry(root: Path, run_store_dir: Path | None = None) -> dict[str, Any]:
+    target_runs = Path(run_store_dir) if run_store_dir is not None else root / "target/runs"
+    run_stats = DiagnosticRunStore(target_runs).summary_stats()
+    projection = estimate_scale_projection()
+    return {
+        "ok": True,
+        "retention_policy_default": "keep",
+        "pg_bloat_available": False,
+        "run_store": run_stats,
+        "scale_100k_1m_tiers": len(projection["tiers"]),
+        "delivery_table_note": projection["delivery_table_note"],
+    }
+
+
+def run_doctor(
+    *,
+    root: Path = ROOT,
+    env_dir: Path | None = None,
+    run_store_dir: Path | None = None,
+    strict: bool = False,
+) -> dict[str, Any]:
     """Run all read-only host checks and return a structured `unidock-doctor/1` report."""
     target_env = Path(env_dir) if env_dir is not None else root / "target/learning/env"
     toolchain = _check_toolchain()
     binaries = _check_binaries(root)
     ml_runtime = _check_ml_runtime(root, target_env)
     safety = _check_data_and_safety(root)
+    storage_telemetry = _check_storage_telemetry(root, run_store_dir)
     warnings = [*toolchain["missing_optional"], *binaries["warnings"], *safety["warnings"]]
     ok = toolchain["ok"] and binaries["ok"] and ml_runtime["ok"] and safety["ok"] and (not warnings if strict else True)
     return {
@@ -330,6 +360,7 @@ def run_doctor(*, root: Path = ROOT, env_dir: Path | None = None, strict: bool =
         "binaries": binaries,
         "ml_runtime": ml_runtime,
         "data_and_safety": safety,
+        "storage_telemetry": storage_telemetry,
     }
 
 
@@ -364,6 +395,11 @@ def _format_human(report: dict[str, Any]) -> str:
         lines.append(f"            hint: run {ml['hint']}")
     lines.append(
         f"[safety]    {'OK' if ds['ok'] else 'FAIL'} | snapshots={ds['snapshots_manifest_count']} synthetic={ds['synthetic_count']} dev_cohort={ds['dev_cohort_initialized']} fail_closed={ds['tools_example_fail_closed']} scratch_clean={ds['scratch_clean']}"
+    )
+    st = report.get("storage_telemetry") or {}
+    rs = st.get("run_store") or {}
+    lines.append(
+        f"[storage]   OK | retention={st.get('retention_policy_default', 'keep')} run_store_runs={rs.get('total_runs', 0)} run_store_bytes={rs.get('total_bytes', 0)} pg_bloat={st.get('pg_bloat_available', False)}"
     )
     if report["warnings"]:
         lines.append(f"[warnings]  {', '.join(report['warnings'])}")

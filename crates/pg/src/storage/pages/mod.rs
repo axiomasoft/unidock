@@ -300,7 +300,7 @@ pub async fn read(
     resolve(db, c, &a.rev, p).await?;
     let row = query("SELECT b.codec,b.body,b.raw_size,b.raw_sha::bytea,b.packed_sha::bytea FROM lib_snapshot s JOIN lib_anchor a USING(snap) JOIN lib_block b USING(snap,part,n)
         JOIN lib_gate g ON g.ready AND g.epoch=$1 AND g.space::text=$2 WHERE s.rev=$3 AND s.snap=$4 AND a.part=$5 AND a.ref=$6
-        AND a.locator=$7 AND a.locator=b.bounds AND s.state='sealed' AND path_ok(s.rev) AND readable(s.snap,a.ref)
+        AND a.locator=$7 AND a.locator=b.bounds AND s.state IN ('sealed','superseded') AND path_ok(s.rev) AND readable(s.snap,a.ref)
         AND b.codec IN ('json1','zstd1','png1') AND b.packed_sha=sha256(b.body)
         AND (b.codec='zstd1' OR (b.raw_size=octet_length(b.body) AND b.raw_sha=b.packed_sha))")
         .bind(p.epoch).bind(&a.space).bind(&a.rev).bind(&a.snap).bind(&a.part).bind(&a.anchor).bind(&a.selector)

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/datasets/critic-v2.json",
+  "title": "unidock MultiTaskCellCriticV2 Dataset Storage Schema v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "crop_store",
+    "rows"
+  ],
+  "properties": {
+    "schema": {
+      "const": "learning-dataset-critic-v2/1"
+    },
+    "crop_store": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "path",
+        "deduplicated_by_sha256",
+        "rgb_format"
+      ],
+      "properties": {
+        "mode": {
+          "enum": ["tar.gz", "directory"]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deduplicated_by_sha256": {
+          "type": "boolean"
+        },
+        "rgb_format": {
+          "const": "RGB8"
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "family_id",
+          "cohort",
+          "split",
+          "crop_sha256",
+          "crop_ref",
+          "y1",
+          "y2",
+          "is_error",
+          "defects",
+          "meta_features"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cohort": {
+            "enum": ["synthetic", "development", "train"]
+          },
+          "split": {
+            "enum": ["train", "validation"]
+          },
+          "crop_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "crop_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "y1": {
+            "type": "string"
+          },
+          "y2": {
+            "type": "string"
+          },
+          "is_error": {
+            "type": "boolean"
+          },
+          "defects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "meta_features": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "ctc_stats": {
+            "type": ["object", "null"]
+          }
+        }
+      }
+    }
+  }
+}

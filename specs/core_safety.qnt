@@ -1,9 +1,9 @@
 // -*- mode: Bluespec; -*-
-// Formal specification for unidock core safety (7 invariants) and liveness (2 properties).
-// Synchronized with migrations/pg19/001..015 via tools/security/check_spec_sync.py.
+// Formal specification for unidock core safety (8 invariants) and liveness (2 properties).
+// Synchronized with migrations/pg19/001..016 via tools/security/check_spec_sync.py.
 
 module core_safety {
-  pure val SPEC_MIGRATION_VERSION: int = 15
+  pure val SPEC_MIGRATION_VERSION: int = 16
 
   type JobState = str
   type AttemptState = str
@@ -29,6 +29,8 @@ module core_safety {
   var holds: str -> int
   var replicas: str -> ReplicaState
   var maxObservedFence: str -> int
+  var prunedSnaps: Set[str]
+  var snapOutbox: Set[{ ev: str, snap: str }]
 
   val Jobs = Set("j1", "j2")
   val Revs = Set("r1", "r2")
@@ -58,6 +60,8 @@ module core_safety {
     holds' = Map("b1" -> 0),
     replicas' = Map("b1" -> "held"),
     maxObservedFence' = Map("j1" -> 1, "j2" -> 1),
+    prunedSnaps' = Set(),
+    snapOutbox' = Set(),
   }
 
   action Claim(j: str): bool = all {
@@ -83,6 +87,8 @@ module core_safety {
     exposedOutputs' = exposedOutputs,
     holds' = holds,
     replicas' = replicas,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action Reserve(j: str): bool = all {
@@ -109,6 +115,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action Arm(j: str): bool = all {
@@ -136,6 +144,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   // Reap is strictly forbidden once armed (job moved to reconcile).
@@ -162,6 +172,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action Observe(j: str): bool = all {
@@ -186,6 +198,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   // Authenticated read permitted only while gate is ready and revision is not revoked.
@@ -212,6 +226,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   // Revoking revision r bumps gate epoch and stamps all observed reads of r with revokeEpoch.
@@ -241,6 +257,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action Promote(r: str, nextSnap: str, ev: str): bool = all {
@@ -249,6 +267,7 @@ module core_safety {
     heads' = heads.set(r, nextSnap),
     headHistory' = headHistory.append({ rev: r, fromSnap: heads.get(r), toSnap: nextSnap, promotedEvent: true }),
     outbox' = outbox.union(Set(ev)),
+    snapOutbox' = snapOutbox.union(Set({ ev: ev, snap: heads.get(r) })),
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -266,6 +285,7 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
   }
 
   action Hold(b: str): bool = all {
@@ -290,6 +310,8 @@ module core_safety {
     exposedOutputs' = exposedOutputs,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action ReleaseHold(b: str): bool = all {
@@ -314,6 +336,8 @@ module core_safety {
     exposedOutputs' = exposedOutputs,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action ArmRetirement(b: str): bool = all {
@@ -339,6 +363,8 @@ module core_safety {
     exposedOutputs' = exposedOutputs,
     holds' = holds,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action DeliverAndAck(ev: str): bool = all {
@@ -363,6 +389,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   // Output exposure is allowed only for snapshots free of partial-influence findings.
@@ -389,6 +417,8 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
   }
 
   action ReportIssue(snap: str, node: str): bool = all {
@@ -412,6 +442,38 @@ module core_safety {
     holds' = holds,
     replicas' = replicas,
     maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
+  }
+
+  // Safe snapshot compaction (migration 016): never prune head, open findings, or unacked outbox deliveries.
+  action CompactSnapshot(s: str): bool = all {
+    ready,
+    Revs.forall(r => heads.get(r) != s),
+    findings.forall(f => f.snap != s),
+    snapOutbox.forall(se => se.snap != s or acked.contains(se.ev)),
+    prunedSnaps' = prunedSnaps.union(Set(s)),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    outbox' = outbox,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+    snapOutbox' = snapOutbox,
   }
 
   action step = any {
@@ -435,11 +497,11 @@ module core_safety {
     {
       nondet s = Snaps.oneOf()
       nondet n = Nodes.oneOf()
-      any { ExposeOutput(s, n), ReportIssue(s, "*") }
+      any { ExposeOutput(s, n), ReportIssue(s, "*"), CompactSnapshot(s) }
     },
   }
 
-  // ---- 7 Safety Invariants ----
+  // ---- 8 Safety Invariants ----
 
   val NoDoubleExternalCharge: bool =
     Jobs.forall(j =>
@@ -468,6 +530,12 @@ module core_safety {
 
   val FenceMonotonicity: bool =
     Jobs.forall(j => jobFence.get(j) >= maxObservedFence.get(j))
+
+  val PrunedNeverHeadOrUnacked: bool =
+    prunedSnaps.forall(s =>
+      Revs.forall(r => heads.get(r) != s) and
+      snapOutbox.forall(se => se.snap != s or acked.contains(se.ev))
+    )
 
   // ---- 2 Liveness Properties (checked in TLC under weak fairness WF) ----
 

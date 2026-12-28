@@ -233,10 +233,7 @@ def probe_band_vertical_axes(
         bands.append((max(0, int(round(y_axes[0]))), min(h, int(round(y_axes[-1]))), (-0.010, 0.0, 0.010)))
     merged_x = sorted((*existing_x, *added))
     has_wide_gap = len(merged_x) < 3 or (
-        (
-            max(b - a for a, b in zip(merged_x, merged_x[1:], strict=False))
-            / max(1.0, merged_x[-1] - merged_x[0])
-        )
+        (max(b - a for a, b in zip(merged_x, merged_x[1:], strict=False)) / max(1.0, merged_x[-1] - merged_x[0]))
         > policy.header_band_wide_gap_ratio
     )
     if has_wide_gap:

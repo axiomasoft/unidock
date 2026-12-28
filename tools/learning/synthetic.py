@@ -173,16 +173,18 @@ class SyntheticDegradationPolicy:
     noise_sigma: float = 10.0
     ink_luma_min: int = 0
     ink_luma_max: int = 25
-    border_prob: float = 0.70
+    border_prob: float = 0.72
     partial_border_prob: float = 0.45
-    multiline_prob: float = 0.45
+    multiline_prob: float = 0.55
     tight_crop_prob: float = 0.78
-    shaded_cell_prob: float = 0.04
+    shaded_cell_prob: float = 0.05
     shaded_luma_min: int = 195
     shaded_luma_max: int = 235
-    stroke_thick_prob: float = 0.58
-    sharpen_prob: float = 0.78
-    heavy_blur_prob: float = 0.05
+    stroke_thick_prob: float = 0.65
+    sharpen_prob: float = 0.85
+    heavy_blur_prob: float = 0.04
+    sharpen_percent_max: int = 260
+    high_contrast_edge_prob: float = 0.28
 
 
 def _clamp_u8(val: float) -> int:
@@ -311,7 +313,8 @@ def _apply_degradations(
         out = out.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.5, 1.1)))
         defects["blur"] = 1
     elif rng.random() < policy.sharpen_prob:
-        out = out.filter(ImageFilter.UnsharpMask(radius=1.2, percent=210, threshold=1))
+        pct = policy.sharpen_percent_max if rng.random() < policy.high_contrast_edge_prob else 210
+        out = out.filter(ImageFilter.UnsharpMask(radius=1.2, percent=pct, threshold=1))
 
     out = _apply_scan_noise(out, rng, policy)
     return out, defects
@@ -410,6 +413,8 @@ class SyntheticCellGenerator:
         font = self._load_font(font_sz)
         ink = self.rng.randint(pol.ink_luma_min, pol.ink_luma_max)
         stroke_w = 1 if self.rng.random() < pol.stroke_thick_prob else 0
+        if self.rng.random() < pol.high_contrast_edge_prob:
+            stroke_w = max(stroke_w, 2)
         align = self.rng.choice(("left", "center", "right"))
         line_h = int(font_sz * 1.12)
         y_start = max(1, (ch - line_h * len(lines)) // 2)

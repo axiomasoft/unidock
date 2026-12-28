@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unidock.local/schemas/learning/v1/datasets/calibration.json",
+  "title": "unidock Confidence Calibrator Dataset Storage Schema v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "records_file",
+    "requires_image_crops",
+    "strata_keys",
+    "row_schema"
+  ],
+  "properties": {
+    "schema": {
+      "const": "learning-dataset-calibration/1"
+    },
+    "records_file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requires_image_crops": {
+      "const": false
+    },
+    "strata_keys": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "row_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "family_id",
+        "cohort",
+        "split",
+        "modality",
+        "criticality",
+        "raw_score",
+        "correct"
+      ],
+      "properties": {
+        "family_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cohort": {
+          "enum": ["synthetic", "development", "train"]
+        },
+        "split": {
+          "enum": ["train", "validation"]
+        },
+        "modality": {
+          "type": "string",
+          "minLength": 1
+        },
+        "criticality": {
+          "type": "string",
+          "minLength": 1
+        },
+        "raw_score": {
+          "type": "string",
+          "minLength": 1
+        },
+        "correct": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

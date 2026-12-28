@@ -22,7 +22,7 @@ PREPARE relate(ident,ident,ident,ident,ident,digest,numeric) AS INSERT INTO lib_
 PREPARE get_block(ident,ident,ident,ident) AS
  SELECT b.*,a.locator,p.acl FROM lib_snapshot s JOIN lib_anchor a USING(snap) JOIN lib_block b USING(snap,part,n)
  JOIN lib_part p USING(snap,part)
- WHERE s.snap=$1 AND s.rev=$2 AND a.part=$3 AND a.ref=$4 AND s.state='sealed' AND path_ok(s.rev) AND readable(s.snap,a.ref);
+ WHERE s.snap=$1 AND s.rev=$2 AND a.part=$3 AND a.ref=$4 AND s.state IN ('sealed','superseded') AND path_ok(s.rev) AND readable(s.snap,a.ref);
 PREPARE mark(ident,ident,ident,text,ident,digest) AS
  INSERT INTO wrk_outcome(job,item,attempt,state,reason,proof) VALUES($1,$2,$3,$4,$5,$6);
 PREPARE propose(ident,ident,ident,jsonb,digest,numeric) AS INSERT INTO wrk_candidate VALUES($1,$2,$3,$4,$5,$6);

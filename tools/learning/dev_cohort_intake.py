@@ -198,7 +198,7 @@ def inspect_dev_cohort(
     dev_cohort_dir: Path,
     *,
     validation_snapshots_dir: Path = ROOT / "corpus/snapshots",
-    synthetic_dir: Path | None = ROOT / "target/learning/synthetic",
+    synthetic_dir: Path | None = ROOT / "learning/cache/synthetic",
 ) -> dict[str, Any]:
     """Audit dev-cohort contents against the 66 validation families and emit hard-case gap report."""
     cohort_root = Path(dev_cohort_dir)
@@ -252,8 +252,8 @@ def inspect_dev_cohort(
         },
         "commands": {
             "review_studio": f"python3 -B -m adapters.host.review --snapshots {snaps_dir} --unpacked {unpacked_dir} --port 8766",
-            "check_gold": f"python3 -B -m tools.learning check-gold --train-snapshots {snaps_dir} --synthetic-dir target/learning/synthetic",
-            "export_bundle": f"python3 -B -m tools.learning export-dev-bundle --train-snapshots {snaps_dir} --synthetic-dir target/learning/synthetic --out target/learning/dev-bundle",
+            "check_gold": f"python3 -B -m tools.learning check-gold --train-snapshots {snaps_dir} --synthetic-dir learning/cache/synthetic",
+            "export_bundle": f"python3 -B -m tools.learning export-dev-bundle --train-snapshots {snaps_dir} --synthetic-dir learning/cache/synthetic --out learning/datasets/critic_v2/dev-bundle",
         },
     }
 
@@ -262,7 +262,7 @@ def render_taxonomy_markdown(report: Mapping[str, Any]) -> str:
     """Render concise Russian markdown summary for T20 dev-cohort intake and hard-case targets."""
     totals = report.get("totals") or {}
     lines = [
-        "# T20: Таксономия сложных кейсов и статус `target/learning/dev-cohort/`",
+        "# T20: Таксономия сложных кейсов и статус `learning/cohorts/development/`",
         "",
         f"- Изоляция D15 (`cohort_isolation_ok`): **`{report.get('cohort_isolation_ok')}`** (`family_overlaps={len(report.get('family_overlaps') or ())}`, `sha_overlaps={len(report.get('sha_overlaps') or ())}`)",
         f"- Зарезервировано валидационных семейств (`corpus/snapshots/`): `{report.get('reserved_validation_families')}` (`{report.get('validation_snapshots_count')}` документов)",
@@ -290,7 +290,7 @@ def render_taxonomy_markdown(report: Mapping[str, Any]) -> str:
             "",
             "```bash",
             "# 1. Регистрация файла с fail-closed проверкой D15 (повторить для каждого файла):",
-            "python3 -B -m tools.learning intake-dev-cohort --register-file target/learning/dev-cohort/unpacked/<FILE>.pdf --family-id <NEW_FAMILY_ID> --category <CATEGORY>",
+            "python3 -B -m tools.learning intake-dev-cohort --register-file learning/cohorts/development/unpacked/<FILE>.pdf --family-id <NEW_FAMILY_ID> --category <CATEGORY>",
             "",
             "# 2. Проверка непересечения и отчёт покрытия:",
             "python3 -B -m tools.learning intake-dev-cohort --out target/reports/dev-cohort-taxonomy.json --md-out target/reports/dev-cohort-taxonomy.md",

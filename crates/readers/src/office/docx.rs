@@ -96,6 +96,8 @@ pub(super) fn xml(input: &[u8], path: &str, word: bool) -> Result<Vec<TextPart>>
                                 "p" | "tbl"
                                     | "tc"
                                     | "tr"
+                                    | "gridSpan"
+                                    | "vMerge"
                                     | "t"
                                     | "instrText"
                                     | "delText"
@@ -339,7 +341,24 @@ fn word_parts(
                     parts.push(item);
                 }
             }
-        } else if !path.starts_with("docProps/") {
+        } else if path.starts_with("customXml/")
+            && path.ends_with(".xml")
+            && !path.contains("itemProps")
+        {
+            parts.extend(xml(raw, &label(path), false)?);
+        } else if !path.starts_with("docProps/")
+            && !path.starts_with("word/theme/")
+            && !path.starts_with("customXml/itemProps")
+            && !matches!(
+                path.as_str(),
+                "word/styles.xml"
+                    | "word/stylesWithEffects.xml"
+                    | "word/settings.xml"
+                    | "word/webSettings.xml"
+                    | "word/fontTable.xml"
+                    | "word/numbering.xml"
+            )
+        {
             let mut item = TextPart::new(&label(path));
             item.gap = Some("unsupported_layer");
             parts.push(item);
