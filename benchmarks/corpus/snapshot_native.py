@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping
 import hashlib
 import json
@@ -22,6 +23,7 @@ from tools.eval.silver_to_gold import audit_table_decimals
 from tools.eval.snapshots import validate_snapshot
 
 DEFAULT_WORKER_BIN = ROOT / "target/debug/reader-worker"
+_HEX64 = frozenset("0123456789abcdef")
 
 
 def _rw_write(pipe: Any, obj: Mapping[str, Any]) -> None:
@@ -30,18 +32,213 @@ def _rw_write(pipe: Any, obj: Mapping[str, Any]) -> None:
     pipe.flush()
 
 
-def _rw_read(pipe: Any) -> dict[str, Any] | None:
+def _rw_read_raw(pipe: Any) -> tuple[bytes, dict[str, Any]] | None:
     hdr = pipe.read(4)
-    if len(hdr) < 4:
+    if not hdr:
         return None
+    if len(hdr) < 4:
+        raise RuntimeError("reader_worker_truncated_frame_header")
     length = struct.unpack(">I", hdr)[0]
+    if length == 0:
+        raise RuntimeError("reader_worker_empty_frame")
     buf = bytearray()
     while len(buf) < length:
         chunk = pipe.read(length - len(buf))
         if not chunk:
             raise RuntimeError("reader_worker_truncated_frame")
         buf.extend(chunk)
-    return json.loads(buf.decode("utf-8"))
+    raw = bytes(buf)
+    return raw, json.loads(raw.decode("utf-8"))
+
+
+def _rw_read(pipe: Any) -> dict[str, Any] | None:
+    item = _rw_read_raw(pipe)
+    return None if item is None else item[1]
+
+
+def _verify_block_payload(hdr: Mapping[str, Any], raw_body: bytes | None) -> None:
+    if raw_body is None:
+        raise RuntimeError("reader_worker_truncated_block_body")
+    if "bytes" in hdr and len(raw_body) != int(hdr["bytes"]):
+        raise RuntimeError(f"reader_worker_block_size_mismatch:{len(raw_body)}:{hdr['bytes']}")
+    expected_sha = hdr.get("sha")
+    if expected_sha is not None:
+        actual_sha = hashlib.sha256(raw_body).hexdigest()
+        if actual_sha != str(expected_sha):
+            raise RuntimeError(f"reader_worker_block_sha_mismatch:{hdr.get('part')}:{hdr.get('n')}")
+
+
+def _verify_inventory_end(parts: list[dict[str, Any]], end_msg: dict[str, Any] | None, stdout: Any) -> None:
+    if end_msg is None or end_msg.get("op") != "End":
+        raise RuntimeError("reader_worker_missing_end")
+    end_count = end_msg.get("count")
+    if not isinstance(end_count, int) or end_count != len(parts):
+        raise RuntimeError(f"reader_worker_part_count_mismatch:{end_count}:{len(parts)}")
+    proof = end_msg.get("proof")
+    if not isinstance(proof, str) or len(proof) != 64 or not all(ch in _HEX64 for ch in proof):
+        raise RuntimeError("reader_worker_invalid_end_proof")
+    if _rw_read_raw(stdout) is not None:
+        raise RuntimeError("reader_worker_trailing_frame_after_end")
+
+
+def _drain_inventory(
+    proc: Any,
+    manifest: Mapping[str, Any],
+    cmd: Mapping[str, Any],
+    sha: str,
+    spec: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
+    parts: list[dict[str, Any]] = []
+    blocks: list[dict[str, Any]] = []
+    gaps: list[dict[str, Any]] = []
+    end_msg: dict[str, Any] | None = None
+    next_n: dict[str, int] = defaultdict(int)
+    fence = 1
+
+    while True:
+        msg = _rw_read(proc.stdout)
+        if msg is None:
+            break
+        mop = msg.get("op")
+        if mop == "Checkpoint":
+            _rw_write(proc.stdin, {"resume": msg["layer"]})
+        elif mop == "Part":
+            parts.append(msg)
+            _rw_write(
+                proc.stdin,
+                {
+                    "fence": fence,
+                    "input_sha": sha,
+                    "limits": manifest["limits"],
+                    "op": "Begin",
+                    "part": msg["part"],
+                    "snap": cmd["snap"],
+                    "spec": spec,
+                    "version": 1,
+                },
+            )
+            fence += 1
+        elif mop == "Block":
+            part_name = str(msg["part"])
+            block_n = int(msg["n"])
+            if block_n != next_n[part_name]:
+                raise RuntimeError(f"reader_worker_non_monotonic_block:{part_name}:{block_n}:{next_n[part_name]}")
+            next_n[part_name] = block_n + 1
+            body_pair = _rw_read_raw(proc.stdout)
+            _verify_block_payload(msg, None if body_pair is None else body_pair[0])
+            assert body_pair is not None
+            blocks.append({"part": part_name, "n": block_n, "data": body_pair[1]})
+            _rw_write(proc.stdin, {"ack": block_n, "part": part_name})
+        elif mop == "Gap":
+            gaps.append(msg)
+        elif mop == "End":
+            end_msg = msg
+            break
+    _verify_inventory_end(parts, end_msg, proc.stdout)
+    return parts, blocks, gaps, end_msg
+
+
+def _close_proc_pipes(proc: Any) -> None:
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if pipe is not None:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+
+def _wait_worker_clean(proc: Any, op: str, timeout_s: int) -> None:
+    try:
+        if proc.stdin:
+            proc.stdin.close()
+    except OSError:
+        pass
+    try:
+        rc = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+        _close_proc_pipes(proc)
+        raise RuntimeError(f"reader_worker_timeout:{op}") from None
+    err_raw = b""
+    if rc != 0:
+        try:
+            if proc.stderr:
+                err_raw = proc.stderr.read(512)
+        except OSError:
+            pass
+    _close_proc_pipes(proc)
+    if rc != 0:
+        excerpt = " ".join(err_raw.decode("utf-8", errors="replace").split())[:200]
+        raise RuntimeError(f"reader_worker_exit_{rc}:{op}:{excerpt}")
+
+
+def _run_worker_session(
+    data: bytes,
+    *,
+    worker_bin: Path,
+    manifest: Mapping[str, Any],
+    spec: str,
+    sha: str,
+    op: str,
+    timeout_s: int,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
+    nonce = hashlib.sha256(f"{op}:{sha}".encode("ascii")).hexdigest()[:32]
+    proc = subprocess.Popen(  # noqa: S603 - isolated reader-worker binary with list argv
+        [str(worker_bin)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    session_err: BaseException | None = None
+    probe_res: dict[str, Any] | None = None
+    parts: list[dict[str, Any]] = []
+    blocks: list[dict[str, Any]] = []
+    gaps: list[dict[str, Any]] = []
+    end_msg: dict[str, Any] | None = None
+    try:
+        hello = {"manifest": manifest, "nonce": nonce, "op": "hello", "spec": spec}
+        _rw_write(proc.stdin, hello)
+        if _rw_read(proc.stdout) != hello:
+            raise RuntimeError("reader_worker_hello_mismatch")
+        cmd: dict[str, Any] = {
+            "bytes": len(data),
+            "input_sha": sha,
+            "limits": manifest["limits"],
+            "nonce": nonce,
+            "op": op,
+            "protocol": "reader/1",
+            "spec": spec,
+        }
+        if op == "inventory":
+            cmd["snap"] = hashlib.sha256(f"snap:{sha}".encode("ascii")).hexdigest()[:32]
+        _rw_write(proc.stdin, cmd)
+        assert proc.stdin is not None
+        proc.stdin.write(data)
+        proc.stdin.flush()
+
+        if op == "probe":
+            probe_res = _rw_read(proc.stdout)
+            if probe_res is None or probe_res.get("op") != "probe_result":
+                raise RuntimeError("reader_worker_missing_probe_result")
+            if _rw_read_raw(proc.stdout) is not None:
+                raise RuntimeError("reader_worker_trailing_frame_after_probe")
+        else:
+            parts, blocks, gaps, end_msg = _drain_inventory(proc, manifest, cmd, sha, spec)
+    except BaseException as exc:
+        session_err = exc
+        proc.kill()
+        raise
+    finally:
+        if session_err is not None:
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            _close_proc_pipes(proc)
+        else:
+            _wait_worker_clean(proc, op, timeout_s)
+    return probe_res, parts, blocks, gaps, end_msg
 
 
 def read_native_document(
@@ -50,98 +247,18 @@ def read_native_document(
     worker_bin: Path = DEFAULT_WORKER_BIN,
     timeout_s: int = 60,
 ) -> dict[str, Any]:
-    """Run isolated reader-worker probe + inventory over the reader/1 wire protocol."""
+    """Run isolated reader-worker probe + inventory over reader/1 with fail-closed framing checks."""
     if not worker_bin.is_file():
         raise FileNotFoundError(f"reader-worker binary not found: {worker_bin}")
-    manifest = json.loads(subprocess.check_output([str(worker_bin), "describe"], timeout=15))
+    manifest = json.loads(subprocess.check_output([str(worker_bin), "describe"], timeout=15))  # noqa: S603
     spec = hashlib.sha256(
         json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode("utf-8")
     ).hexdigest()
     sha = hashlib.sha256(data).hexdigest()
 
-    def _run_session(op: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
-        nonce = hashlib.sha256(f"{op}:{sha}".encode("ascii")).hexdigest()[:32]
-        proc = subprocess.Popen(
-            [str(worker_bin)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        try:
-            hello = {"manifest": manifest, "nonce": nonce, "op": "hello", "spec": spec}
-            _rw_write(proc.stdin, hello)
-            if _rw_read(proc.stdout) != hello:
-                raise RuntimeError("reader_worker_hello_mismatch")
-            cmd: dict[str, Any] = {
-                "bytes": len(data),
-                "input_sha": sha,
-                "limits": manifest["limits"],
-                "nonce": nonce,
-                "op": op,
-                "protocol": "reader/1",
-                "spec": spec,
-            }
-            if op == "inventory":
-                cmd["snap"] = hashlib.sha256(f"snap:{sha}".encode("ascii")).hexdigest()[:32]
-            _rw_write(proc.stdin, cmd)
-            proc.stdin.write(data)
-            proc.stdin.flush()
-
-            if op == "probe":
-                return _rw_read(proc.stdout), [], [], [], None
-
-            parts: list[dict[str, Any]] = []
-            blocks: list[dict[str, Any]] = []
-            gaps: list[dict[str, Any]] = []
-            end_msg: dict[str, Any] | None = None
-            fence = 1
-            while True:
-                msg = _rw_read(proc.stdout)
-                if msg is None:
-                    break
-                mop = msg.get("op")
-                if mop == "Checkpoint":
-                    _rw_write(proc.stdin, {"resume": msg["layer"]})
-                elif mop == "Part":
-                    parts.append(msg)
-                    _rw_write(
-                        proc.stdin,
-                        {
-                            "fence": fence,
-                            "input_sha": sha,
-                            "limits": manifest["limits"],
-                            "op": "Begin",
-                            "part": msg["part"],
-                            "snap": cmd["snap"],
-                            "spec": spec,
-                            "version": 1,
-                        },
-                    )
-                    fence += 1
-                elif mop == "Block":
-                    body = _rw_read(proc.stdout)
-                    if body is not None:
-                        blocks.append({"part": msg["part"], "n": msg["n"], "data": body})
-                    _rw_write(proc.stdin, {"ack": msg["n"], "part": msg["part"]})
-                elif mop == "Gap":
-                    gaps.append(msg)
-                elif mop == "End":
-                    end_msg = msg
-                    break
-            return None, parts, blocks, gaps, end_msg
-        finally:
-            try:
-                if proc.stdin:
-                    proc.stdin.close()
-            except OSError:
-                pass
-            try:
-                proc.wait(timeout=timeout_s)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
-
-    probe_res, _, _, _, _ = _run_session("probe")
+    probe_res, _, _, _, _ = _run_worker_session(
+        data, worker_bin=worker_bin, manifest=manifest, spec=spec, sha=sha, op="probe", timeout_s=timeout_s
+    )
     if not probe_res or probe_res.get("result") != "supported":
         return {
             "probe": probe_res or {"result": "error"},
@@ -150,7 +267,9 @@ def read_native_document(
             "gaps": [],
             "end": None,
         }
-    _, parts, blocks, gaps, end_msg = _run_session("inventory")
+    _, parts, blocks, gaps, end_msg = _run_worker_session(
+        data, worker_bin=worker_bin, manifest=manifest, spec=spec, sha=sha, op="inventory", timeout_s=timeout_s
+    )
     return {
         "probe": probe_res,
         "parts": parts,
@@ -183,7 +302,12 @@ def _synthesize_zip(
         origin_s = "/".join(str(x) for x in origin)
         if st == "read" and origin in staged:
             member_bytes = staged[origin]
-            res = read_native_document(member_bytes, worker_bin=worker_bin)
+            try:
+                res = read_native_document(member_bytes, worker_bin=worker_bin)
+            except RuntimeError as exc:
+                anom_blocks.append(gap_block(f"zip:{origin_s}", "member_read_error", idx))
+                discrepancies.append({"type": "zip_member_read_error", "origin": origin_s, "reason": str(exc)[:160]})
+                continue
             det_fmt = str((res.get("probe") or {}).get("format") or "bin")
             if (res.get("probe") or {}).get("result") == "supported":
                 m_pages, m_disc = native_result_to_pages(det_fmt, res, prefix=f"zip:{origin_s}/")

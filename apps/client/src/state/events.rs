@@ -4,6 +4,7 @@ use crate::state::{
     AppState, BackgroundWorker, OfficePreviewMode, WorkerCmd, WorkerEvent, is_calamine_spreadsheet,
     is_calamine_spreadsheet_doc, is_libreoffice_renderable,
 };
+use crate::views::text_preview::is_plain_text_previewable;
 
 impl AppState {
     pub fn apply_event(&mut self, evt: WorkerEvent, worker: &BackgroundWorker) {
@@ -36,6 +37,11 @@ impl AppState {
                             && !is_sheet
                             && doc.has_original
                             && is_libreoffice_renderable(&doc.format);
+                        let is_text_doc = !is_visual
+                            && !is_sheet
+                            && !is_lo_doc
+                            && doc.has_original
+                            && is_plain_text_previewable(&doc.format);
                         let doc_fmt = if is_calamine_spreadsheet(&doc.format) {
                             doc.format.clone()
                         } else {
@@ -79,6 +85,13 @@ impl AppState {
                                 doc_id,
                                 page_no: 1,
                                 dpi: self.render_dpi,
+                            });
+                        } else if is_text_doc {
+                            self.orig_preview.text_loading = true;
+                            self.orig_preview.text_error = None;
+                            worker.send(WorkerCmd::LoadOriginalText {
+                                doc_id,
+                                format_ext: doc_fmt,
                             });
                         }
                     }
@@ -150,12 +163,30 @@ impl AppState {
                     Ok(wb) => {
                         self.orig_preview.workbook_error = None;
                         self.orig_preview.active_sheet = 0;
-                        self.orig_preview.row_page = 0;
+                        self.orig_preview.sheet_scroll_y = 0.0;
+                        self.orig_preview.sheet_col_page = 0;
                         self.orig_preview.workbook = Some(*wb);
                     }
                     Err(e) => {
                         self.orig_preview.workbook = None;
                         self.orig_preview.workbook_error = Some(e);
+                    }
+                }
+            }
+            WorkerEvent::OriginalTextLoaded { doc_id, result } => {
+                if self.selected_doc_id.as_deref() != Some(doc_id.as_str()) {
+                    return;
+                }
+                self.orig_preview.text_loading = false;
+                match result {
+                    Ok(pv) => {
+                        self.orig_preview.text_error = None;
+                        self.orig_preview.text_line_page = 0;
+                        self.orig_preview.text_preview = Some(*pv);
+                    }
+                    Err(e) => {
+                        self.orig_preview.text_preview = None;
+                        self.orig_preview.text_error = Some(e);
                     }
                 }
             }

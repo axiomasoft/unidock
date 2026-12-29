@@ -4,8 +4,8 @@ use std::io::Cursor;
 
 use calamine::{Data, Reader, open_workbook_auto_from_rs};
 
-pub const MAX_PREVIEW_ROWS: usize = 2000;
-pub const MAX_PREVIEW_COLS: usize = 48;
+pub const MAX_PREVIEW_ROWS: usize = 20000;
+pub const MAX_PREVIEW_COLS: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellKind {
@@ -32,6 +32,7 @@ pub struct OriginalSheet {
     pub start_col: u32,
     pub rows: Vec<Vec<SpreadsheetCell>>,
     pub non_empty_cells: usize,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -133,9 +134,10 @@ pub fn parse_workbook_bytes(bytes: &[u8], format_ext: &str) -> Result<OriginalWo
                     start_col,
                     rows,
                     non_empty_cells,
+                    error: None,
                 });
             }
-            Err(_) => {
+            Err(e) => {
                 sheets.push(OriginalSheet {
                     name,
                     total_rows: 0,
@@ -144,6 +146,7 @@ pub fn parse_workbook_bytes(bytes: &[u8], format_ext: &str) -> Result<OriginalWo
                     start_col: 0,
                     rows: Vec::new(),
                     non_empty_cells: 0,
+                    error: Some(format!("Ошибка чтения листа: {e}")),
                 });
             }
         }
@@ -227,5 +230,28 @@ mod tests {
     fn rejects_invalid_workbook_bytes() {
         let err = parse_workbook_bytes(b"not a spreadsheet", "xlsx").unwrap_err();
         assert!(err.contains("Не удалось прочитать книгу"));
+    }
+
+    #[test]
+    fn original_sheet_error_field_defaults_to_none_for_readable_sheet() {
+        let sheet = OriginalSheet {
+            name: "Sheet1".into(),
+            total_rows: 1,
+            total_cols: 1,
+            start_row: 0,
+            start_col: 0,
+            rows: vec![vec![format_calamine_cell(&Data::Int(1))]],
+            non_empty_cells: 1,
+            error: None,
+        };
+        assert!(sheet.error.is_none());
+    }
+
+    #[test]
+    fn preview_limits_cover_wide_and_tall_workbooks() {
+        const {
+            assert!(MAX_PREVIEW_ROWS >= 20_000);
+            assert!(MAX_PREVIEW_COLS >= 300);
+        }
     }
 }

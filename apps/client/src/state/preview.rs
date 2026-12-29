@@ -5,6 +5,8 @@ use std::collections::{BTreeSet, HashMap};
 use crate::api::{PreviewOverlayBox, PreviewOverlays, ReviewDocument};
 use crate::spreadsheet::OriginalWorkbook;
 use crate::state::{AppState, BackgroundWorker, WorkerCmd, is_spreadsheet_format};
+use crate::views::table_grid_helpers::TABLE_COLS_PER_PAGE;
+use crate::views::text_preview::OriginalTextPreview;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DocViewMode {
@@ -27,7 +29,18 @@ pub struct OriginalPreviewState {
     pub workbook_loading: bool,
     pub workbook_error: Option<String>,
     pub active_sheet: usize,
-    pub row_page: usize,
+    pub sheet_scroll_y: f32,
+    pub sheet_col_page: usize,
+    pub table_col_pages: HashMap<String, usize>,
+    pub table_heights: HashMap<String, f32>,
+    pub resizing_table: Option<(String, f32, f32)>,
+    pub table_scroll_y: HashMap<String, f32>,
+    pub pending_table_scroll_row: Option<(String, usize)>,
+    pub pending_sheet_scroll_row: Option<usize>,
+    pub text_preview: Option<OriginalTextPreview>,
+    pub text_loading: bool,
+    pub text_error: Option<String>,
+    pub text_line_page: usize,
     pub print_page_no: usize,
     pub print_total_pages: Option<usize>,
     pub print_overlays: Option<PreviewOverlays>,
@@ -47,7 +60,18 @@ impl Default for OriginalPreviewState {
             workbook_loading: false,
             workbook_error: None,
             active_sheet: 0,
-            row_page: 0,
+            sheet_scroll_y: 0.0,
+            sheet_col_page: 0,
+            table_col_pages: HashMap::new(),
+            table_heights: HashMap::new(),
+            resizing_table: None,
+            table_scroll_y: HashMap::new(),
+            pending_table_scroll_row: None,
+            pending_sheet_scroll_row: None,
+            text_preview: None,
+            text_loading: false,
+            text_error: None,
+            text_line_page: 0,
             print_page_no: 1,
             print_total_pages: None,
             print_overlays: None,
@@ -349,6 +373,13 @@ impl AppState {
         let target_page = sheet_idx + 1;
         if doc.snapshot.pages.iter().any(|p| p.page == target_page) {
             self.page_no = target_page;
+            self.orig_preview.sheet_scroll_y = 0.0;
+            self.orig_preview.sheet_col_page = 0;
+            self.orig_preview.table_col_pages.clear();
+            self.orig_preview.table_scroll_y.clear();
+            self.orig_preview.pending_table_scroll_row = None;
+            self.orig_preview.pending_sheet_scroll_row = None;
+            self.orig_preview.resizing_table = None;
             self.orig_preview.left_hovered_cell = None;
             self.orig_preview.right_hovered_cell = None;
             self.orig_preview.selected_cell = None;
@@ -365,6 +396,10 @@ impl AppState {
         });
         self.orig_preview.selected_cell = Some((row, col));
         if let Some((bid, cell)) = found {
+            self.orig_preview.pending_table_scroll_row = Some((bid.clone(), row));
+            self.orig_preview
+                .table_col_pages
+                .insert(bid.clone(), col / TABLE_COLS_PER_PAGE);
             self.select_cell(&bid, &cell);
         }
     }

@@ -152,6 +152,13 @@ def _builtin_tasks() -> dict[str, TaskSpec]:
                 "Preserve exact numbers, decimal separators, minus signs, units, and typos from the image — "
                 "NEVER round, infer missing characters, or silently fix source arithmetic. "
                 "For global_modifiers, set factor to a plain decimal number only (e.g. '20' or '1000', no '%' sign). "
+                "Emit parenthesized form-field captions printed below an underline as separate footnote blocks "
+                "instead of concatenating them into the value block above the line. "
+                "When a form line has a label followed by a colon and an underlined fill-in value (for example, "
+                "an amount and unit on separate underlines), represent it as a 1xN table separating label, value, and unit "
+                "rather than a single flat paragraph. "
+                "Preserve visual colspan and rowspan accurately when no internal vertical divider separates columns — "
+                "never shift a merged value into the rightmost column. "
                 "Provide bbox_norm as [x0, y0, x1, y1] normalized to [0, 1] relative to image width/height. "
                 "Use criticality='critical' for numerical/financial/table-total blocks and cells."
             ),

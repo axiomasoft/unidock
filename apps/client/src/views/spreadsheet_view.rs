@@ -8,8 +8,9 @@ use crate::spreadsheet::{
 };
 use crate::state::{AppState, BackgroundWorker, OfficePreviewMode, WorkerCmd};
 use crate::views::pill;
+use crate::views::table_grid_helpers::{WINDOW_EST_ROW_H, compute_visible_row_window};
 
-const ROWS_PER_PAGE: usize = 100;
+const COLS_PER_PAGE: usize = 24;
 const ROW_NUM_WIDTH: u32 = 52;
 const DATA_COL_WIDTH: u32 = 132;
 
@@ -127,7 +128,8 @@ pub fn draw_spreadsheet_original_pane(
                 btn = if active { btn.primary() } else { btn.outline() };
                 if btn.clicked() && !active {
                     state.orig_preview.active_sheet = idx;
-                    state.orig_preview.row_page = 0;
+                    state.orig_preview.sheet_scroll_y = 0.0;
+                    state.orig_preview.sheet_col_page = 0;
                     state.sync_sheet_to_snapshot_page(idx);
                 }
             }
@@ -135,14 +137,17 @@ pub fn draw_spreadsheet_original_pane(
 
         let sheet = &wb.sheets[state.orig_preview.active_sheet];
         let loaded_rows = sheet.rows.len();
-        let total_row_pages = loaded_rows.div_ceil(ROWS_PER_PAGE).max(1);
-        if state.orig_preview.row_page >= total_row_pages {
-            state.orig_preview.row_page = 0;
+        let (start_idx, end_idx, top_spacer, bottom_spacer) =
+            compute_visible_row_window(loaded_rows, state.orig_preview.sheet_scroll_y, 520.0);
+        let loaded_cols = sheet.rows.iter().map(|r| r.len()).max().unwrap_or(0);
+        let total_col_pages = loaded_cols.div_ceil(COLS_PER_PAGE).max(1);
+        if state.orig_preview.sheet_col_page >= total_col_pages {
+            state.orig_preview.sheet_col_page = 0;
         }
-        let start_idx = state.orig_preview.row_page * ROWS_PER_PAGE;
-        let end_idx = (start_idx + ROWS_PER_PAGE).min(loaded_rows);
+        let col_start = state.orig_preview.sheet_col_page * COLS_PER_PAGE;
+        let col_end = (col_start + COLS_PER_PAGE).min(loaded_cols);
 
-        // Active sheet summary + row chunk navigation
+        // Active sheet summary + column chunk navigation
         ui.flow().w_fill().gap(8).items_center().children(|ui| {
             ui.text(format_args!(
                 "Лист «{}»: {}×{} (непустых ячеек: {})",
@@ -158,47 +163,93 @@ pub fn draw_spreadsheet_original_pane(
                 .text_color(Color::hex(0xFBBF24));
             }
             ui.spacer();
-            if total_row_pages > 1 {
+            if total_col_pages > 1 {
+                let c_lo = col_index_to_excel_letters(sheet.start_col as usize + col_start);
+                let c_hi = col_index_to_excel_letters(
+                    sheet.start_col as usize + col_end.saturating_sub(1),
+                );
                 if ui
-                    .button("← Пред.")
+                    .button("←")
                     .small()
-                    .disabled(state.orig_preview.row_page == 0)
+                    .disabled(state.orig_preview.sheet_col_page == 0)
                     .clicked()
                 {
-                    state.orig_preview.row_page -= 1;
+                    state.orig_preview.sheet_col_page -= 1;
                 }
-                ui.text(format_args!(
-                    "Строки {}–{} из {loaded_rows}",
-                    start_idx + 1,
-                    end_idx
-                ))
-                .text_size(11)
-                .muted();
+                ui.text(format_args!("Столбцы {c_lo}–{c_hi} из {loaded_cols}"))
+                    .text_size(11)
+                    .muted();
                 if ui
-                    .button("След. →")
+                    .button("→")
                     .small()
-                    .disabled(state.orig_preview.row_page + 1 >= total_row_pages)
+                    .disabled(state.orig_preview.sheet_col_page + 1 >= total_col_pages)
                     .clicked()
                 {
-                    state.orig_preview.row_page += 1;
+                    state.orig_preview.sheet_col_page += 1;
                 }
             }
         });
 
-        draw_excel_grid(ui, state, sheet, start_idx, end_idx);
+        if let Some(err) = sheet.error.as_deref() {
+            ui.card().w_fill().p(14).gap(8).children(|ui| {
+                ui.text(format_args!("Не удалось прочитать лист «{}»", sheet.name))
+                    .font_semibold()
+                    .text_color(Color::hex(0xFCA5A5));
+                ui.text(err).text_size(12).muted();
+                ui.flow().gap(8).children(|ui| {
+                    if ui
+                        .button("Открыть печатный вид")
+                        .small()
+                        .primary()
+                        .clicked()
+                    {
+                        state.switch_office_preview_mode(
+                            OfficePreviewMode::LibreOfficePrint,
+                            worker,
+                        );
+                    }
+                    if ui
+                        .button(format!("Открыть в {viewer_name}"))
+                        .small()
+                        .outline()
+                        .disabled(!doc.has_original || state.opening_original)
+                        .clicked()
+                    {
+                        state.request_open_original(worker);
+                    }
+                });
+            });
+            return;
+        }
+
+        draw_excel_grid(
+            ui,
+            state,
+            sheet,
+            start_idx,
+            end_idx,
+            col_start,
+            col_end,
+            top_spacer,
+            bottom_spacer,
+        );
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_excel_grid(
     ui: &mut Ui<'_>,
     state: &mut AppState,
     sheet: &OriginalSheet,
     start_idx: usize,
     end_idx: usize,
+    col_start: usize,
+    col_end: usize,
+    top_spacer: f32,
+    bottom_spacer: f32,
 ) {
     let slice = &sheet.rows[start_idx..end_idx];
-    let col_count = slice.iter().map(|r| r.len()).max().unwrap_or(0);
-    if slice.is_empty() || col_count == 0 {
+    if slice.is_empty() || col_start >= col_end {
         ui.column().fill().center().children(|ui| {
             ui.text("Лист пуст.").muted();
         });
@@ -209,14 +260,15 @@ fn draw_excel_grid(
     let mut next_left_hov: Option<(usize, usize)> = None;
     let mut clicked_cell: Option<(usize, usize)> = None;
 
-    ui.scroll()
+    let (_, scroll_resp) = ui
+        .scroll()
         .both_axes()
         .fill()
         .bg(Color::hex(0x0E1218))
         .border(1, Color::hex(0x283244))
         .rounded(4)
         .p(4)
-        .children(|ui| {
+        .children_with_response(|ui| {
             ui.column().gap(2).children(|ui| {
                 // Header row with Excel column letters
                 ui.row().gap(2).children(|ui| {
@@ -230,7 +282,7 @@ fn draw_excel_grid(
                         .children(|ui| {
                             ui.text("").text_size(10);
                         });
-                    for c in 0..col_count {
+                    for c in col_start..col_end {
                         let label = col_index_to_excel_letters(sheet.start_col as usize + c);
                         ui.row()
                             .w(DATA_COL_WIDTH)
@@ -247,6 +299,10 @@ fn draw_excel_grid(
                             });
                     }
                 });
+
+                if top_spacer > 0.0 {
+                    ui.row().h(top_spacer.round() as u32).children(|_| {});
+                }
 
                 // Data rows
                 for (offset, row) in slice.iter().enumerate() {
@@ -269,7 +325,7 @@ fn draw_excel_grid(
                                     .text_size(10)
                                     .muted();
                             });
-                        for c in 0..col_count {
+                        for c in col_start..col_end {
                             let rc = (
                                 sheet.start_row as usize + start_idx + offset,
                                 sheet.start_col as usize + c,
@@ -325,8 +381,19 @@ fn draw_excel_grid(
                         }
                     });
                 }
+                if bottom_spacer > 0.0 {
+                    ui.row().h(bottom_spacer.round() as u32).children(|_| {});
+                }
             });
         });
+    if let Some(m) = ui.scroll_metrics(&scroll_resp) {
+        state.orig_preview.sheet_scroll_y = m.offset;
+    }
+    if let Some(target_row) = state.orig_preview.pending_sheet_scroll_row.take() {
+        let target_y = target_row as f32 * WINDOW_EST_ROW_H;
+        ui.set_scroll_offset(&scroll_resp, target_y);
+        state.orig_preview.sheet_scroll_y = target_y;
+    }
     state.orig_preview.left_hovered_cell = next_left_hov;
     if let Some((r, c)) = clicked_cell {
         state.select_matching_snapshot_cell(r, c);

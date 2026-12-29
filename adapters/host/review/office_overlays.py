@@ -27,9 +27,14 @@ class OverlayAlignmentPolicy:
 
     min_match_ratio: float = 0.40
     bbox_pad_mpt: float = 1500.0
-    window_lookahead: int = 450
+    window_lookahead: int = 160
+    recovery_lookahead: int = 600
+    recovery_min_hits: int = 3
+    recovery_min_ratio: float = 0.70
     single_token_lookahead: int = 60
     max_span_gap: int = 16
+    weak_band_before: int = 40
+    weak_band_after: int = 80
 
 
 DEFAULT_OVERLAY_ALIGNMENT_POLICY = OverlayAlignmentPolicy()
@@ -130,6 +135,84 @@ def _find_best_match(
     return best if len(best) >= min_hits else []
 
 
+def _record_hits(
+    out: dict[tuple[int, int], list[tuple[float, float, float, float]]],
+    r_idx: int,
+    hits: Sequence[int],
+    stream: Sequence[tuple[int, tuple[float, float, float, float], str]],
+) -> None:
+    for idx in hits:
+        out[(r_idx, stream[idx][0])].append(stream[idx][1])
+
+
+def _match_strong_cells(
+    strong: Sequence[tuple[Mapping[str, Any], list[str]]],
+    stream: Sequence[tuple[int, tuple[float, float, float, float], str]],
+    local_cursor: int,
+    anchored: bool,
+    policy: OverlayAlignmentPolicy,
+) -> list[list[int]]:
+    win_end = min(len(stream), local_cursor + policy.window_lookahead)
+    best_hits: list[int] = []
+    for _cell, toks in strong:
+        hits = _find_best_match(toks, stream, local_cursor, win_end, policy)
+        if not hits:
+            continue
+        if not best_hits or len(hits) > len(best_hits) or (len(hits) == len(best_hits) and hits[0] < best_hits[0]):
+            best_hits = hits
+    if best_hits:
+        band_lo = max(local_cursor, best_hits[0] - policy.weak_band_before)
+        band_hi = min(len(stream), best_hits[-1] + policy.weak_band_after)
+        matched: list[list[int]] = [best_hits]
+        for _cell, toks in strong:
+            hits = _find_best_match(toks, stream, band_lo, band_hi, policy)
+            if hits and hits != best_hits:
+                matched.append(hits)
+        return matched
+    if not anchored:
+        for _cell, toks in strong:
+            hits = _find_best_match(toks, stream, 0, len(stream), policy)
+            if hits:
+                return [hits]
+        return []
+    rec_policy = OverlayAlignmentPolicy(
+        min_match_ratio=max(policy.min_match_ratio, policy.recovery_min_ratio),
+        bbox_pad_mpt=policy.bbox_pad_mpt,
+        window_lookahead=policy.window_lookahead,
+        recovery_lookahead=policy.recovery_lookahead,
+        recovery_min_hits=policy.recovery_min_hits,
+        recovery_min_ratio=policy.recovery_min_ratio,
+        single_token_lookahead=policy.single_token_lookahead,
+        max_span_gap=policy.max_span_gap,
+        weak_band_before=policy.weak_band_before,
+        weak_band_after=policy.weak_band_after,
+    )
+    rec_end = min(len(stream), local_cursor + policy.recovery_lookahead)
+    earliest: list[int] = []
+    for _cell, toks in strong:
+        if len(toks) < policy.recovery_min_hits:
+            continue
+        hits = _find_best_match(toks, stream, local_cursor, rec_end, rec_policy)
+        if len(hits) >= policy.recovery_min_hits and (not earliest or hits[0] < earliest[0]):
+            earliest = hits
+    return [earliest] if earliest else []
+
+
+def _dedupe_row_cells(row_cells: Sequence[Mapping[str, Any]]) -> list[tuple[Mapping[str, Any], list[str]]]:
+    out: list[tuple[Mapping[str, Any], list[str]]] = []
+    seen: set[tuple[str, ...]] = set()
+    for cell in row_cells:
+        toks = _tokenize(str(cell.get("text") or ""))
+        if not toks:
+            continue
+        key = tuple(toks)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((cell, toks))
+    return out
+
+
 def _align_table_rows(
     cells: Sequence[Mapping[str, Any]],
     stream: Sequence[tuple[int, tuple[float, float, float, float], str]],
@@ -146,23 +229,41 @@ def _align_table_rows(
 
     for r_idx in sorted(by_row):
         row_cells = sorted(by_row[r_idx], key=lambda c: int(c.get("col") or 0))
-        for cell in row_cells:
-            toks = _tokenize(str(cell.get("text") or ""))
-            if not toks:
-                continue
-            ahead = policy.single_token_lookahead if (len(toks) == 1 and anchored) else policy.window_lookahead
-            win_end = min(len(stream), local_cursor + ahead)
-            hits = _find_best_match(toks, stream, local_cursor, win_end, policy)
-            if not hits and not anchored and len(toks) >= 2:
-                hits = _find_best_match(toks, stream, cursor, len(stream), policy)
-            if not hits and not anchored and len(toks) >= 3:
-                hits = _find_best_match(toks, stream, 0, len(stream), policy)
+        tokenized = _dedupe_row_cells(row_cells)
+        if not tokenized:
+            continue
+        strong = sorted((pair for pair in tokenized if len(pair[1]) >= 2), key=lambda p: len(p[1]), reverse=True)
+        weak = [pair for pair in tokenized if len(pair[1]) == 1]
+
+        strong_hits = _match_strong_cells(strong, stream, local_cursor, anchored, policy)
+        row_anchor_indices: list[int] = []
+        for hits in strong_hits:
+            _record_hits(out, r_idx, hits, stream)
+            row_anchor_indices.extend(hits)
+
+        if row_anchor_indices:
+            anchored = True
+            row_lo = min(row_anchor_indices)
+            row_hi = max(row_anchor_indices)
+            w_start = max(0, row_lo - policy.weak_band_before)
+            w_end = min(len(stream), row_hi + policy.weak_band_after)
+            for _cell, toks in weak:
+                hits = _find_best_match(toks, stream, w_start, w_end, policy)
+                if hits:
+                    _record_hits(out, r_idx, hits, stream)
+            local_cursor = max(local_cursor, row_lo + 1)
+            continue
+
+        w_end = min(len(stream), local_cursor + policy.single_token_lookahead)
+        weak_hits: list[int] = []
+        for _cell, toks in weak:
+            hits = _find_best_match(toks, stream, local_cursor, w_end, policy)
             if hits:
-                anchored = True
-                for idx in hits:
-                    out[(r_idx, stream[idx][0])].append(stream[idx][1])
-                if len(hits) >= 2 or len(toks) == 1:
-                    local_cursor = hits[-1] + 1
+                _record_hits(out, r_idx, hits, stream)
+                weak_hits.extend(hits)
+        if not anchored and len(weak_hits) >= 2:
+            anchored = True
+            local_cursor = max(local_cursor, min(weak_hits) + 1)
     return out, (max(cursor, local_cursor) if anchored else cursor)
 
 

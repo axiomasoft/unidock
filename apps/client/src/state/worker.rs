@@ -14,6 +14,7 @@ use crate::api::{
 };
 use crate::original_opener::{open_with_system_viewer, stage_original_file};
 use crate::spreadsheet::{OriginalWorkbook, parse_workbook_bytes};
+use crate::views::text_preview::{OriginalTextPreview, parse_text_preview_bytes};
 
 #[derive(Debug)]
 pub enum WorkerCmd {
@@ -30,6 +31,10 @@ pub enum WorkerCmd {
         doc_id: String,
     },
     LoadOriginalWorkbook {
+        doc_id: String,
+        format_ext: String,
+    },
+    LoadOriginalText {
         doc_id: String,
         format_ext: String,
     },
@@ -83,6 +88,10 @@ pub enum WorkerEvent {
     OriginalWorkbookLoaded {
         doc_id: String,
         result: Result<Box<OriginalWorkbook>, String>,
+    },
+    OriginalTextLoaded {
+        doc_id: String,
+        result: Result<Box<OriginalTextPreview>, String>,
     },
     OriginalOpened {
         doc_id: String,
@@ -193,6 +202,12 @@ fn dispatch(client: &ApiClient, cmd: WorkerCmd) -> WorkerEvent {
                 .download_original(&doc_id)
                 .and_then(|(bytes, _)| parse_workbook_bytes(&bytes, &format_ext).map(Box::new));
             WorkerEvent::OriginalWorkbookLoaded { doc_id, result }
+        }
+        WorkerCmd::LoadOriginalText { doc_id, format_ext } => {
+            let result = client
+                .download_original(&doc_id)
+                .map(|(bytes, _)| Box::new(parse_text_preview_bytes(&bytes, &format_ext)));
+            WorkerEvent::OriginalTextLoaded { doc_id, result }
         }
         WorkerCmd::OpenOriginal {
             doc_id,

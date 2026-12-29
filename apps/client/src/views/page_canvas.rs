@@ -9,6 +9,7 @@ use crate::state::{
 use crate::views::spreadsheet_view::{
     draw_non_preview_original_pane, draw_spreadsheet_original_pane,
 };
+use crate::views::text_preview::{draw_text_original_pane, is_plain_text_previewable};
 
 pub const PAGE_CANVAS_TAG: u32 = 1001;
 
@@ -200,6 +201,8 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
         if !uses_canvas {
             if is_spreadsheet {
                 draw_spreadsheet_original_pane(ui, &doc, &viewer_name, state, worker);
+            } else if doc.has_original && is_plain_text_previewable(&doc.format) {
+                draw_text_original_pane(ui, &doc, &viewer_name, state, worker);
             } else {
                 draw_non_preview_original_pane(ui, &doc, &viewer_name, state, worker);
             }

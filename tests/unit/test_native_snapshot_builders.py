@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import unittest
 
+from benchmarks.corpus.snapshot_completeness import audit_native_completeness
 from benchmarks.corpus.snapshot_docx_builder import build_docx_blocks
 from benchmarks.corpus.snapshot_native_builders import (
     build_sheet_blocks,
     build_structured_blocks,
     native_result_to_pages,
 )
-from benchmarks.corpus.snapshot_rtf_builder import RtfTablePolicy, build_rtf_blocks
+from benchmarks.corpus.snapshot_rtf_builder import (
+    DelimitedTablePolicy,
+    RtfTablePolicy,
+    build_rtf_blocks,
+)
 
 
 class TestNativeSnapshotBuilders(unittest.TestCase):
@@ -330,6 +335,242 @@ class TestNativeSnapshotBuilders(unittest.TestCase):
         self.assertEqual(sblocks[1]["table"]["cells"][0]["row"], 1)
         self.assertEqual(sblocks[1]["table"]["cells"][0]["col"], 1)
         self.assertEqual(sblocks[1]["table"]["cells"][0]["text"], "123.45")
+
+    def test_rtf_delimited_table_parsing_and_false_positive_guard(self) -> None:
+        records = [
+            {"row": 1, "text": "Title line"},
+            {"row": 2, "text": "A | B | C"},
+            {"row": 3, "text": "--- | --- | ---"},
+            {"row": 4, "text": "1 | Item | 12,50"},
+            {"row": 5, "text": "2 | Zero | 0"},
+            {"row": 6, "text": "Note with single | separator"},
+            {"row": 7, "text": "Outer | only | two"},
+            {"row": 8, "text": "Different | col"},
+        ]
+        blocks = build_rtf_blocks("part1", records, delimited_policy=DelimitedTablePolicy())
+        self.assertEqual(
+            [b["role"] for b in blocks],
+            ["title", "table", "paragraph", "paragraph", "paragraph"],
+        )
+        tbl = blocks[1]["table"]
+        self.assertEqual((tbl["rows"], tbl["cols"]), (3, 3))
+        by_rc = {(c["row"], c["col"]): c for c in tbl["cells"]}
+        self.assertEqual(by_rc[(1, 2)]["text"], "12,50")
+        self.assertTrue(by_rc[(1, 2)]["critical"])
+        self.assertEqual(by_rc[(2, 2)]["value_state"], "zero")
+        self.assertTrue(by_rc[(2, 2)]["critical"])
+        self.assertEqual(blocks[2]["text"], "Note with single | separator")
+
+        # Markdown rows with outer pipes also strip cleanly.
+        md_blocks = build_rtf_blocks(
+            "part2",
+            [
+                {"row": 1, "text": "| Col1 | Col2 |"},
+                {"row": 2, "text": "| :--- | ---: |"},
+                {"row": 3, "text": "| Alpha | 42 |"},
+            ],
+        )
+        self.assertEqual(len(md_blocks), 1)
+        self.assertEqual(md_blocks[0]["role"], "table")
+        self.assertEqual((md_blocks[0]["table"]["rows"], md_blocks[0]["table"]["cols"]), (2, 2))
+
+    def test_native_completeness_audit_passes_and_detects_truncation_or_missing_sheet(self) -> None:
+        parts = [
+            {"part": "sheet1", "locator": {"kind": "worksheet", "name": "S1"}},
+            {"part": "sheet2", "locator": {"kind": "worksheet", "name": "S2"}},
+        ]
+        blocks_by_part = {
+            "sheet1": [
+                {
+                    "cells": {
+                        "A1": {"cell": "A1", "type": "s", "cache": {"state": "present", "lexeme": "h"}},
+                        "A5": {"cell": "A5", "type": "n", "cache": {"state": "present", "lexeme": "10"}},
+                    }
+                }
+            ],
+            "sheet2": [
+                {
+                    "cells": {
+                        "B2": {"cell": "B2", "type": "n", "cache": {"state": "present", "lexeme": "7"}},
+                    }
+                }
+            ],
+        }
+        full_pages = [
+            {
+                "page": 1,
+                "blocks": [
+                    {
+                        "block_id": "sheet1:table",
+                        "role": "table",
+                        "address_ref": "sheet1",
+                        "table": {"rows": 5, "cols": 1, "cells": [{"row": 0, "col": 0}, {"row": 4, "col": 0}]},
+                    }
+                ],
+            },
+            {
+                "page": 2,
+                "blocks": [
+                    {
+                        "block_id": "sheet2:table",
+                        "role": "table",
+                        "address_ref": "sheet2",
+                        "table": {"rows": 2, "cols": 2, "cells": [{"row": 1, "col": 1}]},
+                    }
+                ],
+            },
+        ]
+        self.assertEqual(audit_native_completeness("xlsx", parts, blocks_by_part, full_pages), [])
+
+        truncated_pages = [
+            {
+                "page": 1,
+                "blocks": [
+                    {
+                        "block_id": "sheet1:table",
+                        "role": "table",
+                        "address_ref": "sheet1",
+                        "table": {"rows": 2, "cols": 1, "cells": [{"row": 0, "col": 0}]},
+                    }
+                ],
+            }
+        ]
+        issues = audit_native_completeness("xlsx", parts, blocks_by_part, truncated_pages)
+        self.assertEqual(len(issues), 2)
+        by_type = {item["type"]: item for item in issues}
+        self.assertEqual(by_type["sheet_completeness_mismatch"]["part"], "sheet1")
+        self.assertEqual(by_type["sheet_completeness_mismatch"]["expected_rows"], 5)
+        self.assertEqual(by_type["sheet_completeness_mismatch"]["actual_rows"], 2)
+        self.assertEqual(by_type["missing_worksheet"]["part"], "sheet2")
+
+
+    def test_native_builders_flag_dangling_fragment_bad_end_and_block_truncation(self) -> None:
+        # 1. Dangling >1 MiB fragment without last=true must raise discrepancy + gap block.
+        frag_res = {
+            "parts": [{"part": "sheet1", "locator": {"kind": "worksheet", "name": "S1"}}],
+            "blocks": [
+                {
+                    "part": "sheet1",
+                    "data": {"record": "rec1", "segment": 0, "last": False, "fragment": '{"row":1'},
+                }
+            ],
+            "gaps": [],
+        }
+        f_pages, f_discs = native_result_to_pages("xlsx", frag_res)
+        self.assertTrue(any(d["type"] == "truncated_fragment" for d in f_discs))
+        self.assertTrue(any(b["role"] == "unreadable" for b in f_pages[-1]["blocks"]))
+
+        # 2. Missing/mismatched End frame in result must flag incomplete_reader_stream.
+        bad_end_res = {
+            "parts": [{"part": "sheet1", "locator": {"kind": "worksheet", "name": "S1"}}],
+            "blocks": [],
+            "gaps": [],
+            "end": {"op": "End", "count": 2},
+        }
+        _e_pages, e_discs = native_result_to_pages("xlsx", bad_end_res)
+        self.assertTrue(any(d["type"] == "incomplete_reader_stream" for d in e_discs))
+
+        # 3. build_structured_blocks truncation limit records discrepancy + gap block.
+        discs: list[dict] = []
+        sblocks = build_structured_blocks(
+            "part1",
+            [{"row": i, "text": f"line {i}"} for i in range(1, 6)],
+            limit=3,
+            discrepancies=discs,
+        )
+        self.assertEqual(len(discs), 1)
+        self.assertEqual(discs[0]["type"], "part_truncated")
+        self.assertEqual(discs[0]["total_records"], 5)
+        self.assertEqual(sblocks[-1]["role"], "unreadable")
+        self.assertEqual(sblocks[-1]["value_state"], "gap")
+
+    def test_read_native_document_fails_closed_on_corrupt_or_incomplete_worker_stream(self) -> None:
+        import os
+        import stat
+        import sys
+        from pathlib import Path
+        from benchmarks.corpus.snapshot_native import read_native_document
+        from ops.scratch import Scratch
+
+        script = r"""#!__PY__
+import hashlib, json, os, struct, sys
+mode = os.environ.get("FAKE_RW_MODE", "ok")
+def wr(pipe, obj):
+    raw = json.dumps(obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    pipe.write(struct.pack(">I", len(raw)) + raw)
+    pipe.flush()
+def rd(pipe):
+    hdr = pipe.read(4)
+    n = struct.unpack(">I", hdr)[0]
+    return json.loads(pipe.read(n).decode("utf-8"))
+manifest = {"formats": ["txt"], "limits": {"read_bytes": 1024}, "protocol": "reader/1"}
+if len(sys.argv) > 1 and sys.argv[1] == "describe":
+    print(json.dumps(manifest))
+    sys.exit(0)
+inp, out = sys.stdin.buffer, sys.stdout.buffer
+hello = rd(inp)
+wr(out, hello)
+cmd = rd(inp)
+inp.read(cmd["bytes"])
+if cmd["op"] == "probe":
+    wr(out, {"op": "probe_result", "result": "supported", "format": "txt"})
+    sys.exit(0)
+wr(out, {"op": "Part", "part": "part1", "ordinal": 0, "locator": {"kind": "text"}})
+rd(inp)
+body = json.dumps({"row": 1, "text": "hi"}, separators=(",", ":")).encode("utf-8")
+sha = "0" * 64 if mode == "bad_sha" else hashlib.sha256(body).hexdigest()
+wr(out, {"op": "Block", "part": "part1", "n": 0, "bytes": len(body), "sha": sha})
+out.write(struct.pack(">I", len(body)) + body)
+out.flush()
+rd(inp)
+if mode == "crash_no_end":
+    sys.exit(1)
+if mode == "exit0_no_end":
+    sys.exit(0)
+count = 9 if mode == "wrong_count" else 1
+wr(out, {"op": "End", "count": count, "proof": "a" * 64})
+"""
+        with Scratch() as tmp:
+            worker_p = Path(tmp) / "fake_worker.py"
+            worker_p.write_text(script.replace("__PY__", sys.executable), encoding="utf-8")
+            worker_p.chmod(worker_p.stat().st_mode | stat.S_IXUSR)
+            orig_mode = os.environ.get("FAKE_RW_MODE")
+            try:
+                for mode, pattern in (
+                    ("crash_no_end", "reader_worker_missing_end"),
+                    ("exit0_no_end", "reader_worker_missing_end"),
+                    ("wrong_count", "reader_worker_part_count_mismatch"),
+                    ("bad_sha", "reader_worker_block_sha_mismatch"),
+                ):
+                    os.environ["FAKE_RW_MODE"] = mode
+                    with self.assertRaisesRegex(RuntimeError, pattern):
+                        read_native_document(b"hello", worker_bin=worker_p)
+                os.environ["FAKE_RW_MODE"] = "ok"
+                ok = read_native_document(b"hello", worker_bin=worker_p)
+                self.assertEqual(ok["end"]["count"], 1)
+                self.assertEqual(len(ok["blocks"]), 1)
+            finally:
+                if orig_mode is None:
+                    os.environ.pop("FAKE_RW_MODE", None)
+                else:
+                    os.environ["FAKE_RW_MODE"] = orig_mode
+
+    def test_visual_provider_cache_rejects_bad_sha_and_malformed_payload(self) -> None:
+        import json
+        from pathlib import Path
+        from benchmarks.corpus.snapshot_visual_provider import _load_valid_cache_entry
+        from ops.scratch import Scratch
+
+        with Scratch() as tmp:
+            cf = Path(tmp) / "p1.json"
+            cf.write_text(json.dumps({"source_sha": "b" * 64, "payload": {"blocks": []}}), encoding="utf-8")
+            self.assertIsNone(_load_valid_cache_entry(cf, "a" * 64))
+            cf.write_text(json.dumps({"source_sha": "a" * 64, "payload": {"blocks": "nope"}}), encoding="utf-8")
+            self.assertIsNone(_load_valid_cache_entry(cf, "a" * 64))
+            cf.write_text("{broken json", encoding="utf-8")
+            self.assertIsNone(_load_valid_cache_entry(cf, "a" * 64))
+            cf.write_text(json.dumps({"source_sha": "a" * 64, "payload": {"blocks": []}}), encoding="utf-8")
+            self.assertIsNotNone(_load_valid_cache_entry(cf, "a" * 64))
 
 
 if __name__ == "__main__":

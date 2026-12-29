@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
         "benchmarks/corpus/core.py:scan",
-        "benchmarks/corpus/snapshot_native.py:read_native_document",
         "benchmarks/corpus/snapshot_native_builders.py:build_sheet_blocks",
         "benchmarks/corpus/snapshot_visual_provider.py:synthesize_visual_with_provider",
         "benchmarks/ocr/ocr_summary.py:run_summary",

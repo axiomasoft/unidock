@@ -127,10 +127,12 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
 <script__CSP_NONCE_ATTR__>
 const state = { docs: [], knownFormats: new Set(), cur: null, overlays: null, pageIdx: 0, printPage: 1, selectedBlock: null, hoveredBlock: null, edits: [], showJson: false, objUrl: null };
 const OFFICE_FMTS = new Set(['rtf','docx','doc','xlsx','xlsm','xlsb','xls','ods']);
+const TEXT_FMTS = new Set(['txt','csv','xml','json','md']);
 const $ = id => document.getElementById(id);
 const AUTH_TOKEN = (document.querySelector('meta[name="unidock-token"]')?.getAttribute('content') || '');
 const SAFE_CLASS_RE = /^[a-z0-9_-]{1,32}$/i;
 function isOfficeDoc(cur){ return !!(cur && !cur.is_visual && cur.has_original && OFFICE_FMTS.has(String(cur.format||'').toLowerCase())); }
+function isTextDoc(cur){ return !!(cur && !cur.is_visual && cur.has_original && TEXT_FMTS.has(String(cur.format||'').toLowerCase())); }
 function safeClass(v){ const s = String(v || ''); return SAFE_CLASS_RE.test(s) ? s : ''; }
 function escHtml(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function authHeaders(extra={}){ const h = {...extra}; if(AUTH_TOKEN) h['X-Unidock-Token'] = AUTH_TOKEN; return h; }
@@ -271,6 +273,17 @@ async function renderDoc(){
       stage.appendChild(div);
     }
     left.appendChild(stage);
+  } else if(isTextDoc(cur)) {
+    const pre = document.createElement('pre'); pre.className = 'raw';
+    pre.textContent = 'Загрузка оригинала...';
+    left.appendChild(pre);
+    const url = '/v1/review/documents/'+encodeURIComponent(cur.doc_id)+'/original';
+    fetch(url, {headers: authHeaders()}).then(r=>{
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      return r.text();
+    }).then(txt=>{
+      if(state.cur && state.cur.doc_id===cur.doc_id) pre.textContent = txt;
+    }).catch(e=>{ pre.textContent = 'Ошибка загрузки: '+e.message; });
   } else {
     const bn = document.createElement('div'); bn.className = 'banner';
     const fStrong = document.createElement('strong'); fStrong.textContent = String(cur.format||'');

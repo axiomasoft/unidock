@@ -304,6 +304,84 @@ class ReviewApiTests(unittest.TestCase):
         self.assertNotIn("p1:hidden", boxes)
         self.assertLess(boxes["p1:b1"]["bbox"][1], boxes["p1:b2"]["bbox"][1])
 
+    def test_office_overlay_alignment_recovers_past_hidden_noise_and_repeated_digits(self) -> None:
+        from adapters.host.review.office_overlays import OverlayAlignmentPolicy, align_snapshot_to_pdf_spans
+
+        spans_p1 = [
+            {"text": "1", "bbox": [10000.0, 20000.0, 20000.0, 30000.0]},
+            {"text": "2", "bbox": [30000.0, 20000.0, 40000.0, 30000.0]},
+            {"text": "Раздел", "bbox": [10000.0, 60000.0, 50000.0, 72000.0]},
+            {"text": "подготовки", "bbox": [52000.0, 60000.0, 110000.0, 72000.0]},
+            {"text": "100", "bbox": [200000.0, 60000.0, 230000.0, 72000.0]},
+        ]
+        # Page 2 repeats header digits and has a gap of unrelated text before final row.
+        noise = [{"text": f"шум{i}", "bbox": [10000.0, 10000.0, 20000.0, 20000.0]} for i in range(120)]
+        spans_p2 = [
+            {"text": "1", "bbox": [10000.0, 20000.0, 20000.0, 30000.0]},
+            {"text": "2", "bbox": [30000.0, 20000.0, 40000.0, 30000.0]},
+            *noise,
+            {"text": "Итого", "bbox": [10000.0, 500000.0, 50000.0, 512000.0]},
+            {"text": "по", "bbox": [52000.0, 500000.0, 70000.0, 512000.0]},
+            {"text": "смете", "bbox": [72000.0, 500000.0, 110000.0, 512000.0]},
+            {"text": "999", "bbox": [200000.0, 500000.0, 230000.0, 512000.0]},
+        ]
+        snap = {
+            "schema": "reference-snapshot/1",
+            "snapshot_id": "WIDE-1",
+            "source_sha": "a" * 64,
+            "family_id": "fam_w",
+            "cohort": "validation",
+            "status": "silver",
+            "provenance": {"generator": "reader-worker/1"},
+            "pages": [
+                {
+                    "page": 1,
+                    "width_mpt": 595000.0,
+                    "height_mpt": 842000.0,
+                    "blocks": [
+                        {
+                            "block_id": "sheet1:table",
+                            "role": "table",
+                            "bbox": [0.0, 0.0, 595000.0, 842000.0],
+                            "text": "Sheet1",
+                            "visibility": "visible",
+                            "criticality": "critical",
+                            "table": {
+                                "rows": 5,
+                                "cols": 3,
+                                "cells": [
+                                    {"row": 0, "col": 0, "text": "Раздел подготовки"},
+                                    {"row": 0, "col": 1, "text": "100"},
+                                    {"row": 0, "col": 2, "text": "скрытая колонка метаданных"},
+                                    {"row": 1, "col": 0, "text": "1"},
+                                    {"row": 2, "col": 0, "text": "2"},
+                                    {"row": 3, "col": 0, "text": "непечатаемый комментарий строки"},
+                                    {"row": 4, "col": 0, "text": "Итого по смете"},
+                                    {"row": 4, "col": 1, "text": "999"},
+                                ],
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+        policy = OverlayAlignmentPolicy(window_lookahead=40, recovery_lookahead=500)
+        aligned = align_snapshot_to_pdf_spans(
+            "WIDE-1",
+            snap,
+            {
+                "pages": [
+                    {"page": 1, "width_mpt": 595000.0, "height_mpt": 842000.0, "spans": spans_p1},
+                    {"page": 2, "width_mpt": 595000.0, "height_mpt": 842000.0, "spans": spans_p2},
+                ]
+            },
+            policy=policy,
+        )
+        p1_rows = {b["row"] for b in aligned["pages"][0]["boxes"] if b.get("row") is not None}
+        p2_rows = {b["row"] for b in aligned["pages"][1]["boxes"] if b.get("row") is not None}
+        self.assertIn(0, p1_rows)
+        self.assertIn(4, p2_rows)
+
 
 if __name__ == "__main__":
     unittest.main()

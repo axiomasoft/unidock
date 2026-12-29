@@ -14,6 +14,8 @@ pub mod providers_view;
 pub mod reviewer_dialog;
 pub mod spreadsheet_view;
 pub mod table_grid;
+pub mod table_grid_helpers;
+pub mod text_preview;
 pub mod training_view;
 
 use cpui::{Color, Ui};

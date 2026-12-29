@@ -11,6 +11,12 @@ import re
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
+from benchmarks.corpus.snapshot_completeness import (
+    append_stream_gap_blocks,
+    audit_native_completeness,
+    collect_dangling_fragment_issues,
+    validate_stream_end,
+)
 from benchmarks.corpus.snapshot_docx_builder import build_docx_blocks as build_docx_blocks
 from benchmarks.corpus.snapshot_rtf_builder import build_rtf_blocks
 
@@ -323,11 +329,17 @@ def _build_external_link_tables(
     return blocks, y
 
 
-def build_structured_blocks(part_id: str, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def build_structured_blocks(
+    part_id: str,
+    records: list[dict[str, Any]],
+    *,
+    limit: int = _MAX_STD_BLOCKS_PER_PART,
+    discrepancies: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     ext_cache_records: list[dict[str, Any]] = []
     y = 20000
-    for idx, rec in enumerate(records[:_MAX_STD_BLOCKS_PER_PART], 1):
+    for idx, rec in enumerate(records[:limit], 1):
         if rec.get("kind") == "external_link_cache":
             ext_cache_records.append(rec)
             continue
@@ -359,6 +371,17 @@ def build_structured_blocks(part_id: str, records: list[dict[str, Any]]) -> list
     if ext_cache_records:
         ext_blocks, _ = _build_external_link_tables(part_id, ext_cache_records, y)
         blocks.extend(ext_blocks)
+    if len(records) > limit:
+        blocks.append(gap_block(part_id, "block_limit_truncated", 1))
+        if discrepancies is not None:
+            discrepancies.append(
+                {
+                    "type": "part_truncated",
+                    "part": part_id,
+                    "total_records": len(records),
+                    "limit": limit,
+                }
+            )
     return blocks
 
 
@@ -395,14 +418,23 @@ def native_result_to_pages(
     parts = result["parts"]
     blocks_by_part: dict[str, list[dict[str, Any]]] = defaultdict(list)
     seg_buf: dict[str, dict[int, str]] = defaultdict(dict)
+    part_for_rec: dict[str, str] = {}
     for item in result["blocks"]:
         pid = item["part"]
-        blocks_by_part[pid].extend(unpack_block_records(item["data"], seg_buf))
+        data = item["data"]
+        if isinstance(data, Mapping) and "fragment" in data and "record" in data:
+            part_for_rec[str(data["record"])] = str(pid)
+        blocks_by_part[pid].extend(unpack_block_records(data, seg_buf))
     gaps_by_part: dict[str, list[str]] = defaultdict(list)
     for g in result["gaps"]:
         gaps_by_part[str(g["part"])].append(str(g["reason"]))
 
     discrepancies: list[dict[str, Any]] = []
+    stream_issue = validate_stream_end(result, parts)
+    if stream_issue is not None:
+        discrepancies.append(stream_issue)
+    for frag_issue in collect_dangling_fragment_issues(seg_buf, part_for_rec, prefix=prefix):
+        discrepancies.append(frag_issue)
     pages: list[dict[str, Any]] = []
     is_sheet_fmt = fmt in ("xlsx", "xlsm", "xlsb", "ods", "xls", "doc")
 
@@ -423,7 +455,7 @@ def native_result_to_pages(
             page_blocks = build_rtf_blocks(full_pid, recs)
             w_mpt, h_mpt = _DOC_A4_W_MPT, _DOC_A4_H_MPT
         else:
-            page_blocks = build_structured_blocks(full_pid, recs)
+            page_blocks = build_structured_blocks(full_pid, recs, discrepancies=discrepancies)
             w_mpt, h_mpt = _DOC_A4_W_MPT, _DOC_A4_H_MPT
 
         has_table_no_gap_cell = is_worksheet and any(b.get("role") == "table" for b in page_blocks) and not _sheet_has_gap_cell(page_blocks)
@@ -458,4 +490,6 @@ def native_result_to_pages(
                 "blocks": [gap_block(f"{prefix}root", reason, 1)],
             }
         )
+    append_stream_gap_blocks(pages, stream_issue, discrepancies, prefix=prefix, make_gap_block=gap_block)
+    discrepancies.extend(audit_native_completeness(fmt, parts, blocks_by_part, pages, prefix=prefix))
     return pages, discrepancies

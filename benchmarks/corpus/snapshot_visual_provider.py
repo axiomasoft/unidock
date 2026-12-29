@@ -188,6 +188,24 @@ def _page_payload_to_snapshot_page(
     return page_obj
 
 
+def _load_valid_cache_entry(cache_file: Path, expected_sha: str) -> dict[str, Any] | None:
+    if not cache_file.is_file():
+        return None
+    try:
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(cached, dict):
+        return None
+    payload = cached.get("payload")
+    if not isinstance(payload, dict) or not isinstance(payload.get("blocks"), list):
+        return None
+    cached_sha = cached.get("source_sha")
+    if cached_sha is not None and str(cached_sha) != expected_sha:
+        return None
+    return cached
+
+
 def synthesize_visual_with_provider(
     doc_meta: Mapping[str, Any],
     source_path: Path,
@@ -212,14 +230,17 @@ def synthesize_visual_with_provider(
     ns_cache = cache_dir / cache_ns
     ns_cache.mkdir(parents=True, exist_ok=True)
     n_pages = 1 if fmt == "jpg" else int(worker.inventory(source_path).get("pages") or 0)
+    if n_pages <= 0:
+        raise ValueError(f"visual_zero_pages:{code}")
 
     geoms = {pno: _page_geometry(source_path, fmt, pno) for pno in range(1, n_pages + 1)}
     results: dict[int, dict[str, Any]] = {}
     pending: list[tuple[int, Path]] = []
     for pno in range(1, n_pages + 1):
         cache_file = ns_cache / f"{code}_p{pno}.json"
-        if cache_file.is_file():
-            results[pno] = json.loads(cache_file.read_text(encoding="utf-8"))
+        cached = _load_valid_cache_entry(cache_file, expected_sha)
+        if cached is not None:
+            results[pno] = cached
         else:
             pending.append((pno, cache_file))
 
@@ -261,6 +282,7 @@ def synthesize_visual_with_provider(
                 raise RuntimeError(f"visual_extract_failed:{code}:p{pno}:{resp.status}:{','.join(resp.gaps)}{detail}")
             prov_dict = resp.provenance.to_dict() if resp.provenance else {}
             cached = {
+                "source_sha": expected_sha,
                 "payload": resp.data,
                 "seconds": round(prov_dict.get("latency_ms", 0) / 1000.0, 3),
                 "model": prov_dict.get("reported_model") or prov_dict.get("model") or cache_ns,
@@ -288,6 +310,8 @@ def synthesize_visual_with_provider(
         _page_payload_to_snapshot_page(results[pno]["payload"], page_no=pno, w_mpt=geoms[pno][0], h_mpt=geoms[pno][1], rot=geoms[pno][2])
         for pno in range(1, n_pages + 1)
     ]
+    if len(pages) != n_pages:
+        raise RuntimeError(f"visual_page_count_mismatch:{code}:{len(pages)}:{n_pages}")
     last_prov = results[n_pages].get("provenance") if n_pages else {}
     used_model = str((last_prov or {}).get("model") or results[n_pages]["model"]) if n_pages else cache_ns
 
