@@ -1,12 +1,13 @@
 //! Full-screen Master document table with labeled dropdown filters, audit summary, and "Открыть →".
 
-use cpui::{Align, Color, Ui};
+use cpui::{Align, Ui};
 
 use crate::state::{
     AppState, BackgroundWorker, StatusFilter, doc_title_display, format_audit_reason_ru,
 };
 use crate::views::copy_menu::draw_copy_menu;
-use crate::views::{pill, status_colors, status_label_ru};
+use crate::views::palette::studio_palette;
+use crate::views::{pill, status_colors_themed, status_label_ru};
 
 struct DocTableRow {
     doc_id: String,
@@ -23,6 +24,7 @@ struct DocTableRow {
 
 pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
+    let p = studio_palette(t);
     let total_all = state.docs.len();
     let (all_cnt, silver_cnt, failed_cnt, gold_cnt, disputed_cnt) = state.status_counts_ext();
     let unique_formats = state.unique_format_counts();
@@ -118,7 +120,7 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
             .py(8)
             .gap(12)
             .items_center()
-            .bg(Color::hex(0x161B24))
+            .bg(p.bar_sub_bg)
             .border(1, t.border)
             .children(|ui| {
                 ui.row().w(168).children(|ui| {
@@ -177,13 +179,13 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                 for (idx, row) in rows.iter().enumerate() {
                     let is_sel = selected.as_deref() == Some(row.doc_id.as_str());
                     let bg = if is_sel {
-                        Color::hex(0x1B2B44)
+                        p.card_selected_bg
                     } else if idx % 2 == 0 {
-                        Color::hex(0x11151D)
+                        p.zebra_even_bg
                     } else {
-                        Color::hex(0x151A24)
+                        p.zebra_odd_bg
                     };
-                    let (sbg, sfg) = status_colors(&row.status);
+                    let (sbg, sfg) = status_colors_themed(t, &row.status);
                     let mut open_clicked = false;
                     let mut copy_interacted = false;
                     let (_, resp) = ui
@@ -194,7 +196,7 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                         .gap(12)
                         .items_center()
                         .bg(bg)
-                        .border(1, Color::hex(0x1E2532))
+                        .border(1, p.card_border)
                         .children_with_response(|ui| {
                             ui.row().w(168).children(|ui| {
                                 ui.text(row.doc_id.as_str()).text_size(12).font_semibold();
@@ -203,12 +205,7 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                                 ui.text(truncate_chars(&row.title, 76)).text_size(12);
                             });
                             ui.row().w(68).children(|ui| {
-                                pill(
-                                    ui,
-                                    &row.fmt.to_uppercase(),
-                                    Color::hex(0x232B3A),
-                                    Color::hex(0xDCE5F2),
-                                );
+                                pill(ui, &row.fmt.to_uppercase(), p.neutral_bg, p.neutral_fg);
                             });
                             ui.row().w(126).children(|ui| {
                                 pill(ui, status_label_ru(&row.status), sbg, sfg);
@@ -216,17 +213,17 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                             ui.row().w(270).gap(6).items_center().children(|ui| {
                                 if let Some((passed, reason)) = row.audit.as_ref() {
                                     let (abg, afg, albl) = if *passed {
-                                        (Color::hex(0x143326), Color::hex(0x5BD390), "OK")
+                                        (p.ok_bg, p.ok_fg, "OK")
                                     } else {
-                                        (Color::hex(0x471D25), Color::hex(0xFCA5A5), "FAIL")
+                                        (p.err_bg, p.err_fg, "FAIL")
                                     };
                                     pill(ui, albl, abg, afg);
                                     ui.text(truncate_chars(reason, 36))
                                         .text_size(11)
                                         .text_color(if *passed {
-                                            Color::hex(0x94A3B8)
+                                            p.muted_fg
                                         } else {
-                                            Color::hex(0xFECACA)
+                                            p.err_soft_fg
                                         });
                                 } else {
                                     ui.text("Нет данных").text_size(11).muted();
@@ -239,11 +236,11 @@ pub fn draw_doc_list(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundW
                                 if row.discs > 0 {
                                     ui.text(format_args!("расх: {}", row.discs))
                                         .text_size(11)
-                                        .text_color(Color::hex(0xFBBF24));
+                                        .text_color(p.warn_fg);
                                 } else if row.gaps > 0 {
                                     ui.text(format_args!("проп: {}", row.gaps))
                                         .text_size(11)
-                                        .text_color(Color::hex(0xFB7185));
+                                        .text_color(p.err_fg);
                                 } else {
                                     ui.text("/ 0").text_size(11).muted();
                                 }

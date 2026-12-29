@@ -1,11 +1,13 @@
 //! Corpus synthesis audit summary view (Russian) with jump-to-Review action.
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::state::{AppState, BackgroundWorker, NavTab, WorkerCmd};
+use crate::views::palette::studio_palette;
 use crate::views::pill;
 
 pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
+    let p = studio_palette(ui.theme());
     ui.scroll().fill().p(16).children(|ui| {
         ui.column().w_fill().gap(12).children(|ui| {
             ui.row().w_fill().items_center().gap(8).children(|ui| {
@@ -20,7 +22,7 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
             if let Some(err) = state.audit_error.as_deref() {
                 ui.card().w_fill().p(10).children(|ui| {
                     ui.text(format_args!("API аудита недоступен: {err}"))
-                        .text_color(Color::hex(0xFCA5A5));
+                        .text_color(p.err_fg);
                 });
             }
 
@@ -40,15 +42,10 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                 pill(
                     ui,
                     &format!("PASS: {}/{}", summary.passed, summary.total),
-                    Color::hex(0x163829),
-                    Color::hex(0x52D18A),
+                    p.ok_bg,
+                    p.ok_fg,
                 );
-                pill(
-                    ui,
-                    &format!("FAIL: {}", summary.failed),
-                    Color::hex(0x471E24),
-                    Color::hex(0xF87171),
-                );
+                pill(ui, &format!("FAIL: {}", summary.failed), p.err_bg, p.err_fg);
             });
 
             ui.card().w_fill().p(10).gap(4).children(|ui| {
@@ -56,9 +53,9 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                 ui.flow().w_fill().gap(6).children(|ui| {
                     for (fmt, st) in &summary.by_format {
                         let (bg, fg) = if st.failed == 0 {
-                            (Color::hex(0x163829), Color::hex(0x52D18A))
+                            (p.ok_bg, p.ok_fg)
                         } else {
-                            (Color::hex(0x471E24), Color::hex(0xFCA5A5))
+                            (p.err_bg, p.err_fg)
                         };
                         pill(ui, &format!("{fmt}: {}/{}", st.passed, st.total), bg, fg);
                     }
@@ -72,9 +69,9 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                         continue;
                     }
                     let (bg, fg, lbl) = if row.passed {
-                        (Color::hex(0x163829), Color::hex(0x52D18A), "OK")
+                        (p.ok_bg, p.ok_fg, "OK")
                     } else {
-                        (Color::hex(0x471E24), Color::hex(0xF87171), "Ошибка")
+                        (p.err_bg, p.err_fg, "Ошибка")
                     };
                     let teds = if row.topology_diffs == 0 {
                         1.0
@@ -84,12 +81,7 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                     ui.card().w_fill().p(8).gap(2).children(|ui| {
                         ui.flow().w_fill().items_center().gap(8).children(|ui| {
                             ui.text(&row.code).font_semibold().text_size(12);
-                            pill(
-                                ui,
-                                &row.format.to_uppercase(),
-                                Color::hex(0x252A36),
-                                Color::hex(0xE2E8F0),
-                            );
+                            pill(ui, &row.format.to_uppercase(), p.neutral_bg, p.neutral_fg);
                             pill(ui, lbl, bg, fg);
                             ui.text(format_args!(
                                 "matched={} missing={} extra={} crit={} topo={} IoU={} TEDS={teds:.2} CDM={}",
@@ -115,7 +107,7 @@ pub fn draw_audit_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgroun
                         if !row.native_gaps.is_empty() {
                             ui.text(format_args!("gaps: {}", row.native_gaps.join(", ")))
                                 .text_size(10)
-                                .text_color(Color::hex(0xFB7185));
+                                .text_color(p.err_fg);
                         }
                     });
                 }

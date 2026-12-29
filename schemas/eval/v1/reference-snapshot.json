@@ -130,6 +130,20 @@
         "address_ref": {"type": ["string", "null"]}
       }
     },
+    "hidden_band": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row_start", "row_end", "row_count", "kind"],
+      "properties": {
+        "row_start": {"type": "integer", "minimum": 0},
+        "row_end": {"type": "integer", "minimum": 0},
+        "row_count": {"type": "integer", "minimum": 1},
+        "cell_count": {"type": "integer", "minimum": 0},
+        "nonzero_count": {"type": "integer", "minimum": 0},
+        "error_count": {"type": "integer", "minimum": 0},
+        "kind": {"enum": ["hidden_noise", "hidden_nonzero", "hidden_formula_dep", "outside_print_area"]}
+      }
+    },
     "table": {
       "type": "object",
       "additionalProperties": false,
@@ -138,7 +152,13 @@
         "rows": {"type": "integer", "minimum": 0},
         "cols": {"type": "integer", "minimum": 0},
         "cells": {"type": "array", "items": {"$ref": "#/$defs/table_cell"}},
-        "header_rows": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+        "header_rows": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "hidden_bands": {"type": "array", "items": {"$ref": "#/$defs/hidden_band"}},
+        "hidden_cols": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "hidden_col_cell_count": {"type": "integer", "minimum": 0},
+        "print_area": {"type": ["string", "null"]},
+        "source_rows": {"type": "integer", "minimum": 0},
+        "source_cols": {"type": "integer", "minimum": 0}
       }
     },
     "block": {

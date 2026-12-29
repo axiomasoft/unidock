@@ -22,6 +22,7 @@ from adapters.host.review.ui_html import render_review_ui_html
 _DOC_RE = re.compile(r"^/v1/review/documents/([^/]+)$")
 _RENDER_RE = re.compile(r"^/v1/review/documents/([^/]+)/pages/([0-9]+)/render$")
 _OVERLAYS_RE = re.compile(r"^/v1/review/documents/([^/]+)/overlays$")
+_HIDDEN_ROWS_RE = re.compile(r"^/v1/review/documents/([^/]+)/hidden-rows$")
 _ORIG_RE = re.compile(r"^/v1/review/documents/([^/]+)/original$")
 _AMEND_RE = re.compile(r"^/v1/review/documents/([^/]+)/amendments$")
 _STATUS_RE = re.compile(r"^/v1/review/documents/([^/]+)/status$")
@@ -189,6 +190,19 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             return True
         if m := _OVERLAYS_RE.match(path):
             self._send_json(HTTPStatus.OK, store.get_preview_overlays(unquote(m.group(1))))
+            return True
+        if m := _HIDDEN_ROWS_RE.match(path):
+            part = (qs.get("part") or [""])[0]
+            row_start = int((qs.get("row_start") or ["-1"])[0])
+            row_end = int((qs.get("row_end") or ["-1"])[0])
+            offset = int((qs.get("offset") or ["0"])[0])
+            limit = int((qs.get("limit") or ["500"])[0])
+            self._send_json(
+                HTTPStatus.OK,
+                store.get_hidden_rows(
+                    unquote(m.group(1)), part=part, row_start=row_start, row_end=row_end, offset=offset, limit=limit
+                ),
+            )
             return True
         if m := _ORIG_RE.match(path):
             raw, fname, ctype = store.read_original(unquote(m.group(1)))

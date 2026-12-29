@@ -1,11 +1,13 @@
 //! Model training & Readiness Gate status screen (Russian).
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::state::{AppState, BackgroundWorker, WorkerCmd};
+use crate::views::palette::studio_palette;
 use crate::views::pill;
 
 pub fn draw_training_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
+    let p = studio_palette(ui.theme());
     ui.scroll().fill().p(16).children(|ui| {
         ui.column().w_fill().gap(12).children(|ui| {
             ui.row().w_fill().items_center().gap(8).children(|ui| {
@@ -19,7 +21,7 @@ pub fn draw_training_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgr
             if let Some(err) = state.training_error.as_deref() {
                 ui.card().w_fill().p(10).children(|ui| {
                     ui.text(format_args!("API обучения недоступен: {err}"))
-                        .text_color(Color::hex(0xFCA5A5));
+                        .text_color(p.err_fg);
                 });
             }
 
@@ -33,26 +35,26 @@ pub fn draw_training_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgr
                     pill(
                         ui,
                         &format!("фолбэк: {}", view.fixed_fallback_ocr),
-                        Color::hex(0x1E2532),
-                        Color::hex(0x93C5FD),
+                        p.info_bg,
+                        p.info_fg,
                     );
                     pill(
                         ui,
                         &format!("gold_verified: {}", view.gold_verified),
-                        Color::hex(0x163829),
-                        Color::hex(0x52D18A),
+                        p.ok_bg,
+                        p.ok_fg,
                     );
                     pill(
                         ui,
                         &format!("silver: {}", view.silver),
-                        Color::hex(0x2B3040),
-                        Color::hex(0xC5CEDE),
+                        p.neutral_bg,
+                        p.neutral_fg,
                     );
                     pill(
                         ui,
                         &format!("disputed: {}", view.disputed),
-                        Color::hex(0x471E24),
-                        Color::hex(0xF87171),
+                        p.err_bg,
+                        p.err_fg,
                     );
                     pill(
                         ui,
@@ -62,14 +64,14 @@ pub fn draw_training_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgr
                             "изоляция когорт: НАРУШЕНИЕ"
                         },
                         if view.cohort_isolation_ok {
-                            Color::hex(0x163829)
+                            p.ok_bg
                         } else {
-                            Color::hex(0x471E24)
+                            p.err_bg
                         },
                         if view.cohort_isolation_ok {
-                            Color::hex(0x52D18A)
+                            p.ok_fg
                         } else {
-                            Color::hex(0xF87171)
+                            p.err_fg
                         },
                     );
                 });
@@ -93,15 +95,15 @@ pub fn draw_training_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgr
             ui.column().w_fill().gap(8).children(|ui| {
                 for br in &view.branches {
                     let (bg, fg, status_lbl) = if br.ready {
-                        (Color::hex(0x163829), Color::hex(0x52D18A), "ГОТОВО")
+                        (p.ok_bg, p.ok_fg, "ГОТОВО")
                     } else {
-                        (Color::hex(0x3F2F1D), Color::hex(0xFBBF24), "ЗАКРЫТО")
+                        (p.warn_bg, p.warn_fg, "ЗАКРЫТО")
                     };
                     ui.card().w_fill().p(12).gap(4).children(|ui| {
                         ui.flow().w_fill().items_center().gap(8).children(|ui| {
                             ui.text(&br.model_name).font_semibold();
-                            pill(ui, &br.contour, Color::hex(0x252A36), Color::hex(0xCBD5E1));
-                            pill(ui, &br.branch, Color::hex(0x1E2532), Color::hex(0x93C5FD));
+                            pill(ui, &br.contour, p.neutral_bg, p.neutral_fg);
+                            pill(ui, &br.branch, p.info_bg, p.info_fg);
                             ui.spacer();
                             pill(ui, status_lbl, bg, fg);
                         });
@@ -118,7 +120,7 @@ pub fn draw_training_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgr
                         if !br.reasons.is_empty() {
                             ui.text(format_args!("причины блокировки: {}", br.reasons.join("; ")))
                                 .text_size(11)
-                                .text_color(Color::hex(0xFBBF24));
+                                .text_color(p.warn_fg);
                         }
                     });
                 }

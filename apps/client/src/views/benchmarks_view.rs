@@ -1,12 +1,14 @@
 //! Control view for the declarative OCR × Agent benchmark matrix (Russian).
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::api::BenchmarkRunRequest;
 use crate::state::{AppState, BackgroundWorker, WorkerCmd};
+use crate::views::palette::studio_palette;
 use crate::views::pill;
 
 pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
+    let p = studio_palette(ui.theme());
     let actor_ok = state.has_reviewer();
     let actor = state.reviewer.trim().to_string();
 
@@ -37,7 +39,7 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
             if let Some(err) = state.matrix_error.as_deref() {
                 ui.card().w_fill().p(10).children(|ui| {
                     ui.text(format_args!("API матрицы недоступен: {err}"))
-                        .text_color(Color::hex(0xFCA5A5));
+                        .text_color(p.err_fg);
                 });
             }
 
@@ -56,14 +58,14 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
                             "формальный прогон ЗАКРЫТ (0 gold_verified)"
                         },
                         if view.formal_eval_ready {
-                            Color::hex(0x163829)
+                            p.ok_bg
                         } else {
-                            Color::hex(0x3F2F1D)
+                            p.warn_bg
                         },
                         if view.formal_eval_ready {
-                            Color::hex(0x52D18A)
+                            p.ok_fg
                         } else {
-                            Color::hex(0xFBBF24)
+                            p.warn_fg
                         },
                     );
                     ui.text(format_args!(
@@ -79,37 +81,27 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
                 if !actor_ok {
                     ui.text("Укажите имя ревьюера в верхней панели для запуска dry-run матрицы.")
                         .text_size(11)
-                        .text_color(Color::hex(0xFBBF24));
+                        .text_color(p.warn_fg);
                 }
             });
 
             ui.column().w_fill().gap(6).children(|ui| {
                 for combo in &view.combinations {
                     let (bg, fg, label) = if combo.eligible {
-                        (Color::hex(0x163829), Color::hex(0x52D18A), "готов")
+                        (p.ok_bg, p.ok_fg, "готов")
                     } else {
                         (
-                            Color::hex(0x2B3040),
-                            Color::hex(0xC5CEDE),
+                            p.neutral_bg,
+                            p.neutral_fg,
                             combo.failure_status.as_deref().unwrap_or("выключен"),
                         )
                     };
                     ui.card().w_fill().p(10).gap(4).children(|ui| {
                         ui.flow().w_fill().items_center().gap(8).children(|ui| {
                             ui.text(&combo.id).font_semibold();
-                            pill(
-                                ui,
-                                &combo.local_ocr,
-                                Color::hex(0x1E2532),
-                                Color::hex(0x93C5FD),
-                            );
+                            pill(ui, &combo.local_ocr, p.info_bg, p.info_fg);
                             ui.text("×").muted();
-                            pill(
-                                ui,
-                                &combo.agent_profile,
-                                Color::hex(0x2A233A),
-                                Color::hex(0xC4B5FD),
-                            );
+                            pill(ui, &combo.agent_profile, p.purple_bg, p.purple_fg);
                             ui.spacer();
                             pill(ui, label, bg, fg);
                         });
@@ -129,7 +121,7 @@ pub fn draw_benchmarks_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Back
                                 combo.rejections.iter().map(|pair| pair.join(":")).collect();
                             ui.text(format_args!("причины блокировки: {}", joined.join(", ")))
                                 .text_size(11)
-                                .text_color(Color::hex(0xFBBF24));
+                                .text_color(p.warn_fg);
                         }
                     });
                 }

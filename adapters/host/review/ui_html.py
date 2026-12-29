@@ -68,6 +68,10 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
   table.grid td.crit { background:#172554; }
   table.grid td.st-zero { color:#7dd3fc; }
   table.grid td.st-gap { background:#450a0a; color:#fca5a5; }
+  table.grid td.row-num, table.grid th.col-hdr { background:#0b1220; color:#64748b; text-align:center; border:1px solid #334155; padding:2px 5px; font-weight:600; user-select:none; }
+  table.grid td.band-cell { background:#1e1b4b; color:#c4b5fd; padding:4px 8px; font-size:11px; }
+  table.grid tr.hidden-exp td { background:#121826; color:#cbd5e1; }
+  .tbl-meta { font-size:11px; color:#94a3b8; margin-bottom:4px; }
   table.grid td[contenteditable="true"]:focus { outline:2px solid var(--acc); background:#0f172a; }
   .badge { font-size:10px; padding:1px 5px; border-radius:4px; background:#334155; color:#cbd5e1; margin-right:4px; }
   .badge.gap { background:#7f1d1d; color:#fecaca; }
@@ -112,6 +116,7 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
         <span id="pageLabel">Стр. - / -</span>
         <button id="btnNextPage">&rarr;</button>
         <button id="btnDownload" type="button">Скачать оригинал</button>
+        <button id="btnToggleHidden" hidden>Скрытые (0)</button>
         <button id="btnToggleJson">JSON</button>
         <button id="btnSave" class="primary">Сохранить правки</button>
         <button id="btnApprove" class="approve">Подтвердить эталон</button>
@@ -125,9 +130,9 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
   </section>
 </main>
 <script__CSP_NONCE_ATTR__>
-const state = { docs: [], knownFormats: new Set(), cur: null, overlays: null, pageIdx: 0, printPage: 1, selectedBlock: null, hoveredBlock: null, edits: [], showJson: false, objUrl: null };
+const state = { docs: [], knownFormats: new Set(), cur: null, overlays: null, pageIdx: 0, printPage: 1, selectedBlock: null, hoveredBlock: null, edits: [], showJson: false, showHidden: false, expandedBands: new Map(), objUrl: null };
 const OFFICE_FMTS = new Set(['rtf','docx','doc','xlsx','xlsm','xlsb','xls','ods']);
-const TEXT_FMTS = new Set(['txt','csv','xml','json','md']);
+const TEXT_FMTS = new Set(['txt','csv','xml','gge','mge','json','md']);
 const $ = id => document.getElementById(id);
 const AUTH_TOKEN = (document.querySelector('meta[name="unidock-token"]')?.getAttribute('content') || '');
 const SAFE_CLASS_RE = /^[a-z0-9_-]{1,32}$/i;
@@ -193,7 +198,7 @@ async function loadList(){
 async function openDoc(docId){
   try {
     state.cur = await api('/v1/review/documents/'+encodeURIComponent(docId));
-    state.pageIdx = 0; state.printPage = 1; state.edits = []; state.selectedBlock = null; state.hoveredBlock = null; state.overlays = null;
+    state.pageIdx = 0; state.printPage = 1; state.edits = []; state.selectedBlock = null; state.hoveredBlock = null; state.overlays = null; state.expandedBands.clear();
     if(state.cur.has_original && (state.cur.is_visual || isOfficeDoc(state.cur))){
       api('/v1/review/documents/'+encodeURIComponent(docId)+'/overlays').then(ov=>{ state.overlays = ov; renderDoc(); }).catch(()=>{});
     }
@@ -226,6 +231,76 @@ async function loadVisualImg(img, url){
   if(state.objUrl) URL.revokeObjectURL(state.objUrl);
   state.objUrl = URL.createObjectURL(blob);
   img.src = state.objUrl;
+}
+function colLetters(idx){ let n = idx + 1, s = ''; while(n > 0){ const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; }
+function renderSparseTable(cur, pg, b, card){
+  const t = b.table, cells = t.cells || [], hidCols = new Set(t.hidden_cols || []), bands = [...(t.hidden_bands || [])].sort((a,x)=>a.row_start-x.row_start);
+  const map = new Map(), popSet = new Set(), usedCols = new Set();
+  for(const c of cells){ map.set(`${c.row}:${c.col}`, c); popSet.add(c.row); usedCols.add(c.col); for(let dr=1; dr<(c.rowspan||1); dr++) popSet.add(c.row+dr); }
+  const visCols = [];
+  for(let c=0; c<(t.cols||0); c++){ if(!hidCols.has(c) && ((t.cols||0)<=40 || usedCols.has(c))) visCols.push(c); }
+  if(!visCols.length && usedCols.size) visCols.push(...[...usedCols].sort((a,x)=>a-x));
+  const popRows = [...popSet].sort((a,x)=>a-x), part = String(b.address_ref || b.block_id || '').split(':')[0];
+  if((t.hidden_cols||[]).length || t.print_area){
+    const meta = document.createElement('div'); meta.className = 'tbl-meta';
+    meta.textContent = [(t.hidden_cols||[]).length?`Скрытых столбцов: ${t.hidden_cols.length}`:'', t.print_area?`Область печати: ${t.print_area}`:''].filter(Boolean).join(' · ');
+    card.appendChild(meta);
+  }
+  const wrap = document.createElement('div'); wrap.className = 'tbl-wrap';
+  const tbl = document.createElement('table'); tbl.className = 'grid';
+  const htr = document.createElement('tr');
+  const h0 = document.createElement('th'); h0.className = 'col-hdr'; h0.textContent = '№'; htr.appendChild(h0);
+  for(const vc of visCols){ const th = document.createElement('th'); th.className = 'col-hdr'; th.textContent = colLetters(vc); htr.appendChild(th); }
+  tbl.appendChild(htr);
+  const spanCount = visCols.length + 1;
+  const appendBand = (band) => {
+    const bkey = `${b.block_id}:${band.row_start}-${band.row_end}`;
+    const btr = document.createElement('tr'), btd = document.createElement('td');
+    btd.colSpan = spanCount; btd.className = 'band-cell';
+    const exp = state.expandedBands.get(bkey);
+    const lbl = document.createElement('span');
+    lbl.textContent = `${exp?'▾':'▸'} Скрыто ${band.row_count} строк (${band.row_start+1}–${band.row_end+1}): ${band.nonzero_count||0} ненулевых, ${band.error_count||0} ошибок `;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = exp ? 'Свернуть' : 'Показать';
+    btn.onclick = async () => {
+      if(state.expandedBands.has(bkey)){ state.expandedBands.delete(bkey); renderDoc(); return; }
+      try {
+        const res = await api(`/v1/review/documents/${encodeURIComponent(cur.doc_id)}/hidden-rows?part=${encodeURIComponent(part)}&row_start=${band.row_start}&row_end=${band.row_end}&limit=1000`);
+        state.expandedBands.set(bkey, res); renderDoc();
+      } catch(e){ msg(e.message, true); }
+    };
+    btd.append(lbl, btn); btr.appendChild(btd); tbl.appendChild(btr);
+    if(exp && Array.isArray(exp.rows)){
+      for(const er of exp.rows){
+        const rtr = document.createElement('tr'); rtr.className = 'hidden-exp';
+        const rnum = document.createElement('td'); rnum.className = 'row-num'; rnum.textContent = String(er.row + 1); rtr.appendChild(rnum);
+        const cmap = new Map((er.cells||[]).map(x=>[x.col, x]));
+        for(const vc of visCols){ const td = document.createElement('td'); td.textContent = (cmap.get(vc)||{}).text || ''; rtr.appendChild(td); }
+        tbl.appendChild(rtr);
+      }
+    }
+  };
+  let bi = 0;
+  for(const r of popRows){
+    while(bi < bands.length && bands[bi].row_start < r){ appendBand(bands[bi]); bi++; }
+    const tr = document.createElement('tr');
+    const rnum = document.createElement('td'); rnum.className = 'row-num'; rnum.textContent = String(r + 1); tr.appendChild(rnum);
+    for(let vi=0; vi<visCols.length; vi++){
+      const c = visCols[vi], cell = map.get(`${r}:${c}`);
+      if(!cell){ tr.appendChild(document.createElement('td')); continue; }
+      const td = document.createElement('td');
+      const cs = cell.colspan || 1;
+      if(cell.rowspan>1) td.rowSpan = cell.rowspan;
+      if(cs>1){ let eff = 0; while(vi+eff<visCols.length && visCols[vi+eff]<c+cs) eff++; if(eff>1){ td.colSpan = eff; vi += eff-1; } }
+      if(cell.critical) td.classList.add('crit');
+      if(cell.value_state){ const sc = safeClass(cell.value_state); if(sc) td.classList.add('st-'+sc); }
+      td.textContent = cell.text || ''; td.contentEditable = 'true'; td.title = `${cell.address_ref||''} ${cell.value_state||''}`;
+      td.onblur = ()=>{ if(td.textContent !== (cell.text||'')) recordEdit({page:pg.page, block_id:b.block_id, field:'cell_text', row:cell.row, col:cell.col, value:td.textContent}); };
+      tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+  }
+  while(bi < bands.length){ appendBand(bands[bi]); bi++; }
+  wrap.appendChild(tbl); card.appendChild(wrap);
 }
 async function renderDoc(){
   const cur = state.cur; if(!cur) return;
@@ -304,7 +379,13 @@ async function renderDoc(){
     bn.textContent = `Расхождения/gap (${discs.length}): ` + discs.slice(0,5).map(d=>d.reason||d.type).join(', ');
     right.appendChild(bn);
   }
-  for(const b of (pg.blocks||[])){
+  const allBlocks = pg.blocks || [];
+  const hiddenCount = allBlocks.filter(b => b.visibility === 'hidden').length;
+  const hBtn = $('btnToggleHidden');
+  hBtn.hidden = hiddenCount === 0;
+  hBtn.textContent = `Скрытые (${hiddenCount}): ${state.showHidden ? 'ВКЛ' : 'ВЫКЛ'}`;
+  for(const b of allBlocks){
+    if(b.visibility === 'hidden' && !state.showHidden) continue;
     const card = document.createElement('div');
     card.className = 'block-card' + (state.selectedBlock===b.block_id?' selected':'') + (state.hoveredBlock===b.block_id?' hovered':'');
     card.dataset.bid = String(b.block_id||'');
@@ -327,33 +408,7 @@ async function renderDoc(){
     hdr.onclick = ()=>selectBlock(b.block_id);
     card.appendChild(hdr);
     if(b.table && Array.isArray(b.table.cells)){
-      const wrap = document.createElement('div'); wrap.className = 'tbl-wrap';
-      const tbl = document.createElement('table'); tbl.className = 'grid';
-      const map = new Map();
-      for(const c of b.table.cells) map.set(`${c.row}:${c.col}`, c);
-      for(let r=0; r<b.table.rows; r++){
-        const tr = document.createElement('tr');
-        for(let c=0; c<b.table.cols; c++){
-          const cell = map.get(`${r}:${c}`);
-          if(!cell){ tr.appendChild(document.createElement('td')); continue; }
-          const td = document.createElement('td');
-          if(cell.rowspan>1) td.rowSpan = cell.rowspan;
-          if(cell.colspan>1) td.colSpan = cell.colspan;
-          if(cell.critical) td.classList.add('crit');
-          if(cell.value_state){ const sc = safeClass(cell.value_state); if(sc) td.classList.add('st-'+sc); }
-          td.textContent = cell.text || '';
-          td.contentEditable = 'true';
-          td.title = `${cell.address_ref||''} ${cell.value_state||''}`;
-          td.onblur = ()=>{
-            if(td.textContent !== (cell.text||'')){
-              recordEdit({page:pg.page, block_id:b.block_id, field:'cell_text', row:cell.row, col:cell.col, value:td.textContent});
-            }
-          };
-          tr.appendChild(td);
-        }
-        tbl.appendChild(tr);
-      }
-      wrap.appendChild(tbl); card.appendChild(wrap);
+      renderSparseTable(cur, pg, b, card);
     } else {
       const ta = document.createElement('textarea'); ta.className = 'block-text';
       ta.value = b.text || '';
@@ -384,6 +439,7 @@ $('btnNextPage').onclick = ()=>{
   }
   if(state.pageIdx<state.cur.snapshot.pages.length-1){ state.pageIdx++; renderDoc(); }
 };
+$('btnToggleHidden').onclick = ()=>{ state.showHidden = !state.showHidden; renderDoc(); };
 $('btnToggleJson').onclick = ()=>{ state.showJson = !state.showJson; renderDoc(); };
 $('btnDownload').onclick = async ()=>{
   if(!state.cur) return;

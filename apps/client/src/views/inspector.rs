@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::api::SnapshotBlock;
 use crate::state::{
@@ -11,13 +11,16 @@ use crate::state::{
 };
 use crate::views::block_editor::draw_editors;
 use crate::views::decision_bar::draw_decision_bar;
+use crate::views::palette::studio_palette;
 use crate::views::table_grid::draw_table_grid;
 use crate::views::{
-    pill, role_label_ru, status_colors, status_label_ru, value_state_colors, value_state_label_ru,
+    pill, role_label_ru, status_colors_themed, status_label_ru, value_state_colors_themed,
+    value_state_label_ru,
 };
 
 pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
+    let p = studio_palette(t);
     let Some(doc) = state.active_doc.clone() else {
         ui.column().fill().bg(t.surface).center().children(|ui| {
             ui.text("Документ не выбран").muted();
@@ -27,7 +30,7 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
 
     let snap = &doc.snapshot;
     let discs = snap.provenance.discrepancies.len();
-    let (sbg, sfg) = status_colors(&snap.status);
+    let (sbg, sfg) = status_colors_themed(t, &snap.status);
     let audit_row = state.audit_row_for(&doc.doc_id).cloned();
     let audit_failed = audit_row.as_ref().is_some_and(|r| !r.passed);
     let active_blocks: Vec<SnapshotBlock> = state
@@ -51,20 +54,10 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
             ui.card().w_fill().p(10).gap(5).children(|ui| {
                 ui.flow().w_fill().items_center().gap(6).children(|ui| {
                     ui.heading(&doc.doc_id).text_size(14);
-                    pill(
-                        ui,
-                        &doc.format.to_uppercase(),
-                        Color::hex(0x252A36),
-                        Color::hex(0xE2E8F0),
-                    );
+                    pill(ui, &doc.format.to_uppercase(), p.neutral_bg, p.neutral_fg);
                     pill(ui, status_label_ru(&snap.status), sbg, sfg);
                     if snap.provenance.human_verified {
-                        pill(
-                            ui,
-                            "подтверждён человеком",
-                            Color::hex(0x163829),
-                            Color::hex(0x52D18A),
-                        );
+                        pill(ui, "подтверждён человеком", p.ok_bg, p.ok_fg);
                     }
                     ui.spacer();
                     ui.text(format_args!("расхождений: {discs}"))
@@ -92,27 +85,15 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                 }
                 if let Some(ar) = audit_row.as_ref() {
                     let (abg, afg, albl) = if ar.passed {
-                        (
-                            Color::hex(0x163829),
-                            Color::hex(0x52D18A),
-                            "Автопроверка: OK",
-                        )
+                        (p.ok_bg, p.ok_fg, "Автопроверка: OK")
                     } else {
-                        (
-                            Color::hex(0x471E24),
-                            Color::hex(0xF87171),
-                            "Автопроверка: ошибка",
-                        )
+                        (p.err_bg, p.err_fg, "Автопроверка: ошибка")
                     };
                     ui.flow().w_fill().gap(6).items_center().children(|ui| {
                         pill(ui, albl, abg, afg);
                         ui.text(format_audit_reason_ru(ar))
                             .text_size(11)
-                            .text_color(if ar.passed {
-                                Color::hex(0x94A3B8)
-                            } else {
-                                Color::hex(0xFECACA)
-                            });
+                            .text_color(if ar.passed { p.muted_fg } else { p.err_soft_fg });
                     });
                     ui.text(format_args!(
                         "Совпало: {} · пропущено: {} · лишних: {} · IoU: {}",
@@ -138,7 +119,7 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                     ))
                     .text_size(11)
                     .font_semibold()
-                    .text_color(Color::hex(0xFB7185));
+                    .text_color(p.err_fg);
                     ui.flow().w_fill().gap(4).children(|ui| {
                         for (bid, txt) in &gap_block_ids {
                             let short = if txt.chars().count() > 28 {
@@ -241,11 +222,11 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
                     pill(
                         ui,
                         &format!("{hr_bid} · стр. {}", hr + 1),
-                        Color::hex(0x16384F),
-                        Color::hex(0x7DD3FC),
+                        p.info_bg,
+                        p.info_fg,
                     );
                 } else if let Some(hid) = state.viewport.hovered_block_id.as_deref() {
-                    pill(ui, hid, Color::hex(0x16384F), Color::hex(0x7DD3FC));
+                    pill(ui, hid, p.info_bg, p.info_fg);
                 }
                 ui.text(format_args!("Блоков: {}", visible_blocks.len()))
                     .text_size(11)
@@ -322,28 +303,29 @@ fn draw_block_card(
 ) -> (bool, Option<usize>, cpui::Rect, bool) {
     let mut table_hov_row: Option<usize> = None;
     let t = ui.theme();
+    let p = studio_palette(t);
     let is_sel = state.viewport.selected_block_id.as_deref() == Some(blk.block_id.as_str());
     let is_hov = state.viewport.hovered_block_id.as_deref() == Some(blk.block_id.as_str());
     let is_gap = blk.value_state.as_deref() == Some("gap") || blk.role == "unreadable";
     let border = if is_sel {
-        Color::hex(0x3B82F6)
+        p.card_selected_border
     } else if is_hov {
-        Color::hex(0x38BDF8)
+        p.card_hover_border
     } else if is_gap {
-        Color::hex(0x7F1D1D)
+        p.card_gap_border
     } else {
         t.border
     };
     let bg = if is_sel {
-        Color::hex(0x1B2638)
+        p.card_selected_bg
     } else if is_hov {
-        Color::hex(0x16293B)
+        p.card_hover_bg
     } else if blk.role == "stamp" || blk.role == "signature" {
-        Color::hex(0x1E1A2B)
+        p.card_stamp_bg
     } else if is_gap {
-        Color::hex(0x281519)
+        p.card_gap_bg
     } else {
-        Color::hex(0x151820)
+        p.card_bg
     };
 
     let (_, resp) = ui
@@ -357,27 +339,17 @@ fn draw_block_card(
         .children_with_response(|ui| {
             ui.flow().w_fill().gap(4).items_center().children(|ui| {
                 ui.text(&blk.block_id).text_size(11).font_semibold();
-                pill(
-                    ui,
-                    role_label_ru(&blk.role),
-                    Color::hex(0x252A36),
-                    Color::hex(0xCBD5E1),
-                );
+                pill(ui, role_label_ru(&blk.role), p.neutral_bg, p.neutral_fg);
                 if blk.criticality == "critical" {
-                    pill(
-                        ui,
-                        "числовой / важный",
-                        Color::hex(0x452A11),
-                        Color::hex(0xFBBF24),
-                    );
+                    pill(ui, "числовой / важный", p.warn_bg, p.warn_fg);
                 }
                 if blk.visibility != "visible" {
-                    pill(ui, "Скрытый", Color::hex(0x31234A), Color::hex(0xC4B5FD));
+                    pill(ui, "Скрытый", p.purple_bg, p.purple_fg);
                 }
                 if let Some(vs) = blk.value_state.as_deref()
                     && vs != "present"
                 {
-                    let (vbg, vfg) = value_state_colors(vs);
+                    let (vbg, vfg) = value_state_colors_themed(t, vs);
                     pill(ui, value_state_label_ru(vs), vbg, vfg);
                 }
                 if let Some(addr) = blk.address_ref.as_deref() {

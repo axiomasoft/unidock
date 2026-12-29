@@ -19,6 +19,7 @@ from typing import Any
 import jsonschema
 from PIL import Image
 
+from adapters.host.review.hidden_rows import read_xlsx_hidden_rows
 from adapters.host.review.office_overlays import (
     build_office_preview_overlays,
     build_visual_preview_overlays,
@@ -284,6 +285,26 @@ class SnapshotArchiveReviewStore:
                 "is_visual": doc_fmt.lower() in ("pdf", "jpg", "jpeg", "png"),
                 "snapshot": snap,
             }
+
+    def get_hidden_rows(
+        self,
+        doc_id: str,
+        *,
+        part: str,
+        row_start: int,
+        row_end: int,
+        offset: int = 0,
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        with self._lock:
+            safe = _safe_doc_id(doc_id)
+            _, group = self._find_snapshot_path(safe)
+            orig = self._find_original_path(safe, group)
+        if orig.suffix.lower() not in (".xlsx", ".xlsm"):
+            raise ValueError(f"hidden_rows_unsupported_for_format:{orig.suffix.lower()}")
+        res = read_xlsx_hidden_rows(orig, part=part, row_start=row_start, row_end=row_end, offset=offset, limit=limit)
+        res["doc_id"] = safe
+        return res
 
     def read_original(self, doc_id: str) -> tuple[bytes, str, str]:
         with self._lock:

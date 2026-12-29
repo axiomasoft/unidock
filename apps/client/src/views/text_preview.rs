@@ -1,9 +1,10 @@
 //! Native left-pane preview for plain-text originals (`.txt`, `.csv`, `.xml`, `.json`, `.md`).
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::api::ReviewDocument;
 use crate::state::{AppState, BackgroundWorker, WorkerCmd};
+use crate::views::palette::studio_palette;
 use crate::views::pill;
 
 const LINES_PER_PAGE: usize = 200;
@@ -28,7 +29,7 @@ pub struct OriginalTextPreview {
 pub fn is_plain_text_previewable(fmt: &str) -> bool {
     matches!(
         fmt.trim().to_ascii_lowercase().as_str(),
-        "txt" | "csv" | "xml" | "json" | "md"
+        "txt" | "csv" | "xml" | "gge" | "mge" | "json" | "md"
     )
 }
 
@@ -76,6 +77,7 @@ pub fn draw_text_original_pane(
     state: &mut AppState,
     worker: &BackgroundWorker,
 ) {
+    let p = studio_palette(ui.theme());
     let short_sha: String = doc.snapshot.source_sha.chars().take(16).collect();
     let fmt_upper = doc.format.to_uppercase();
 
@@ -87,15 +89,10 @@ pub fn draw_text_original_pane(
             .gap(8)
             .items_center()
             .rounded(6)
-            .bg(Color::hex(0x131C26))
-            .border(1, Color::hex(0x283A4E))
+            .bg(p.orig_text_banner_bg)
+            .border(1, p.orig_text_banner_border)
             .children(|ui| {
-                pill(
-                    ui,
-                    &format!("ОРИГИНАЛ · {fmt_upper}"),
-                    Color::hex(0x162E42),
-                    Color::hex(0x7DD3FC),
-                );
+                pill(ui, &format!("ОРИГИНАЛ · {fmt_upper}"), p.info_bg, p.info_fg);
                 if let Some(pv) = state.orig_preview.text_preview.as_ref() {
                     ui.text(format_args!(
                         "{} · {} байт · строк: {} · SHA: {short_sha}…",
@@ -123,7 +120,7 @@ pub fn draw_text_original_pane(
             ui.card().w_fill().p(14).gap(8).children(|ui| {
                 ui.text("Не удалось загрузить текстовый оригинал")
                     .font_semibold()
-                    .text_color(Color::hex(0xFCA5A5));
+                    .text_color(p.err_fg);
                 ui.text(&err).text_size(12).muted();
                 ui.flow().gap(8).children(|ui| {
                     if ui.button("Повторить").small().outline().clicked() {
@@ -214,8 +211,8 @@ pub fn draw_text_original_pane(
         ui.scroll()
             .both_axes()
             .fill()
-            .bg(Color::hex(0x0E1218))
-            .border(1, Color::hex(0x283244))
+            .bg(p.grid_bg)
+            .border(1, p.grid_border)
             .rounded(4)
             .p(8)
             .children(|ui| {
@@ -229,7 +226,7 @@ pub fn draw_text_original_pane(
                             let shown = if line.is_empty() { " " } else { line.as_str() };
                             ui.text(shown)
                                 .text_size(12)
-                                .text_color(Color::hex(0xE2E8F0))
+                                .text_color(p.text_fg)
                                 .selectable();
                         });
                     }
@@ -244,7 +241,7 @@ mod tests {
 
     #[test]
     fn recognizes_plain_text_extensions() {
-        for ext in ["txt", "TXT", "csv", "xml", "json", "md"] {
+        for ext in ["txt", "TXT", "csv", "xml", "gge", "mge", "json", "md"] {
             assert!(is_plain_text_previewable(ext));
         }
         for ext in ["pdf", "xlsx", "docx", "rtf", "bin"] {

@@ -68,6 +68,31 @@ class EstimatesParsersTests(unittest.TestCase):
         svor = parse_gge_xml('<ComparativeStatement version="3.01"/>')
         self.assertTrue(any(g["reason"] == "gge_svor_no_official_xsd" for g in svor.gaps))
 
+        wrapped = (
+            '<Construction xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+            ' xsi:noNamespaceSchemaLocation="LocalEstimateResourceIndexMethod-3_01.xsd">'
+            "<Object><Estimate><Sections><Section><Num>1</Num><Name>S1</Name><Items>"
+            "<Item><Material><Num>1</Num><Name>Tape</Name><Code>L-1</Code><Unit>m</Unit>"
+            "<Consumption>1.25</Consumption><PriceCur>2.50</PriceCur><PriceTotalCur>3.13</PriceTotalCur>"
+            "<IsReturnMat>true</IsReturnMat></Material></Item>"
+            "<Item><Cost><Num>2</Num><Code>01-01</Code><Name>Mount</Name><Unit>pc</Unit>"
+            "<Quantity>2</Quantity><Totals><PriceCur>100.00</PriceCur></Totals></Cost></Item>"
+            "</Items></Section></Sections></Estimate></Object></Construction>"
+        )
+        wdoc = parse_gge_xml(wrapped)
+        self.assertEqual((wdoc.profile, wdoc.schema_family, wdoc.doc_kind), ("gge_federal_3_01", "gge_rim", "lsr_rim"))
+        self.assertEqual(wdoc.gaps, ())
+        self.assertEqual(len(wdoc.items), 2)
+        self.assertEqual(wdoc.items[0]["code"], "L-1")
+        self.assertEqual(wdoc.items[0]["name"], "Tape")
+        self.assertEqual(wdoc.items[0]["unit"], "m")
+        self.assertEqual(wdoc.items[0]["quantity"]["value"], "1.25")
+        self.assertEqual(wdoc.items[0]["price"]["value"], "2.50")
+        self.assertEqual(wdoc.items[0]["total"]["value"], "3.13")
+        self.assertTrue(wdoc.items[0]["is_return_material"])
+        self.assertEqual(wdoc.items[1]["code"], "01-01")
+        self.assertEqual(wdoc.items[1]["total"]["value"], "100.00")
+
     def test_fns_ks2_ks3_and_upd(self) -> None:
         ks2 = (
             '<?xml version="1.0" encoding="windows-1251"?>'
@@ -112,6 +137,20 @@ class EstimatesParsersTests(unittest.TestCase):
 
         enc = parse_gsfx_bytes(_make_gsfx_zip(xml, encrypt_flag=True))
         self.assertTrue(any(g["reason"] == "gsfx_encrypted_container" for g in enc.gaps))
+
+        gs_xml = (
+            f'<?xml version="1.0" encoding="windows-1251"?>'
+            f'<Document DocumentType="{GSFX_DOC_TYPE_GUID}">'
+            '<Chapters><Chapter Caption="Раздел 1"><Position Caption="Поз 1" Units="100 м2">'
+            '<Quantity Result="2,035"/>'
+            "</Position></Chapter></Chapters>"
+            "</Document>"
+        ).encode("windows-1251")
+        gs_parsed = parse_gsfx_bytes(_make_gsfx_zip(gs_xml, b"Title=GS\nTotal=8984983.08\n"))
+        self.assertEqual(gs_parsed.positions[0]["unit"], "100 м2")
+        self.assertEqual(len(gs_parsed.totals), 1)
+        self.assertEqual(gs_parsed.totals[0]["amount"], "8984983.08")
+        self.assertEqual(gs_parsed.gaps, ())
 
     def test_arps_1_10_encodings_and_empty_coerced_zero(self) -> None:
         text = "1#АРПС 1.10#1\n20#1#C-01#Бетон#м3##120,50#0#\n"

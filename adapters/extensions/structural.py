@@ -18,10 +18,16 @@ def parse_decimal_exact(text: str) -> Decimal | None:
     return parse_decimal_flexible(text) if isinstance(text, str) else None
 
 
-def table_rows(table: Mapping[str, Any]) -> list[tuple[int, dict[int, str]]]:
+def table_rows(
+    table: Mapping[str, Any],
+    *,
+    include_hidden: bool = False,
+) -> list[tuple[int, dict[int, str]]]:
     """Converts flat table cell records into sorted (row_index, {col_index: text}) pairs."""
     by_row: dict[int, dict[int, str]] = {}
     for cell in table.get("cells", ()):
+        if not include_hidden and cell.get("visibility") in ("hidden", "ocg_off"):
+            continue
         by_row.setdefault(int(cell["row"]), {})[int(cell["col"])] = str(cell.get("text", "")).strip()
     return [(r, by_row[r]) for r in sorted(by_row)]
 

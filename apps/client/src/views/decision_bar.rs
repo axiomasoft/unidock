@@ -1,9 +1,10 @@
 //! Pinned bottom decision bar with plain Russian labels and unobtrusive reviewer prompt.
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::api::{ReviewDocument, StatusRequest};
 use crate::state::{AppState, BackgroundWorker, format_audit_reason_ru, format_discrepancy_ru};
+use crate::views::palette::studio_palette;
 
 pub fn draw_decision_bar(
     ui: &mut Ui<'_>,
@@ -12,6 +13,7 @@ pub fn draw_decision_bar(
     doc: &ReviewDocument,
     audit_failed: bool,
 ) {
+    let p = studio_palette(ui.theme());
     let disc_items = &doc.snapshot.provenance.discrepancies;
     let discs = disc_items.len();
     let approve_disabled = discs > 0 && !state.allow_with_discrepancies;
@@ -24,8 +26,8 @@ pub fn draw_decision_bar(
         .w_fill()
         .p(12)
         .gap(8)
-        .bg(Color::hex(0x12161F))
-        .border(1, Color::hex(0x2F3B52))
+        .bg(p.panel_bg)
+        .border(1, p.panel_border)
         .rounded(6)
         .children(|ui| {
             if audit_failed {
@@ -34,7 +36,7 @@ pub fn draw_decision_bar(
                     "Автопроверка нашла расхождения ({reason_text}) — сверьте проблемные места с оригиналом."
                 ))
                 .text_size(11)
-                .text_color(Color::hex(0xFBBF24));
+                .text_color(p.warn_fg);
             }
             if discs > 0 {
                 ui.column()
@@ -42,17 +44,17 @@ pub fn draw_decision_bar(
                     .p(8)
                     .gap(3)
                     .rounded(4)
-                    .bg(Color::hex(0x22171A))
-                    .border(1, Color::hex(0x5B232D))
+                    .bg(p.disc_box_bg)
+                    .border(1, p.disc_box_border)
                     .children(|ui| {
                         ui.text(format_args!("Найденные расхождения ({discs}):"))
                             .text_size(11)
                             .font_semibold()
-                            .text_color(Color::hex(0xFCA5A5));
+                            .text_color(p.err_fg);
                         for item in disc_items.iter().take(3) {
                             ui.text(format_args!("• {}", format_discrepancy_ru(item)))
                                 .text_size(11)
-                                .text_color(Color::hex(0xFECACA));
+                                .text_color(p.err_soft_fg);
                         }
                         if discs > 3 {
                             ui.text(format_args!("… и ещё {}", discs - 3))
@@ -75,14 +77,14 @@ pub fn draw_decision_bar(
 
             // Prominent green approval button
             let approve_bg = if approve_disabled {
-                Color::hex(0x1E2F26)
+                p.approve_dis_bg
             } else {
-                Color::hex(0x16A34A)
+                p.approve_bg
             };
             let approve_fg = if approve_disabled {
-                Color::hex(0x6B8A78)
+                p.approve_dis_fg
             } else {
-                Color::hex(0xFFFFFF)
+                p.approve_fg
             };
             let (_, approve_resp) = ui
                 .row()
@@ -94,9 +96,9 @@ pub fn draw_decision_bar(
                 .border(
                     1,
                     if approve_disabled {
-                        Color::hex(0x274032)
+                        p.approve_dis_border
                     } else {
-                        Color::hex(0x22C55E)
+                        p.approve_border
                     },
                 )
                 .center()
@@ -145,12 +147,6 @@ pub fn draw_decision_bar(
                     state.select_next_unverified(worker);
                 }
             });
-
-            if let Some(notice) = state.last_saved_notice.as_deref() {
-                ui.text(notice)
-                    .text_size(11)
-                    .text_color(Color::hex(0x86EFAC));
-            }
         });
 }
 

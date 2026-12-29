@@ -18,7 +18,7 @@ static VIEWER_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 /// Strict allowlist of non-executable document/image extensions permitted for desktop opening.
 pub const ALLOWED_DOCUMENT_EXTENSIONS: &[&str] = &[
     "pdf", "xlsx", "xlsm", "xlsb", "xls", "ods", "docx", "doc", "rtf", "txt", "csv", "png", "jpg",
-    "jpeg", "tif", "tiff", "webp", "bmp", "xml", "gsfx",
+    "jpeg", "tif", "tiff", "webp", "bmp", "xml", "gge", "mge", "gsfx",
 ];
 
 #[cfg(all(

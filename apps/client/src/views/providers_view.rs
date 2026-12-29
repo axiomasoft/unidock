@@ -1,13 +1,15 @@
 //! Control view for `tools-config/2` agent profiles and fail-closed gates (Russian).
 
-use cpui::{Color, Ui};
+use cpui::Ui;
 
 use crate::api::{ProfileUpdateRequest, SettingsUpdateRequest};
 use crate::state::{AppState, BackgroundWorker, WorkerCmd};
+use crate::views::palette::studio_palette;
 use crate::views::pill;
 
 pub fn draw_providers_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
+    let p = studio_palette(t);
     let actor_ok = state.has_reviewer();
     let actor = state.reviewer.trim().to_string();
 
@@ -24,7 +26,7 @@ pub fn draw_providers_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backg
             if let Some(err) = state.providers_error.as_deref() {
                 ui.card().w_fill().p(10).children(|ui| {
                     ui.text(format_args!("Control API недоступен: {err}"))
-                        .text_color(Color::hex(0xFCA5A5));
+                        .text_color(p.err_fg);
                     ui.text("Запустите сервер через ./ops/studio.sh или python3 -B -m adapters.host.review.")
                         .muted()
                         .text_sm();
@@ -47,8 +49,8 @@ pub fn draw_providers_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backg
                         } else {
                             "шаблон (только чтение)"
                         },
-                        Color::hex(0x1E293B),
-                        Color::hex(0x93C5FD),
+                        p.info_bg,
+                        p.info_fg,
                     );
                     ui.spacer();
                     ui.text(format_args!(
@@ -118,14 +120,14 @@ pub fn draw_providers_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backg
                         } else {
                             "физ. удаление: ЗАБЛОКИРОВАНО (keep)"
                         },
-                        Color::hex(0x3B1D24),
-                        Color::hex(0xFCA5A5),
+                        p.err_bg,
+                        p.err_fg,
                     );
                 });
                 if !actor_ok {
                     ui.text("Введите имя ревьюера в верхней панели, чтобы менять профили и флаги.")
                         .text_size(11)
-                        .text_color(Color::hex(0xFBBF24));
+                        .text_color(p.warn_fg);
                 }
             });
 
@@ -134,42 +136,22 @@ pub fn draw_providers_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backg
                     ui.card().w_fill().p(10).gap(4).children(|ui| {
                         ui.flow().w_fill().items_center().gap(8).children(|ui| {
                             ui.text(&prof.profile_id).font_semibold();
-                            pill(ui, &prof.driver, Color::hex(0x252A36), Color::hex(0xE2E8F0));
-                            pill(
-                                ui,
-                                &prof.model_family,
-                                Color::hex(0x1E2532),
-                                Color::hex(0x93C5FD),
-                            );
-                            pill(
-                                ui,
-                                &prof.privacy_tier,
-                                Color::hex(0x1E2B26),
-                                Color::hex(0x6EE7B7),
-                            );
-                            pill(
-                                ui,
-                                &prof.cost_tier,
-                                Color::hex(0x2E261A),
-                                Color::hex(0xFBBF24),
-                            );
+                            pill(ui, &prof.driver, p.neutral_bg, p.neutral_fg);
+                            pill(ui, &prof.model_family, p.info_bg, p.info_fg);
+                            pill(ui, &prof.privacy_tier, p.ok_bg, p.ok_fg);
+                            pill(ui, &prof.cost_tier, p.warn_bg, p.warn_fg);
                             if prof.available {
-                                pill(ui, "бинарник OK", Color::hex(0x163829), Color::hex(0x52D18A));
+                                pill(ui, "бинарник OK", p.ok_bg, p.ok_fg);
                             } else {
                                 pill(
                                     ui,
                                     prof.unavailable_reason.as_deref().unwrap_or("недоступен"),
-                                    Color::hex(0x471E24),
-                                    Color::hex(0xF87171),
+                                    p.err_bg,
+                                    p.err_fg,
                                 );
                             }
                             if prof.hard_disabled {
-                                pill(
-                                    ui,
-                                    "жёстко выключен",
-                                    Color::hex(0x471E24),
-                                    Color::hex(0xF87171),
-                                );
+                                pill(ui, "жёстко выключен", p.err_bg, p.err_fg);
                             }
                             ui.spacer();
                             let toggle_label = if prof.enabled { "Выключить" } else { "Включить" };

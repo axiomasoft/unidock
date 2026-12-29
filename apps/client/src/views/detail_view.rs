@@ -1,13 +1,15 @@
 //! Full-screen Master-Detail detail view with breadcrumb bar, navigation, preview, and inspector.
 
-use cpui::{Align, Color, Ui};
+use cpui::{Align, Ui};
 
 use crate::state::{AppState, BackgroundWorker, doc_title_display};
 use crate::views::copy_menu::draw_copy_menu;
-use crate::views::{inspector, page_canvas, pill, status_colors, status_label_ru};
+use crate::views::palette::studio_palette;
+use crate::views::{inspector, page_canvas, pill, status_colors_themed, status_label_ru};
 
 pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
+    let p = studio_palette(t);
     let doc_code = state
         .selected_doc_id
         .clone()
@@ -32,7 +34,7 @@ pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgrou
         .map(|d| d.snapshot.status.clone())
         .or_else(|| list_meta.map(|d| d.status.clone()))
         .unwrap_or_else(|| "silver".into());
-    let (sbg, sfg) = status_colors(&status);
+    let (sbg, sfg) = status_colors_themed(t, &status);
     let pos = state.active_doc_position();
 
     ui.column().fill().children(|ui| {
@@ -43,7 +45,7 @@ pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgrou
             .py(9)
             .gap(10)
             .items_center()
-            .bg(Color::hex(0x141923))
+            .bg(p.panel_bg)
             .border(1, t.border)
             .children(|ui| {
                 if ui.button("← К списку").small().outline().clicked() {
@@ -62,12 +64,7 @@ pub fn draw_detail_view(ui: &mut Ui<'_>, state: &mut AppState, worker: &Backgrou
                 ui.vertical_separator();
                 ui.text(doc_code.as_str()).text_size(14).font_bold();
                 if !fmt.is_empty() {
-                    pill(
-                        ui,
-                        &fmt.to_uppercase(),
-                        Color::hex(0x232B3A),
-                        Color::hex(0xDCE5F2),
-                    );
+                    pill(ui, &fmt.to_uppercase(), p.neutral_bg, p.neutral_fg);
                 }
                 pill(ui, status_label_ru(&status), sbg, sfg);
                 if !title.is_empty() && title != "—" {

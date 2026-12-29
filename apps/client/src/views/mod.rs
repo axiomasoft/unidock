@@ -10,17 +10,21 @@ pub mod doc_list;
 pub mod hotkeys;
 pub mod inspector;
 pub mod page_canvas;
+pub mod palette;
 pub mod providers_view;
 pub mod reviewer_dialog;
+pub mod settings_view;
 pub mod spreadsheet_view;
 pub mod table_grid;
 pub mod table_grid_helpers;
+pub mod table_hidden_bands;
 pub mod text_preview;
 pub mod training_view;
 
 use cpui::{Color, Ui};
 
 use crate::state::{AppState, BackgroundWorker, NavTab, ReviewScreen, WorkerCmd};
+use crate::views::palette::studio_palette;
 
 pub fn pill(ui: &mut Ui<'_>, label: &str, bg: Color, fg: Color) {
     ui.row()
@@ -35,11 +39,11 @@ pub fn pill(ui: &mut Ui<'_>, label: &str, bg: Color, fg: Color) {
 }
 
 pub fn status_colors(status: &str) -> (Color, Color) {
-    match status {
-        "gold_verified" => (Color::hex(0x163829), Color::hex(0x52D18A)),
-        "disputed" => (Color::hex(0x471E24), Color::hex(0xF87171)),
-        _ => (Color::hex(0x2B3040), Color::hex(0xC5CEDE)),
-    }
+    palette::status_colors(cpui::Theme::dark(), status)
+}
+
+pub fn status_colors_themed(theme: cpui::Theme, status: &str) -> (Color, Color) {
+    palette::status_colors(theme, status)
 }
 
 pub fn status_label_ru(status: &str) -> &'static str {
@@ -67,14 +71,11 @@ pub fn role_label_ru(role: &str) -> &'static str {
 }
 
 pub fn value_state_colors(state: &str) -> (Color, Color) {
-    match state {
-        "zero" => (Color::hex(0x1F364A), Color::hex(0x60A5FA)),
-        "empty" => (Color::hex(0x36363A), Color::hex(0xD4D4D8)),
-        "absent" => (Color::hex(0x3F2F1D), Color::hex(0xFBBF24)),
-        "gap" => (Color::hex(0x4A1D24), Color::hex(0xFB7185)),
-        "present" => (Color::hex(0x1D3326), Color::hex(0x6EE7B7)),
-        _ => (Color::hex(0x2A2F3A), Color::hex(0x94A3B8)),
-    }
+    palette::value_state_colors(cpui::Theme::dark(), state)
+}
+
+pub fn value_state_colors_themed(theme: cpui::Theme, state: &str) -> (Color, Color) {
+    palette::value_state_colors(theme, state)
 }
 
 pub fn value_state_label_ru(state: &str) -> &'static str {
@@ -90,6 +91,7 @@ pub fn value_state_label_ru(state: &str) -> &'static str {
 
 pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
+    let p = studio_palette(t);
     let total_docs = state.docs.len();
     let approved_docs = state.approved_count;
     let (pdf_gold, pdf_total) = state.pdf_counts();
@@ -122,6 +124,7 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                         (NavTab::Benchmarks, "Бенчмарки"),
                         (NavTab::Audit, "Аудит корпуса"),
                         (NavTab::Training, "Обучение"),
+                        (NavTab::Settings, "Настройки"),
                     ] {
                         let mut btn = ui.button(label).small();
                         btn = if state.tab == tab {
@@ -140,6 +143,7 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                                 NavTab::Benchmarks => worker.send(WorkerCmd::LoadMatrix),
                                 NavTab::Audit => worker.send(WorkerCmd::LoadAudit),
                                 NavTab::Training => worker.send(WorkerCmd::LoadTraining),
+                                NavTab::Settings => {}
                             }
                         }
                     }
@@ -177,21 +181,16 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                 .py(5)
                 .gap(12)
                 .items_center()
-                .bg(Color::hex(0x13161D))
+                .bg(p.bar_sub_bg)
                 .children(|ui| {
                     ui.text(format_args!(
                         "Проверено эталонов: {approved_docs} из {total_docs} (PDF: {pdf_gold} из {pdf_total})"
                     ))
                     .text_size(12)
                     .font_semibold()
-                    .text_color(Color::hex(0x86EFAC));
+                    .text_color(p.ok_fg);
                     ui.progress(gold_frac).w(150);
-                    pill(
-                        ui,
-                        &state.endpoint_label,
-                        Color::hex(0x1E2532),
-                        Color::hex(0x93C5FD),
-                    );
+                    pill(ui, &state.endpoint_label, p.info_bg, p.info_fg);
                     ui.spacer();
                     if in_detail {
                         ui.text("Esc к списку · Alt+↑/↓ док · PgUp/PgDn стр · Ctrl+±/0 масштаб · R поворот · B рамки")
@@ -200,36 +199,4 @@ pub fn draw_top_bar(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWo
                     }
                 });
         });
-
-    if let Some(err) = state.banner_error.clone() {
-        ui.row()
-            .w_fill()
-            .px(12)
-            .py(6)
-            .bg(Color::hex(0x3B1820))
-            .items_center()
-            .gap(8)
-            .children(|ui| {
-                ui.text(err).text_sm().text_color(Color::hex(0xFCA5A5));
-                ui.spacer();
-                if ui.button("Закрыть").small().ghost().clicked() {
-                    state.banner_error = None;
-                }
-            });
-    } else if let Some(info) = state.banner_info.clone() {
-        ui.row()
-            .w_fill()
-            .px(12)
-            .py(6)
-            .bg(Color::hex(0x163125))
-            .items_center()
-            .gap(8)
-            .children(|ui| {
-                ui.text(info).text_sm().text_color(Color::hex(0x86EFAC));
-                ui.spacer();
-                if ui.button("Закрыть").small().ghost().clicked() {
-                    state.banner_info = None;
-                }
-            });
-    }
 }

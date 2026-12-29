@@ -107,6 +107,7 @@ pub fn rows(
     let mut merges = Vec::new();
     let mut address = None;
     let mut cols = vec![];
+    let mut auto_filter: Option<String> = None;
     let mut first = true;
     let mut sheet_data = false;
     scan(data, MAIN, "worksheet", |t, _| {
@@ -114,6 +115,11 @@ pub fn rows(
             Token::Start("sheetData", _) => {
                 ensure!(!sheet_data, "sheetData");
                 sheet_data = true;
+            }
+            Token::Start("autoFilter", a) => {
+                if let Some(r) = a["ref"].as_str() {
+                    auto_filter = Some(r.to_owned());
+                }
             }
             Token::Start("col", a) => {
                 let l = field(&a, "min")?.parse::<usize>()?;
@@ -198,6 +204,9 @@ pub fn rows(
                 if first {
                     block["columns"] = Value::Array(std::mem::take(&mut cols));
                     block["merge_spans"] = json!(merges.iter().map(|s| &s.raw).collect::<Vec<_>>());
+                    if let Some(af) = auto_filter.take() {
+                        block["auto_filter"] = json!(af);
+                    }
                     first = false;
                 }
             }
@@ -323,6 +332,27 @@ pub fn rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emits_auto_filter_on_first_row_block() {
+        let xml = format!(
+            r#"<worksheet xmlns="{MAIN}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><autoFilter ref="A1:D10"/></worksheet>"#
+        );
+        let mut captured = Vec::new();
+        rows(
+            xml.as_bytes(),
+            &Workbook::default(),
+            &json!({"visibility":"visible"}),
+            "sheet1",
+            |r| {
+                captured.push(r);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(captured.len(), 1);
+        assert_eq!(captured[0]["auto_filter"], "A1:D10");
+    }
 
     #[test]
     fn numeric_cache_preserves_large_exact_decimals_and_rejects_non_numeric() {

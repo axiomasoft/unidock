@@ -14,9 +14,10 @@ use crate::api::{
     AmendmentRequest, AuditSummary, BenchmarkMatrixView, ProvidersView, ReviewDocument,
     ReviewListItem, SnapshotBlock, SnapshotPage, StatusRequest, TableCell, TrainingStatusView,
 };
+use crate::settings::StudioSettings;
 pub use filters::{
-    PendingReviewerAction, ReviewScreen, StatusFilter, doc_title_display, format_audit_reason_ru,
-    format_discrepancy_ru, is_spreadsheet_format,
+    PendingReviewerAction, PendingToast, ReviewScreen, StatusFilter, ToastKind, doc_title_display,
+    format_audit_reason_ru, format_discrepancy_ru, is_spreadsheet_format,
 };
 pub use preview::{
     DocViewMode, OfficePreviewMode, OriginalPreviewState, is_calamine_spreadsheet,
@@ -32,6 +33,7 @@ pub enum NavTab {
     Benchmarks,
     Audit,
     Training,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,9 +65,9 @@ pub struct AppState {
     pub endpoint_label: String,
     pub reviewer: String,
     pub tmp_dir: PathBuf,
-    pub banner_info: Option<String>,
-    pub banner_error: Option<String>,
-    pub last_saved_notice: Option<String>,
+    pub settings: StudioSettings,
+    pub settings_path: Option<PathBuf>,
+    pub pending_toasts: Vec<PendingToast>,
 
     // Review list & filters
     pub review_screen: ReviewScreen,
@@ -118,7 +120,13 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(endpoint_label: String, reviewer: String, tmp_dir: PathBuf) -> Self {
+    pub fn new(
+        endpoint_label: String,
+        reviewer: String,
+        tmp_dir: PathBuf,
+        settings: StudioSettings,
+        settings_path: Option<PathBuf>,
+    ) -> Self {
         Self {
             tab: NavTab::Review,
             review_screen: ReviewScreen::List,
@@ -126,9 +134,9 @@ impl AppState {
             reviewer_draft: reviewer.clone(),
             reviewer,
             tmp_dir,
-            banner_info: None,
-            banner_error: None,
-            last_saved_notice: None,
+            settings,
+            settings_path,
+            pending_toasts: Vec::new(),
             docs: Vec::new(),
             approved_count: 0,
             search_query: String::new(),
@@ -172,9 +180,7 @@ impl AppState {
     }
 
     pub fn status_counts(&self) -> (usize, usize, usize, usize) {
-        let mut silver = 0;
-        let mut gold = 0;
-        let mut disputed = 0;
+        let (mut silver, mut gold, mut disputed) = (0, 0, 0);
         for d in &self.docs {
             match d.status.as_str() {
                 "gold_verified" => gold += 1,
@@ -227,7 +233,6 @@ impl AppState {
         self.reset_original_preview();
         self.block_edit = None;
         self.cell_edit = None;
-        self.last_saved_notice = None;
         self.review_notes.clear();
         self.allow_with_discrepancies = false;
         worker.send(WorkerCmd::LoadDoc { doc_id });
@@ -471,12 +476,15 @@ impl AppState {
     }
 
     pub fn set_error(&mut self, msg: impl Into<String>) {
-        self.banner_info = None;
-        self.banner_error = Some(msg.into());
+        self.pending_toasts.push(PendingToast {
+            kind: ToastKind::Error,
+            message: msg.into(),
+        });
     }
-
     pub fn set_info(&mut self, msg: impl Into<String>) {
-        self.banner_error = None;
-        self.banner_info = Some(msg.into());
+        self.pending_toasts.push(PendingToast {
+            kind: ToastKind::Success,
+            message: msg.into(),
+        });
     }
 }

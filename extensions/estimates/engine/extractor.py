@@ -352,6 +352,9 @@ class EstimateExtension(BaseDomainModule):
                 if sheet_name and is_service_sheet(weights, sheet_name, block.visibility):
                     state.ignored_reasons[block.block_id] = "service_sheet_excluded"
                     continue
+                if block.visibility == "hidden":
+                    state.ignored_reasons[block.block_id] = "hidden_block_excluded"
+                    continue
                 if block.table:
                     self._process_table_block(state, block, logical_page, sheet_name, work)
                 else:

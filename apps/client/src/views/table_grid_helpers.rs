@@ -1,10 +1,17 @@
-//! Pure layout, viewport windowing, and clipboard helpers for the table grid.
+//! Pure layout, viewport windowing, sparse hidden-zone, and clipboard helpers for the table grid.
 
-use crate::api::SnapshotTable;
+use std::collections::BTreeSet;
+
+use cpui::Ui;
+
+use crate::api::{HiddenBand, SnapshotTable};
+use crate::spreadsheet::col_index_to_excel_letters;
+use crate::views::palette::studio_palette;
 
 pub const CELL_W: usize = 128;
 pub const CELL_GAP: usize = 2;
 pub const TABLE_COLS_PER_PAGE: usize = 24;
+pub const ROW_GUTTER_W: u32 = 44;
 
 pub const DIRECT_RENDER_ROW_LIMIT: usize = 600;
 pub const WINDOW_EST_ROW_H: f32 = 34.0;
@@ -75,6 +82,204 @@ pub fn format_table_row_tsv(table: &SnapshotTable, row: usize) -> String {
         cols.pop();
     }
     cols.join("\t")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayRow {
+    Data(usize),
+    Band(usize),
+    HiddenExpanded { band_idx: usize, entry_idx: usize },
+    HiddenLoadMore(usize),
+}
+
+/// Build visible column indices excluding `table.hidden_cols` (falls back to all if empty).
+pub fn build_visible_cols(table: &SnapshotTable) -> Vec<usize> {
+    let hidden: BTreeSet<usize> = table.hidden_cols.iter().copied().collect();
+    let vis: Vec<usize> = (0..table.cols).filter(|c| !hidden.contains(c)).collect();
+    if vis.is_empty() && table.cols > 0 {
+        (0..table.cols).collect()
+    } else {
+        vis
+    }
+}
+
+/// Build sparse display rows (data rows interleaved with `hidden_bands` dividers).
+pub fn build_sparse_display_rows(
+    table: &SnapshotTable,
+    row_filter: Option<&BTreeSet<usize>>,
+) -> Vec<DisplayRow> {
+    let has_bands = !table.hidden_bands.is_empty();
+    let data_rows: Vec<usize> = if has_bands || table.rows > 100 {
+        let mut pop: BTreeSet<usize> = BTreeSet::new();
+        for c in &table.cells {
+            let rs = c.rowspan.max(1);
+            for rr in c.row..c.row.saturating_add(rs) {
+                if rr < table.rows && row_filter.is_none_or(|f| f.is_empty() || f.contains(&rr)) {
+                    pop.insert(rr);
+                }
+            }
+        }
+        pop.into_iter().collect()
+    } else {
+        match row_filter {
+            Some(f) if !f.is_empty() => (0..table.rows).filter(|r| f.contains(r)).collect(),
+            _ => (0..table.rows).collect(),
+        }
+    };
+    if !has_bands || row_filter.is_some_and(|f| !f.is_empty()) {
+        return data_rows.into_iter().map(DisplayRow::Data).collect();
+    }
+    let mut band_order: Vec<usize> = (0..table.hidden_bands.len()).collect();
+    band_order.sort_by_key(|&i| table.hidden_bands[i].row_start);
+    let mut out = Vec::with_capacity(data_rows.len() + band_order.len());
+    let mut bi = 0;
+    for r in data_rows {
+        while bi < band_order.len() && table.hidden_bands[band_order[bi]].row_start < r {
+            out.push(DisplayRow::Band(band_order[bi]));
+            bi += 1;
+        }
+        out.push(DisplayRow::Data(r));
+    }
+    while bi < band_order.len() {
+        out.push(DisplayRow::Band(band_order[bi]));
+        bi += 1;
+    }
+    out
+}
+
+/// Compute visible colspan count and pixel width for a cell spanning across possibly hidden columns.
+pub fn compute_sparse_cell_width_px(
+    col_pos: usize,
+    orig_col: usize,
+    colspan: usize,
+    page_cols: &[usize],
+) -> (u32, usize) {
+    let limit = orig_col.saturating_add(colspan.max(1));
+    let mut eff = 0usize;
+    while col_pos + eff < page_cols.len() && page_cols[col_pos + eff] < limit {
+        eff += 1;
+    }
+    let span = eff.max(1);
+    let width = (CELL_W * span + CELL_GAP * span.saturating_sub(1)) as u32;
+    (width, span)
+}
+
+/// Format a concise Russian divider label describing a collapsed hidden-row band.
+pub fn format_hidden_band_label_ru(band: &HiddenBand) -> String {
+    let r1 = band.row_start + 1;
+    let r2 = band.row_end + 1;
+    if band.error_count > 0 {
+        format!(
+            "▸ Скрыто {} строк ({r1}–{r2}): {} ненулевых, {} ошибок",
+            band.row_count, band.nonzero_count, band.error_count
+        )
+    } else if band.nonzero_count > 0 {
+        format!(
+            "▸ Скрыто {} строк ({r1}–{r2}): {} ненулевых",
+            band.row_count, band.nonzero_count
+        )
+    } else {
+        format!(
+            "▸ Скрыто {} строк ({r1}–{r2}): нулевые/пустые",
+            band.row_count
+        )
+    }
+}
+
+/// Collect hidden row/col filters from the synced snapshot page's primary table block.
+pub fn collect_sheet_hidden_filters(
+    table: &SnapshotTable,
+) -> (Vec<(usize, usize)>, BTreeSet<usize>) {
+    let ranges: Vec<(usize, usize)> = table
+        .hidden_bands
+        .iter()
+        .map(|b| (b.row_start, b.row_end))
+        .collect();
+    let cols: BTreeSet<usize> = table.hidden_cols.iter().copied().collect();
+    (ranges, cols)
+}
+
+/// Render the column-letter header row for sparse table grids.
+pub fn draw_table_col_header(ui: &mut Ui<'_>, page_cols: &[usize]) {
+    if page_cols.is_empty() {
+        return;
+    }
+    let p = studio_palette(ui.theme());
+    ui.row().gap(CELL_GAP as u32).children(|ui| {
+        ui.row()
+            .w(ROW_GUTTER_W)
+            .h(22)
+            .px(4)
+            .items_center()
+            .bg(p.grid_hdr_bg)
+            .border(1, p.grid_hdr_border)
+            .children(|ui| {
+                ui.text("№").text_size(10).muted();
+            });
+        for &vc in page_cols {
+            let label = col_index_to_excel_letters(vc);
+            ui.row()
+                .w(CELL_W as u32)
+                .h(22)
+                .px(6)
+                .items_center()
+                .bg(p.grid_hdr_bg)
+                .border(1, p.grid_hdr_border)
+                .children(|ui| {
+                    ui.text(label)
+                        .text_size(10)
+                        .font_semibold()
+                        .text_color(p.grid_hdr_fg);
+                });
+        }
+    });
+}
+
+/// Render the 1-based Excel row number gutter cell.
+pub fn draw_row_number_gutter(ui: &mut Ui<'_>, row: usize) {
+    let p = studio_palette(ui.theme());
+    ui.row()
+        .w(ROW_GUTTER_W)
+        .px(4)
+        .py(4)
+        .items_center()
+        .bg(p.gutter_bg)
+        .border(1, p.gutter_border)
+        .children(|ui| {
+            ui.text(format_args!("{}", row + 1)).text_size(10).muted();
+        });
+}
+
+/// Filter original sheet row/column indices against collapsed hidden bands and hidden columns.
+pub fn filter_sheet_indices(
+    sheet: &crate::spreadsheet::OriginalSheet,
+    hid_ranges: &[(usize, usize)],
+    hid_cols: &BTreeSet<usize>,
+    filter_active: bool,
+) -> (Vec<usize>, Vec<usize>) {
+    let row_idxs: Vec<usize> = (0..sheet.rows.len())
+        .filter(|&i| {
+            if !filter_active {
+                return true;
+            }
+            let abs_r = sheet.start_row as usize + i;
+            !is_row_in_hidden_bands(abs_r, hid_ranges)
+                && sheet.rows[i].iter().enumerate().any(|(ci, sc)| {
+                    !hid_cols.contains(&(sheet.start_col as usize + ci))
+                        && sc.kind != crate::spreadsheet::CellKind::Empty
+                })
+        })
+        .collect();
+    let max_cols = sheet.rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    let col_idxs: Vec<usize> = (0..max_cols)
+        .filter(|&ci| !filter_active || !hid_cols.contains(&(sheet.start_col as usize + ci)))
+        .collect();
+    (row_idxs, col_idxs)
+}
+
+/// Return true if 0-based `row` falls inside any collapsed hidden band range.
+pub fn is_row_in_hidden_bands(row: usize, ranges: &[(usize, usize)]) -> bool {
+    ranges.iter().any(|&(lo, hi)| row >= lo && row <= hi)
 }
 
 #[cfg(test)]
@@ -156,11 +361,75 @@ mod tests {
                 make_cell(1, 3, 1, "тыс. руб."),
                 make_cell(2, 0, 1, "other"),
             ],
+            hidden_bands: vec![],
+            hidden_cols: vec![],
+            hidden_col_cell_count: 0,
+            print_area: None,
+            source_rows: None,
+            source_cols: None,
         };
         assert_eq!(
             format_table_row_tsv(&table, 1),
             "Акт 1\t\t106,819\tтыс. руб."
         );
         assert_eq!(format_table_row_tsv(&table, 0), "");
+    }
+
+    #[test]
+    fn interleaves_hidden_bands_and_computes_sparse_colspan() {
+        let table = SnapshotTable {
+            rows: 740,
+            cols: 14,
+            cells: vec![
+                make_cell(11, 0, 1, "Шапка"),
+                make_cell(25, 0, 1, "Фасад"),
+                make_cell(34, 0, 1, "ИТОГО"),
+                make_cell(735, 3, 1, "Примечание"),
+            ],
+            hidden_bands: vec![
+                HiddenBand {
+                    row_start: 12,
+                    row_end: 24,
+                    row_count: 13,
+                    cell_count: 20,
+                    nonzero_count: 0,
+                    error_count: 0,
+                    kind: "hidden_noise".into(),
+                },
+                HiddenBand {
+                    row_start: 35,
+                    row_end: 734,
+                    row_count: 700,
+                    cell_count: 5000,
+                    nonzero_count: 0,
+                    error_count: 616,
+                    kind: "hidden_noise".into(),
+                },
+            ],
+            hidden_cols: vec![1, 2, 11, 12, 13],
+            hidden_col_cell_count: 10,
+            print_area: Some("$A$1:$K$740".into()),
+            source_rows: Some(8065),
+            source_cols: Some(79),
+        };
+        let disp = build_sparse_display_rows(&table, None);
+        assert_eq!(
+            disp,
+            vec![
+                DisplayRow::Data(11),
+                DisplayRow::Band(0),
+                DisplayRow::Data(25),
+                DisplayRow::Data(34),
+                DisplayRow::Band(1),
+                DisplayRow::Data(735),
+            ]
+        );
+        let vis_cols = build_visible_cols(&table);
+        assert_eq!(vis_cols, vec![0, 3, 4, 5, 6, 7, 8, 9, 10]);
+        // A colspan=5 cell starting at col 0 covers orig cols 0..5 -> visible cols 0, 3, 4 => span=3.
+        let (w, span) = compute_sparse_cell_width_px(0, 0, 5, &vis_cols);
+        assert_eq!(span, 3);
+        assert_eq!(w, (3 * CELL_W + 2 * CELL_GAP) as u32);
+        assert!(format_hidden_band_label_ru(&table.hidden_bands[1]).contains("700 строк (36–735)"));
     }
 }

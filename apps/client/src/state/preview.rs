@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::api::{PreviewOverlayBox, PreviewOverlays, ReviewDocument};
+use crate::api::{HiddenRowsResponse, PreviewOverlayBox, PreviewOverlays, ReviewDocument};
 use crate::spreadsheet::OriginalWorkbook;
 use crate::state::{AppState, BackgroundWorker, WorkerCmd, is_spreadsheet_format};
 use crate::views::table_grid_helpers::TABLE_COLS_PER_PAGE;
@@ -47,6 +47,10 @@ pub struct OriginalPreviewState {
     pub overlays_loading: bool,
     pub doc_view_mode: DocViewMode,
     pub show_hidden_blocks: bool,
+    pub show_hidden_in_sheet: bool,
+    pub expanded_hidden_bands: HashMap<String, HiddenRowsResponse>,
+    pub open_hidden_bands: BTreeSet<String>,
+    pub loading_hidden_bands: BTreeSet<String>,
     pub left_hovered_cell: Option<(usize, usize)>,
     pub right_hovered_cell: Option<(usize, usize)>,
     pub selected_cell: Option<(usize, usize)>,
@@ -78,6 +82,10 @@ impl Default for OriginalPreviewState {
             overlays_loading: false,
             doc_view_mode: DocViewMode::ByPrintPage,
             show_hidden_blocks: false,
+            show_hidden_in_sheet: false,
+            expanded_hidden_bands: HashMap::new(),
+            open_hidden_bands: BTreeSet::new(),
+            loading_hidden_bands: BTreeSet::new(),
             left_hovered_cell: None,
             right_hovered_cell: None,
             selected_cell: None,
@@ -383,6 +391,9 @@ impl AppState {
             self.orig_preview.left_hovered_cell = None;
             self.orig_preview.right_hovered_cell = None;
             self.orig_preview.selected_cell = None;
+            self.orig_preview.expanded_hidden_bands.clear();
+            self.orig_preview.open_hidden_bands.clear();
+            self.orig_preview.loading_hidden_bands.clear();
         }
     }
 

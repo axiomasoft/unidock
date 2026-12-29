@@ -126,7 +126,7 @@ def _walk_chapters(
                     "position_number": pattrs.get("Number") or str(pos_idx),
                     "code": pattrs.get("Code"),
                     "name": str(pattrs.get("Caption") or pattrs.get("Name") or ""),
-                    "unit": pattrs.get("Unit"),
+                    "unit": pattrs.get("Units") or pattrs.get("Unit"),
                     "attributes": pattrs,
                     "chapter_attributes": dict(container.attrib),
                     "quantities": quantities,
@@ -139,6 +139,31 @@ def _walk_chapters(
                     "address": make_address(part=part, ref=f"row{pos_idx}", path=pos_path, snap=snap),
                 }
             )
+
+
+def _append_property_total_fallback(
+    totals: list[dict[str, Any]],
+    props: dict[str, str],
+    *,
+    part: str,
+    snap: str,
+) -> None:
+    if any(t.get("amount") is not None for t in totals):
+        return
+    prop_total = parse_four_state_decimal(props.get("Total"))
+    if prop_total.state in ("present", "zero"):
+        t_idx = len(totals) + 1
+        totals.append(
+            {
+                "node_id": f"tot_{t_idx}",
+                "parent_id": None,
+                "position": t_idx,
+                "label": "Total",
+                "kind": "grand_total",
+                "amount": prop_total.to_dict().get("value"),
+                "address": make_address(part=part, ref="prop_total", path="/Properties.txt/Total", snap=snap),
+            }
+        )
 
 
 def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -> ParsedGsfx:
@@ -218,6 +243,8 @@ def parse_gsfx_bytes(raw: bytes, *, part: str = "gsfx", snap: str = "offline") -
                     ),
                 }
             )
+
+    _append_property_total_fallback(totals, props, part=part, snap=snap)
 
     return ParsedGsfx(
         properties=props,

@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 import json
-import re
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
@@ -19,6 +18,15 @@ from benchmarks.corpus.snapshot_completeness import (
 )
 from benchmarks.corpus.snapshot_docx_builder import build_docx_blocks as build_docx_blocks
 from benchmarks.corpus.snapshot_rtf_builder import build_rtf_blocks
+from benchmarks.corpus.snapshot_sheet_builder import (
+    _SHEET_A4_H_MPT,
+    _SHEET_A4_W_MPT,
+    build_sheet_blocks_zoned,
+    col_to_idx as _col_to_idx,
+    normalize_float_lexeme as _normalize_float_lexeme,
+    parse_cell_ref as _parse_cell_ref,
+    parse_merges as _parse_merges,
+)
 
 
 @dataclass(frozen=True)
@@ -30,65 +38,9 @@ class NativeGapPolicy:
 
 _DEFAULT_GAP_POLICY = NativeGapPolicy()
 
-_SHEET_A4_W_MPT = 842000
-_SHEET_A4_H_MPT = 595000
 _DOC_A4_W_MPT = 595000
 _DOC_A4_H_MPT = 842000
-_CELL_REF_RE = re.compile(r"^([A-Z]+)([0-9]+)$")
-_RANGE_RE = re.compile(r"^([A-Z]+[0-9]+):([A-Z]+[0-9]+)$")
-_FLOAT_ARTIFACT_RE = re.compile(r"(?:0{5,}|9{5,})\d?$|[eE][+-]?\d+$")
 _MAX_STD_BLOCKS_PER_PART = 25000
-
-
-def _normalize_float_lexeme(lexeme: str) -> str:
-    """Normalize raw IEEE-754 float artifacts while preserving exact Decimal values."""
-    s = lexeme.strip()
-    if not s or not _FLOAT_ARTIFACT_RE.search(s):
-        return lexeme
-    try:
-        fv = float(s)
-    except ValueError:
-        return lexeme
-    import math
-
-    if not math.isfinite(fv):
-        return lexeme
-    cand_s = f"{fv:.12g}"
-    try:
-        dec = Decimal(cand_s)
-    except InvalidOperation:
-        return lexeme
-    if not dec.is_finite():
-        return lexeme
-    # Accept when exact or within 1-ULP IEEE-754 drift (for long 00000/99999 artifacts or scientific notation).
-    rel_err = abs(float(dec) - fv) / max(1.0, abs(fv))
-    if rel_err > 1e-12:
-        return lexeme
-    out = format(dec, "f")
-    if "e" not in s.lower() and len(out) >= len(s):
-        return lexeme
-    return out
-
-
-def _parse_merges(merge_spans: list[Any]) -> dict[tuple[int, int], tuple[int, int]]:
-    spans: dict[tuple[int, int], tuple[int, int]] = {}
-    for item in merge_spans:
-        if isinstance(item, (list, tuple)) and len(item) == 4:
-            try:
-                top, bottom, left, right = (int(v) for v in item)
-            except (TypeError, ValueError):
-                continue
-            if top >= 0 and left >= 0 and bottom >= top and right >= left:
-                spans[(top, left)] = (bottom - top + 1, right - left + 1)
-            continue
-        m = _RANGE_RE.fullmatch(str(item).strip().upper())
-        if not m:
-            continue
-        start = _parse_cell_ref(m.group(1))
-        end = _parse_cell_ref(m.group(2))
-        if start and end and end[0] >= start[0] and end[1] >= start[1]:
-            spans[start] = (end[0] - start[0] + 1, end[1] - start[1] + 1)
-    return spans
 
 
 def build_sheet_blocks(
@@ -96,128 +48,7 @@ def build_sheet_blocks(
     records: list[dict[str, Any]],
     locator: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    cells: list[dict[str, Any]] = []
-    max_r = -1
-    max_c = -1
-    merge_spans: dict[tuple[int, int], tuple[int, int]] = {}
-    seen_coords: set[tuple[int, int]] = set()
-    sheet_hidden = str(locator.get("visibility") or "visible").lower() in ("hidden", "veryhidden")
-    xml_blocks: list[dict[str, Any]] = []
-
-    # Pass 1: collect all merges from part locator (incl. BIFF8 4-int spans) and every record.
-    if isinstance(locator.get("merge_spans"), list):
-        merge_spans.update(_parse_merges(locator["merge_spans"]))
-    for rec in records:
-        if isinstance(rec.get("merge_spans"), list):
-            merge_spans.update(_parse_merges(rec["merge_spans"]))
-
-    # Pass 2: build cells with resolved sharedStrings, canonical decimals, and exact value_state.
-    for rec in records:
-        rec_cells = rec.get("cells")
-        if not isinstance(rec_cells, dict) or not rec_cells:
-            if "path" in rec and ("text" in rec or "attributes" in rec):
-                xml_blocks.append(rec)
-            continue
-        rec_strings = rec.get("strings") if isinstance(rec.get("strings"), dict) else {}
-        for ref, cell in rec_cells.items():
-            if not isinstance(cell, dict):
-                continue
-            cell_ref = str(cell.get("cell") or ref)
-            rc = _parse_cell_ref(cell_ref)
-            if rc is None or rc in seen_coords:
-                continue
-            r, c = rc
-            cache = cell.get("cache") if isinstance(cell.get("cache"), dict) else {}
-            raw_state = str(cache.get("state") or "absent")
-            cell_type = str(cell.get("type") or "")
-            raw_lexeme = "" if cache.get("lexeme") is None else str(cache.get("lexeme"))
-            if ref in rec_strings and rec_strings[ref] is not None:
-                lexeme = str(rec_strings[ref])
-            elif cell_ref in rec_strings and rec_strings[cell_ref] is not None:
-                lexeme = str(rec_strings[cell_ref])
-            elif cell_type == "n" and raw_lexeme:
-                lexeme = _normalize_float_lexeme(raw_lexeme)
-            else:
-                lexeme = raw_lexeme
-            formula = cell.get("formula") if isinstance(cell.get("formula"), dict) else None
-            is_merge_origin = rc in merge_spans
-
-            if raw_state in ("error", "gap") or cell_type == "e":
-                vstate = "gap"
-                text = lexeme
-                is_critical = False
-            elif raw_state == "absent" and formula is not None:
-                vstate = "gap"
-                text = f"={formula['source']}" if formula.get("source") else ""
-                is_critical = False
-            elif raw_state in ("empty", "empty_string") or not lexeme.strip():
-                if not is_merge_origin and formula is None:
-                    continue
-                vstate = "empty"
-                text = ""
-                is_critical = False
-            else:
-                val_dec = _parse_decimal(lexeme)
-                vstate = "zero" if (val_dec is not None and val_dec == 0) else "present"
-                text = lexeme
-                is_critical = (cell_type in ("n", "d") or val_dec is not None) and bool(lexeme.strip())
-
-            entry: dict[str, Any] = {
-                "row": r,
-                "col": c,
-                "text": text,
-                "value_state": vstate,
-                "address_ref": f"{part_id}!{ref}",
-            }
-            if is_merge_origin:
-                rs, cs = merge_spans[rc]
-                if rs > 1:
-                    entry["rowspan"] = rs
-                if cs > 1:
-                    entry["colspan"] = cs
-            if is_critical:
-                entry["critical"] = True
-            seen_coords.add(rc)
-            cells.append(entry)
-            if r > max_r:
-                max_r = r
-            if c > max_c:
-                max_c = c
-
-    blocks: list[dict[str, Any]] = []
-    if cells:
-        cells.sort(key=lambda item: (item["row"], item["col"]))
-        vis = "hidden" if sheet_hidden else "visible"
-        blocks.append(
-            {
-                "block_id": f"{part_id}:table",
-                "role": "table",
-                "bbox": [0, 0, _SHEET_A4_W_MPT, _SHEET_A4_H_MPT],
-                "text": str(locator.get("name") or part_id),
-                "visibility": vis,
-                "criticality": "critical",
-                "address_ref": part_id,
-                "table": {"rows": max_r + 1, "cols": max_c + 1, "cells": cells},
-            }
-        )
-    elif xml_blocks:
-        blocks.extend(build_structured_blocks(part_id, xml_blocks))
-    return blocks
-
-
-def _col_to_idx(letters: str) -> int:
-    val = 0
-    for ch in letters:
-        val = val * 26 + (ord(ch) - ord("A") + 1)
-    return val - 1
-
-
-def _parse_cell_ref(ref: str) -> tuple[int, int] | None:
-    m = _CELL_REF_RE.fullmatch(ref.strip().upper())
-    if not m:
-        return None
-    col_s, row_s = m.groups()
-    return int(row_s) - 1, _col_to_idx(col_s)
+    return build_sheet_blocks_zoned(part_id, records, locator, fallback_structured=build_structured_blocks)
 
 
 def _parse_decimal(text: str) -> Decimal | None:
@@ -319,8 +150,8 @@ def _build_external_link_tables(
                 "role": "table",
                 "bbox": [20000, y, _DOC_A4_W_MPT - 20000, y1],
                 "text": sheet,
-                "visibility": "visible",
-                "criticality": "normal",
+                "visibility": "hidden",
+                "criticality": "context",
                 "address_ref": f"{part_id}:{sheet}",
                 "table": {"rows": max_r + 1, "cols": max_c + 1, "cells": cells},
             }
@@ -356,14 +187,15 @@ def build_structured_blocks(
         if not text.strip():
             continue
         addr = f"{part_id}:{path}" if path else f"{part_id}:row{rec.get('row', idx)}"
+        is_ext_link = rec.get("kind") == "external_link_target"
         blocks.append(
             {
                 "block_id": f"{part_id}:b{idx}",
                 "role": "paragraph",
                 "bbox": [20000, y, _DOC_A4_W_MPT - 20000, y + 10000],
                 "text": text,
-                "visibility": "visible",
-                "criticality": "critical" if _parse_decimal(text) is not None else "normal",
+                "visibility": "hidden" if is_ext_link else "visible",
+                "criticality": "context" if is_ext_link else ("critical" if _parse_decimal(text) is not None else "normal"),
                 "address_ref": addr,
             }
         )

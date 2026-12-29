@@ -1,14 +1,16 @@
 //! Root `cpui::App` wiring state, background worker, navigation, and views.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
-use cpui::{App, AppControl, Frame, Rect, Ui};
+use cpui::{App, AppControl, Frame, Rect, ToastPosition, Ui};
 
 use crate::api::ApiEndpoint;
-use crate::state::{AppState, BackgroundWorker, NavTab, ReviewScreen, WorkerCmd};
+use crate::settings::StudioSettings;
+use crate::state::{AppState, BackgroundWorker, NavTab, ReviewScreen, ToastKind, WorkerCmd};
 use crate::views::{
     audit_view, benchmarks_view, detail_view, doc_list, draw_top_bar, hotkeys, page_canvas,
-    providers_view, reviewer_dialog, training_view,
+    providers_view, reviewer_dialog, settings_view, training_view,
 };
 
 pub struct StudioApp {
@@ -18,10 +20,16 @@ pub struct StudioApp {
 }
 
 impl StudioApp {
-    pub fn new(endpoint: ApiEndpoint, reviewer: String, tmp_dir: PathBuf) -> Self {
+    pub fn new(
+        endpoint: ApiEndpoint,
+        reviewer: String,
+        tmp_dir: PathBuf,
+        settings: StudioSettings,
+        settings_path: Option<PathBuf>,
+    ) -> Self {
         let label = endpoint.display_label();
         let worker = BackgroundWorker::spawn(endpoint);
-        let state = AppState::new(label, reviewer, tmp_dir);
+        let state = AppState::new(label, reviewer, tmp_dir, settings, settings_path);
         Self {
             state,
             worker,
@@ -56,6 +64,8 @@ impl App for StudioApp {
             self.state.apply_event(evt, &self.worker);
         }
 
+        ui.set_toast_position(ToastPosition::BottomRight);
+
         ui.column().fill().children(|ui| {
             draw_top_bar(ui, &mut self.state, &self.worker);
             match self.state.tab {
@@ -80,9 +90,27 @@ impl App for StudioApp {
                 NavTab::Training => {
                     training_view::draw_training_view(ui, &mut self.state, &self.worker);
                 }
+                NavTab::Settings => {
+                    settings_view::draw_settings_view(ui, &mut self.state);
+                }
             }
             reviewer_dialog::draw_reviewer_dialog(ui, &mut self.state, &self.worker);
         });
+
+        for toast in self.state.pending_toasts.drain(..) {
+            match toast.kind {
+                ToastKind::Success => {
+                    ui.toast(toast.message)
+                        .success()
+                        .duration(Duration::from_secs(6));
+                }
+                ToastKind::Error => {
+                    ui.toast(toast.message)
+                        .danger()
+                        .duration(Duration::from_secs(8));
+                }
+            }
+        }
     }
 
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {

@@ -382,6 +382,102 @@ class ReviewApiTests(unittest.TestCase):
         self.assertIn(0, p1_rows)
         self.assertIn(4, p2_rows)
 
+    def test_hidden_rows_endpoint_reads_xlsx_and_enforces_guards(self) -> None:
+        import zipfile
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            snaps_dir = root / "snapshots"
+            unpacked_dir = root / "unpacked"
+            (unpacked_dir / "estimates").mkdir(parents=True)
+            xlsx_path = unpacked_dir / "estimates/XLS-HR-1.xlsx"
+            with zipfile.ZipFile(xlsx_path, "w") as zf:
+                zf.writestr(
+                    "xl/workbook.xml",
+                    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                    '<sheets><sheet name="S1" sheetId="1" r:id="rId1"/></sheets></workbook>',
+                )
+                zf.writestr(
+                    "xl/_rels/workbook.xml.rels",
+                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+                )
+                zf.writestr(
+                    "xl/sharedStrings.xml",
+                    '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    "<si><t>Hidden label</t></si></sst>",
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                    '<row r="1"><c r="A1"><v>1</v></c></row>'
+                    '<row r="2" hidden="1"><c r="A2" t="s"><v>0</v></c><c r="B2"><v>0</v></c></row>'
+                    '<row r="3" hidden="1"><c r="A3" t="e"><v>#N/A</v></c></row>'
+                    "</sheetData></worksheet>",
+                )
+            save_snapshot(snaps_dir, _sample_snap("XLS-HR-1"), compressed=True, subdir="estimates", update_manifest=True)
+            index_path = root / "index.json"
+            index_path.write_text(json.dumps({"rows": [{"code": "XLS-HR-1", "format": "xlsx"}]}), encoding="utf-8")
+            store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir, index_path=index_path)
+            srv = create_review_server(store, host="127.0.0.1", port=0, auth_token="secret-tok")
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                base = f"http://127.0.0.1:{srv.server_port}"
+                # Missing token -> 401
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(  # noqa: S310
+                        f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2",
+                        timeout=5,
+                    )
+                self.assertEqual(ctx.exception.code, 401)
+                # Valid request -> returns rows 1..2 (0-based)
+                req = urllib.request.Request(  # noqa: S310
+                    f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2&limit=10",
+                    headers={"X-Unidock-Token": "secret-tok"},
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310
+                    payload = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(payload["schema"], "review-hidden-rows/1")
+                self.assertEqual(payload["total_rows"], 2)
+                self.assertEqual(payload["offset"], 0)
+                self.assertFalse(payload["truncated"])
+                self.assertEqual(payload["rows"][0]["row"], 1)
+                self.assertEqual(payload["rows"][0]["cells"][0]["text"], "Hidden label")
+                self.assertEqual(payload["rows"][1]["cells"][0]["text"], "#N/A")
+                # Pagination: offset + limit + truncated
+                pg1 = urllib.request.Request(  # noqa: S310
+                    f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2&offset=0&limit=1",
+                    headers={"X-Unidock-Token": "secret-tok"},
+                )
+                with urllib.request.urlopen(pg1, timeout=5) as r:  # noqa: S310
+                    p1 = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(p1["truncated"])
+                self.assertEqual(len(p1["rows"]), 1)
+                self.assertEqual(p1["rows"][0]["row"], 1)
+                pg2 = urllib.request.Request(  # noqa: S310
+                    f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2&offset=1&limit=1",
+                    headers={"X-Unidock-Token": "secret-tok"},
+                )
+                with urllib.request.urlopen(pg2, timeout=5) as r:  # noqa: S310
+                    p2 = json.loads(r.read().decode("utf-8"))
+                self.assertFalse(p2["truncated"])
+                self.assertEqual(p2["offset"], 1)
+                self.assertEqual(len(p2["rows"]), 1)
+                self.assertEqual(p2["rows"][0]["row"], 2)
+                # Invalid range -> 400
+                bad = urllib.request.Request(  # noqa: S310
+                    f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=5&row_end=2",
+                    headers={"X-Unidock-Token": "secret-tok"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                    urllib.request.urlopen(bad, timeout=5)  # noqa: S310
+                self.assertEqual(ctx2.exception.code, 400)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

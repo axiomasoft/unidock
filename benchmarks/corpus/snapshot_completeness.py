@@ -104,18 +104,47 @@ def _count_expected_sheet_cells(
     return max_row, len(coords)
 
 
-def _index_sheet_tables(pages: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
-    tables: dict[str, Mapping[str, Any]] = {}
+_AUX_SHEET_SUFFIXES = (":hidden_nonzero", ":outside_print_area")
+
+
+def _index_sheet_accounting(pages: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+    """Aggregate exact row/cell accounting per worksheet across main and auxiliary blocks.
+
+    Invariant: only `kind == 'hidden_noise'` bands contribute to `accounted_cells`, because
+    `hidden_nonzero` rows are already represented in the `<part>:hidden_nonzero` block.
+    """
+    stats: dict[str, dict[str, int]] = {}
     for pg in pages:
         for blk in pg.get("blocks") or ():
-            if blk.get("role") != "table" or not isinstance(blk.get("table"), Mapping):
+            tbl = blk.get("table")
+            if blk.get("role") != "table" or not isinstance(tbl, Mapping):
                 continue
             bid = str(blk.get("block_id") or "")
             if bid.endswith(":table"):
-                tables[bid[: -len(":table")]] = blk["table"]
+                part_id = bid[: -len(":table")]
+                rec = stats.setdefault(part_id, {"rows": 0, "cells": 0})
+                bands = tbl.get("hidden_bands") if isinstance(tbl.get("hidden_bands"), Sequence) else ()
+                band_max_row = max((int(b.get("row_end", -1)) + 1 for b in bands if isinstance(b, Mapping)), default=0)
+                noise_cells = sum(
+                    int(b.get("cell_count") or 0)
+                    for b in bands
+                    if isinstance(b, Mapping) and b.get("kind") == "hidden_noise"
+                )
+                rec["rows"] = max(rec["rows"], int(tbl.get("source_rows") or tbl.get("rows") or 0), band_max_row)
+                rec["cells"] += len(tbl.get("cells") or ()) + noise_cells + int(tbl.get("hidden_col_cell_count") or 0)
+            elif any(bid.endswith(sfx) for sfx in _AUX_SHEET_SUFFIXES):
+                part_id = bid.rsplit(":", 1)[0]
+                rec = stats.setdefault(part_id, {"rows": 0, "cells": 0})
+                rec["rows"] = max(rec["rows"], int(tbl.get("rows") or 0))
+                rec["cells"] += len(tbl.get("cells") or ())
             elif blk.get("address_ref"):
-                tables.setdefault(str(blk["address_ref"]), blk["table"])
-    return tables
+                part_id = str(blk["address_ref"])
+                if part_id not in stats:
+                    stats[part_id] = {
+                        "rows": int(tbl.get("source_rows") or tbl.get("rows") or 0),
+                        "cells": len(tbl.get("cells") or ()),
+                    }
+    return stats
 
 
 def audit_native_completeness(
@@ -130,7 +159,7 @@ def audit_native_completeness(
     """Verify every non-empty worksheet part survived synthesis with full rows and cells."""
     if fmt not in _SHEET_FMTS:
         return []
-    tables_by_part = _index_sheet_tables(pages)
+    accounting_by_part = _index_sheet_accounting(pages)
     issues: list[dict[str, Any]] = []
 
     for pmsg in parts:
@@ -144,8 +173,8 @@ def audit_native_completeness(
         if expected_cells == 0:
             continue
         full_pid = f"{prefix}{pid}"
-        tbl = tables_by_part.get(full_pid)
-        if tbl is None:
+        acct = accounting_by_part.get(full_pid)
+        if acct is None:
             if policy.require_every_nonempty_sheet:
                 issues.append(
                     {
@@ -156,8 +185,8 @@ def audit_native_completeness(
                     }
                 )
             continue
-        actual_rows = int(tbl.get("rows") or 0)
-        actual_cells = len(tbl.get("cells") or ())
+        actual_rows = acct["rows"]
+        actual_cells = acct["cells"]
         row_short = policy.check_row_bounds and actual_rows < expected_rows
         cell_short = policy.check_cell_counts and actual_cells < expected_cells
         if row_short or cell_short:

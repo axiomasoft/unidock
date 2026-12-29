@@ -123,12 +123,74 @@ pub struct SnapshotBlock {
     pub table: Option<SnapshotTable>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct HiddenBand {
+    pub row_start: usize,
+    pub row_end: usize,
+    pub row_count: usize,
+    #[serde(default)]
+    pub cell_count: usize,
+    #[serde(default)]
+    pub nonzero_count: usize,
+    #[serde(default)]
+    pub error_count: usize,
+    pub kind: String,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SnapshotTable {
     pub rows: usize,
     pub cols: usize,
     #[serde(default)]
     pub cells: Vec<TableCell>,
+    #[serde(default)]
+    pub hidden_bands: Vec<HiddenBand>,
+    #[serde(default)]
+    pub hidden_cols: Vec<usize>,
+    #[serde(default)]
+    pub hidden_col_cell_count: usize,
+    #[serde(default)]
+    pub print_area: Option<String>,
+    #[serde(default)]
+    pub source_rows: Option<usize>,
+    #[serde(default)]
+    pub source_cols: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HiddenRowCell {
+    #[serde(rename = "ref")]
+    pub cell_ref: String,
+    pub col: usize,
+    pub text: String,
+    #[serde(default, rename = "type")]
+    pub cell_type: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HiddenRowEntry {
+    pub row: usize,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub cells: Vec<HiddenRowCell>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HiddenRowsResponse {
+    pub schema: String,
+    #[serde(default)]
+    pub doc_id: String,
+    pub part: String,
+    pub row_start: usize,
+    pub row_end: usize,
+    pub total_rows: usize,
+    #[serde(default)]
+    pub offset: usize,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub rows: Vec<HiddenRowEntry>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

@@ -99,6 +99,7 @@ pub fn main_part(pkg: &Package) -> Result<(String, BTreeMap<String, String>)> {
 #[derive(Default)]
 pub struct Workbook<'a> {
     pub sheets: Vec<Value>,
+    pub print_areas: BTreeMap<usize, String>,
     pub styles: usize,
     pub style_numfmts: Vec<crate::xlsx::numfmt::NumFmtSpec>,
     pub cell_metadata: crate::xlsx::metadata::CellMetadataIndex,
@@ -140,10 +141,30 @@ pub fn workbook<'a>(
         ..Workbook::default()
     };
     let (mut used, mut names, mut ids) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut active_print_sheet: Option<usize> = None;
+    let mut print_buf = String::new();
     scan(pkg.get("xl/workbook.xml")?, MAIN, "workbook", |t, pos| {
         match t {
             Token::Start("workbookPr", a) => {
                 book.date1904 = matches!(a["date1904"].as_str(), Some("1" | "true"))
+            }
+            Token::Start("definedName", a) if a["name"].as_str() == Some("_xlnm.Print_Area") => {
+                active_print_sheet = a["localSheetId"]
+                    .as_str()
+                    .and_then(|s| s.parse::<usize>().ok());
+                print_buf.clear();
+            }
+            Token::Text(s) if active_print_sheet.is_some() => {
+                print_buf.push_str(&s);
+            }
+            Token::End("definedName") => {
+                if let Some(idx) = active_print_sheet.take() {
+                    let trimmed = print_buf.trim();
+                    if !trimmed.is_empty() {
+                        book.print_areas.insert(idx, trimmed.to_owned());
+                    }
+                    print_buf.clear();
+                }
             }
             Token::Start("sheet", a) => {
                 if book.sheets.is_empty() {

@@ -9,8 +9,9 @@ use cpui::{Bitmap, Waker};
 
 use crate::api::{
     AmendmentRequest, AmendmentResponse, ApiClient, ApiEndpoint, AuditSummary, BenchmarkMatrixView,
-    BenchmarkRunRequest, PreviewOverlays, ProfileUpdateRequest, ProvidersView, ReviewDocument,
-    ReviewList, SettingsUpdateRequest, StatusRequest, StatusResponse, TrainingStatusView,
+    BenchmarkRunRequest, HiddenRowsResponse, PreviewOverlays, ProfileUpdateRequest, ProvidersView,
+    ReviewDocument, ReviewList, SettingsUpdateRequest, StatusRequest, StatusResponse,
+    TrainingStatusView,
 };
 use crate::original_opener::{open_with_system_viewer, stage_original_file};
 use crate::spreadsheet::{OriginalWorkbook, parse_workbook_bytes};
@@ -29,6 +30,15 @@ pub enum WorkerCmd {
     },
     LoadPreviewOverlays {
         doc_id: String,
+    },
+    LoadHiddenRows {
+        doc_id: String,
+        band_key: String,
+        part: String,
+        row_start: usize,
+        row_end: usize,
+        offset: usize,
+        limit: usize,
     },
     LoadOriginalWorkbook {
         doc_id: String,
@@ -84,6 +94,12 @@ pub enum WorkerEvent {
     PreviewOverlaysLoaded {
         doc_id: String,
         result: Result<PreviewOverlays, String>,
+    },
+    HiddenRowsLoaded {
+        doc_id: String,
+        band_key: String,
+        append: bool,
+        result: Result<HiddenRowsResponse, String>,
     },
     OriginalWorkbookLoaded {
         doc_id: String,
@@ -196,6 +212,23 @@ fn dispatch(client: &ApiClient, cmd: WorkerCmd) -> WorkerEvent {
         WorkerCmd::LoadPreviewOverlays { doc_id } => {
             let result = client.get_preview_overlays(&doc_id);
             WorkerEvent::PreviewOverlaysLoaded { doc_id, result }
+        }
+        WorkerCmd::LoadHiddenRows {
+            doc_id,
+            band_key,
+            part,
+            row_start,
+            row_end,
+            offset,
+            limit,
+        } => {
+            let result = client.get_hidden_rows(&doc_id, &part, row_start, row_end, offset, limit);
+            WorkerEvent::HiddenRowsLoaded {
+                doc_id,
+                band_key,
+                append: offset > 0,
+                result,
+            }
         }
         WorkerCmd::LoadOriginalWorkbook { doc_id, format_ext } => {
             let result = client

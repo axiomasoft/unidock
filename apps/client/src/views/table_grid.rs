@@ -2,17 +2,22 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use cpui::{Color, CursorIcon, IconName, Ui};
+use cpui::{CursorIcon, IconName, Ui};
 
 use crate::api::{SnapshotTable, TableCell};
 use crate::spreadsheet::col_index_to_excel_letters;
 use crate::state::{AppState, BackgroundWorker, InspectorMode};
+use crate::views::palette::studio_palette;
 use crate::views::table_grid_helpers::{
-    CELL_GAP, CELL_W, TABLE_COLS_PER_PAGE, TABLE_DEFAULT_LARGE_H, TABLE_DEFAULT_SMALL_H,
-    WINDOW_EST_ROW_H, clamp_table_height, compute_cell_width_px, compute_visible_row_window,
-    format_table_row_tsv,
+    CELL_GAP, CELL_W, DisplayRow, TABLE_COLS_PER_PAGE, TABLE_DEFAULT_LARGE_H,
+    TABLE_DEFAULT_SMALL_H, WINDOW_EST_ROW_H, build_sparse_display_rows, build_visible_cols,
+    clamp_table_height, compute_sparse_cell_width_px, compute_visible_row_window,
+    draw_row_number_gutter, draw_table_col_header, format_table_row_tsv,
 };
-use crate::views::{pill, value_state_colors, value_state_label_ru};
+use crate::views::table_hidden_bands::{
+    NonDataRowAction, build_display_rows_with_expanded, draw_non_data_row, handle_band_action,
+};
+use crate::views::{pill, value_state_colors_themed, value_state_label_ru};
 
 pub fn draw_table_grid(
     ui: &mut Ui<'_>,
@@ -22,13 +27,23 @@ pub fn draw_table_grid(
     table: &SnapshotTable,
     row_filter: Option<&BTreeSet<usize>>,
 ) -> Option<usize> {
+    let t = ui.theme();
+    let p = studio_palette(t);
     let (rows, cols, cells) = (table.rows, table.cols, table.cells.as_slice());
-    let all_visible_rows: Vec<usize> = match row_filter {
-        Some(allowed) if !allowed.is_empty() => (0..rows).filter(|r| allowed.contains(r)).collect(),
-        _ => (0..rows).collect(),
-    };
-    let total_vis_rows = all_visible_rows.len();
-    let total_col_pages = cols.div_ceil(TABLE_COLS_PER_PAGE).max(1);
+    let base_rows = build_sparse_display_rows(table, row_filter);
+    let display_rows = build_display_rows_with_expanded(
+        base_rows,
+        block_id,
+        table,
+        &state.orig_preview.open_hidden_bands,
+        &state.orig_preview.expanded_hidden_bands,
+    );
+    let mut band_toggle: Option<usize> = None;
+    let mut band_load_more: Option<usize> = None;
+    let vis_cols = build_visible_cols(table);
+    let total_vis_rows = display_rows.len();
+    let total_vis_cols = vis_cols.len().max(1);
+    let total_col_pages = total_vis_cols.div_ceil(TABLE_COLS_PER_PAGE).max(1);
     let mut col_page = state
         .orig_preview
         .table_col_pages
@@ -36,8 +51,11 @@ pub fn draw_table_grid(
         .copied()
         .unwrap_or(0)
         .min(total_col_pages - 1);
-    let col_start = col_page * TABLE_COLS_PER_PAGE;
-    let col_end = (col_start + TABLE_COLS_PER_PAGE).min(cols);
+    let col_pos_start = col_page * TABLE_COLS_PER_PAGE;
+    let col_pos_end = (col_pos_start + TABLE_COLS_PER_PAGE).min(vis_cols.len());
+    let page_cols = &vis_cols[col_pos_start..col_pos_end];
+    let col_start = page_cols.first().copied().unwrap_or(0);
+    let col_end = page_cols.last().map(|c| c + 1).unwrap_or(0);
 
     let default_h = if total_vis_rows <= 6 {
         TABLE_DEFAULT_SMALL_H
@@ -59,8 +77,16 @@ pub fn draw_table_grid(
         .unwrap_or(0.0);
     let (win_start, win_end, top_spacer, bottom_spacer) =
         compute_visible_row_window(total_vis_rows, prev_scroll_y, grid_h);
-    let window_rows = &all_visible_rows[win_start..win_end];
-    let window_row_set: BTreeSet<usize> = window_rows.iter().copied().collect();
+    let window_items = &display_rows[win_start..win_end];
+    let window_row_set: BTreeSet<usize> = window_items
+        .iter()
+        .filter_map(|it| match it {
+            DisplayRow::Data(r) => Some(*r),
+            DisplayRow::Band(_)
+            | DisplayRow::HiddenExpanded { .. }
+            | DisplayRow::HiddenLoadMore(_) => None,
+        })
+        .collect();
 
     let mut cell_map: HashMap<(usize, usize), &TableCell> = HashMap::with_capacity(cells.len());
     let mut h_covered: BTreeSet<(usize, usize)> = BTreeSet::new();
@@ -107,13 +133,14 @@ pub fn draw_table_grid(
         .filter(|(id, _)| id == block_id)
         .map(|(_, r)| *r);
 
-    let header_txt = match (
-        row_filter,
-        all_visible_rows.first(),
-        all_visible_rows.last(),
-    ) {
+    let hidden_note = if table.hidden_cols.is_empty() {
+        String::new()
+    } else {
+        format!(" · скрыто стлб.: {}", table.hidden_cols.len())
+    };
+    let header_txt = match (row_filter, window_row_set.first(), window_row_set.last()) {
         (Some(allowed), Some(first), Some(last)) if !allowed.is_empty() => format!(
-            "Стр. печати {}: строки {}–{} из {} (таблица {rows}×{cols}, ячеек: {})",
+            "Стр. печати {}: строки {}–{} из {} (таблица {rows}×{cols}, ячеек: {}{hidden_note})",
             state.orig_preview.print_page_no,
             first + 1,
             last + 1,
@@ -121,7 +148,7 @@ pub fn draw_table_grid(
             cells.len()
         ),
         _ => format!(
-            "Таблица {rows}×{cols} (ячеек: {}) — все строки, ПКМ: копировать",
+            "Таблица {rows}×{cols} (ячеек: {}{hidden_note}) — ПКМ: копировать",
             cells.len()
         ),
     };
@@ -163,144 +190,162 @@ pub fn draw_table_grid(
             .both_axes()
             .w_fill()
             .h(grid_h.round() as u32)
-            .bg(Color::hex(0x10131A))
-            .border(1, Color::hex(0x2A3140))
+            .bg(p.grid_bg)
+            .border(1, p.grid_border)
             .rounded(4)
             .p(4)
             .children_with_response(|ui| {
                 ui.column().gap(CELL_GAP as u32).children(|ui| {
+                    draw_table_col_header(ui, page_cols);
                     if top_spacer > 0.0 {
                         ui.row().h(top_spacer.round() as u32).children(|_| {});
                     }
-                    for &r in window_rows {
+                    for &item in window_items {
+                        let DisplayRow::Data(r) = item else {
+                            match draw_non_data_row(ui, state, block_id, table, item, page_cols) {
+                                NonDataRowAction::ToggleBand(bi) => band_toggle = Some(bi),
+                                NonDataRowAction::LoadMoreBand(bi) => band_load_more = Some(bi),
+                                NonDataRowAction::CopyNotice(msg) => copy_notice = Some(msg),
+                                NonDataRowAction::None => {}
+                            }
+                            continue;
+                        };
                         let is_row_hov = row_hov_left == Some(r);
                         let is_row_sel = row_sel == Some(r);
                         ui.row().gap(CELL_GAP as u32).children(|ui| {
-                            for c in col_start..col_end {
+                            draw_row_number_gutter(ui, r);
+                            let mut pos = 0usize;
+                            while pos < page_cols.len() {
+                                let c = page_cols[pos];
                                 if h_covered.contains(&(r, c)) {
+                                    pos += 1;
                                     continue;
                                 }
-                                let (cresp, cell_text_opt, clicked_opt) =
-                                    if let Some(cell) = cell_map.get(&(r, c)).copied() {
-                                        let rs = cell.rowspan.max(1);
-                                        let cs = cell.colspan.max(1);
-                                        let is_active = state.cell_edit.as_ref().is_some_and(|e| {
-                                            e.block_id == block_id && e.row == r && e.col == c
-                                        }) || active_sel == Some((r, c));
-                                        let is_hov = active_hov == Some((r, c));
-                                        let bg = if is_active {
-                                            Color::hex(0x1E3A5F)
-                                        } else if is_hov || is_row_hov {
-                                            Color::hex(0x163147)
-                                        } else if is_row_sel {
-                                            Color::hex(0x1B2B45)
-                                        } else if cell.critical {
-                                            Color::hex(0x2B2113)
-                                        } else if r == 0 {
-                                            Color::hex(0x222938)
-                                        } else {
-                                            Color::hex(0x181D26)
-                                        };
-                                        let border = if is_active || is_row_sel {
-                                            Color::hex(0x3B82F6)
-                                        } else if is_hov || is_row_hov {
-                                            Color::hex(0x38BDF8)
-                                        } else {
-                                            Color::hex(0x2E3647)
-                                        };
-                                        let col_w = compute_cell_width_px(c, cs, col_end);
-                                        let (_, resp) = ui
-                                            .column()
-                                            .w(col_w)
-                                            .p(4)
-                                            .gap(2)
-                                            .rounded(3)
-                                            .bg(bg)
-                                            .border(1, border)
-                                            .children_with_response(|ui| {
-                                                if rs > 1 || cs > 1 {
-                                                    ui.text(format_args!("объед. {rs}×{cs}"))
-                                                        .text_size(9)
-                                                        .text_color(Color::hex(0x7DD3FC));
-                                                }
-                                                let display = if cell.text.is_empty() {
-                                                    "\"\""
-                                                } else {
-                                                    cell.text.as_str()
-                                                };
-                                                if r == 0 {
-                                                    ui.text(display).text_size(11).font_semibold();
-                                                } else {
-                                                    ui.text(display).text_size(11);
-                                                }
-                                                if let Some(vs) = cell.value_state.as_deref()
-                                                    && vs != "present"
-                                                {
-                                                    let (vbg, vfg) = value_state_colors(vs);
-                                                    pill(ui, value_state_label_ru(vs), vbg, vfg);
-                                                }
-                                            });
-                                        if resp.hovered() {
-                                            next_right_hov = Some((r, c));
-                                            hovered_row = Some(r);
-                                        }
-                                        let clk = if resp.clicked() {
-                                            Some(cell.clone())
-                                        } else {
-                                            None
-                                        };
-                                        (resp, Some(cell.text.as_str()), clk)
-                                    } else if v_covered.contains(&(r, c)) {
-                                        let (_, resp) = ui
-                                            .row()
-                                            .w(CELL_W as u32)
-                                            .h(24)
-                                            .px(4)
-                                            .items_center()
-                                            .bg(if is_row_hov {
-                                                Color::hex(0x163147)
-                                            } else {
-                                                Color::hex(0x141822)
-                                            })
-                                            .border(
-                                                1,
-                                                if is_row_hov {
-                                                    Color::hex(0x38BDF8)
-                                                } else {
-                                                    Color::hex(0x232A38)
-                                                },
-                                            )
-                                            .children_with_response(|ui| {
-                                                ui.text("↳").text_size(10).muted();
-                                            });
-                                        if resp.hovered() {
-                                            hovered_row = Some(r);
-                                        }
-                                        (resp, None, None)
+                                let mut advance = 1usize;
+                                let (cresp, cell_text_opt, clicked_opt) = if let Some(cell) =
+                                    cell_map.get(&(r, c)).copied()
+                                {
+                                    let rs = cell.rowspan.max(1);
+                                    let cs = cell.colspan.max(1);
+                                    let (col_w, eff_span) =
+                                        compute_sparse_cell_width_px(pos, c, cs, page_cols);
+                                    advance = eff_span;
+                                    let is_active = state.cell_edit.as_ref().is_some_and(|e| {
+                                        e.block_id == block_id && e.row == r && e.col == c
+                                    }) || active_sel == Some((r, c));
+                                    let is_hov = active_hov == Some((r, c));
+                                    let bg = if is_active {
+                                        p.cell_sel_bg
+                                    } else if is_hov || is_row_hov {
+                                        p.cell_hov_bg
+                                    } else if is_row_sel {
+                                        p.cell_row_sel_bg
+                                    } else if cell.critical {
+                                        p.cell_crit_bg
+                                    } else if r == 0 {
+                                        p.cell_hdr_bg
                                     } else {
-                                        let (_, resp) = ui
-                                            .row()
-                                            .w(CELL_W as u32)
-                                            .h(24)
-                                            .bg(if is_row_hov {
-                                                Color::hex(0x163147)
-                                            } else {
-                                                Color::hex(0x12151B)
-                                            })
-                                            .border(
-                                                1,
-                                                if is_row_hov {
-                                                    Color::hex(0x38BDF8)
-                                                } else {
-                                                    Color::hex(0x202530)
-                                                },
-                                            )
-                                            .children_with_response(|_| {});
-                                        if resp.hovered() {
-                                            hovered_row = Some(r);
-                                        }
-                                        (resp, None, None)
+                                        p.cell_bg
                                     };
+                                    let border = if is_active || is_row_sel {
+                                        p.card_selected_border
+                                    } else if is_hov || is_row_hov {
+                                        p.card_hover_border
+                                    } else {
+                                        p.cell_border
+                                    };
+                                    let (_, resp) = ui
+                                        .column()
+                                        .w(col_w)
+                                        .p(4)
+                                        .gap(2)
+                                        .rounded(3)
+                                        .bg(bg)
+                                        .border(1, border)
+                                        .children_with_response(|ui| {
+                                            if rs > 1 || cs > 1 {
+                                                ui.text(format_args!("объед. {rs}×{cs}"))
+                                                    .text_size(9)
+                                                    .text_color(p.info_fg);
+                                            }
+                                            let display = if cell.text.is_empty() {
+                                                "\"\""
+                                            } else {
+                                                cell.text.as_str()
+                                            };
+                                            if r == 0 {
+                                                ui.text(display).text_size(11).font_semibold();
+                                            } else {
+                                                ui.text(display).text_size(11);
+                                            }
+                                            if let Some(vs) = cell.value_state.as_deref()
+                                                && vs != "present"
+                                            {
+                                                let (vbg, vfg) = value_state_colors_themed(t, vs);
+                                                pill(ui, value_state_label_ru(vs), vbg, vfg);
+                                            }
+                                        });
+                                    if resp.hovered() {
+                                        next_right_hov = Some((r, c));
+                                        hovered_row = Some(r);
+                                    }
+                                    let clk = if resp.clicked() {
+                                        Some(cell.clone())
+                                    } else {
+                                        None
+                                    };
+                                    (resp, Some(cell.text.as_str()), clk)
+                                } else if v_covered.contains(&(r, c)) {
+                                    let (_, resp) = ui
+                                        .row()
+                                        .w(CELL_W as u32)
+                                        .h(24)
+                                        .px(4)
+                                        .items_center()
+                                        .bg(if is_row_hov {
+                                            p.cell_hov_bg
+                                        } else {
+                                            p.cell_vmerge_bg
+                                        })
+                                        .border(
+                                            1,
+                                            if is_row_hov {
+                                                p.card_hover_border
+                                            } else {
+                                                p.cell_vmerge_border
+                                            },
+                                        )
+                                        .children_with_response(|ui| {
+                                            ui.text("↳").text_size(10).muted();
+                                        });
+                                    if resp.hovered() {
+                                        hovered_row = Some(r);
+                                    }
+                                    (resp, None, None)
+                                } else {
+                                    let (_, resp) = ui
+                                        .row()
+                                        .w(CELL_W as u32)
+                                        .h(24)
+                                        .bg(if is_row_hov {
+                                            p.cell_hov_bg
+                                        } else {
+                                            p.cell_empty_bg
+                                        })
+                                        .border(
+                                            1,
+                                            if is_row_hov {
+                                                p.card_hover_border
+                                            } else {
+                                                p.cell_empty_border
+                                            },
+                                        )
+                                        .children_with_response(|_| {});
+                                    if resp.hovered() {
+                                        hovered_row = Some(r);
+                                    }
+                                    (resp, None, None)
+                                };
                                 if let Some(cell) = clicked_opt {
                                     clicked_cell = Some(cell);
                                 }
@@ -325,6 +370,7 @@ pub fn draw_table_grid(
                                         copy_notice = Some(format!("Строка {} скопирована", r + 1));
                                     }
                                 });
+                                pos += advance;
                             }
                         });
                     }
@@ -336,9 +382,9 @@ pub fn draw_table_grid(
         scroll_resp_opt = Some(sresp);
 
         let grip_color = if is_resizing_this {
-            Color::hex(0x38BDF8)
+            p.card_hover_border
         } else {
-            Color::hex(0x3A4559)
+            p.panel_border
         };
         let (_, hresp) = ui
             .row()
@@ -371,7 +417,10 @@ pub fn draw_table_grid(
         if let Some((target_bid, target_row)) = state.orig_preview.pending_table_scroll_row.as_ref()
             && target_bid == block_id
         {
-            if let Some(pos) = all_visible_rows.iter().position(|&r| r == *target_row) {
+            if let Some(pos) = display_rows
+                .iter()
+                .position(|it| *it == DisplayRow::Data(*target_row))
+            {
                 let target_y = pos as f32 * WINDOW_EST_ROW_H;
                 ui.set_scroll_offset(&sresp, target_y);
                 state
@@ -416,6 +465,7 @@ pub fn draw_table_grid(
     if let Some(msg) = copy_notice {
         state.set_info(msg);
     }
+    handle_band_action(state, worker, block_id, table, band_toggle, band_load_more);
     if let Some(cell) = clicked_cell {
         state.orig_preview.selected_cell = Some((cell.row, cell.col));
         state.viewport.selected_row = Some((block_id.to_string(), cell.row));

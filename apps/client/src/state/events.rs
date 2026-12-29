@@ -154,6 +154,44 @@ impl AppState {
                     }
                 }
             }
+            WorkerEvent::HiddenRowsLoaded {
+                doc_id,
+                band_key,
+                append,
+                result,
+            } => {
+                if self.selected_doc_id.as_deref() != Some(doc_id.as_str()) {
+                    return;
+                }
+                self.orig_preview.loading_hidden_bands.remove(&band_key);
+                match result {
+                    Ok(resp) => {
+                        if append
+                            && let Some(existing) =
+                                self.orig_preview.expanded_hidden_bands.get_mut(&band_key)
+                        {
+                            existing.rows.extend(resp.rows);
+                            existing.truncated = resp.truncated;
+                            existing.total_rows = resp.total_rows;
+                        } else {
+                            self.orig_preview
+                                .expanded_hidden_bands
+                                .insert(band_key.clone(), resp);
+                        }
+                        self.orig_preview.open_hidden_bands.insert(band_key);
+                    }
+                    Err(e) => {
+                        if !self
+                            .orig_preview
+                            .expanded_hidden_bands
+                            .contains_key(&band_key)
+                        {
+                            self.orig_preview.open_hidden_bands.remove(&band_key);
+                        }
+                        self.set_error(format!("Скрытые строки: {e}"));
+                    }
+                }
+            }
             WorkerEvent::OriginalWorkbookLoaded { doc_id, result } => {
                 if self.selected_doc_id.as_deref() != Some(doc_id.as_str()) {
                     return;
@@ -206,7 +244,6 @@ impl AppState {
                         "Сохранено правок: {} ({doc_id}) — corpus/snapshots/, SHA256SUMS обновлён",
                         res.count
                     );
-                    self.last_saved_notice = Some(msg.clone());
                     self.set_info(msg);
                     self.doc_loading = true;
                     worker.send(WorkerCmd::LoadDoc { doc_id });
@@ -225,7 +262,6 @@ impl AppState {
                         "{doc_id}: статус «{st_ru}» (проверил: {}). Изменения сохранены.",
                         res.reviewer
                     );
-                    self.last_saved_notice = Some(msg.clone());
                     self.set_info(msg);
                     self.doc_loading = true;
                     worker.send(WorkerCmd::LoadDoc { doc_id });
@@ -239,7 +275,10 @@ impl AppState {
                     self.audit_error = None;
                     self.audit = Some(summary);
                 }
-                Err(e) => self.audit_error = Some(e),
+                Err(e) => {
+                    self.audit_error = Some(e.clone());
+                    self.set_error(format!("Аудит корпуса: {e}"));
+                }
             },
             WorkerEvent::ProvidersLoaded(res) | WorkerEvent::ProvidersUpdated(res) => match res {
                 Ok(view) => {
@@ -257,14 +296,20 @@ impl AppState {
                     self.matrix_error = None;
                     self.matrix = Some(view);
                 }
-                Err(e) => self.matrix_error = Some(e),
+                Err(e) => {
+                    self.matrix_error = Some(e.clone());
+                    self.set_error(format!("Матрица бенчмарков: {e}"));
+                }
             },
             WorkerEvent::TrainingLoaded(res) => match res {
                 Ok(view) => {
                     self.training_error = None;
                     self.training = Some(view);
                 }
-                Err(e) => self.training_error = Some(e),
+                Err(e) => {
+                    self.training_error = Some(e.clone());
+                    self.set_error(format!("Обучение: {e}"));
+                }
             },
         }
     }

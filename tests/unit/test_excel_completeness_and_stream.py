@@ -239,9 +239,26 @@ class TestExcelCompletenessAndStream(unittest.TestCase):
         snap1 = synthesize_native_snapshot(by_code["EST-XLSX-LSR-001"], lsr1_p, native_result=res1)
         self.assertEqual(snap1["provenance"]["discrepancies"], [])
         t1 = snap1["pages"][0]["blocks"][0]["table"]
-        self.assertEqual((t1["rows"], t1["cols"]), (505, 278))
-        self.assertEqual(len(t1["cells"]), 2569)
+        self.assertEqual((t1["rows"], t1["cols"]), (505, 16))
+        self.assertEqual(t1["source_cols"], 278)
+        self.assertTrue(t1["hidden_cols"])
         self.assertTrue(any(c["row"] == 504 for c in t1["cells"]))
+
+        com_p = _ROOT / "corpus/unpacked/estimates/EST-XLSX-COM-001.xlsx"
+        if com_p.is_file() and "EST-XLSX-COM-001" in by_code:
+            res_com = read_native_document(com_p.read_bytes())
+            snap_com = synthesize_native_snapshot(by_code["EST-XLSX-COM-001"], com_p, native_result=res_com)
+            self.assertEqual(snap_com["provenance"]["discrepancies"], [])
+            p1_blocks = {b["block_id"]: b for b in snap_com["pages"][0]["blocks"]}
+            ct = p1_blocks["sheet1:table"]["table"]
+            self.assertEqual(ct["cols"], 11)
+            self.assertEqual(ct["hidden_cols"], [1, 2, 11, 12, 13])
+            self.assertEqual(sum(b["row_count"] for b in ct["hidden_bands"]), 719)
+            self.assertTrue(any("864770.52" in c["text"] for c in ct["cells"]))
+            self.assertTrue(any(c["row"] == 738 for c in ct["cells"]))
+            self.assertEqual(p1_blocks["sheet1:outside_print_area"]["visibility"], "hidden")
+            for b in snap_com["pages"][1]["blocks"]:
+                self.assertEqual(b["visibility"], "hidden")
 
         res2 = read_native_document(lsr2_p.read_bytes())
         self.assertEqual(res2["end"]["count"], 6)

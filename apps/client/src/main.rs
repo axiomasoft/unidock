@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
 use std::path::PathBuf;
 
-use cpui::{Appearance, Options};
+use cpui::Options;
 use unidock_client::api::ApiEndpoint;
 use unidock_client::app::StudioApp;
 use unidock_client::cyrillic_font_set;
 use unidock_client::original_opener::resolve_local_tmp_dir;
+use unidock_client::settings::load_default_settings;
 
 fn parse_args() -> Result<(ApiEndpoint, String, PathBuf), String> {
     let mut api_url: Option<String> = None;
@@ -67,11 +68,15 @@ fn main() -> Result<(), cpui::Error> {
             std::process::exit(2);
         }
     };
+    let (settings, settings_path) = load_default_settings();
     let options = Options::new("unidock Studio — Сверка эталонов")
         .size(1480, 920)
         .min_size(1024, 640)
-        .appearance(Appearance::Dark)
+        .appearance(settings.theme.to_appearance())
         .fonts(cyrillic_font_set())
         .centered();
-    cpui::run(options, StudioApp::new(endpoint, reviewer, tmp_dir))
+    cpui::run(
+        options,
+        StudioApp::new(endpoint, reviewer, tmp_dir, settings, settings_path),
+    )
 }

@@ -65,6 +65,23 @@ impl ApiClient {
         self.get_json(&path)
     }
 
+    pub fn get_hidden_rows(
+        &self,
+        doc_id: &str,
+        part: &str,
+        row_start: usize,
+        row_end: usize,
+        offset: usize,
+        limit: usize,
+    ) -> Result<HiddenRowsResponse, String> {
+        let path = format!(
+            "/v1/review/documents/{}/hidden-rows?part={}&row_start={row_start}&row_end={row_end}&offset={offset}&limit={limit}",
+            encode_path_segment(doc_id),
+            encode_path_segment(part),
+        );
+        self.get_json(&path)
+    }
+
     pub fn render_page_png_with_meta(
         &self,
         doc_id: &str,

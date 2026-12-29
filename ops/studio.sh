@@ -75,6 +75,7 @@ SERVER_LOG="$TMPDIR/review-server.log"
 python3 -B -c "
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
     s.bind(('127.0.0.1', int(sys.argv[1])))
 except OSError:

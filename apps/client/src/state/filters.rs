@@ -8,6 +8,18 @@ use crate::api::{AmendmentRequest, AuditRow, ReviewListItem, StatusRequest};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Success,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingToast {
+    pub kind: ToastKind,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewScreen {
     List,
     Detail,
@@ -244,6 +256,8 @@ mod tests {
             "http://127.0.0.1:8765".into(),
             "".into(),
             PathBuf::from("tmp"),
+            crate::settings::StudioSettings::default(),
+            None,
         );
         assert_eq!(st.review_screen, ReviewScreen::List);
         assert!(!st.has_active_filters());

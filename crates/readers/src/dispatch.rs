@@ -335,6 +335,9 @@ impl FormatReader for XlsxFormatReader {
             s["part"] = json!(format!("sheet{}", i + 1));
             s["format"] = json!(fmt);
             s["date1904"] = json!(book.date1904);
+            if let Some(pa) = book.print_areas.get(&i) {
+                s["print_area"] = json!(pa);
+            }
             s["grouped"] = json!(
                 pkg.get(opc::field(s, "path")?)
                     .is_ok_and(|d| d.len() > 65536)

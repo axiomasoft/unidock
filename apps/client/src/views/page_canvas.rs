@@ -6,6 +6,7 @@ use crate::original_opener::preferred_viewer_label;
 use crate::state::{
     AppState, BackgroundWorker, OfficePreviewMode, ViewportState, is_calamine_spreadsheet_doc,
 };
+use crate::views::palette::studio_palette;
 use crate::views::spreadsheet_view::{
     draw_non_preview_original_pane, draw_spreadsheet_original_pane,
 };
@@ -217,26 +218,23 @@ pub fn draw_page_pane(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
             } else {
                 format!("Рендеринг страницы {} DPI...", state.render_dpi)
             };
+            let p = studio_palette(ui.theme());
             ui.row()
                 .w_fill()
                 .px(8)
                 .py(4)
-                .bg(Color::hex(0x1E2532))
+                .bg(p.bar_sub_bg)
                 .children(|ui| {
                     ui.text(msg).text_sm().muted();
                 });
         }
         if let Some(err) = state.render_error.as_deref() {
-            ui.row()
-                .w_fill()
-                .px(8)
-                .py(4)
-                .bg(Color::hex(0x3B1820))
-                .children(|ui| {
-                    ui.text(format_args!("Ошибка рендера: {err}"))
-                        .text_sm()
-                        .text_color(Color::hex(0xFCA5A5));
-                });
+            let p = studio_palette(ui.theme());
+            ui.row().w_fill().px(8).py(4).bg(p.err_bg).children(|ui| {
+                ui.text(format_args!("Ошибка рендера: {err}"))
+                    .text_sm()
+                    .text_color(p.err_fg);
+            });
         }
 
         let resp = ui
@@ -339,7 +337,12 @@ fn handle_canvas_input(
 }
 
 pub fn paint_page_canvas(state: &AppState, frame: &mut Frame<'_>, rect: Rect) {
-    frame.rect(rect, Color::hex(0x0E1117));
+    let backdrop = if state.settings.theme == crate::settings::ThemePreference::Light {
+        Color::hex(0xE2E8F0)
+    } else {
+        Color::hex(0x0E1117)
+    };
+    frame.rect(rect, backdrop);
     let Some(bm) = state.display_bitmap() else {
         return;
     };

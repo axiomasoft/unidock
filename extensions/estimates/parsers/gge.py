@@ -138,6 +138,27 @@ class ParsedGgeDocument:
         }
 
 
+def _infer_schema_location(root: ET.Element) -> tuple[str, str]:
+    raw_loc = ""
+    for attr_name, attr_val in root.attrib.items():
+        if local_tag(attr_name) in ("noNamespaceSchemaLocation", "schemaLocation") and attr_val.strip():
+            raw_loc = attr_val
+            break
+    if not raw_loc:
+        return "", ""
+    xsd_tokens = [tok for tok in raw_loc.split() if tok.casefold().endswith(".xsd")]
+    if not xsd_tokens:
+        return "", ""
+    basename = xsd_tokens[-1].replace("\\", "/").rsplit("/", 1)[-1]
+    name = basename[:-4]
+    if "-" not in name:
+        return name, ""
+    stem, raw_ver = name.rsplit("-", 1)
+    if any(ch.isdigit() for ch in raw_ver):
+        return stem, raw_ver.replace("_", ".")
+    return name, ""
+
+
 def _find_version(root: ET.Element) -> str:
     for attr_name in ("version", "SchemaVersion", "schemaVersion"):
         val = root.attrib.get(attr_name)
@@ -147,7 +168,7 @@ def _find_version(root: ET.Element) -> str:
         tag = local_tag(elem.tag)
         if tag in ("SchemaVersion", "Version", "FileVersion") and elem.text and elem.text.strip():
             return elem.text.strip()
-    return ""
+    return _infer_schema_location(root)[1]
 
 
 def _child_text(elem: ET.Element, *names: str) -> str | None:
@@ -238,6 +259,30 @@ def _extract_sections(
     return sections
 
 
+_ITEM_PAYLOAD_TAGS = frozenset({"Cost", "Material", "Equipment", "Machine", "Work"})
+
+
+def _unwrap_item_payload(elem: ET.Element) -> ET.Element:
+    if local_tag(elem.tag) != "Item":
+        return elem
+    if _child_text(elem, "Code", "Name", "Caption", "Title", "Description") is not None:
+        return elem
+    for child in elem:
+        if local_tag(child.tag) in _ITEM_PAYLOAD_TAGS:
+            return child
+    return elem
+
+
+def _extract_total_text(payload: ET.Element) -> str | None:
+    direct = _child_text(payload, "Total", "TotalCurr", "PriceTotalCur", "Cost", "Sum")
+    if direct is not None:
+        return direct
+    for child in payload:
+        if local_tag(child.tag) == "Totals":
+            return _child_text(child, "PriceCur", "PriceCurr", "Total", "TotalCurr")
+    return None
+
+
 def _extract_items(
     root: ET.Element,
     root_name: str,
@@ -253,14 +298,17 @@ def _extract_items(
         if tag not in item_tags:
             continue
         idx += 1
-        code = _child_text(elem, "Code", "Justification", "Cipher", "SupplierINN")
-        name = _child_text(elem, "Name", "Caption", "Title", "Description")
-        unit = _child_text(elem, "Unit", "MeasureUnit")
-        qty = parse_four_state_decimal(_child_text(elem, "Quantity", "Volume", "Amount", "Value"))
-        price = parse_four_state_decimal(
-            _child_text(elem, "UnitPrice", "PriceCurr", "Price", "CurrentPrice", "OfferPrice")
+        payload = _unwrap_item_payload(elem)
+        code = _child_text(payload, "Code", "Justification", "Cipher", "SupplierINN")
+        name = _child_text(payload, "Name", "Caption", "Title", "Description")
+        unit = _child_text(payload, "Unit", "MeasureUnit")
+        qty = parse_four_state_decimal(
+            _child_text(payload, "Quantity", "QuantityTotal", "Consumption", "Volume", "Amount", "Value")
         )
-        total = parse_four_state_decimal(_child_text(elem, "Total", "TotalCurr", "Cost", "Sum"))
+        price = parse_four_state_decimal(
+            _child_text(payload, "UnitPrice", "PriceCurr", "PriceCur", "Price", "CurrentPrice", "OfferPrice")
+        )
+        total = parse_four_state_decimal(_extract_total_text(payload))
         path = f"/{root_name}[1]/{tag}[{idx}]"
         rec: dict[str, Any] = {
             "index": idx,
@@ -273,8 +321,11 @@ def _extract_items(
             "total": total.to_dict(),
             "address": make_address(part=part, ref=f"row{idx}", path=path, snap=snap),
         }
+        is_ret = _child_text(payload, "IsReturnMat")
+        if is_ret is not None:
+            rec["is_return_material"] = is_ret.strip().casefold() == "true"
         if spec and spec.family_id == "gge_market_analysis":
-            rec["supplier"] = _child_text(elem, "Supplier", "SupplierName", "Company")
+            rec["supplier"] = _child_text(payload, "Supplier", "SupplierName", "Company")
         items.append(rec)
     return items
 
@@ -295,9 +346,11 @@ def parse_gge_xml(
         homoglyph_policy=homoglyph_policy,
     )
     root_name = local_tag(root.tag)
+    schema_stem = _infer_schema_location(root)[0]
+    lookup_name = schema_stem if (root_name == "Construction" and schema_stem) else root_name
     version = _find_version(root)
-    doc_kind = FEDERAL_ROOT_DOC_KINDS.get(root_name, root_name.lower())
-    spec = _resolve_family(root, root_name, doc_kind)
+    doc_kind = FEDERAL_ROOT_DOC_KINDS.get(lookup_name, lookup_name.lower())
+    spec = _resolve_family(root, lookup_name, doc_kind)
     schema_family = spec.family_id if spec is not None else "gge_unknown"
     gaps: list[dict[str, Any]] = []
     profile = _resolve_profile(version, is_mge, root_name, part, snap, gaps)
