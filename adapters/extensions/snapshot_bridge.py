@@ -349,6 +349,85 @@ def _build_record_blocks(
     return blocks
 
 
+def _build_rtf_blocks(
+    part: Mapping[str, Any],
+    part_items: Sequence[Mapping[str, Any]],
+    page: int,
+) -> list[DomainBlock]:
+    meta = _part_metadata(part, page)
+    vis = str(meta["visibility"])
+    ordered: list[tuple[int, DomainBlock]] = []
+    tables_by_id: dict[Any, list[Mapping[str, Any]]] = {}
+    for item in part_items:
+        val = item.get("value") or {}
+        if val.get("kind") == "table_row" and isinstance(val.get("table_cells"), Sequence) and not isinstance(val.get("table_cells"), (str, bytes)):
+            tables_by_id.setdefault(val.get("table_id", 0), []).append(item)
+        else:
+            rn = int(val.get("row") or 0)
+            for blk in _build_record_blocks(part, (item,), page):
+                ordered.append((rn, blk))
+    for tid, t_items in tables_by_id.items():
+        t_items_sorted = sorted(t_items, key=lambda it: int((it.get("value") or {}).get("table_row", (it.get("value") or {}).get("row", 0))))
+        cells: list[dict[str, Any]] = []
+        row_addresses: dict[int, dict[str, Any] | None] = {}
+        row_numbers: dict[int, int] = {}
+        max_col = 0
+        first_addr: dict[str, Any] | None = None
+        first_order = int((t_items_sorted[0].get("value") or {}).get("row", 0))
+        for r_idx, it in enumerate(t_items_sorted):
+            val = it.get("value") or {}
+            addr = dict(it["address"]) if isinstance(it.get("address"), Mapping) else None
+            if first_addr is None and addr is not None:
+                first_addr = addr
+            phys_row = int(val.get("row") or r_idx + 1)
+            row_addresses[r_idx] = addr
+            row_numbers[r_idx] = phys_row
+            for c_pos, tc in enumerate(val.get("table_cells") or ()):
+                if not isinstance(tc, Mapping):
+                    continue
+                col_idx = int(tc.get("col", c_pos))
+                txt = str(tc.get("text") or "").strip()
+                max_col = max(max_col, col_idx + 1)
+                if not txt:
+                    continue
+                cells.append(
+                    {
+                        "row": r_idx,
+                        "physical_row": phys_row,
+                        "col": col_idx,
+                        "text": txt,
+                        "address": addr,
+                        "row_address": addr,
+                        "visibility": vis,
+                    }
+                )
+        if cells:
+            ordered.append(
+                (
+                    first_order,
+                    DomainBlock(
+                        block_id=f"{meta['part_id'] or f'p{page}'}-rtftbl{tid}",
+                        page=page,
+                        logical_page=page,
+                        role="table",
+                        text="",
+                        address=first_addr,
+                        visibility=vis,
+                        table={
+                            "rows": len(t_items_sorted),
+                            "cols": max_col,
+                            "cells": cells,
+                            "row_addresses": row_addresses,
+                            "row_numbers": row_numbers,
+                        },
+                        metadata={**meta, "table_id": tid},
+                    ),
+                )
+            )
+    ordered.sort(key=lambda pair: pair[0])
+    return [blk for _, blk in ordered]
+
+
 def _build_docx_blocks(
     part: Mapping[str, Any],
     part_items: Sequence[Mapping[str, Any]],
@@ -446,10 +525,20 @@ def snapshot_to_domain_document(
         if resolved_items:
             if is_ocr_observation_items(resolved_items):
                 produced.extend(build_ocr_part_blocks(part, resolved_items, page))
-            elif any(isinstance((it.get("value") or {}).get("cells"), Mapping) for it in resolved_items):
+            elif any(
+                isinstance((it.get("value") or {}).get("cells"), Mapping)
+                and bool((it.get("value") or {}).get("cells"))
+                for it in resolved_items
+            ):
                 produced.extend(_build_spreadsheet_blocks(part, resolved_items, page, include_hidden=include_hidden))
             elif meta.get("format") == "docx":
                 produced.extend(_build_docx_blocks(part, resolved_items, page))
+            elif meta.get("format") == "rtf" and any(
+                (it.get("value") or {}).get("kind") == "table_row"
+                and isinstance((it.get("value") or {}).get("table_cells"), Sequence)
+                for it in resolved_items
+            ):
+                produced.extend(_build_rtf_blocks(part, resolved_items, page))
             else:
                 produced.extend(_build_record_blocks(part, resolved_items, page))
         blocks.extend(seg_gaps)
