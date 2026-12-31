@@ -241,7 +241,7 @@ def _extract_primary_sheet(
     unit_aliases: Mapping[str, Sequence[str]] | None,
     ordinal: int,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    rows = table_rows(block.table or {})
+    rows = table_rows(block.table or {}, include_hidden=True)
     header_map, header_row, header_texts = _find_header_row(rows, policy)
     if not header_map or header_row is None:
         return None, [
@@ -320,7 +320,7 @@ def _extract_resource_sheet(
     weights: Mapping[str, Any],
     unit_aliases: Mapping[str, Sequence[str]] | None,
 ) -> tuple[list[tuple[str | None, dict[str, Any]]], list[dict[str, Any]]]:
-    rows = table_rows(block.table or {})
+    rows = table_rows(block.table or {}, include_hidden=True)
     header_map, header_row, _ = _find_header_row(rows, policy)
     if not header_map or header_row is None:
         return [], [
