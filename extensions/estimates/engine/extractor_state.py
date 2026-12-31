@@ -110,6 +110,15 @@ def dispatch_raw_and_smeta(document: DomainDocument, state: EstimateBuilderState
     for block in document.blocks:
         if block.block_id in smeta_res.consumed_block_ids:
             continue
+        if (
+            state.raw_dispatched > 0
+            and state.estimates
+            and block.metadata.get("format") == "gsfx"
+            and block.block_id != "raw-input"
+            and not block.metadata.get("raw_bytes")
+        ):
+            state.accepted_block_ids.add(block.block_id)
+            continue
         dispatched = dispatcher.dispatch(
             block, state.weights, state.unit_aliases, start_ordinal=len(state.estimates) + 1
         )
