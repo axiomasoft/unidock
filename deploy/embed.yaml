@@ -16,6 +16,7 @@ services:
     environment:
       # Переменные Python-оркестратора / bridge (Rust-бинарник /unidock их игнорирует;
       # настройки синтеза Rust-ядра задаются внутри FS_RUNTIME.synthesis):
+      FS_OCR_SOCKET: ${FS_OCR_SOCKET:-}
       FS_TOOLS_CONFIG: ${FS_TOOLS_CONFIG:-/config/tools.json}
       FS_DISABLED_TOOLS: ${FS_DISABLED_TOOLS:-deepseek_ocr_2}
       FS_TOOL_DEEPSEEK_OCR_ENABLED: ${FS_TOOL_DEEPSEEK_OCR_ENABLED:-false}
@@ -70,7 +71,7 @@ services:
     environment:
       FS_SOCKET_PATH: /ipc/library.sock
       FS_SOURCE: ${FS_BRIDGE_SOURCE:-host}
-      FS_POLICY_MODE: ${FS_POLICY_MODE:-strict_allowlist}
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-host_validated_origins}
       FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
       FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
       FS_BRIDGE_SCRATCH_DIR: /scratch

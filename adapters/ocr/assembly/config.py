@@ -16,8 +16,12 @@ class AssemblyPolicy:
     paper_luma_min: int = 190
     paper_chroma_max: int = 30
     paper_ratio_min: float = 0.20
+    tinted_paper_luma_min: int = 185
+    tinted_paper_peak_min: int = 225
+    tinted_paper_chroma_max: int = 55
     photo_med_conf_min: float = 55.0
     photo_strong_alpha_min: int = 3
+    photo_strong_alpha_override: int = 5
     consensus_majority_ratio: float = 0.60
 
 

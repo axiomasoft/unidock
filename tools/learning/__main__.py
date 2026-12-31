@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import backup, dev_cohort, dev_cohort_intake, layout, pipeline, repro, synthetic_train
+from . import backup, dev_cohort, dev_cohort_intake, layout, pipeline, repro, synthetic_train, tsr_dataset
 from .contracts import TrainingSpec
 from .trainers.registry import default_trainer_registry
 
@@ -79,6 +79,18 @@ def _add_cohort_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentPar
     p_ts.add_argument("--models-dir", type=Path, default=paths.models_dir)
     p_ts.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
     p_ts.add_argument("--env-dir", type=Path, default=layout.resolve_env_dir())
+
+    p_td = sub.add_parser(
+        "build-tsr-dataset",
+        help="Extract D15-isolated 14-feature TSR edge dataset from approved full-page table snapshots",
+    )
+    p_td.add_argument("--train-snapshots", type=Path, required=True)
+    p_td.add_argument("--unpacked-dir", type=Path, required=True)
+    p_td.add_argument("--out", type=Path, default=paths.dataset_dir("tsr_edges") / "dev-fullpage")
+    p_td.add_argument("--validation-snapshots", type=Path, default=Path("corpus/snapshots"))
+    p_td.add_argument("--allow-model-verified-silver", action="store_true")
+    p_td.add_argument("--max-pages", type=int, default=None)
+    p_td.add_argument("--seed", type=int, default=20261224)
 
 
 def _add_training_subcommands(
@@ -277,6 +289,16 @@ def _dispatch_simple(args: argparse.Namespace) -> dict | None:
             models_dir=args.models_dir,
             validation_snapshots_dir=args.validation_snapshots,
             env_dir=args.env_dir,
+        )
+    if args.command == "build-tsr-dataset":
+        return tsr_dataset.extract_tsr_edge_dataset_from_snapshots(
+            args.train_snapshots,
+            args.unpacked_dir,
+            args.out,
+            validation_snapshots_dir=args.validation_snapshots,
+            allow_model_verified_silver=bool(args.allow_model_verified_silver),
+            max_pages=args.max_pages,
+            seed=int(args.seed),
         )
     if args.command == "export":
         return pipeline.cmd_export(args.bundle, args.workspace, purpose=args.purpose, processor=args.processor)

@@ -60,7 +60,16 @@ class FusionWeights:
         bias = float(src.get("bias", 0.0))
         if not math.isfinite(bias):
             raise ValueError("tsr_edge_bias_non_finite")
-        return cls(edge_weights=weights, edge_bias=bias)
+        gamma_cont = DEFAULT_GAMMA_CONT
+        fusion_blk = tsr_edge_model.get("fusion")
+        if isinstance(fusion_blk, Mapping):
+            fw_map = fusion_blk.get("weights")
+            if isinstance(fw_map, Mapping) and "gamma_cont" in fw_map:
+                raw_g = float(fw_map["gamma_cont"])
+                if not math.isfinite(raw_g):
+                    raise ValueError("tsr_edge_gamma_cont_non_finite")
+                gamma_cont = max(0.4, min(1.0, raw_g))
+        return cls(gamma_cont=gamma_cont, edge_weights=weights, edge_bias=bias)
 
 
 @dataclass(frozen=True)
@@ -235,7 +244,7 @@ def score_grid_edges(
             w_sum += weights.w_tsr * (pt - 0.35)
         if has_ws:
             w_sum += weights.w_ws * (pw - 0.35)
-        tok_pen = min(beta * tok_cut, 0.45) if (cv_only and pc >= 0.65) else (beta * tok_cut)
+        tok_pen = min(beta * tok_cut, 0.45) if (cv_only and pc >= 0.93) else (beta * tok_cut)
         return w_sum - tok_pen
 
     h_scores = [

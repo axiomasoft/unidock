@@ -20,6 +20,8 @@ x-unidock-app: &unidock_app
   environment:
     # --- Переменные Rust-ядра /unidock (единственные, которые читает бинарник) ---
     FS_RUNTIME: ${FS_RUNTIME:-}
+    FS_OCR_SOCKET: ${FS_OCR_SOCKET:-}
+    UNIDOCK_BLOB_DIR: ${UNIDOCK_BLOB_DIR:-/originals/lib_blob}
     <<: &unidock_bindings
       FS_LOCAL: ${FS_LOCAL:-11001:33:local}
       FS_HOST: ${FS_HOST:-11002:33:host}
@@ -141,7 +143,7 @@ services:
     environment:
       FS_SOCKET_PATH: /ipc/library.sock
       FS_SOURCE: ${FS_BRIDGE_SOURCE:-host}
-      FS_POLICY_MODE: ${FS_POLICY_MODE:-strict_allowlist}
+      FS_POLICY_MODE: ${FS_POLICY_MODE:-host_validated_origins}
       FS_ALLOWED_ACLS: ${FS_ALLOWED_ACLS:-["acl"]}
       FS_ALLOWED_PATHS: ${FS_ALLOWED_PATHS:-[]}
       FS_BRIDGE_SCRATCH_DIR: /scratch

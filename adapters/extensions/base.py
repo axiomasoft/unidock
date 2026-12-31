@@ -45,6 +45,14 @@ class NumericObservation:
             dimension_group=int(raw["dimension_group"]) if raw.get("dimension_group") is not None else None,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "raw_lexeme": self.raw_lexeme,
+            "value": str(self.value),
+            "unit": self.unit,
+            "dimension_group": self.dimension_group,
+        }
+
 
 @dataclass(frozen=True)
 class DomainBlock:
@@ -59,6 +67,36 @@ class DomainBlock:
     numbers: tuple[NumericObservation, ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "block_id": self.block_id,
+            "page": self.page,
+            "role": self.role,
+            "text": self.text,
+            "address": dict(self.address) if self.address is not None else None,
+            "table": dict(self.table) if self.table is not None else None,
+            "visibility": self.visibility,
+            "logical_page": self.logical_page,
+            "numbers": [n.to_dict() for n in self.numbers],
+            "metadata": dict(self.metadata),
+        }
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any]) -> DomainBlock:
+        nums = tuple(NumericObservation.from_mapping(n) for n in raw.get("numbers") or ())
+        return cls(
+            block_id=str(raw["block_id"]),
+            page=int(raw["page"]),
+            role=str(raw["role"]),
+            text=str(raw.get("text", "")),
+            address=dict(raw["address"]) if isinstance(raw.get("address"), Mapping) else None,
+            table=dict(raw["table"]) if isinstance(raw.get("table"), Mapping) else None,
+            visibility=str(raw.get("visibility", "visible")),
+            logical_page=int(raw["logical_page"]) if raw.get("logical_page") is not None else None,
+            numbers=nums,
+            metadata=dict(raw.get("metadata") or {}),
+        )
+
 
 @dataclass(frozen=True)
 class DomainDocument:
@@ -67,6 +105,25 @@ class DomainDocument:
     family_id: str = "unknown"
     cohort: str = "unknown"
     source_sha: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "doc_id": self.doc_id,
+            "family_id": self.family_id,
+            "cohort": self.cohort,
+            "source_sha": self.source_sha,
+            "blocks": [b.to_dict() for b in self.blocks],
+        }
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any]) -> DomainDocument:
+        return cls(
+            doc_id=str(raw["doc_id"]),
+            blocks=tuple(DomainBlock.from_mapping(b) for b in raw.get("blocks") or ()),
+            family_id=str(raw.get("family_id", "unknown")),
+            cohort=str(raw.get("cohort", "unknown")),
+            source_sha=str(raw["source_sha"]) if raw.get("source_sha") is not None else None,
+        )
 
     @classmethod
     def from_reference_snapshot(cls, snapshot: Mapping[str, Any]) -> DomainDocument:

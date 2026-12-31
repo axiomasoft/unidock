@@ -231,9 +231,19 @@ def _segment_prob_along_axis(
     closed_ratio = closed_hits / span
     if raw_ratio >= 0.72:
         return min(0.99, 0.78 + 0.21 * raw_ratio)
-    if closed_ratio >= 0.65:
-        return min(0.92, 0.58 + 0.34 * closed_ratio)
+    if span >= 12 and _np is not None and y1 > y0:
+        pad_end = min(3, span // 5)
+        int_band = r_band[:, pad_end : span - pad_end]
+        int_raw_ratio = int((int_band == 0).any(axis=0).sum()) / max(1, span - 2 * pad_end)
+    elif span >= 12:
+        pad_end = min(3, span // 5)
+        int_hits = sum(1 for x in range(lo + pad_end, hi - pad_end) if any(raw_ink[y * w + x] == 0 for y in range(y0, y1)))
+        int_raw_ratio = int_hits / max(1, span - 2 * pad_end)
+    else:
+        int_raw_ratio = raw_ratio
     psi_cut = _token_cut_ratio(orient, float(pos), float(lo), float(hi), tokens)
-    if raw_ratio >= 0.20 and max_gap <= CV_SPAN_GAP_FACTOR * max(h_row, 8.0) and psi_cut < CV_SPAN_PSI_CUT_MAX:
+    if closed_ratio >= 0.65 and int_raw_ratio >= 0.28 and psi_cut < CV_SPAN_PSI_CUT_MAX:
+        return min(0.92, 0.58 + 0.34 * closed_ratio)
+    if int_raw_ratio >= 0.20 and max_gap <= CV_SPAN_GAP_FACTOR * max(h_row, 8.0) and psi_cut < CV_SPAN_PSI_CUT_MAX:
         return max(0.55, min(0.84, 0.45 + 0.5 * closed_ratio - 0.3 * psi_cut))
     return max(0.0, min(0.5, 0.45 * raw_ratio + 0.25 * closed_ratio - 0.35 * psi_cut))

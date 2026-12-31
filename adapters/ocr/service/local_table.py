@@ -159,7 +159,37 @@ def _run_disputed_cell_retries(fixed, cells, back, dpi, base_offset, tbl_budget,
     return extra, revised, len(targets)
 
 
-def table(path, n, primary, readings, rows, *, rectified_img=None, eslav_engine=None, operators=None):
+def _resolve_table_orchestrator(
+    *,
+    model_bundle=None,
+    registry_root=None,
+    model_load_policy=None,
+) -> TableDetectionOrchestrator:
+    """Resolve TableDetectionOrchestrator with fail-closed optional ModelBundleLoader wiring."""
+    if model_bundle is not None:
+        return TableDetectionOrchestrator.from_model_bundle(model_bundle)
+    if registry_root is not None:
+        from adapters.ocr.engines.model_loader import ModelBundleLoader
+
+        bundle = ModelBundleLoader(registry_root, policy=model_load_policy).load_bundle()
+        return TableDetectionOrchestrator.from_model_bundle(bundle)
+    return TableDetectionOrchestrator()
+
+
+def table(
+    path,
+    n,
+    primary,
+    readings,
+    rows,
+    *,
+    rectified_img=None,
+    eslav_engine=None,
+    operators=None,
+    model_bundle=None,
+    registry_root=None,
+    model_load_policy=None,
+):
     dpi = primary["dpi"]
     fixed, angle, back = _resolve_table_raster(path, n, primary, rectified_img)
     forward = inverse(back)
@@ -167,7 +197,12 @@ def table(path, n, primary, readings, rows, *, rectified_img=None, eslav_engine=
     raw_hits = [
         (row, bounds([pt(forward, p) for p in w["pdf_pt"]]), w["text"]) for row, w in layout_words if w["text"].strip()
     ]
-    tables = TableDetectionOrchestrator().detect_multi(fixed, tokens=raw_hits, operators=operators, dpi=dpi)
+    orchestrator = _resolve_table_orchestrator(
+        model_bundle=model_bundle,
+        registry_root=registry_root,
+        model_load_policy=model_load_policy,
+    )
+    tables = orchestrator.detect_multi(fixed, tokens=raw_hits, operators=operators, dpi=dpi)
     if not tables:
         return []
     out_all: list[dict[str, object]] = []
@@ -228,6 +263,7 @@ __all__ = [
     "MAX_RESPONSE_BYTES",
     "MAX_TABLE_CELLS",
     "_interior_ink_pixels",
+    "_resolve_table_orchestrator",
     "fits",
     "points",
     "table",

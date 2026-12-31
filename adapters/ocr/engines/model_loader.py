@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,7 @@ from adapters.ocr.engines.critic_v2 import MultiTaskCellCriticV2Model
 
 DEFAULT_ALLOWED_ADMISSIONS: frozenset[str] = frozenset({"reviewed-shadow", "human-gold-reviewed"})
 SYNTHETIC_SHADOW_ADMISSION = "synthetic-shadow"
+MODEL_SILVER_SHADOW_ADMISSION = "model-silver-shadow"
 _SAFE_COMPONENT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -40,14 +42,19 @@ class ModelLoadPolicy:
 
     allowed_admissions: frozenset[str] = DEFAULT_ALLOWED_ADMISSIONS
     allow_synthetic_shadow: bool = False
+    allow_model_silver_shadow: bool = False
     min_catalog_epoch: int = 1
     required_artifacts: frozenset[str] = frozenset()
     require_non_empty_catalog: bool = False
+    resolve_rollout_active: bool = True
 
     def effective_admissions(self) -> frozenset[str]:
+        extra: set[str] = set()
         if self.allow_synthetic_shadow:
-            return self.allowed_admissions | frozenset({SYNTHETIC_SHADOW_ADMISSION})
-        return self.allowed_admissions
+            extra.add(SYNTHETIC_SHADOW_ADMISSION)
+        if self.allow_model_silver_shadow:
+            extra.add(MODEL_SILVER_SHADOW_ADMISSION)
+        return self.allowed_admissions | frozenset(extra) if extra else self.allowed_admissions
 
 
 @dataclass(frozen=True)
@@ -145,6 +152,63 @@ def _is_entry_revoked(
         if str(obj.get("status") or "").lower() in ("disabled", "revoked"):
             return True
     return False
+
+
+def _select_catalog_keys(
+    state: Mapping[str, Any],
+    explicit_keys: Sequence[str] | None,
+    *,
+    resolve_rollout_active: bool,
+) -> tuple[str, ...]:
+    """Select catalog keys, honoring rollout `active_sha` so shadow candidates never overwrite active."""
+    catalog: Mapping[str, Any] = state["catalog"]
+    if explicit_keys is not None:
+        return tuple(explicit_keys)
+    rollouts = state.get("rollouts")
+    if not resolve_rollout_active or not isinstance(rollouts, Mapping) or not rollouts:
+        return tuple(sorted(catalog.keys()))
+
+    active_by_name: dict[str, str] = {}
+    for rollout_name, rollout_cfg in sorted(rollouts.items()):
+        if not isinstance(rollout_cfg, Mapping):
+            continue
+        raw_sha = rollout_cfg.get("active_sha")
+        if raw_sha is not None:
+            active_by_name[str(rollout_name)] = _validate_sha_hex(raw_sha, label=f"rollouts.{rollout_name}.active_sha")
+    if not active_by_name:
+        return tuple(sorted(catalog.keys()))
+
+    # Group catalog keys by (engine, task); match rollouts by task name or by exact active SHA
+    # (handles e.g. rollout key "calibration" pointing to catalog task "calibrate").
+    by_group: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    sha_to_group: dict[str, tuple[str, str]] = {}
+    for key in sorted(catalog.keys()):
+        entry = catalog[key]
+        if not isinstance(entry, Mapping):
+            raise ModelLoadError(f"unknown_catalog_key:{key}")
+        grp = (str(entry.get("engine") or ""), str(entry.get("task") or ""))
+        ver = str(entry.get("version") or "").lower()
+        by_group.setdefault(grp, []).append((key, ver))
+        sha_to_group.setdefault(ver, grp)
+
+    active_by_group: dict[tuple[str, str], str] = {}
+    for r_name, active_sha in sorted(active_by_name.items()):
+        target_grp = next((g for g in by_group if g[1] == r_name), None) or sha_to_group.get(active_sha)
+        if target_grp is None:
+            raise ModelLoadError(f"rollout_active_missing:{r_name}:{active_sha}")
+        active_by_group[target_grp] = active_sha
+
+    selected: list[str] = []
+    for grp, entries in sorted(by_group.items()):
+        active_sha = active_by_group.get(grp)
+        if active_sha is None:
+            selected.extend(k for k, _ in entries)
+            continue
+        hits = [k for k, ver in entries if ver == active_sha]
+        if not hits:
+            raise ModelLoadError(f"rollout_active_missing:{grp[1]}:{active_sha}")
+        selected.extend(hits[:1])
+    return tuple(selected)
 
 
 def _decode_json_dict(raw: bytes, *, label: str) -> dict[str, Any]:
@@ -252,6 +316,13 @@ class ModelBundleLoader:
             file_shas[str(fname)] = expected
         return manifest, raw_files, file_shas
 
+    def read_catalog_epoch(self) -> int:
+        """Read and validate `catalog_epoch` from `state.json` without loading model weights."""
+        if self.registry_root.is_symlink() or not self.registry_root.is_dir():
+            raise ModelLoadError(f"invalid_registry_root:{self.registry_root}")
+        state = self._load_state(self.registry_root.resolve())
+        return int(state["catalog_epoch"])
+
     def load_bundle(
         self,
         catalog_keys: Sequence[str] | None = None,
@@ -264,7 +335,11 @@ class ModelBundleLoader:
         root_resolved = self.registry_root.resolve()
         state = self._load_state(root_resolved)
         models_root = self._models_root(root_resolved)
-        keys = tuple(catalog_keys) if catalog_keys is not None else tuple(sorted(state["catalog"].keys()))
+        keys = _select_catalog_keys(
+            state,
+            catalog_keys,
+            resolve_rollout_active=self.policy.resolve_rollout_active,
+        )
         if self.policy.require_non_empty_catalog and not keys:
             raise ModelLoadError("empty_registry_catalog")
 
@@ -313,13 +388,51 @@ class ModelBundleLoader:
         )
 
 
+class ReloadableModelBundle:
+    """Thread-safe, epoch-checked cache around `ModelBundleLoader` (fail-closed on reload failure)."""
+
+    def __init__(
+        self,
+        loader: ModelBundleLoader,
+        *,
+        catalog_keys: Sequence[str] | None = None,
+        required_artifacts: Iterable[str] | None = None,
+    ) -> None:
+        self.loader = loader
+        self.catalog_keys = tuple(catalog_keys) if catalog_keys is not None else None
+        self.required_artifacts = frozenset(required_artifacts) if required_artifacts is not None else None
+        self._lock = threading.Lock()
+        self._bundle: VerifiedModelBundle | None = None
+        self._epoch: int | None = None
+
+    def get(self) -> VerifiedModelBundle:
+        with self._lock:
+            try:
+                epoch = self.loader.read_catalog_epoch()
+                if self._bundle is not None and self._epoch == epoch:
+                    return self._bundle
+                bundle = self.loader.load_bundle(
+                    catalog_keys=self.catalog_keys,
+                    required_artifacts=self.required_artifacts,
+                )
+            except Exception:
+                self._bundle = None
+                self._epoch = None
+                raise
+            self._bundle = bundle
+            self._epoch = bundle.catalog_epoch
+            return bundle
+
+
 __all__ = [
     "DEFAULT_ALLOWED_ADMISSIONS",
     "JSON_ARTIFACT_FIELDS",
     "KNOWN_MODEL_ARTIFACTS",
+    "MODEL_SILVER_SHADOW_ADMISSION",
     "ModelBundleLoader",
     "ModelLoadError",
     "ModelLoadPolicy",
+    "ReloadableModelBundle",
     "SYNTHETIC_SHADOW_ADMISSION",
     "VerifiedModelBundle",
 ]

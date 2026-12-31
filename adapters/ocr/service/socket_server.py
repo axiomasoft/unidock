@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import signal
 import socket
+import stat
 import struct
 import threading
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadPolicy, ReloadableModelBundle
 from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
 from adapters.ocr.service.page_pipeline import observe_page
@@ -21,9 +26,48 @@ LOCK = Path(__file__).resolve().parents[3] / "engines/ocr/method.lock"
 FRAME = 1 << 20
 DEFAULT_MAX_OCR_PAGES = 32
 HARD_MAX_OCR_PAGES = 100_000
-DEFAULT_REQUEST_DEADLINE_S = 30.0
+DEFAULT_REQUEST_DEADLINE_S = 38.0
+DEFAULT_SOCKET_BACKLOG = 16
 _PEERCRED_FMT = "iII"
 _PEERCRED_SIZE = struct.calcsize(_PEERCRED_FMT)
+
+
+def request_deadline_s_from_env(default: float = DEFAULT_REQUEST_DEADLINE_S) -> float:
+    raw = os.environ.get("FS_OCR_REQUEST_DEADLINE_S")
+    if raw is None or not raw.strip():
+        return default
+    val = float(raw)
+    worker.require(1.0 <= val <= 300.0, "request_deadline_s")
+    return val
+
+
+def prepare_socket_path(sock_path: Path, *, cleanup_stale_socket: bool = True) -> None:
+    """Reject symlinks and unlink stale sockets owned by the current effective UID."""
+    worker.require(not sock_path.is_symlink(), "socket_symlink_forbidden")
+    if not sock_path.exists():
+        return
+    if not cleanup_stale_socket:
+        return
+    st = os.lstat(sock_path)
+    worker.require(stat.S_ISSOCK(st.st_mode), "socket_path_not_socket")
+    worker.require(st.st_uid == os.geteuid(), "socket_path_wrong_owner")
+    sock_path.unlink()
+
+
+def _init_model_bundle(
+    *,
+    model_bundle=None,
+    registry_root: Path | str | None = None,
+    model_load_policy: ModelLoadPolicy | None = None,
+):
+    if model_bundle is not None:
+        return model_bundle
+    if registry_root is None:
+        return None
+    reloadable = ReloadableModelBundle(ModelBundleLoader(registry_root, policy=model_load_policy))
+    # Fail-closed startup validation before binding the socket.
+    reloadable.get()
+    return reloadable
 
 
 def max_ocr_pages() -> int:
@@ -78,6 +122,9 @@ def handle(
     *,
     request_deadline_s: float = DEFAULT_REQUEST_DEADLINE_S,
     registry: EngineRegistry | None = None,
+    model_bundle=None,
+    registry_root: Path | str | None = None,
+    model_load_policy: ModelLoadPolicy | None = None,
 ) -> None:
     start = time.monotonic()
     deadline = start + max(0.1, float(request_deadline_s))
@@ -107,7 +154,16 @@ def handle(
                 request["sha"],
                 deadline=deadline,
             )
-            rows = list(observe_page(path, request, registry=registry).records)
+            rows = list(
+                observe_page(
+                    path,
+                    request,
+                    registry=registry,
+                    model_bundle=model_bundle,
+                    registry_root=registry_root,
+                    model_load_policy=model_load_policy,
+                ).records
+            )
         frame = worker.encode(dict(request=request, records=rows))
         worker.require(len(frame) <= MAX_RESPONSE_BYTES, "response")
         if request.get("chunked"):
@@ -135,14 +191,27 @@ def serve(
     *,
     group_shared: bool = False,
     allowed_uids: frozenset[int] | None = None,
-    request_deadline_s: float = DEFAULT_REQUEST_DEADLINE_S,
+    request_deadline_s: float | None = None,
     registry: EngineRegistry | None = None,
+    model_bundle=None,
+    registry_root: Path | str | None = None,
+    model_load_policy: ModelLoadPolicy | None = None,
+    backlog: int = DEFAULT_SOCKET_BACKLOG,
+    cleanup_stale_socket: bool = True,
 ):
     method = verify()
     accepted_uids = allowed_peer_uids(allowed_uids)
+    eff_deadline = (
+        request_deadline_s_from_env() if request_deadline_s is None else float(request_deadline_s)
+    )
+    eff_bundle = _init_model_bundle(
+        model_bundle=model_bundle,
+        registry_root=registry_root,
+        model_load_policy=model_load_policy,
+    )
     shared_registry = registry if registry is not None else default_registry(eslav_enabled=True)
     sock_path = Path(path)
-    worker.require(not sock_path.is_symlink(), "socket_symlink_forbidden")
+    prepare_socket_path(sock_path, cleanup_stale_socket=cleanup_stale_socket)
     stop = threading.Event()
     stats: list[dict] = []
     with socket.socket(socket.AF_UNIX) as server:
@@ -153,7 +222,7 @@ def serve(
         finally:
             os.umask(old_umask)
         os.chmod(sock_path, 0o660 if group_shared else 0o600)
-        server.listen(1)
+        server.listen(max(1, int(backlog)))
         server.settimeout(0.2)
 
         def loop() -> None:
@@ -171,8 +240,9 @@ def serve(
                             sock,
                             method,
                             stats,
-                            request_deadline_s=request_deadline_s,
+                            request_deadline_s=eff_deadline,
                             registry=shared_registry,
+                            model_bundle=eff_bundle,
                         )
                     except Exception as error:
                         stats.append(dict(error=type(error).__name__))
@@ -184,18 +254,95 @@ def serve(
         finally:
             stop.set()
             thread.join()
+            if sock_path.exists() and not sock_path.is_symlink():
+                try:
+                    st = os.lstat(sock_path)
+                    if stat.S_ISSOCK(st.st_mode) and st.st_uid == os.geteuid():
+                        sock_path.unlink()
+                except OSError:
+                    pass
+
+
+def build_cli_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Hardened CPU-only Unix-socket OCR worker daemon.")
+    parser.add_argument("--socket", default=os.environ.get("FS_OCR_SOCKET", "/ocr-ipc/ocr.sock"))
+    parser.add_argument("--group-shared", action="store_true", default=False)
+    parser.add_argument("--allowed-uids", default=os.environ.get("FS_OCR_ALLOWED_UIDS"))
+    parser.add_argument("--deadline-s", type=float, default=None)
+    parser.add_argument("--registry-root", default=os.environ.get("FS_MODEL_REGISTRY_ROOT"))
+    parser.add_argument(
+        "--allow-synthetic-shadow",
+        action="store_true",
+        default=os.environ.get("FS_MODEL_ALLOW_SYNTHETIC_SHADOW", "").strip().lower() in ("1", "true", "yes"),
+    )
+    parser.add_argument(
+        "--allow-model-silver-shadow",
+        action="store_true",
+        default=os.environ.get("FS_MODEL_ALLOW_MODEL_SILVER_SHADOW", "").strip().lower() in ("1", "true", "yes"),
+    )
+    parser.add_argument("--backlog", type=int, default=DEFAULT_SOCKET_BACKLOG)
+    return parser
+
+
+def _parse_uid_list(raw: str | None) -> frozenset[int] | None:
+    if raw is None or not raw.strip():
+        return None
+    uids = {int(tok.strip()) for tok in raw.split(",") if tok.strip()}
+    worker.require(bool(uids) and all(0 <= u <= 0xFFFFFFFF for u in uids), "invalid_allowed_uids")
+    return frozenset(uids)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_cli_parser().parse_args(argv)
+    stop_event = threading.Event()
+
+    def _on_signal(_signum: int, _frame: object) -> None:
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+
+    policy = (
+        ModelLoadPolicy(
+            allow_synthetic_shadow=bool(args.allow_synthetic_shadow),
+            allow_model_silver_shadow=bool(args.allow_model_silver_shadow),
+            resolve_rollout_active=True,
+        )
+        if args.registry_root
+        else None
+    )
+    with serve(
+        args.socket,
+        group_shared=bool(args.group_shared),
+        allowed_uids=_parse_uid_list(args.allowed_uids),
+        request_deadline_s=args.deadline_s,
+        registry_root=args.registry_root,
+        model_load_policy=policy,
+        backlog=args.backlog,
+    ):
+        while not stop_event.wait(timeout=0.5):
+            pass
+    return 0
 
 
 __all__ = [
     "DEFAULT_MAX_OCR_PAGES",
     "DEFAULT_REQUEST_DEADLINE_S",
+    "DEFAULT_SOCKET_BACKLOG",
     "FRAME",
     "HARD_MAX_OCR_PAGES",
     "LOCK",
     "allowed_peer_uids",
+    "build_cli_parser",
     "handle",
+    "main",
     "max_ocr_pages",
+    "prepare_socket_path",
+    "request_deadline_s_from_env",
     "serve",
     "unpack_peercred",
     "verify",
 ]
+
+if __name__ == "__main__":
+    raise SystemExit(main())

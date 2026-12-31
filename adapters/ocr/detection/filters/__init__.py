@@ -146,10 +146,17 @@ def ruled_component_tables(
     tokens: Sequence[Any],
     *,
     pipeline: GridFilterPipeline = _DEFAULT_GRID_FILTER_PIPELINE,
+    fusion_weights: Any = None,
 ):
     """Split ev.segments into independent filtered tables preserving clean CV/LSD axes."""
+    from functools import partial
+
     from adapters.ocr.detection.channels.cv_lines import CV_MAX_COLS, CV_MAX_ROWS
-    from adapters.ocr.detection.milp.milp_tiling import score_grid_edges, solve_rectangular_tiling
+    from adapters.ocr.detection.milp.milp_tiling import FusionWeights, score_grid_edges, solve_rectangular_tiling
+
+    fw = fusion_weights if fusion_weights is not None else FusionWeights()
+    score_fn = partial(score_grid_edges, weights=fw)
+    solve_fn = partial(solve_rectangular_tiling, gamma_cont=fw.gamma_cont)
 
     ev_xs = [round(x) for x in ev.x_axes]
     ev_ys = [round(y) for y in ev.y_axes]
@@ -185,8 +192,8 @@ def ruled_component_tables(
             height=height,
             tokens=tokens,
             lines_bin=ev.lines_bin,
-            score_fn=score_grid_edges,
-            solve_fn=solve_rectangular_tiling,
+            score_fn=score_fn,
+            solve_fn=solve_fn,
             comp_count=len(comps),
             branch_b_summary=ev.branch_b_summary,
         )

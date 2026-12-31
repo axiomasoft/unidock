@@ -20,6 +20,10 @@ class CellCleanPolicy:
     min_border_frac: float = 0.55
     edge_bleed_frac: float = 0.45
     single_line_max_height: int = 95
+    edge_fragment_min_frac: float = 0.25
+    edge_fragment_max_thick: int = 4
+    edge_fragment_min_aspect: float = 5.0
+    edge_fragment_margin: int = 3
 
 
 def _edge_touching_pixels(
@@ -33,6 +37,7 @@ def _edge_touching_pixels(
     min_span: int,
     max_thick: int,
     dark_thr: int,
+    min_aspect: float = 0.0,
 ) -> set[tuple[int, int]]:
     visited = bytearray(cw * ch)
     to_erase: set[tuple[int, int]] = set()
@@ -73,7 +78,12 @@ def _edge_touching_pixels(
                         stack.append((nx, ny))
             span = (max_y - min_y + 1) if vertical else (max_x - min_x + 1)
             thick = (max_x - min_x + 1) if vertical else (max_y - min_y + 1)
-            if span >= min_span and thick <= max_thick and len(comp) < (cw * ch) // 2:
+            if (
+                span >= min_span
+                and thick <= max_thick
+                and (min_aspect <= 0.0 or (span / max(1, thick)) >= min_aspect)
+                and len(comp) < (cw * ch) // 2
+            ):
                 to_erase.update(comp)
     return to_erase
 
@@ -109,13 +119,27 @@ def strip_cell_borders(
     ]
     for y in h_rows:
         flags["top" if y < my else "bottom"] = True
+    frag_min_v = max(12, int(ch * policy.edge_fragment_min_frac))
+    frag_margin = min(mx, policy.edge_fragment_margin)
     for side in ("left", "right"):
         pts = _edge_touching_pixels(
             buf, cw, ch, vertical=True, side=side, margin=mx, min_span=min_v, max_thick=max_vw, dark_thr=thr
         )
-        if pts:
+        frag_pts = _edge_touching_pixels(
+            buf,
+            cw,
+            ch,
+            vertical=True,
+            side=side,
+            margin=frag_margin,
+            min_span=frag_min_v,
+            max_thick=policy.edge_fragment_max_thick,
+            dark_thr=thr,
+            min_aspect=policy.edge_fragment_min_aspect,
+        )
+        if pts or frag_pts:
             flags[side] = True
-            for x, y in pts:
+            for x, y in pts | frag_pts:
                 buf[y * cw + x] = 255
     for side in ("top", "bottom"):
         pts = _edge_touching_pixels(

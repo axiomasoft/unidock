@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import stat
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -13,14 +12,13 @@ from typing import Any
 
 from adapters.wire import encode
 
+from .bridge_io import BridgeStreamConsumer, read_json_input, read_regular_file, read_stdin_bytes
 from .client import HostClient
-from .consumers import CollectingResultConsumer
 from .errors import HostClientError, PolicyDeniedError, SchemaError
 from .policy import AllowlistPolicyHook
 from .unix_transport import MAX_INGEST_BYTES, UnixSocketTransport
 
 _VALID_MODES = frozenset({"strict_allowlist", "host_direct_and_allowlist", "host_validated_origins"})
-_MAX_STDIN_JSON_BYTES = 1 << 20
 _MAX_MANIFEST_BYTES = 1 << 20
 
 
@@ -105,74 +103,122 @@ def _load_policy_from_env() -> BridgePolicyHook:
     return BridgePolicyHook(mode=mode, allowed_acls=acls, allowed_paths=paths)
 
 
-def _read_regular_file(path: Path, *, max_bytes: int, label: str) -> bytes:
-    if path.is_symlink():
-        raise SchemaError(f"{label}_symlink_forbidden", code="BadSchema")
-    flags = os.O_RDONLY
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    try:
-        fd = os.open(str(path), flags)
-    except OSError as exc:
-        raise SchemaError(f"{label}_unreadable:{exc.strerror}", code="BadSchema") from exc
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise SchemaError(f"{label}_not_regular_file", code="BadSchema")
-        if st.st_size > max_bytes:
-            raise SchemaError(f"{label}_too_large", code="Limit")
-        with os.fdopen(fd, "rb", closefd=False) as fh:
-            data = fh.read(max_bytes + 1)
-    finally:
-        os.close(fd)
-    if len(data) > max_bytes:
-        raise SchemaError(f"{label}_too_large", code="Limit")
-    return data
+def _scratch_dir_from_env() -> Path | None:
+    raw = os.environ.get("FS_BRIDGE_SCRATCH_DIR", "").strip()
+    if not raw:
+        return None
+    p = Path(raw)
+    return p if p.is_dir() and not p.is_symlink() else None
 
 
-def _read_json_input(raw: str | None) -> dict[str, Any]:
-    if raw is not None:
-        if len(raw.encode("utf-8")) > _MAX_STDIN_JSON_BYTES:
-            raise SchemaError("payload_too_large", code="Limit")
-        parsed = json.loads(raw)
-    else:
-        text = sys.stdin.read(_MAX_STDIN_JSON_BYTES + 1)
-        if len(text.encode("utf-8")) > _MAX_STDIN_JSON_BYTES:
-            raise SchemaError("stdin_payload_too_large", code="Limit")
-        parsed = json.loads(text)
-    if not isinstance(parsed, dict):
-        raise SchemaError("payload_must_be_object", code="BadSchema")
-    return parsed
-
-
-def _dispatch(client: HostClient, args: argparse.Namespace) -> dict[str, Any]:
-    if args.command == "ingest":
-        manifest = json.loads(
-            _read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8")
-        )
-        data = _read_regular_file(Path(args.file), max_bytes=MAX_INGEST_BYTES, label="ingest_file")
-        return {"status": "ok", "data": client.ingest(manifest, data)}
-    if args.command == "status":
-        manifest = json.loads(
-            _read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8")
-        )
-        return {"status": "ok", "data": client.status(manifest)}
-    req = _read_json_input(args.payload)
-    if args.command == "read-page":
-        page_data = client.read_page(req["receipt"], after=req.get("after"), limit=int(req.get("limit", 128)))
-        return {"status": "ok", "data": page_data}
-    if args.command == "read-address":
-        return {"status": "ok", "data": client.read_address(req["receipt"], req["address"])}
-    consumer = CollectingResultConsumer()
-    poll_kwargs: dict[str, Any] = {"limit": int(req.get("limit", 128))}
-    for key in ("poll_attempts", "poll_interval_s", "pending_timeout_s"):
+def _poll_kwargs(req: Mapping[str, Any]) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"limit": int(req.get("limit", 128))}
+    for key in ("poll_attempts", "poll_interval_s", "pending_timeout_s", "read_retries", "read_retry_backoff_s"):
         if req.get(key) is not None:
-            poll_kwargs[key] = req[key]
-    summary = client.read_all(req["receipt"], consumer, **poll_kwargs)
+            kwargs[key] = req[key]
+    return kwargs
+
+
+def _handle_ingest_file(client: HostClient, args: argparse.Namespace) -> dict[str, Any]:
+    if args.stdin:
+        data = read_stdin_bytes(max_bytes=MAX_INGEST_BYTES, label="ingest_stdin")
+    elif args.file:
+        data = read_regular_file(Path(args.file), max_bytes=MAX_INGEST_BYTES, label="ingest_file")
+    else:
+        raise SchemaError("ingest_file_or_stdin_required", code="BadSchema")
+    if args.origin_json is not None:
+        origin = json.loads(args.origin_json)
+        if not isinstance(origin, list):
+            raise SchemaError("origin_json_must_be_list", code="BadSchema")
+        manifest, payload = client.builder.build_archive_entry(
+            data,
+            object_key=args.object_key,
+            occurrence=args.occurrence,
+            origin=origin,
+            version_key=args.version_key,
+            version_no=int(args.version_no),
+            acl=args.acl,
+            delivery_key=args.delivery_key,
+        )
+    else:
+        if args.occurrence != "direct":
+            raise SchemaError("non_direct_occurrence_requires_origin_json", code="BadSchema")
+        manifest, payload = client.builder.build_direct(
+            data,
+            object_key=args.object_key,
+            version_key=args.version_key,
+            version_no=int(args.version_no),
+            acl=args.acl,
+            delivery_key=args.delivery_key,
+        )
+    receipt = client.safe_ingest(manifest, payload) if args.auto_recover else client.ingest(manifest, payload)
+    return {"status": "ok", "data": receipt}
+
+
+def _handle_read_all(client: HostClient, args: argparse.Namespace, req: Mapping[str, Any]) -> dict[str, Any] | None:
+    cursor_file = Path(args.cursor_file) if args.cursor_file else None
+    consumer = BridgeStreamConsumer(
+        cursor_file=cursor_file,
+        scratch_dir=_scratch_dir_from_env(),
+        ndjson=bool(args.ndjson),
+        collect=not bool(args.ndjson),
+    )
+    summary = client.read_all(req["receipt"], consumer, **_poll_kwargs(req))
+    if args.ndjson:
+        return None
     return {
         "status": "ok",
         "data": {"summary": summary, "parts": consumer.parts, "items": consumer.items, "gaps": consumer.gaps},
     }
+
+
+def _handle_read_domain(client: HostClient, req: Mapping[str, Any]) -> dict[str, Any]:
+    from adapters.extensions import snapshot_to_domain_document
+
+    consumer = BridgeStreamConsumer(collect=True)
+    summary = client.read_all(req["receipt"], consumer, **_poll_kwargs(req))
+    doc_id = str(req.get("doc_id") or summary.get("rev") or "doc")
+    doc = snapshot_to_domain_document(
+        doc_id,
+        consumer.parts,
+        consumer.items,
+        family_id=str(req.get("family_id") or "unknown"),
+        cohort=str(req.get("cohort") or "unknown"),
+        source_sha=req.get("source_sha"),
+        include_hidden=bool(req.get("include_hidden", True)),
+    )
+    return {
+        "status": "ok",
+        "data": {"summary": summary, "document": doc.to_dict(), "gaps": consumer.gaps},
+    }
+
+
+def _dispatch(client: HostClient, transport: UnixSocketTransport, args: argparse.Namespace) -> dict[str, Any] | None:
+    cmd = args.command
+    if cmd == "health":
+        return {"status": "ok", "data": transport.health_check()}
+    if cmd == "ingest-file":
+        return _handle_ingest_file(client, args)
+    if cmd in ("ingest", "status", "recover"):
+        manifest = json.loads(
+            read_regular_file(Path(args.manifest), max_bytes=_MAX_MANIFEST_BYTES, label="manifest").decode("utf-8")
+        )
+        if cmd == "ingest":
+            data = read_regular_file(Path(args.file), max_bytes=MAX_INGEST_BYTES, label="ingest_file")
+            return {"status": "ok", "data": client.ingest(manifest, data)}
+        if cmd == "status":
+            return {"status": "ok", "data": client.status(manifest)}
+        recovered = client.recover_receipt(manifest)
+        return {"status": "ok", "data": recovered if recovered is not None else {"state": "absent"}}
+    req = read_json_input(args.payload)
+    if cmd == "read-page":
+        page_data = client.read_page(req["receipt"], after=req.get("after"), limit=int(req.get("limit", 128)))
+        return {"status": "ok", "data": page_data}
+    if cmd == "read-address":
+        return {"status": "ok", "data": client.read_address(req["receipt"], req["address"])}
+    if cmd == "read-domain":
+        return _handle_read_domain(client, req)
+    return _handle_read_all(client, args, req)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -181,14 +227,29 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source", default=os.environ.get("FS_SOURCE", "host"))
     parser.add_argument("--timeout-s", type=float, default=float(os.environ.get("FS_BRIDGE_TIMEOUT_S", "30")))
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("ingest", "status"):
+    sub.add_parser("health")
+    for name in ("ingest", "status", "recover"):
         p = sub.add_parser(name)
         p.add_argument("--manifest", required=True)
         if name == "ingest":
             p.add_argument("--file", required=True)
-    for name in ("read-page", "read-all", "read-address"):
+    p_inf = sub.add_parser("ingest-file")
+    p_inf.add_argument("--file", default=None)
+    p_inf.add_argument("--stdin", action="store_true")
+    p_inf.add_argument("--object-key", required=True)
+    p_inf.add_argument("--version-key", default=None)
+    p_inf.add_argument("--version-no", type=int, default=1)
+    p_inf.add_argument("--acl", default="acl")
+    p_inf.add_argument("--delivery-key", default=None)
+    p_inf.add_argument("--occurrence", default="direct")
+    p_inf.add_argument("--origin-json", default=None)
+    p_inf.add_argument("--auto-recover", action="store_true")
+    for name in ("read-page", "read-all", "read-address", "read-domain"):
         p = sub.add_parser(name)
         p.add_argument("--payload", default=None, help="JSON string; reads stdin if omitted.")
+        if name == "read-all":
+            p.add_argument("--ndjson", action="store_true")
+            p.add_argument("--cursor-file", default=None)
     return parser
 
 
@@ -198,16 +259,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         policy = _load_policy_from_env()
         transport = UnixSocketTransport(args.socket, source=args.source, timeout_s=args.timeout_s)
         client = HostClient(transport, policy=policy)
-        result = _dispatch(client, args)
+        result = _dispatch(client, transport, args)
     except HostClientError as exc:
         err = {"status": "error", "error": exc.code, "retry": exc.retry, "detail": str(exc)}
         sys.stdout.buffer.write(encode(err) + b"\n")
         return 2
-    except Exception as exc:
+    except (OSError, TimeoutError, ConnectionError) as exc:
+        err = {"status": "error", "error": "Unavailable", "retry": "lookup", "detail": str(exc)}
+        sys.stdout.buffer.write(encode(err) + b"\n")
+        return 2
+    except (json.JSONDecodeError, ValueError, KeyError) as exc:
         err = {"status": "error", "error": "BadSchema", "retry": "none", "detail": str(exc)}
         sys.stdout.buffer.write(encode(err) + b"\n")
         return 2
-    sys.stdout.buffer.write(encode(result) + b"\n")
+    if result is not None:
+        sys.stdout.buffer.write(encode(result) + b"\n")
     return 0
 
 

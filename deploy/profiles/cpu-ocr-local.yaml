@@ -1,0 +1,63 @@
+# Overlay для deploy/compose.yaml: автономный CPU-only контур с локальным OCR-воркером и реестром моделей.
+# GPU и внешние агенты полностью выключены (network_mode: none).
+# Запуск:
+#   docker compose --env-file deploy/profiles/cpu-ocr-local.env \
+#     -f deploy/compose.yaml -f deploy/profiles/cpu-ocr-local.yaml up -d --wait
+services:
+  app:
+    network_mode: none
+    environment:
+      FS_CASCADE_SCHEME: cpu-only
+      FS_AGENT_ROUTE: "none"
+      FS_AGENT_GRANT: "false"
+      FS_GPU_ENABLED: "false"
+      FS_GPU_ENGINE: "none"
+      FS_OCR_SOCKET: /ocr-ipc/ocr.sock
+      FS_OCR_PAGE_TIMEOUT_S: ${FS_OCR_PAGE_TIMEOUT_S:-42}
+      FS_OCR_DOC_BUDGET_S: ${FS_OCR_DOC_BUDGET_S:-480}
+      FS_TOOL_DEEPSEEK_OCR_ENABLED: "false"
+      FS_TOOL_VLLM_ENABLED: "false"
+      FS_TOOL_AGY_ENABLED: "false"
+      FS_TOOL_CODEX_ENABLED: "false"
+      FS_TOOL_OPENAI_ENABLED: "false"
+      FS_TOOL_ANTHROPIC_ENABLED: "false"
+      FS_TOOL_PDF_OCR_ENABLED: ${FS_TOOL_PDF_OCR_ENABLED:-false}
+      FS_TOOL_PHYSICAL_DELETION_ENABLED: "false"
+    volumes:
+      - ocr_ipc:/ocr-ipc:ro
+  ocr-cpu:
+    image: ${FS_IMAGE_PREFIX:-unidock}/ocr-cpu:${FS_IMAGE_TAG:-current}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.ocr-cpu
+    network_mode: none
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: ${FS_RESTART_POLICY:-unless-stopped}
+    user: "33:33"
+    mem_limit: ${FS_OCR_MEM_LIMIT:-2g}
+    pids_limit: ${FS_OCR_PIDS_LIMIT:-32}
+    cpus: ${FS_OCR_CPUS:-4}
+    stop_grace_period: 60s
+    tmpfs: ["/scratch:size=${FS_OCR_SCRATCH_SIZE:-256m},uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
+    environment:
+      FS_OCR_SOCKET: /ocr-ipc/ocr.sock
+      FS_OCR_ALLOWED_UIDS: "33"
+      FS_OCR_MAX_PAGES: ${FS_OCR_MAX_PAGES:-300}
+      FS_OCR_REQUEST_DEADLINE_S: ${FS_OCR_REQUEST_DEADLINE_S:-38}
+      FS_MODEL_REGISTRY_ROOT: /models
+      FS_MODEL_ALLOW_SYNTHETIC_SHADOW: ${FS_MODEL_ALLOW_SYNTHETIC_SHADOW:-false}
+      FS_GPU_ENABLED: "false"
+      FS_GPU_ENGINE: "none"
+    volumes:
+      - ocr_ipc:/ocr-ipc
+      - ${FS_MODEL_REGISTRY_HOST_PATH:-./empty}:/models:ro
+    healthcheck:
+      test: ["CMD", "python3", "-B", "-c", "import adapters.ocr.service.socket_server, adapters.ocr.engines.model_loader"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  ocr_ipc:

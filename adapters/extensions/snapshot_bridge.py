@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.extensions.base import DomainBlock, DomainDocument, NumericObservation
+from adapters.extensions.snapshot_ocr import build_ocr_part_blocks, is_ocr_observation_items
 from adapters.extensions.snapshot_segments import reassemble_part_items
 from adapters.extensions.structural import parse_decimal_exact
 
@@ -376,6 +377,41 @@ def _build_docx_blocks(
     return [blk for _, blk in ordered]
 
 
+def _tag_gap_metadata(blocks: Sequence[DomainBlock], reason: str) -> list[DomainBlock]:
+    out: list[DomainBlock] = []
+    for blk in blocks:
+        if blk.metadata.get("part_state") == "gap" and blk.metadata.get("part_reason") == reason:
+            out.append(blk)
+            continue
+        out.append(
+            DomainBlock(
+                block_id=blk.block_id,
+                page=blk.page,
+                role=blk.role,
+                text=blk.text,
+                address=blk.address,
+                table=blk.table,
+                visibility=blk.visibility,
+                logical_page=blk.logical_page,
+                numbers=blk.numbers,
+                metadata={**blk.metadata, "part_state": "gap", "part_reason": reason},
+            )
+        )
+    return out
+
+
+def _gap_block(pid: str, page: int, reason: str, meta: dict[str, Any]) -> DomainBlock:
+    return DomainBlock(
+        block_id=f"{pid or f'p{page}'}-gap",
+        page=page,
+        logical_page=page,
+        role="unreadable",
+        text=reason,
+        visibility=str(meta["visibility"]),
+        metadata={**meta, "part_state": "gap", "part_reason": reason},
+    )
+
+
 def snapshot_to_domain_document(
     doc_id: str,
     parts: Sequence[Mapping[str, Any]],
@@ -397,32 +433,33 @@ def snapshot_to_domain_document(
         pid = str(part.get("id", ""))
         page = int(part.get("ordinal", fallback_idx - 1)) + 1
         meta = _part_metadata(part, page)
-        if part.get("state") == "gap":
-            blocks.append(
-                DomainBlock(
-                    block_id=f"{pid or f'p{page}'}-gap",
-                    page=page,
-                    logical_page=page,
-                    role="unreadable",
-                    text=str(part.get("reason") or "gap"),
-                    visibility=str(meta["visibility"]),
-                    metadata=meta,
-                )
-            )
-            continue
+        is_gap = part.get("state") == "gap"
+        gap_reason = str(part.get("reason") or "gap")
         raw_items = items_by_part.get(pid, ())
+        if is_gap and not raw_items:
+            blocks.append(_gap_block(pid, page, gap_reason, meta))
+            continue
         if not raw_items:
             continue
         resolved_items, seg_gaps = reassemble_part_items(raw_items, meta, page)
+        produced: list[DomainBlock] = []
+        if resolved_items:
+            if is_ocr_observation_items(resolved_items):
+                produced.extend(build_ocr_part_blocks(part, resolved_items, page))
+            elif any(isinstance((it.get("value") or {}).get("cells"), Mapping) for it in resolved_items):
+                produced.extend(_build_spreadsheet_blocks(part, resolved_items, page, include_hidden=include_hidden))
+            elif meta.get("format") == "docx":
+                produced.extend(_build_docx_blocks(part, resolved_items, page))
+            else:
+                produced.extend(_build_record_blocks(part, resolved_items, page))
         blocks.extend(seg_gaps)
-        if not resolved_items:
-            continue
-        if any(isinstance((it.get("value") or {}).get("cells"), Mapping) for it in resolved_items):
-            blocks.extend(_build_spreadsheet_blocks(part, resolved_items, page, include_hidden=include_hidden))
-        elif meta.get("format") == "docx":
-            blocks.extend(_build_docx_blocks(part, resolved_items, page))
+        if is_gap:
+            if produced:
+                blocks.extend(_tag_gap_metadata(produced, gap_reason))
+            else:
+                blocks.append(_gap_block(pid, page, gap_reason, meta))
         else:
-            blocks.extend(_build_record_blocks(part, resolved_items, page))
+            blocks.extend(produced)
 
     return DomainDocument(
         doc_id=doc_id,

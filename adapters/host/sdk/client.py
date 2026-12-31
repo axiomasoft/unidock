@@ -16,6 +16,7 @@ from .errors import (
     HostClientError,
     ReceiptConflictError,
     SchemaError,
+    TransportLostError,
     raise_for_wire_error,
 )
 from .manifest import IngestManifestBuilder
@@ -103,6 +104,22 @@ class HostClient:
             return None
         raise SchemaError(f"unexpected_status_state:{result.get('state')}", code="BadSchema")
 
+    def safe_ingest(self, manifest: Mapping[str, Any], data: bytes) -> dict[str, Any]:
+        """Submit ingest and reconcile uncertain outcomes via host.status (zero blind duplicate retry)."""
+        try:
+            return self.ingest(manifest, data)
+        except (TransportLostError, HostClientError) as exc:
+            if not isinstance(exc, TransportLostError) and exc.code != "UnknownCommit" and exc.retry != "lookup":
+                raise
+            recovered = self.recover_receipt(manifest)
+            if recovered is not None:
+                return recovered
+            raise TransportLostError(
+                "ingest_absent_after_loss",
+                code="Unavailable",
+                retry="lookup",
+            ) from exc
+
     def read_page(
         self,
         receipt: Mapping[str, Any],
@@ -163,6 +180,38 @@ class HostClient:
             if interval > 0:
                 time.sleep(interval)
 
+    def _read_page_with_retry(
+        self,
+        receipt: Mapping[str, Any],
+        *,
+        after: Mapping[str, Any] | None,
+        limit: int,
+        poll_attempts: int | None,
+        poll_interval_s: float | None,
+        pending_timeout_s: float | None,
+        read_retries: int,
+        read_retry_backoff_s: float,
+    ) -> dict[str, Any]:
+        max_retries = max(0, int(read_retries))
+        backoff_s = max(0.0, float(read_retry_backoff_s))
+        attempt = 0
+        while True:
+            try:
+                return self._wait_for_page(
+                    receipt,
+                    after=after,
+                    limit=limit,
+                    poll_attempts=poll_attempts,
+                    poll_interval_s=poll_interval_s,
+                    pending_timeout_s=pending_timeout_s,
+                )
+            except TransportLostError:
+                if attempt >= max_retries:
+                    raise
+                attempt += 1
+                if backoff_s > 0:
+                    time.sleep(backoff_s * attempt)
+
     def read_all(
         self,
         receipt: Mapping[str, Any],
@@ -173,6 +222,8 @@ class HostClient:
         poll_interval_s: float | None = None,
         pending_timeout_s: float | None = None,
         max_pages: int = 10_000,
+        read_retries: int = 2,
+        read_retry_backoff_s: float = 0.25,
     ) -> dict[str, Any]:
         after = consumer.load_cursor(receipt)
         pages = 0
@@ -183,13 +234,15 @@ class HostClient:
         last_meta: dict[str, Any] = {}
 
         while pages < max_pages:
-            page_data = self._wait_for_page(
+            page_data = self._read_page_with_retry(
                 receipt,
                 after=after,
                 limit=limit,
                 poll_attempts=poll_attempts,
                 poll_interval_s=poll_interval_s,
                 pending_timeout_s=pending_timeout_s,
+                read_retries=read_retries,
+                read_retry_backoff_s=read_retry_backoff_s,
             )
 
             meta = {k: page_data[k] for k in ("space", "rev", "snap", "reader")}

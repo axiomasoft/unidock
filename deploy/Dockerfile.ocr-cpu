@@ -1,0 +1,43 @@
+# Read-only CPU-only local OCR worker sidecar (zero GPU/CUDA, zero secrets, zero DB).
+# Serves adapters.ocr.service.socket_server over AF_UNIX with SO_PEERCRED and method.lock verification.
+ARG PYTHON_BASE_IMAGE=python:3.12-slim
+
+# hadolint ignore=DL3006
+FROM ${PYTHON_BASE_IMAGE} AS builder
+
+ARG PIP_WHEEL_DIR=""
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN python3 -m venv /opt/venv
+RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
+        /opt/venv/bin/pip install --no-cache-dir --no-index --find-links="${PIP_WHEEL_DIR}" \
+            "jsonschema==4.26.0" "Pillow" "numpy" "onnxruntime"; \
+    else \
+        /opt/venv/bin/pip install --no-cache-dir \
+            "jsonschema==4.26.0" "Pillow" "numpy" "onnxruntime"; \
+    fi
+
+# hadolint ignore=DL3006
+FROM ${PYTHON_BASE_IMAGE} AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:${PATH}"
+
+WORKDIR /opt/unidock
+
+COPY --from=builder /opt/venv /opt/venv
+COPY pyproject.toml /opt/unidock/pyproject.toml
+COPY adapters/ /opt/unidock/adapters/
+COPY schemas/ /opt/unidock/schemas/
+COPY engines/ /opt/unidock/engines/
+COPY ops/scratch.py /opt/unidock/ops/scratch.py
+RUN printf '' > /opt/unidock/ops/__init__.py && chmod -R a+rX /opt/unidock /opt/venv
+
+USER 33:33
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["python3", "-B", "-c", "import adapters.ocr.service.socket_server, adapters.ocr.engines.model_loader"]
+ENTRYPOINT ["python3", "-B", "-m", "adapters.ocr.service.socket_server"]

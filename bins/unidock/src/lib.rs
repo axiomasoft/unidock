@@ -284,6 +284,7 @@ impl Runtime<'_> {
                 &output.bytes,
                 &planned_layers,
                 &output.collected_pages,
+                codec,
             )
             .await?;
             json!({

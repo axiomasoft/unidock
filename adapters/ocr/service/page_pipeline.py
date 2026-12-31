@@ -5,12 +5,9 @@ from __future__ import annotations
 import subprocess
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from adapters.ocr.arbitration.reading_arbiter import winning_word_confs
-from adapters.ocr.cascade.confidence import arithmetic_by_cell, cell_confidence, region_confidence
 from adapters.ocr.contracts import (
     ObservationWireCodec,
     PageGeometryContext,
@@ -22,6 +19,7 @@ from adapters.ocr.geometry.align import align
 from adapters.ocr.geometry.dag import GAP_TRANSFORM_INVALID
 from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
 from adapters.ocr.service.local_table import fits, points, table
+from adapters.ocr.service.model_runtime import resolve_model_bundle, score_page_with_local_models
 from adapters.ocr.service.page_prep import (
     STATUS_EMPTY_RENDER,
     STATUS_NATIVE_ONLY,
@@ -97,24 +95,6 @@ def _resolve_eslav_engine(registry: EngineRegistry | None) -> Any:
         if eng is not None and eng.spec.enabled:
             return eng
     return EslavLineRecognizer(enabled=True)
-
-
-def _score_page_cells(rows: list[dict[str, Any]], region: dict[str, Any]) -> None:
-    word_confs: dict[int, float] = {}
-    for idx, rec in enumerate(rows, 1):
-        if rec.get("kind") == "word":
-            with suppress(KeyError, TypeError, ValueError):
-                word_confs[idx] = float(rec["confidence"])
-    arith = arithmetic_by_cell(rows)
-    cell_idx = 0
-    for rec in rows:
-        if rec.get("kind") == "cell":
-            confs = winning_word_confs(rec, word_confs)
-            rec["confidence"] = cell_confidence(rec, confs or None, arithmetic_status=arith.get(cell_idx)).score
-            cell_idx += 1
-    summary = region_confidence(rows)
-    region["uncertainty_summary"] = summary
-    region["confidence"] = summary["page_confidence"]
 
 
 def _append_primary_metadata(
@@ -344,6 +324,9 @@ def observe_page(
     registry: EngineRegistry | None = None,
     retain_rectified_rgb: bool = False,
     wire_version: int = 2,
+    model_bundle: Any = None,
+    registry_root: Path | str | None = None,
+    model_load_policy: Any = None,
 ) -> PageObservationResult:
     """Observe a single PDF page preserving PageGeometryContext and optional rectified RGB."""
     n = request["page"]
@@ -371,6 +354,7 @@ def observe_page(
             preview[0]["retain_rectified_rgb"] = True
 
     eslav_eng = _resolve_eslav_engine(registry)
+    eff_bundle = resolve_model_bundle(model_bundle, registry_root, model_load_policy)
     primary, primary_rectified, primary_rgb, saw_render_failed = _run_page_modes(
         path, n, preview, request, region, rows, readings, gaps, eslav_engine=eslav_eng
     )
@@ -395,6 +379,9 @@ def observe_page(
                 rectified_img=primary_rectified,
                 eslav_engine=eslav_eng,
                 operators=request.get("operators"),
+                model_bundle=eff_bundle,
+                registry_root=None,
+                model_load_policy=None,
             )
             if fits(rows + extra):
                 for mode in {w["profile"] for w in extra if w["kind"] == "word"}:
@@ -404,7 +391,13 @@ def observe_page(
                 gaps.append("table_limit")
         except Exception:
             gaps.append("table_unavailable")
-    _score_page_cells(rows, region)
+    score_page_with_local_models(
+        rows,
+        region,
+        rectified_img=primary_rectified,
+        model_bundle=eff_bundle,
+        registry=registry,
+    )
     encoded = ObservationWireCodec.encode_records(rows, version=wire_version)
     geom = _build_geometry_context(n, primary)
     return PageObservationResult(

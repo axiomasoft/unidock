@@ -49,10 +49,27 @@ def default_service_registry() -> EngineRegistry:
         return _SERVICE_REGISTRY
 
 
-def observe(path, request, *, registry: EngineRegistry | None = None):
+def observe(
+    path,
+    request,
+    *,
+    registry: EngineRegistry | None = None,
+    model_bundle=None,
+    registry_root=None,
+    model_load_policy=None,
+):
     """Observe one PDF page returning wire-encoded observation records."""
     eff_registry = registry if registry is not None else default_service_registry()
-    return list(observe_page(path, request, registry=eff_registry).records)
+    return list(
+        observe_page(
+            path,
+            request,
+            registry=eff_registry,
+            model_bundle=model_bundle,
+            registry_root=registry_root,
+            model_load_policy=model_load_policy,
+        ).records
+    )
 
 
 __all__ = [

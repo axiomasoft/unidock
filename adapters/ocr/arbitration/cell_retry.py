@@ -45,6 +45,23 @@ def mapped(matrix, quad):
     return [pt(matrix, p) for p in quad]
 
 
+def _is_word_within_padded_cell(
+    word_box: tuple[float, float, float, float],
+    cell_box: tuple[int, int, int, int],
+    pad_x: float,
+    pad_y: float,
+    tol: float,
+) -> bool:
+    """Accept words touching synthetic white padding when they overlap the actual cell interior."""
+    x, y, u, v = word_box
+    left, top, right, bottom = cell_box
+    within_padded = (
+        left - pad_x - tol <= x and u <= right + pad_x + tol and top - pad_y - tol <= y and v <= bottom + pad_y + tol
+    )
+    overlaps_interior = u > left - tol and x < right + tol and v > top - tol and y < bottom + tol
+    return within_padded and overlaps_interior
+
+
 def _clamp_quad(quad, left, top, right, bottom):
     return [[max(left, min(right, p[0])), max(top, min(bottom, p[1]))] for p in quad]
 
@@ -228,8 +245,7 @@ def local(
         if not w["text"].strip():
             continue
         quad = mapped(matrix, w["quad"])
-        x, y, u, v = bounds(quad)
-        if not (left - tol <= x and u <= right + tol and top - tol <= y and v <= bottom + tol):
+        if not _is_word_within_padded_cell(bounds(quad), (left, top, right, bottom), pad / eff_sx, pad / eff_sy, tol):
             return dict(evidence, status="outside")
         quad = _clamp_quad(quad, float(left), float(top), float(right), float(bottom))
         w_copy = dict(w, quad=quad, pdf_pt=mapped(to_pdf, quad))
@@ -266,5 +282,13 @@ def local(
     return dict(evidence, status="read")
 
 
-__all__ = ["_inset_crop", "_needs_symbol_probe", "_resolve_symbol_reading", "disputed", "local", "mapped"]
+__all__ = [
+    "_inset_crop",
+    "_is_word_within_padded_cell",
+    "_needs_symbol_probe",
+    "_resolve_symbol_reading",
+    "disputed",
+    "local",
+    "mapped",
+]
 _inset_crop = inset_crop

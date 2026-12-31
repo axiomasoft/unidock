@@ -169,7 +169,7 @@ def _compute_axis_probs(
                         h_row=h_row,
                     ),
                     sheared_v_prob(h_raw, w, h, x, a, b, slope=shear_slope, y_mid=y_mid)
-                    if (abs(shear_slope) > 0.0 or (b - a) >= 18)
+                    if abs(shear_slope) > 0.0
                     else 0.0,
                 ),
                 4,

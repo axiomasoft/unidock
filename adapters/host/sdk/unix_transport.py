@@ -83,7 +83,7 @@ class UnixSocketTransport:
             raise AuthorityUnavailableError(str(exc), code="Unavailable", retry="lookup") from exc
         return sock
 
-    def _handshake(self, sock: socket.socket, hello_payload: dict[str, Any]) -> None:
+    def _handshake(self, sock: socket.socket, hello_payload: dict[str, Any]) -> dict[str, Any]:
         hello = {"v": 1, "id": "hello", "op": "hello", "payload": hello_payload}
         _send_frame(sock, 1, encode(hello))
         kind, raw = _recv_frame(sock)
@@ -92,6 +92,28 @@ class UnixSocketTransport:
         ack = json.loads(raw.decode("utf-8"))
         if ack.get("id") != "hello" or ack.get("status") != "ok" or ack.get("data") != hello_payload:
             raise SchemaError("hello_handshake_mismatch", code="BadSchema")
+        return ack
+
+    def health_check(self) -> dict[str, Any]:
+        """Verify live D18 Unix-socket reachability and host-read/1 protocol/schema compatibility."""
+        hello_payload = {
+            "protocol": "host-read/1",
+            "schema": _READ_SCHEMA_SHA,
+            "max_items": 128,
+            "max_result": _MAX_RESULT,
+            "chunk": _CHUNK_SIZE,
+        }
+        try:
+            with self._connect() as sock:
+                ack = self._handshake(sock, hello_payload)
+        except OSError as exc:
+            raise TransportLostError(str(exc), code="Unavailable", retry="lookup") from exc
+        return {
+            "ok": True,
+            "protocol": "host-read/1",
+            "epoch": ack.get("epoch"),
+            "socket": self.socket_path,
+        }
 
     def _ingest_or_status(
         self,

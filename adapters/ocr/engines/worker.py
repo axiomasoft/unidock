@@ -4,6 +4,7 @@ import contextvars
 import hashlib
 import io
 import json
+import math
 import os
 import shutil
 import struct
@@ -22,6 +23,7 @@ ENGINE = ROOT / "engines/tesseract"
 BINARY = sha((ENGINE / "control.lock").read_bytes())
 PDF_INPUT_LIMIT = 512 << 20
 PIXEL_LIMIT = 64 << 20
+TESSERACT_MAX_PIXELS = 12_000_000
 LIMIT = PDF_INPUT_LIMIT
 STATS: list[dict] = []
 _MAX_GLOBAL_STATS = 1024
@@ -367,10 +369,26 @@ def paddle(im, models=True, testing=False, *, runner=None, weights_dir=None):
     )
 
 
+def _fit_tesseract_image(im: Image.Image, dpi: int) -> tuple[Image.Image, int, float]:
+    """Bound Tesseract raster size to TESSERACT_MAX_PIXELS without altering <=12 MP scans."""
+    rgb = im.convert("RGB")
+    area = rgb.width * rgb.height
+    if area <= TESSERACT_MAX_PIXELS:
+        return rgb, int(dpi), 1.0
+    scale = math.sqrt(TESSERACT_MAX_PIXELS / area)
+    new_w = max(1, round(rgb.width * scale))
+    new_h = max(1, round(rgb.height * scale))
+    resized = rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    eff_dpi = max(72, round(int(dpi) * scale))
+    return resized, eff_dpi, scale
+
+
 def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, paragraphs=False):
     require(bundle is not None or profile is ACTIVE, "profile requires pinned bundle")
+    orig_w, orig_h = im.width, im.height
+    work_im, eff_dpi, scale = _fit_tesseract_image(im, dpi)
     buf = io.BytesIO()
-    im.convert("RGB").save(buf, format="PPM")
+    work_im.save(buf, format="PPM")
     raw = run(
         "tesseract",
         [
@@ -380,7 +398,7 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, par
             "-l",
             lang,
             "--dpi",
-            str(dpi),
+            str(eff_dpi),
             "--psm",
             str(profile.psm if psm is None else psm),
             "tsv",
@@ -395,6 +413,9 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, par
         if fields[0] != "5":
             continue
         x, y, w, h = map(int, fields[6:10])
+        pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+        if scale < 1.0:
+            pts = [(min(orig_w, max(0, round(u / scale))), min(orig_h, max(0, round(v / scale)))) for u, v in pts]
         rows.append(
             {
                 "text": fields[-1],
@@ -403,7 +424,7 @@ def tesseract(im, dpi, lang="rus", *, profile=ACTIVE, bundle=None, psm=None, par
                 "block": int(fields[2]),
                 "line": int(fields[4]),
                 **({"paragraph": int(fields[3])} if paragraphs else {}),
-                "quad": [[u, v] for u, v in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]],
+                "quad": [[u, v] for u, v in pts],
             }
         )
     return rows
@@ -419,7 +440,9 @@ __all__ = [
     "ROOT",
     "STATS",
     "TESS",
+    "TESSERACT_MAX_PIXELS",
     "WORK",
+    "_fit_tesseract_image",
     "call_render_worker",
     "capture_stats",
     "encode",

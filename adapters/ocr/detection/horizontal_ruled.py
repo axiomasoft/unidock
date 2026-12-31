@@ -99,6 +99,7 @@ def _build_candidate_grid(
     h_med: float,
     policy: HorizontalRuledTablePolicy,
     quality_policy: QualityGatePolicy,
+    fusion_weights: Any = None,
 ) -> tuple[Any, ...] | None:
     lines = _group_lines(band, h_med)
     if len(lines) < 2:
@@ -139,10 +140,18 @@ def _build_candidate_grid(
     n_rows, n_cols = len(ys) - 1, len(xs) - 1
     h_probs = tuple(tuple(0.92 for _ in range(n_cols)) for _ in range(n_rows + 1))
     v_probs = tuple(tuple([0.85] + [0.76] * max(0, n_cols - 1) + [0.85]) for _ in range(n_rows))
+    from adapters.ocr.detection.milp.milp_tiling import FusionWeights
+
+    fw = fusion_weights if fusion_weights is not None else FusionWeights()
     h_s, v_s = score_grid_edges(
-        [float(x) for x in xs], [float(y) for y in ys], cv_h_probs=h_probs, cv_v_probs=v_probs, tokens=band
+        [float(x) for x in xs],
+        [float(y) for y in ys],
+        cv_h_probs=h_probs,
+        cv_v_probs=v_probs,
+        tokens=band,
+        weights=fw,
     )
-    tiling = solve_rectangular_tiling(h_s, v_s)
+    tiling = solve_rectangular_tiling(h_s, v_s, gamma_cont=fw.gamma_cont)
     if not passes_table_quality_gate(tiling.rectangles, xs, ys, band, v_probs=v_probs, policy=quality_policy):
         return None
     if not passes_borderless_row_density(tiling.rectangles, xs, ys, band, quality_policy):
@@ -178,6 +187,7 @@ def detect_horizontal_ruled_table(
     *,
     policy: HorizontalRuledTablePolicy = _DEFAULT_HORIZONTAL_RULED_POLICY,
     quality_policy: QualityGatePolicy = _DEFAULT_QUALITY_GATE_POLICY,
+    fusion_weights: Any = None,
 ) -> list[tuple[Any, ...]]:
     """Detect borderless-column tables separated by repeated full-width horizontal rules."""
     if len(getattr(ev_full, "x_axes", ())) >= 2 or len(getattr(ev_full, "y_axes", ())) < policy.min_rules:
@@ -195,7 +205,7 @@ def detect_horizontal_ruled_table(
         if band_info is None:
             continue
         y_top, band = band_info
-        cand = _build_candidate_grid(band, y_top, run, h_med, policy, quality_policy)
+        cand = _build_candidate_grid(band, y_top, run, h_med, policy, quality_policy, fusion_weights=fusion_weights)
         if cand is not None:
             out.append(cand)
     out.sort(key=lambda t: (t[1][0], t[0][0]))

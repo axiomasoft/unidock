@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -16,6 +17,7 @@ from adapters.ocr.contracts import (
 )
 
 _BORDER_NOISE_CHARS = frozenset("|[]()!^")
+_INLINE_DASH_NUM_RE = re.compile(r" - (\d)")
 _DEFAULT_ARBITRATION_POLICY = ArbitrationPolicy()
 _DEFAULT_COLUMN_CASE_POLICY = ColumnCasePolicy()
 
@@ -33,6 +35,13 @@ def _retry_fixes_numeric(base_text: str, retry_text: str) -> bool:
     r_digits = "".join(ch for ch in retry_text if ch.isdigit())
     same_sep = ("," in base_text and "," in retry_text) or ("." in base_text and "." in retry_text)
     return same_sep and len(b_digits) == len(r_digits) + 1 and b_digits.endswith("1") and b_digits[:-1] == r_digits
+
+
+def _retry_separates_inline_dash(base_text: str, retry_text: str) -> bool:
+    """Return True when retry cleanly separates an inline dash from a following digit."""
+    if not base_text or not retry_text or base_text == retry_text or " - " not in retry_text:
+        return False
+    return _INLINE_DASH_NUM_RE.sub(r" -\1", retry_text) == base_text
 
 
 def should_prefer_retry(
@@ -55,6 +64,8 @@ def should_prefer_retry(
     if b_noise > r_noise and any(ch.isalnum() for ch in r):
         return True
     if _retry_fixes_numeric(b, r):
+        return True
+    if _retry_separates_inline_dash(b, r):
         return True
     if ("?" in b and "?" not in r) or ("\n" in b and len(b) <= 5 and "\n" not in r and len(r) <= 4):
         return True

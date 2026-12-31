@@ -17,6 +17,32 @@ pub use unidock_core::ocr_plan::{OcrProfile, parse_max_ocr_pages, validate_chann
 
 pub(super) const METHOD: &[u8] = include_bytes!("../../../../engines/ocr/method.lock");
 const BUDGET: usize = 256 << 20;
+pub const DEFAULT_DOC_BUDGET_S: u64 = 480;
+const MIN_DOC_BUDGET_S: u64 = 30;
+const MAX_DOC_BUDGET_S: u64 = 3600;
+
+pub fn parse_doc_budget_s(raw: Option<&str>) -> Result<Duration> {
+    let Some(raw) = raw else {
+        return Ok(Duration::from_secs(DEFAULT_DOC_BUDGET_S));
+    };
+    let secs: u64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!(Error::Configuration))?;
+    ensure!(
+        (MIN_DOC_BUDGET_S..=MAX_DOC_BUDGET_S).contains(&secs),
+        Error::Configuration
+    );
+    Ok(Duration::from_secs(secs))
+}
+
+fn read_doc_budget_from_env() -> Result<Duration> {
+    match std::env::var("FS_OCR_DOC_BUDGET_S") {
+        Ok(val) => parse_doc_budget_s(Some(&val)),
+        Err(std::env::VarError::NotPresent) => parse_doc_budget_s(None),
+        Err(_) => bail!(Error::Configuration),
+    }
+}
 
 pub fn max_ocr_pages_with_policy(policy: OcrBuildPolicy) -> Result<usize> {
     if policy.enabled == Some(false) && std::env::var_os("FS_OCR_SOCKET").is_none() {
@@ -65,6 +91,7 @@ impl Runtime<'_> {
         Ok((packets(rows)?, outcome))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn derive(
         &mut self,
         c: &HostCommand,
@@ -73,8 +100,10 @@ impl Runtime<'_> {
         bytes: &[u8],
         layers: &[Value],
         pages: &[Value],
+        codec: BlockCodec,
     ) -> Result<()> {
         let mut remaining = BUDGET;
+        let doc_budget = read_doc_budget_from_env()?;
         let start = Instant::now();
         for (loc, page) in layers.iter().zip(pages) {
             let part = loc["part"].as_str().context("part")?;
@@ -100,18 +129,17 @@ impl Runtime<'_> {
             if let Some(ops) = page.get("operators") {
                 request["operators"] = ops.clone();
             }
-            let (mut data, mut reason) =
-                if start.elapsed() > Duration::from_secs(480) || remaining == 0 {
-                    (vec![], OcrPageOutcome::Budget.reason())
-                } else {
-                    match UnixOcrTransport::from_env()
-                        .and_then(|t| self.request_page_with(&t, c, epoch, &request, bytes))
-                    {
-                        Ok((data, outcome)) => (data, outcome.reason()),
-                        Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => return Err(e),
-                        Err(_) => (vec![], OcrPageOutcome::Unavailable.reason()),
-                    }
-                };
+            let (mut data, mut reason) = if start.elapsed() > doc_budget || remaining == 0 {
+                (vec![], OcrPageOutcome::Budget.reason())
+            } else {
+                match UnixOcrTransport::from_env()
+                    .and_then(|t| self.request_page_with(&t, c, epoch, &request, bytes))
+                {
+                    Ok((data, outcome)) => (data, outcome.reason()),
+                    Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => return Err(e),
+                    Err(_) => (vec![], OcrPageOutcome::Unavailable.reason()),
+                }
+            };
             let size: usize = data
                 .iter()
                 .map(json_encoded_len)
@@ -133,9 +161,9 @@ impl Runtime<'_> {
                 let raw = serde_json::to_vec(row)?;
                 let raw_sha_bytes = sha(&raw);
                 let raw_sha = hex::encode(&raw_sha_bytes);
-                let codec = BlockCodec::Json1.select_for_write(raw.len());
-                let packed = encode_block(codec, &raw)?;
-                let packed_sha_bytes = if codec == BlockCodec::Json1 {
+                let block_codec = codec.select_for_write(raw.len());
+                let packed = encode_block(block_codec, &raw)?;
+                let packed_sha_bytes = if block_codec == BlockCodec::Json1 {
                     raw_sha_bytes.clone()
                 } else {
                     sha(&packed)
@@ -153,7 +181,7 @@ impl Runtime<'_> {
                         self.db,
                         &lease,
                         n as i32,
-                        codec,
+                        block_codec,
                         raw.len(),
                         &raw_sha_bytes,
                         &packed,
@@ -168,7 +196,7 @@ impl Runtime<'_> {
                 proofs.push(hash(
                     json!([
                         n,
-                        codec.as_str(),
+                        block_codec.as_str(),
                         &part_input_sha,
                         raw.len(),
                         raw_sha,
@@ -366,5 +394,28 @@ mod tests {
         });
         assert!(decode_with_outcome(&serde_json::to_vec(&bad_sec)?, &req).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn doc_budget_parser_validates_bounds() {
+        assert_eq!(
+            parse_doc_budget_s(None).unwrap(),
+            Duration::from_secs(DEFAULT_DOC_BUDGET_S)
+        );
+        assert_eq!(
+            parse_doc_budget_s(Some("30")).unwrap(),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            parse_doc_budget_s(Some("3600")).unwrap(),
+            Duration::from_secs(3600)
+        );
+        for bad in ["0", "29", "3601", "xyz", "-5", ""] {
+            assert_eq!(
+                Error::from_anyhow(&parse_doc_budget_s(Some(bad)).unwrap_err()),
+                Some(Error::Configuration),
+                "{bad}"
+            );
+        }
     }
 }

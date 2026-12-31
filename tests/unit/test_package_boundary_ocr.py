@@ -17,7 +17,6 @@ COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
         "benchmarks/ocr/ocr_summary.py:run_summary",
         "benchmarks/ocr/ocr_summary_agent.py:run_agent_escalation",
         # Expanded past 100 physical lines by `ruff format` (line-length=120); all <= 12 `if` branches.
-        "adapters/ocr/arbitration/cell_retry.py:local",
         "adapters/ocr/cascade/calibration_fit.py:fit",
         "adapters/ocr/cascade/cascade.py:_route_escalated_cell",
         "adapters/ocr/cascade/cascade.py:route_page",

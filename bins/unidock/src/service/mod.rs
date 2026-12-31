@@ -26,12 +26,17 @@ mod gc;
 pub mod library;
 mod peer;
 mod pressure;
+mod queue_guard;
 mod revocation;
 mod settings;
 mod state;
 use peer::ServicePaths;
 use settings::Settings;
 use state::*;
+
+const SOCKET_BACKLOG: libc::c_int = 64;
+const ORPHAN_RECONCILE_INTERVAL: Duration = Duration::from_secs(5);
+const MAX_TICK_REQUESTS: usize = 32;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 extern "C" fn shutdown(_: libc::c_int) {
@@ -51,7 +56,7 @@ fn listen(path: impl AsRef<Path>) -> Result<UnixListener> {
     }
     let listener = UnixListener::bind(path)?;
     ensure!(
-        unsafe { libc::listen(listener.as_raw_fd(), 8) } == 0,
+        unsafe { libc::listen(listener.as_raw_fd(), SOCKET_BACKLOG) } == 0,
         "backlog"
     );
     fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
@@ -80,17 +85,10 @@ async fn build(db: &mut PgConnection, rev: &str, settings: &Settings) -> Result<
     .await?;
     Ok(())
 }
-async fn tick(listener: &UnixListener, settings: &Settings, shedder: &SharedShedder) -> Result<()> {
-    let mut db = settings.connection("coordinator").await?;
-    let p = pressure::sample_pressure(&mut db)
-        .await
-        .unwrap_or_else(|_| Pressure::zero());
-    // P0 control plane (checks and G1 orphan reconciliation) is never shed.
-    shedder.admit(Priority::P0, p)?;
-    check(&mut db).await?;
+async fn reconcile_orphans(db: &mut PgConnection) -> Result<()> {
     // Resolve uncertain G1 under the writer lock. Never unlink a known replica,
     // including lost or disputed copies. Account for space only after unlink.
-    let mut tx = sqlx::Connection::begin(&mut db).await?;
+    let mut tx = sqlx::Connection::begin(db).await?;
     pg::gate::lock_global_exclusive(&mut tx).await?;
     sqlx::query("SELECT epoch FROM lib_gate")
         .execute(&mut *tx)
@@ -109,8 +107,27 @@ async fn tick(listener: &UnixListener, settings: &Settings, shedder: &SharedShed
             .await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+async fn tick(
+    listener: &UnixListener,
+    settings: &Settings,
+    shedder: &SharedShedder,
+    run_reconcile: bool,
+) -> Result<()> {
+    let mut db = settings.connection("coordinator").await?;
+    let p = pressure::sample_pressure(&mut db)
+        .await
+        .unwrap_or_else(|_| Pressure::zero());
+    // P0 control plane (checks and G1 orphan reconciliation) is never shed.
+    shedder.admit(Priority::P0, p)?;
+    check(&mut db).await?;
+    if run_reconcile {
+        reconcile_orphans(&mut db).await?;
+    }
     pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
     let start = Instant::now();
+    let mut handled = 0usize;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -139,19 +156,28 @@ async fn tick(listener: &UnixListener, settings: &Settings, shedder: &SharedShed
                     Path::new(pressure::SHEDDER_STATE_PATH),
                     &shedder.snapshot(),
                 );
-                return res;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if stopping() || start.elapsed() > Duration::from_secs(2) {
+                res?;
+                db = catalog.coordinator;
+                handled += 1;
+                if handled >= MAX_TICK_REQUESTS || stopping() {
                     return Ok(());
                 }
-                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if handled > 0 || stopping() || start.elapsed() > Duration::from_secs(2) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(2));
             }
             Err(e) => return Err(e.into()),
         }
     }
 }
-async fn process_one(settings: &Settings, shedder: &SharedShedder) -> Result<bool> {
+async fn process_one(
+    settings: &Settings,
+    shedder: &SharedShedder,
+    backoff: &mut queue_guard::QueueBackoff,
+) -> Result<bool> {
     let mut db = settings.connection("coordinator").await?;
     let p = pressure::sample_pressure(&mut db)
         .await
@@ -161,7 +187,8 @@ async fn process_one(settings: &Settings, shedder: &SharedShedder) -> Result<boo
     if let Err(e) = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await {
         eprintln!("reap_expired skipped error={e}");
     }
-    if pg::queue::next(&mut db).await?.is_none() {
+    let skips = backoff.active_skips(Instant::now());
+    if pg::queue::next_skipping(&mut db, &skips).await?.is_none() {
         pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
         return Ok(false);
     }
@@ -172,15 +199,20 @@ async fn process_one(settings: &Settings, shedder: &SharedShedder) -> Result<boo
     }
     pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
     check(&mut db).await?;
-    if let Some(rev) = pg::queue::next(&mut db).await? {
+    let skips = backoff.active_skips(Instant::now());
+    if let Some(rev) = pg::queue::next_skipping(&mut db, &skips).await? {
         for attempt in 1..=settings.reader_attempts {
             pg::queue::recover(&mut db).await?;
             match build(&mut db, &rev, settings).await {
-                Ok(()) => break,
-                Err(e)
-                    if e.downcast_ref::<sqlx::Error>().is_some()
-                        || Error::from_anyhow(&e) == Some(Error::Denied) =>
-                {
+                Ok(()) => {
+                    backoff.clear(&rev);
+                    break;
+                }
+                Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => {
+                    backoff.record_deferred(rev, Instant::now());
+                    return Err(e);
+                }
+                Err(e) if e.downcast_ref::<sqlx::Error>().is_some() => {
                     return Err(e);
                 }
                 Err(e) => {
@@ -190,7 +222,10 @@ async fn process_one(settings: &Settings, shedder: &SharedShedder) -> Result<boo
                         _ if attempt < settings.reader_attempts => continue,
                         _ => "reader_failed",
                     };
-                    pg::queue::interrupted(&mut db, &rev, reason).await?;
+                    let closed = pg::queue::interrupted_count(&mut db, &rev, reason).await?;
+                    if closed == 0 {
+                        backoff.record_deferred(rev, Instant::now());
+                    }
                     return Err(e.context(Error::Incomplete));
                 }
             }
@@ -209,8 +244,9 @@ fn drain(
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
+    let mut backoff = queue_guard::QueueBackoff::default();
     while !stopping() {
-        match rt.block_on(process_one(&settings, &shedder)) {
+        match rt.block_on(process_one(&settings, &shedder, &mut backoff)) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => eprintln!("queue refused reason={}", reason(&e)),
@@ -241,16 +277,23 @@ async fn serve(settings: Settings) -> Result<Value> {
     let (wake, rx) = std::sync::mpsc::sync_channel(1);
     let queue = std::thread::spawn(move || drain(queue_settings, rx, queue_shedder));
     let mut last = None;
+    let mut last_orphan_reconcile: Option<Instant> = None;
     while !stopping() {
         if !paths.ipc_socket.try_exists()? {
             listener = listen(&paths.ipc_socket)?;
         }
         ensure!(!queue.is_finished(), "queue");
-        let result = tick(&listener, &settings, &shedder).await;
+        let need_reconcile =
+            last_orphan_reconcile.is_none_or(|t| t.elapsed() >= ORPHAN_RECONCILE_INTERVAL);
+        let result = tick(&listener, &settings, &shedder, need_reconcile).await;
+        if need_reconcile && result.is_ok() {
+            last_orphan_reconcile = Some(Instant::now());
+        }
         let _ = wake.try_send(());
         match result {
             Ok(()) => last = None,
             Err(e) => {
+                last_orphan_reconcile = None;
                 let reason = reason(&e);
                 if last != Some(reason) {
                     eprintln!("service refused reason={reason}");

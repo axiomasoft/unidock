@@ -9,6 +9,32 @@ use std::time::Duration;
 use unidock_core::ocr_plan::validate_channel_path;
 
 const MAX_RESPONSE_BYTES: usize = 32 << 20;
+pub const DEFAULT_PAGE_TIMEOUT_S: u64 = 42;
+const MIN_PAGE_TIMEOUT_S: u64 = 5;
+const MAX_PAGE_TIMEOUT_S: u64 = 300;
+
+pub fn parse_page_timeout_s(raw: Option<&str>) -> Result<Duration> {
+    let Some(raw) = raw else {
+        return Ok(Duration::from_secs(DEFAULT_PAGE_TIMEOUT_S));
+    };
+    let secs: u64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!(Error::Configuration))?;
+    ensure!(
+        (MIN_PAGE_TIMEOUT_S..=MAX_PAGE_TIMEOUT_S).contains(&secs),
+        Error::Configuration
+    );
+    Ok(Duration::from_secs(secs))
+}
+
+fn read_page_timeout_from_env() -> Result<Duration> {
+    match std::env::var("FS_OCR_PAGE_TIMEOUT_S") {
+        Ok(val) => parse_page_timeout_s(Some(&val)),
+        Err(std::env::VarError::NotPresent) => parse_page_timeout_s(None),
+        Err(_) => anyhow::bail!(Error::Configuration),
+    }
+}
 
 pub type SendFn<'a> = dyn FnMut() -> Result<()> + 'a;
 pub type GuardedSend<'a> = dyn FnMut(&mut SendFn<'_>) -> Result<()> + 'a;
@@ -88,7 +114,39 @@ impl OcrTransport for UnixOcrTransport {
             socket.write_all(bytes)?;
             Ok(())
         })?;
-        socket.set_read_timeout(Some(Duration::from_secs(42)))?;
+        socket.set_read_timeout(Some(read_page_timeout_from_env()?))?;
         read_framed_response(socket, request["chunked"] == true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_timeout_parser_validates_bounds() {
+        assert_eq!(
+            parse_page_timeout_s(None).unwrap(),
+            Duration::from_secs(DEFAULT_PAGE_TIMEOUT_S)
+        );
+        assert_eq!(
+            parse_page_timeout_s(Some("5")).unwrap(),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            parse_page_timeout_s(Some("120")).unwrap(),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            parse_page_timeout_s(Some("300")).unwrap(),
+            Duration::from_secs(300)
+        );
+        for bad in ["0", "4", "301", "abc", "-1", ""] {
+            assert_eq!(
+                Error::from_anyhow(&parse_page_timeout_s(Some(bad)).unwrap_err()),
+                Some(Error::Configuration),
+                "{bad}"
+            );
+        }
     }
 }

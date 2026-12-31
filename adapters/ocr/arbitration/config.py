@@ -25,7 +25,7 @@ class RetryPolicy:
     page_retry_budget: int = 280
     table_retry_budget: int = 220
     min_cell_side_px: int = 18
-    max_cell_area_px: int = 400_000
+    max_cell_area_px: int = 1_200_000
     empty_ink_min_sum: int = 35
     narrow_numeric_max_w_px: int = 140
     outside_tol_px: float = 4.0

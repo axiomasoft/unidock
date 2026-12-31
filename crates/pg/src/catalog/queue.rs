@@ -6,6 +6,28 @@ pub async fn next(db: &mut PgConnection) -> Result<Option<String>> {
         .await?)
 }
 
+/// Returns the next pending revision excluding temporarily deferred `skip_revs`.
+pub async fn next_skipping(db: &mut PgConnection, skip_revs: &[String]) -> Result<Option<String>> {
+    if skip_revs.is_empty() {
+        return next(db).await;
+    }
+    Ok(query_scalar(
+        "SELECT q.rev::text
+         FROM pending_read AS q
+         WHERE NOT (q.rev::text = ANY($1::text[]))
+           AND EXISTS (
+               SELECT FROM lib_revision AS r
+               JOIN lib_replica AS u USING (sha)
+               WHERE r.rev = q.rev AND u.state = 'held'
+           )
+         ORDER BY q.received_at, q.rev
+         LIMIT 1",
+    )
+    .bind(skip_revs)
+    .fetch_optional(db)
+    .await?)
+}
+
 // The exclusive writer holds /journal. The previous child has exited or lost
 // its pipe, and never had database credentials. Reclaim only its read leases.
 pub async fn recover(db: &mut PgConnection) -> Result<()> {
@@ -14,12 +36,16 @@ pub async fn recover(db: &mut PgConnection) -> Result<()> {
         .await?;
     Ok(())
 }
-pub async fn interrupted(db: &mut PgConnection, rev: &str, reason: &str) -> Result<()> {
-    query(include_str!("../../sql/interrupt.sql"))
+pub async fn interrupted_count(db: &mut PgConnection, rev: &str, reason: &str) -> Result<u64> {
+    let res = query(include_str!("../../sql/interrupt.sql"))
         .bind(rev)
         .bind(reason)
         .execute(db)
         .await?;
+    Ok(res.rows_affected())
+}
+pub async fn interrupted(db: &mut PgConnection, rev: &str, reason: &str) -> Result<()> {
+    let _ = interrupted_count(db, rev, reason).await?;
     Ok(())
 }
 

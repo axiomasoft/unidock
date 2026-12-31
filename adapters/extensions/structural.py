@@ -6,7 +6,7 @@ Zero domain keywords, zero Russian regexes, zero assumptions about document type
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_flexible
@@ -50,8 +50,8 @@ def column_type_signature(
             if not (0 <= c < ncols) or not txt:
                 continue
             val = parse_decimal_exact(txt)
-            if val is not None:
-                if val == int(val) and val > 0 and "." not in txt and "," not in txt:
+            if val is not None and val.is_finite():
+                if val == val.to_integral_value() and val > 0 and "." not in txt and "," not in txt:
                     counts[c]["index"] += 1
                 else:
                     counts[c]["numeric"] += 1
@@ -88,6 +88,16 @@ _PENNY = Decimal("0.01")
 _TRIPLE_SAMPLE_K = 25
 
 
+def _safe_quantize_penny(val: Decimal) -> Decimal | None:
+    """Quantize a finite Decimal to 2dp, returning None on OCR-noise overflow."""
+    if not val.is_finite():
+        return None
+    try:
+        return val.quantize(_PENNY, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return None
+
+
 def _parse_and_quantize_rows(
     rows: Sequence[tuple[int, Mapping[int, str]]],
     skip_rows: Sequence[int],
@@ -103,9 +113,12 @@ def _parse_and_quantize_rows(
         qnums: dict[int, Decimal] = {}
         for c, txt in row.items():
             val = parse_decimal_exact(txt)
-            if val is not None:
+            if val is None:
+                continue
+            qval = _safe_quantize_penny(val)
+            if qval is not None:
                 nums[c] = val
-                qnums[c] = val.quantize(_PENNY, rounding=ROUND_HALF_UP)
+                qnums[c] = qval
                 cols.add(c)
         if len(nums) >= 3:
             raw_rows.append(nums)
@@ -128,8 +141,8 @@ def _score_arithmetic_triple(
         if ca not in row or cb not in row or cc not in row:
             continue
         checked += 1
-        prod = (row[ca] * row[cb]).quantize(_PENNY, rounding=ROUND_HALF_UP)
-        if abs(prod - qrow[cc]) <= tolerance:
+        prod = _safe_quantize_penny(row[ca] * row[cb])
+        if prod is not None and abs(prod - qrow[cc]) <= tolerance:
             ok += 1
         if idx + 1 >= sample_k and checked >= 5 and ok == 0:
             return 0, 0

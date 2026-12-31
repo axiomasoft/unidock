@@ -325,7 +325,14 @@ class TableDetectionOrchestrator:
         )
         ev_vec = self.channel_registry.get("vector").detect(inp)
         ev_full = self.channel_registry.get("cv_lsd").detect(inp).meta["cv_evidence"]
-        comp_tables = ruled_component_tables(ev_full, image.width, image.height, tokens, pipeline=self.filter_pipeline)
+        comp_tables = ruled_component_tables(
+            ev_full,
+            image.width,
+            image.height,
+            tokens,
+            pipeline=self.filter_pipeline,
+            fusion_weights=self.fusion_weights,
+        )
         if comp_tables:
             return comp_tables
 
@@ -371,7 +378,12 @@ class TableDetectionOrchestrator:
             from adapters.ocr.detection.horizontal_ruled import detect_horizontal_ruled_table
 
             hr_tables = detect_horizontal_ruled_table(
-                ev_full, tokens, image.width, image.height, quality_policy=self.filter_pipeline.quality_policy
+                ev_full,
+                tokens,
+                image.width,
+                image.height,
+                quality_policy=self.filter_pipeline.quality_policy,
+                fusion_weights=self.fusion_weights,
             )
             if hr_tables:
                 return hr_tables
