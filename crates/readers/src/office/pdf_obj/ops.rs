@@ -64,8 +64,7 @@ pub(crate) fn operator_summary_with_budget(
         &data,
         0,
         oc,
-        false,
-        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        Default::default(),
         &mut active_forms,
         &mut state,
     )?;
@@ -127,6 +126,7 @@ pub(crate) fn operator_summary_with_budget(
     if !state.gaps.is_empty() {
         summary["gaps"] = json!(state.gaps);
     }
+    summary["image_placements"] = Value::Array(state.image_placements);
     Ok(Some(summary))
 }
 
