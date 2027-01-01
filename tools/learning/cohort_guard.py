@@ -44,9 +44,17 @@ __all__ = [
 ]
 
 
+def _family_label(row: Mapping[str, Any]) -> str:
+    family = str(row.get("family_id") or "").strip()
+    legacy = str(row.get("family") or "").strip()
+    if "family_id" in row and "family" in row and family != legacy:
+        raise ValueError("family_alias_conflict")
+    return family or legacy
+
+
 def extract_family_id(row: Mapping[str, Any]) -> str:
     """Extract mandatory non-empty `family_id` (or legacy `family`) fail-closed."""
-    fam = str(row.get("family_id") or row.get("family") or "").strip()
+    fam = _family_label(row)
     if fam.lower() in _UNLABELED_FAMILIES:
         raise ValueError("missing_family_id")
     return fam
@@ -68,9 +76,14 @@ def guard_training_rows(
         return {}
     reserved_set = frozenset(str(f).strip() for f in reserved_family_ids if str(f).strip())
     normalized: list[dict[str, str]] = []
+    splits: dict[str, str] = {}
     for idx, row in enumerate(rows):
-        raw_fam = str(row.get("family_id") or row.get("family") or "").strip()
-        fam = extract_family_id(row) if require_family_id else (raw_fam or f"__row_{idx}")
+        fam = extract_family_id(row) if require_family_id else (_family_label(row) or f"__row_{idx}")
+        split = row.get("split", "train")
+        if split not in ("train", "validation"):
+            raise ValueError("invalid_training_split")
+        if splits.setdefault(fam, split) != split:
+            raise ValueError("family_split_conflict")
         if fam in reserved_set:
             raise ValueError(f"{reserved_prefix}:{fam}")
         cohort = str(row.get("cohort") or default_cohort or "").strip().lower()

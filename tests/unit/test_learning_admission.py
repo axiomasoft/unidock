@@ -103,3 +103,19 @@ class LearningAdmissionTests(TestCase):
         for hint in ({"silver_assisted": "true"}, {"visa_breakdown": "model"}, {"visa_breakdown": {"model": -1}}):
             with self.subTest(hint=hint), self.assertRaises(ValueError):
                 classify_dataset_admission({"rows": [row], **hint})
+
+    def test_one_family_cannot_own_two_splits_in_the_same_cohort(self) -> None:
+        row = {"family_id": "a", "cohort": "development", "human_verified": True}
+        for train in (row, dict(row, split="train")):
+            for rows in permutations((train, dict(row, split="validation"))):
+                with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "family_split_conflict"):
+                    classify_dataset_admission({"rows": rows})
+        for split in ("holdout", "evaluation", "unknown", ""):
+            with self.subTest(split=split), self.assertRaisesRegex(ValueError, "invalid_training_split"):
+                classify_dataset_admission({"rows": [dict(row, split=split)]})
+
+    def test_family_aliases_must_agree(self) -> None:
+        row = {"family_id": "a", "family": "b", "cohort": "development", "human_verified": True}
+        with self.assertRaisesRegex(ValueError, "family_alias_conflict"):
+            classify_dataset_admission({"rows": [row]})
+        self.assertEqual(classify_dataset_admission({"rows": [dict(row, family="a")]}), "human-gold-reviewed")
