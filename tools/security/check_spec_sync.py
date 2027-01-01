@@ -21,6 +21,7 @@ REQUIRED_INVARIANTS = (
 REQUIRED_LIVENESS = (
     "EventualReapPreArm",
     "EventualEventDelivery",
+    "EventualDocumentTermination",
 )
 _BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 _LINE_COMMENT_RE = re.compile(r"//[^\n]*")
@@ -53,7 +54,7 @@ def _check_migrations_sequence(lines: list[str]) -> list[str]:
 
 def _extract_quint_body(qnt_clean: str, keyword: str, name: str) -> str | None:
     pattern = re.compile(
-        rf"\b{re.escape(keyword)}\s+{re.escape(name)}(?:\s*:\s*[^=]+)?\s*=\s*(.*?)(?=\n\s*(?:val|pure\s+val|temporal|action|def|var|const|type|\}})|\Z)",
+        rf"\b{re.escape(keyword)}\s+{re.escape(name)}(?:\([^)]*\))?(?:\s*:\s*[^=]+)?\s*=\s*(.*?)(?=\n\s*(?:val|pure\s+val|temporal|action|run|def|var|const|type|\}})|\Z)",
         re.S,
     )
     match = pattern.search(qnt_clean)
@@ -62,7 +63,7 @@ def _extract_quint_body(qnt_clean: str, keyword: str, name: str) -> str | None:
 
 def _is_trivial_true(body: str) -> bool:
     collapsed = re.sub(r"[\s()]+", "", body).casefold()
-    return collapsed == "true"
+    return re.fullmatch(r"(?:always|eventually)*true", collapsed) is not None
 
 
 def _check_itf_traces(itf_path: Path, migration_count: int) -> list[str]:
@@ -129,7 +130,7 @@ def check_spec_sync(root: Path = ROOT) -> dict:
         return {"ok": False, "errors": errors}
 
     qnt_clean = _strip_quint_comments(qnt_path.read_text(encoding="utf-8"))
-    cfg = cfg_path.read_text(encoding="utf-8")
+    cfg = {line.strip() for line in cfg_path.read_text(encoding="utf-8").splitlines()}
     migrations = [ln for ln in sums_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     migration_count = len(migrations)
     errors.extend(_check_migrations_sequence(migrations))
@@ -140,6 +141,10 @@ def check_spec_sync(root: Path = ROOT) -> dict:
         errors.append("missing SPEC_MIGRATION_VERSION in specs/core_safety.qnt")
     elif spec_version != migration_count:
         errors.append(f"SPEC_MIGRATION_VERSION ({spec_version}) != migrations/pg19 count ({migration_count})")
+
+    claim = _extract_quint_body(qnt_clean, "action", "Claim")
+    if not claim or not re.search(r"\banalysisEpoch\.get\(j\)\s*==\s*epoch\b", claim):
+        errors.append("Claim missing job epoch guard in core_safety.qnt")
 
     for inv in REQUIRED_INVARIANTS:
         body = _extract_quint_body(qnt_clean, "val", inv)
