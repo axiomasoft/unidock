@@ -405,7 +405,9 @@ def observe_page(
         model_bundle=eff_bundle,
         registry=registry,
     )
-    encoded = ObservationWireCodec.encode_records(rows, version=wire_version)
+    # All local word sources (Tesseract, sparse supplements and cell retries)
+    # supply percentages. Cell, region and seal confidence already use fractions.
+    encoded = ObservationWireCodec.encode_records(rows, version=wire_version, word_percentages=True)
     geom = _build_geometry_context(n, primary)
     return PageObservationResult(
         tuple(encoded),
