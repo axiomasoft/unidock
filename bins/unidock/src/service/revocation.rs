@@ -2,6 +2,25 @@
 //! under `LOCK_EX`, and reconciles PostgreSQL `lib_gate` before releasing the barrier lock.
 use super::*;
 
+fn abort_args(args: &[String]) -> Result<(&str, &str)> {
+    let (snap, reason) = match args {
+        [snap] => (snap, "operator_abort"),
+        [snap, reason] => (snap, reason.as_str()),
+        _ => anyhow::bail!(Error::BadSchema),
+    };
+    ensure!(id(snap) && id(reason), Error::BadSchema);
+    Ok((snap, reason))
+}
+
+pub async fn abort_snapshot(settings: Settings, args: &[String]) -> Result<Value> {
+    let (snap, reason) = abort_args(args)?;
+    let mut db = settings.connection("coordinator").await?;
+    let gate = state::check_gate(&mut db).await?;
+    let aborted =
+        pg::blocks::abort_building_snapshot(&mut db, gate.barrier.0, snap, reason).await?;
+    Ok(json!({"aborted": aborted}))
+}
+
 pub async fn revoke_atomic(settings: Settings, args: &[String]) -> Result<Value> {
     let paths = ServicePaths::default();
     let [path] = args else {
@@ -29,4 +48,31 @@ pub async fn revoke_atomic(settings: Settings, args: &[String]) -> Result<Value>
     .await?;
     check(&mut db).await?;
     Ok(json!({"epoch": epoch, "reconciled": true, "denial": path}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operator_abort_accepts_only_snapshot_and_optional_reason_code() -> Result<()> {
+        assert_eq!(abort_args(&["s".into()])?, ("s", "operator_abort"));
+        assert_eq!(
+            abort_args(&["s".into(), "retired".into()])?,
+            ("s", "retired")
+        );
+        for args in [
+            vec![],
+            vec!["".into()],
+            vec!["s".into(), "free text".into()],
+            vec!["s".into(), "x".repeat(161)],
+            vec!["s".into(), "a".into(), "b".into()],
+        ] {
+            assert_eq!(
+                Error::from_anyhow(&abort_args(&args).unwrap_err()),
+                Some(Error::BadSchema)
+            );
+        }
+        Ok(())
+    }
 }

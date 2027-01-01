@@ -291,10 +291,10 @@ async fn snapshot_state(db: &mut sqlx::PgConnection, rev: &str) -> Result<String
 }
 
 #[tokio::test]
-async fn aud0001_revoke_during_build_defers_stuck_and_seals_three_texts() -> Result<()> {
+async fn aud0001_revoke_during_build_resumes_stuck_and_seals_three_texts() -> Result<()> {
     use std::collections::BTreeMap;
     use std::time::Instant;
-    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with, sqlx_error};
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with};
     use unidock_core::PolicyGate;
 
     let mut lab = Lab::new(false).await?;
@@ -373,25 +373,9 @@ async fn aud0001_revoke_during_build_defers_stuck_and_seals_three_texts() -> Res
     let files = lab.files.clone();
     let gate = lab.gate.clone();
 
-    let first = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
-        let (c, r) = docs.get(rev).expect("doc");
-        unidock_cli::Runtime {
-            db,
-            files: &files,
-            worker: &worker,
-            policy: &gate,
-        }
-        .build(c, r, false)
-        .await?;
-        Ok(())
-    })
-    .await;
-    let err = first.expect_err("stuck revision must fail after epoch bump");
-    assert!(matches!(sqlx_error(&err), Some(sqlx::Error::RowNotFound)));
-    assert!(backoff.is_deferred(&stuck_acc.rev, now));
-
-    for _ in 0..3 {
+    for expected in std::iter::once(&stuck_acc.rev).chain(&text_revs) {
         let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+            assert_eq!(rev, expected);
             let (c, r) = docs.get(rev).expect("doc");
             unidock_cli::Runtime {
                 db,
@@ -405,16 +389,10 @@ async fn aud0001_revoke_during_build_defers_stuck_and_seals_three_texts() -> Res
         })
         .await?;
         assert!(progressed);
+        assert!(!backoff.is_deferred(expected, now));
+        assert_eq!(snapshot_state(&mut lab.db, expected).await?, "sealed");
     }
-
-    for rev in &text_revs {
-        assert_eq!(snapshot_state(&mut lab.db, rev).await?, "sealed");
-    }
-    // PR 2 does not change `building` lifecycle state (TASK-0006).
-    assert_eq!(
-        snapshot_state(&mut lab.db, &stuck_acc.rev).await?,
-        "building"
-    );
+    assert_eq!(pending_read_count(&mut lab.db).await?, 0);
     Ok(())
 }
 

@@ -135,7 +135,11 @@ pub async fn drain_one_with(
             }
             Err(e) => {
                 if Error::from_anyhow(&e) == Some(Error::Denied) {
-                    backoff.record_deferred(rev, now);
+                    if pg::revocation::abort_revoked(db, &rev).await? {
+                        backoff.clear(&rev);
+                    } else {
+                        backoff.record_deferred(rev, now);
+                    }
                     return Err(e);
                 }
                 if let Some(sql_err) = sqlx_error(&e) {

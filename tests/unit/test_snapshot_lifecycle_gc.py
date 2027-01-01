@@ -178,7 +178,9 @@ class SnapshotLifecycleAndScaleTests(unittest.TestCase):
         sums_lines = [
             ln.strip() for ln in (ROOT / "migrations/pg19/SHA256SUMS").read_text(encoding="utf-8").splitlines() if ln
         ]
-        self.assertEqual(len(sums_lines), 16)
+        # Migrations are append-only: 001..016 must stay listed, later ones may follow.
+        self.assertGreaterEqual(len(sums_lines), 16)
+        self.assertTrue(sums_lines[15].endswith("016_snapshot_lifecycle_gc.sql"))
         for line in sums_lines:
             expected, fname = line.split("  ", 1)
             actual = hashlib.sha256((ROOT / "migrations/pg19" / fname).read_bytes()).hexdigest()

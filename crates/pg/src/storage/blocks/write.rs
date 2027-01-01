@@ -6,6 +6,28 @@ use unidock_core::Permit;
 use unidock_core::blocks::{BlockCodec, MAX_PACKED_BLOCK_BYTES, MAX_RAW_BLOCK_BYTES, bounds, refs};
 use unidock_model::Error;
 
+pub async fn abort_building_snapshot(
+    db: &mut PgConnection,
+    epoch: i64,
+    snap: &str,
+    reason: &str,
+) -> Result<bool> {
+    Ok(query_scalar("SELECT fs.abort_building_snapshot($1,$2,$3)")
+        .bind(epoch)
+        .bind(snap)
+        .bind(reason)
+        .fetch_one(db)
+        .await?)
+}
+
+pub async fn transfer_snapshot_epoch(db: &mut PgConnection, epoch: i64, snap: &str) -> Result<i32> {
+    Ok(query_scalar("SELECT fs.transfer_snapshot_epoch($1,$2)")
+        .bind(epoch)
+        .bind(snap)
+        .fetch_one(db)
+        .await?)
+}
+
 pub async fn start(
     db: &mut PgConnection,
     c: &HostCommand,
@@ -79,9 +101,11 @@ pub async fn claim(db: &mut PgConnection, epoch: i64, expected: &str) -> Result<
         .bind(epoch)
         .execute(&mut *tx)
         .await?;
+    // Completed parts retain their original epoch. Replay only verifies their prefix and proof.
     let (part,mut fence,state):(String,i64,String)=sqlx::query_as(
         "SELECT part::text,fence,j.state FROM wrk_job j JOIN lib_snapshot s USING(snap) JOIN lib_handler h ON h.spec=s.reader
-         WHERE job=$1 AND j.epoch=$2 AND stage='read' AND j.run IS NULL AND path_ok(s.rev)
+         WHERE job=$1 AND (j.epoch=$2 OR (j.state='done' AND j.epoch<$2))
+         AND stage='read' AND j.run IS NULL AND path_ok(s.rev)
          AND s.state='building' AND h.status='enabled' AND j.state IN ('ready','done') AND j.due<=clock_timestamp()
          AND NOT EXISTS(SELECT FROM wrk_dependency d JOIN wrk_job p ON p.job=d.prior WHERE d.job=j.job AND p.state<>'done') FOR UPDATE OF j")
         .bind(expected).bind(epoch).fetch_one(&mut *tx).await?;
@@ -103,6 +127,19 @@ pub async fn claim(db: &mut PgConnection, epoch: i64, expected: &str) -> Result<
 // Check the entire committed prefix, including the independent event and reverse addresses.
 // A replay never writes or allocates another event for this prefix.
 pub async fn prefix(db: &mut PgConnection, l: &Lease) -> Result<Vec<(String, Value)>> {
+    let mut tx = db.begin().await?;
+    query("SELECT fs.guard($1)")
+        .bind(l.epoch)
+        .execute(&mut *tx)
+        .await?;
+    let allowed: bool = query_scalar(
+        "SELECT s.state='building' AND fs.path_ok(s.rev)
+         FROM fs.wrk_job j JOIN fs.lib_snapshot s USING(snap) WHERE j.job=$1",
+    )
+    .bind(&l.job)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(allowed, Error::Denied);
     let rows=sqlx::query("SELECT b.n,encode(b.raw_sha,'hex'),b.bounds,
         b.input_sha=j.work_sha AND b.codec IN ('json1','zstd1') AND b.packed_sha=sha256(b.body)
         AND (b.codec='zstd1' OR (b.raw_sha=b.packed_sha AND octet_length(b.body)=b.raw_size))
@@ -111,7 +148,8 @@ pub async fn prefix(db: &mut PgConnection, l: &Lease) -> Result<Vec<(String, Val
         jsonb_object_agg(a.ref,a.locator),b.codec,b.body,b.raw_size,b.raw_sha::bytea,b.packed_sha::bytea
         FROM wrk_job j JOIN lib_block b USING(snap,part) LEFT JOIN lib_anchor a USING(snap,part,n)
         WHERE job=$1 GROUP BY b.snap,b.part,b.n,j.work_sha ORDER BY b.n")
-        .bind(&l.job).fetch_all(db).await?;
+        .bind(&l.job).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
     rows.into_iter()
         .enumerate()
         .map(|(i, r)| {
