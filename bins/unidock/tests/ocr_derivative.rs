@@ -2,11 +2,17 @@
 mod support;
 
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
 use support::{Lab, command, packet};
-use unidock_cli::{OcrBuildPolicy, Runtime, reader_spec};
-use unidock_model::{Accepted, hash};
-use unidock_pg::{Cut, blocks::BlockCodec};
+use unidock_cli::{
+    OcrBuildPolicy, Runtime,
+    ocr::{GuardedSend, OcrTransport, command_with},
+    reader_spec,
+};
+use unidock_io::policy_client::Policy;
+use unidock_model::{Accepted, Denial, Error, hash};
+use unidock_pg::{Cut, blocks::BlockCodec, ocr::Page};
 
 fn pdf() -> Result<Vec<u8>> {
     use std::fmt::Write;
@@ -75,12 +81,44 @@ async fn sealed_structure_is_independent_of_method_and_socket() -> Result<()> {
     Ok(())
 }
 
-use serde_json::json;
-use std::cell::{Cell, RefCell};
-use unidock_cli::ocr::{GuardedSend, OcrTransport, command_with};
-use unidock_io::policy_client::Policy;
-use unidock_model::{Denial, Error};
-use unidock_pg::ocr::Page;
+#[tokio::test]
+async fn structural_access_obeys_the_trial_switch_and_user_permissions() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let snap = seal(&mut lab).await?;
+    let (page, permit) = Page::open(&mut lab.db, &lab.gate, &snap, 2, "read").await?;
+    page.check(&permit)?;
+    assert_eq!(page.item["address"]["part"], "part2");
+    assert_eq!(page.item["address"]["ref"], "part2-row1");
+    assert_eq!(page.item["address"]["snap"], snap);
+    assert_eq!(page.item["value"]["page"], 2);
+    drop(permit);
+    let engine = Engine::default();
+    let args = ["run".to_owned(), snap.clone(), "1".to_owned()];
+    for enabled in [None, Some(false)] {
+        let config = OcrBuildPolicy { enabled, ..ENABLED };
+        let result = command_with(
+            &mut lab.db,
+            &lab.gate,
+            &lab.files,
+            config,
+            &args,
+            &engine,
+            |_| panic!("disabled trial emitted a reply"),
+        )
+        .await;
+        assert_eq!(
+            Error::from_anyhow(&result.unwrap_err()),
+            Some(Error::Configuration)
+        );
+    }
+    std::fs::write(lab.gate.0.join("restricted"), b"part2-row1\n")?;
+    let err = execute(&mut lab, &engine, &["run", &snap, "1"])
+        .await
+        .unwrap_err();
+    assert_eq!(Error::from_anyhow(&err), Some(Error::Denied));
+    assert_eq!(engine.calls.get(), 0);
+    Ok(())
+}
 
 #[derive(Default)]
 struct Engine {
