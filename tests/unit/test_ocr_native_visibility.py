@@ -35,6 +35,9 @@ class NativeVisibility(TestCase):
         sources = [
             dict(method="transport"),
             dict(operators={}),
+            dict(operators=self.ops, page_metadata_incomplete=True),
+            dict(operators=self.ops, page_metadata_incomplete=None),
+            dict(operators=self.ops, page_metadata_incomplete=0),
             dict(operators=dict(self.ops, gaps=["oc_property_unresolved"])),
             dict(operators=self.ops, operator_gap="limit"),
             dict(operators=self.ops, jbig2_lossy_substitution_risk=True),
@@ -59,6 +62,13 @@ class NativeVisibility(TestCase):
         self.assertEqual([row["layer"] for row in rows], ["visible", "hidden"])
 
     def test_hidden_oc_cannot_take_native_only_fast_path(self):
+        self.assert_raster_required(operators=dict(self.ops, hidden_oc_text_ops=1))
+
+    def test_incomplete_page_cannot_take_native_only_fast_path(self):
+        self.assert_raster_required(operators=self.ops, page_metadata_incomplete=True)
+        self.assert_raster_required(operators=self.ops, images=[[4, 0]])
+
+    def assert_raster_required(self, **source):
         text = "A readable sentence with ordinary words about an open document. Hidden example."
         meta = dict(
             geometry=dict(object=[1, 0], unit=1, rotate=0, crop=[0, 0, 100, 100]),
@@ -66,7 +76,7 @@ class NativeVisibility(TestCase):
             ink_check=dict(mismatch_ratio=0.0),
             raster=[],
         )
-        request = dict(page=1, object=[1, 0], rotate=0, images=[], operators=dict(self.ops, hidden_oc_text_ops=1))
+        request = dict(page=1, object=[1, 0], rotate=0, images=[]) | source
         with (
             patch.object(page_pipeline.worker, "inventory", return_value={"pages": 1, "renderer": 1, "gaps": []}),
             patch.object(page_pipeline.worker, "render", return_value=(meta, Image.new("RGB", (100, 100), "white"))),
