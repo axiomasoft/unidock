@@ -79,10 +79,10 @@ def run_summary(
     fixtures = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
     gold_paths = {f["code"]: f["gold_path"] for f in fixtures}
 
-    mode_rows = {m: [] for m in ("code", *MODES)}
-    error_classes = {m: Counter() for m in ("code", *MODES)}
+    mode_rows: dict[str, list[dict]] = {m: [] for m in ("code", *MODES)}
+    error_classes: dict[str, Counter[str]] = {m: Counter() for m in ("code", *MODES)}
     arithmetic = {}
-    page_statuses = Counter()
+    page_statuses: Counter[str] = Counter()
     per_doc_stats = {}
     escalation_candidates = []
     router = CascadeRouter()
@@ -135,6 +135,7 @@ def run_summary(
             entries = doc_ctrl.get("controls", ()) if isinstance(doc_ctrl, dict) else ()
             for entry in entries:
                 idx, role, page_no, box, kind = normalize_control(entry)
+                check(type(idx) is int and 0 <= idx < len(gold_by_code[code]), "control index out of bounds")
                 st = row["targets"][idx]
                 if st != "pair" and page_no <= n_pages:
                     is_num = kind == "number" or _is_numeric_expected(gold_by_code[code][idx])
@@ -142,7 +143,7 @@ def run_summary(
                     escalation_candidates.append(
                         (priority, code, pdf_path, doc["sha"], page_no, idx, role, box, kind, None)
                     )
-        pdf_iter = ()
+        pdf_iter = []
     else:
         pdf_iter = pdf_docs
 

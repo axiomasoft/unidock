@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import re
 from typing import Any
 
 _SHEET_FMTS = frozenset({"xlsx", "xlsm", "xlsb", "ods", "xls", "doc"})
@@ -75,7 +75,9 @@ def _count_expected_sheet_cells(
         rec_cells = rec.get("cells")
         if not isinstance(rec_cells, dict):
             continue
-        rec_strings = rec.get("strings") if isinstance(rec.get("strings"), dict) else {}
+        rec_strings = rec.get("strings")
+        if not isinstance(rec_strings, dict):
+            rec_strings = {}
         for ref, cell in rec_cells.items():
             if not isinstance(cell, dict):
                 continue
@@ -83,12 +85,20 @@ def _count_expected_sheet_cells(
             rc = _parse_cell_ref(cell_ref)
             if rc is None or rc in coords:
                 continue
-            cache = cell.get("cache") if isinstance(cell.get("cache"), dict) else {}
+            cache = cell.get("cache")
+            if not isinstance(cache, dict):
+                cache = {}
             raw_state = str(cache.get("state") or "absent")
             cell_type = str(cell.get("type") or "")
             raw_lexeme = "" if cache.get("lexeme") is None else str(cache.get("lexeme"))
-            lexeme = str(rec_strings[ref]) if (ref in rec_strings and rec_strings[ref] is not None) else (
-                str(rec_strings[cell_ref]) if (cell_ref in rec_strings and rec_strings[cell_ref] is not None) else raw_lexeme
+            lexeme = (
+                str(rec_strings[ref])
+                if (ref in rec_strings and rec_strings[ref] is not None)
+                else (
+                    str(rec_strings[cell_ref])
+                    if (cell_ref in rec_strings and rec_strings[cell_ref] is not None)
+                    else raw_lexeme
+                )
             )
             has_formula = isinstance(cell.get("formula"), dict)
             is_meaningful = (
@@ -123,7 +133,9 @@ def _index_sheet_accounting(pages: Sequence[Mapping[str, Any]]) -> dict[str, dic
             if bid.endswith(":table"):
                 part_id = bid[: -len(":table")]
                 rec = stats.setdefault(part_id, {"rows": 0, "cells": 0})
-                bands = tbl.get("hidden_bands") if isinstance(tbl.get("hidden_bands"), Sequence) else ()
+                bands = tbl.get("hidden_bands")
+                if not isinstance(bands, Sequence):
+                    bands = ()
                 band_max_row = max((int(b.get("row_end", -1)) + 1 for b in bands if isinstance(b, Mapping)), default=0)
                 noise_cells = sum(
                     int(b.get("cell_count") or 0)
@@ -266,4 +278,3 @@ def append_stream_gap_blocks(
             gap_blocks.append(make_gap_block(str(disc["part"]), "truncated_fragment", idx))
     if gap_blocks:
         pages[-1]["blocks"].extend(gap_blocks)
-
