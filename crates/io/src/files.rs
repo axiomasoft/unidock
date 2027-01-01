@@ -129,13 +129,15 @@ impl Files {
         ensure!(c.bytes <= limit.min(MAX_ORIGINAL), Error::Limit);
         ensure!(id(token), Error::Denied);
         self.record_open()?;
-        let mut buf = Vec::with_capacity(c.bytes as usize);
-        File::options()
+        // A replaced original must not block a reader waiting for a FIFO writer.
+        let file = File::options()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(self.root.join(token))?
-            .take(c.bytes + 1)
-            .read_to_end(&mut buf)?;
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(self.root.join(token))?;
+        let meta = file.metadata()?;
+        ensure!(meta.is_file() && meta.len() == c.bytes, Error::Corrupt);
+        let mut buf = Vec::with_capacity(c.bytes as usize);
+        file.take(c.bytes + 1).read_to_end(&mut buf)?;
         ensure!(
             buf.len() as u64 == c.bytes && hash(&buf) == c.sha,
             Error::Corrupt

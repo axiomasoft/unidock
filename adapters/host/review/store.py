@@ -7,9 +7,7 @@ import hashlib
 import io
 import json
 import mimetypes
-import os
 import re
-import tempfile
 import threading
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -20,19 +18,20 @@ import jsonschema
 from PIL import Image
 
 from adapters.common.reference_review import ReviewScope, clear_review, effective_status, individual_gold
+from adapters.common.review_revision import archive_writer, atomic_write_bytes, read_revision, require_revision
 from adapters.host.review.hidden_rows import read_xlsx_hidden_rows
 from adapters.host.review.office_overlays import (
     build_office_preview_overlays,
     build_visual_preview_overlays,
 )
 from adapters.host.review.office_render import is_office_renderable, render_office_page_png
+from adapters.host.review.original import verified_copy, verify_original
 from adapters.host.review.projector import snapshot_to_amendments
 from ops.scratch import Scratch
 
 _ROOT = Path(__file__).resolve().parents[3]
 _REF_SCHEMA_PATH = _ROOT / "schemas/eval/v1/reference-snapshot.json"
 _REF_VALIDATOR = jsonschema.Draft202012Validator(json.loads(_REF_SCHEMA_PATH.read_bytes()))
-_MAX_GZ_BYTES = 128 * 1024 * 1024
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -79,43 +78,10 @@ def _extract_doc_title(snap: Mapping[str, Any]) -> str:
     return str(snap.get("family_id") or "")
 
 
-def _load_gz_json(path: Path) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file():
-        raise FileNotFoundError("missing_snapshot")
-    with gzip.GzipFile(fileobj=io.BytesIO(path.read_bytes())) as stream:
-        raw = stream.read(_MAX_GZ_BYTES + 1)
-    if len(raw) > _MAX_GZ_BYTES:
-        raise ValueError("oversize_snapshot")
-    return json.loads(raw.decode("utf-8"))
-
-
-def _atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o644) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp_path, mode)
-        os.replace(tmp_path, path)
-    except BaseException:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def _save_gz_json_atomic(path: Path, data: Mapping[str, Any]) -> None:
     payload = json.dumps(dict(data), ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
     compressed = gzip.compress(payload, compresslevel=9, mtime=0)
-    _atomic_write_bytes(path, compressed)
+    atomic_write_bytes(path, compressed)
 
 
 def _rewrite_sha256sums(root: Path) -> None:
@@ -126,7 +92,7 @@ def _rewrite_sha256sums(root: Path) -> None:
         digest = hashlib.sha256(p.read_bytes()).hexdigest()
         entries.append(f"{digest}  {p.relative_to(root).as_posix()}")
     text = "\n".join(entries) + ("\n" if entries else "")
-    _atomic_write_bytes(root / "SHA256SUMS", text.encode("utf-8"))
+    atomic_write_bytes(root / "SHA256SUMS", text.encode("utf-8"))
 
 
 class SnapshotArchiveReviewStore:
@@ -198,7 +164,7 @@ class SnapshotArchiveReviewStore:
             for p in sorted(self.snapshots_dir.rglob("*.snapshot.json.gz"), key=lambda x: x.name):
                 if p.is_symlink() or not p.resolve().is_relative_to(self.snapshots_dir):
                     continue
-                snap = _load_gz_json(p)
+                snap, _ = read_revision(p)
                 doc_id = str(snap["snapshot_id"])
                 rel = p.relative_to(self.snapshots_dir)
                 group = rel.parts[0] if len(rel.parts) > 1 else ""
@@ -250,7 +216,7 @@ class SnapshotArchiveReviewStore:
             for p in sorted(self.snapshots_dir.rglob("*.snapshot.json.gz"), key=lambda x: x.name):
                 if p.is_symlink() or not p.resolve().is_relative_to(self.snapshots_dir):
                     continue
-                snap = _load_gz_json(p)
+                snap, _ = read_revision(p)
                 prov = snap.get("provenance") or {}
                 out.append(
                     {
@@ -268,18 +234,21 @@ class SnapshotArchiveReviewStore:
         with self._lock:
             safe = _safe_doc_id(doc_id)
             snap_path, group = self._find_snapshot_path(safe)
-            snap = _load_gz_json(snap_path)
+            snap, revision = read_revision(snap_path)
             snap["status"] = effective_status(snap)
             snap["provenance"]["human_verified"] = individual_gold(snap)
             meta = self._meta_by_id.get(safe) or {}
             doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
             orig_path_str: str | None = None
             try:
-                orig_path_str = str(self._find_original_path(safe, group))
+                original = self._find_original_path(safe, group)
+                verify_original(original, snap["source_sha"])
+                orig_path_str = str(original)
             except FileNotFoundError:
                 orig_path_str = None
             return {
                 "schema": "review-document/1",
+                "revision": revision,
                 "doc_id": safe,
                 "group": group,
                 "format": doc_fmt,
@@ -299,30 +268,38 @@ class SnapshotArchiveReviewStore:
         offset: int = 0,
         limit: int = 500,
     ) -> dict[str, Any]:
-        with self._lock:
-            safe = _safe_doc_id(doc_id)
-            _, group = self._find_snapshot_path(safe)
-            orig = self._find_original_path(safe, group)
-        if orig.suffix.lower() not in (".xlsx", ".xlsm"):
-            raise ValueError(f"hidden_rows_unsupported_for_format:{orig.suffix.lower()}")
-        res = read_xlsx_hidden_rows(orig, part=part, row_start=row_start, row_end=row_end, offset=offset, limit=limit)
+        safe = _safe_doc_id(doc_id)
+        original, sha = self._original_source(safe)
+        with verified_copy(original, sha) as orig:
+            if orig.suffix.lower() not in (".xlsx", ".xlsm"):
+                raise ValueError(f"hidden_rows_unsupported_for_format:{orig.suffix.lower()}")
+            res = read_xlsx_hidden_rows(
+                orig, part=part, row_start=row_start, row_end=row_end, offset=offset, limit=limit
+            )
         res["doc_id"] = safe
         return res
 
-    def read_original(self, doc_id: str) -> tuple[bytes, str, str]:
+    def _original_source(self, doc_id: str) -> tuple[Path, str]:
         with self._lock:
             safe = _safe_doc_id(doc_id)
-            _, group = self._find_snapshot_path(safe)
-            orig = self._find_original_path(safe, group)
-            fname = sanitize_download_filename(orig.name)
-            ctype = mimetypes.guess_type(fname)[0] or "application/octet-stream"
-            return orig.read_bytes(), fname, ctype
+            path, group = self._find_snapshot_path(safe)
+            snap, _ = read_revision(path)
+            return self._find_original_path(safe, group), snap["source_sha"]
+
+    def read_original(self, doc_id: str) -> tuple[bytes, str, str]:
+        orig, sha = self._original_source(doc_id)
+        buf = io.BytesIO()
+        verify_original(orig, sha, buf)
+        fname = sanitize_download_filename(orig.name)
+        ctype = mimetypes.guess_type(fname)[0] or "application/octet-stream"
+        return buf.getvalue(), fname, ctype
 
     def render_page_with_meta(self, doc_id: str, page_no: int, *, dpi: int = 150) -> tuple[bytes, int | None]:
-        with self._lock:
-            safe = _safe_doc_id(doc_id)
-            _, group = self._find_snapshot_path(safe)
-            orig = self._find_original_path(safe, group)
+        with verified_copy(*self._original_source(doc_id)) as orig:
+            return self._render_verified_page(orig, page_no, dpi)
+
+    @staticmethod
+    def _render_verified_page(orig: Path, page_no: int, dpi: int) -> tuple[bytes, int | None]:
         eff_dpi = max(72, min(300, int(dpi)))
         ext = orig.suffix.lower()
         if ext in (".jpg", ".jpeg", ".png"):
@@ -350,30 +327,35 @@ class SnapshotArchiveReviewStore:
         with self._lock:
             safe = _safe_doc_id(doc_id)
             snap_path, group = self._find_snapshot_path(safe)
-            snap = _load_gz_json(snap_path)
+            snap, _ = read_revision(snap_path)
             meta = self._meta_by_id.get(safe) or {}
             doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
-            if doc_fmt.lower() in ("pdf", "jpg", "jpeg", "png"):
-                return build_visual_preview_overlays(safe, snap)
             try:
                 orig = self._find_original_path(safe, group)
             except FileNotFoundError:
                 return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
+        if doc_fmt.lower() in ("pdf", "jpg", "jpeg", "png"):
+            verify_original(orig, snap["source_sha"])
+            return build_visual_preview_overlays(safe, snap)
         if is_office_renderable(orig.suffix):
-            try:
-                return build_office_preview_overlays(safe, orig, snap)
-            except Exception:
-                return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
+            with verified_copy(orig, snap["source_sha"]) as checked:
+                try:
+                    return build_office_preview_overlays(safe, checked, snap)
+                except Exception:
+                    return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
         return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
 
-    def apply_amendments(self, doc_id: str, edits: Sequence[Mapping[str, Any]], *, reviewer: str) -> dict[str, Any]:
+    def apply_amendments(
+        self, doc_id: str, edits: Sequence[Mapping[str, Any]], *, reviewer: str, revision: str | None = None
+    ) -> dict[str, Any]:
         rev = (reviewer or "").strip()
         if not rev:
             raise ValueError("reviewer_required")
-        with self._lock:
+        with self._lock, archive_writer(self.snapshots_dir):
             safe = _safe_doc_id(doc_id)
             snap_path, _ = self._find_snapshot_path(safe)
-            before = _load_gz_json(snap_path)
+            before, current = read_revision(snap_path)
+            require_revision(revision, current)
             after = json.loads(json.dumps(before, ensure_ascii=False))
             pages_by_no = {int(pg["page"]): pg for pg in after.get("pages") or ()}
 
@@ -435,26 +417,31 @@ class SnapshotArchiveReviewStore:
         notes: str = "",
         review_scope: str = ReviewScope.UNSPECIFIED,
         allow_with_discrepancies: bool = False,
+        revision: str | None = None,
     ) -> dict[str, Any]:
         if status not in ("silver", "gold_verified", "disputed"):
             raise ValueError(f"invalid_status:{status}")
         rev = (reviewer or "").strip()
         if not rev:
             raise ValueError("reviewer_required")
-        with self._lock:
+        with self._lock, archive_writer(self.snapshots_dir):
             safe = _safe_doc_id(doc_id)
-            snap_path, _ = self._find_snapshot_path(safe)
-            snap = _load_gz_json(snap_path)
+            snap_path, group = self._find_snapshot_path(safe)
+            snap, current = read_revision(snap_path)
             prov = dict(snap.get("provenance") or {})
             discs = list(prov.get("discrepancies") or ())
             clear_review(prov)
             if status == "gold_verified":
                 if review_scope != ReviewScope.INDIVIDUAL:
                     raise ValueError("individual_review_required")
+                require_revision(revision, current)
                 if discs and not allow_with_discrepancies:
                     raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
+                verify_original(self._find_original_path(safe, group), snap["source_sha"])
                 prov["review_scope"] = ReviewScope.INDIVIDUAL.value
                 prov["human_verified"] = True
+            elif revision is not None:
+                require_revision(revision, current)
             prov["reviewer"] = rev
             prov["reviewed_at"] = datetime.now(UTC).isoformat()
             if notes.strip():

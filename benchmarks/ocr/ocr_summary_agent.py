@@ -6,22 +6,32 @@ import json
 import math
 import time
 from collections import Counter
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from PIL import Image
 
 from adapters.ocr.cascade.evidence import crop_evidence_png
 from adapters.ocr.engines import worker
 from adapters.ocr.engines.tools_config import ToolsConfig
-from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy
+from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy, USD8Wallet
 from benchmarks.corpus.core import ROOT
 from benchmarks.ocr.ocr_fields import correct, normalize_control
 from benchmarks.ocr.ocr_summary_report import _classify_error
 from tools.learning.offload import OffloadMetrics, evaluate_offloading
 
 DEFAULT_TOOLS_CONFIG = ROOT / "deploy/tools.example.json"
+
+
+class _AgentRow(TypedDict):
+    code: str
+    targets: list[str]
+    external_calls: int
+    address_correct: int
+    address_wrong: int
+    seconds: float
 
 
 def crop_control_300dpi(
@@ -69,25 +79,26 @@ def build_agent_facade_for_benchmark(
     profile_id: str | None = None,
     max_calls: int = 16,
 ) -> AgentFacade:
+    if type(max_calls) is not int or max_calls < 0:
+        raise ValueError("invalid_max_calls")
     cfg = ToolsConfig.from_file(tools_config_path or DEFAULT_TOOLS_CONFIG)
     bundle = cfg.agent_bundle
     if bundle is None:
         raise ValueError("tools_config_missing_agent_bundle")
-    updated = dict(bundle.profiles)
-    targets = [profile_id] if (profile_id and profile_id != "auto") else list(updated)
-    for pid in targets:
-        if pid not in updated:
-            continue
-        prof = updated[pid]
-        if prof.profile_id in bundle.disabled_tools or prof.driver in bundle.disabled_tools:
-            continue
-        updated[pid] = replace(
+    # A benchmark may narrow the configured routes and budget, never grant permission.
+    updated = {
+        pid: replace(
             prof,
-            enabled=True,
-            max_calls_per_run=max(prof.max_calls_per_run, max_calls),
-            auth_home=prof.auth_home or (str(Path.home()) if prof.kind == "cli" else None),
+            enabled=prof.enabled and profile_id in (None, "auto", pid),
+            max_calls_per_run=min(prof.max_calls_per_run, max_calls),
         )
-    return AgentFacade(replace(bundle, profiles=updated, agent_grant=True), pdf_rasterizer=worker.rasterize)
+        for pid, prof in bundle.profiles.items()
+    }
+    return AgentFacade(
+        replace(bundle, profiles=updated),
+        wallet=USD8Wallet(cfg.synthesis.budget_usd8 or 0),
+        pdf_rasterizer=worker.rasterize,
+    )
 
 
 def call_agent_transcribe(
@@ -131,6 +142,8 @@ def run_agent_escalation(
     tools_config_path: Path | None = None,
 ) -> dict[str, Any]:
     """Persist local CPU cache and escalate bounded disputed tail via AgentFacade."""
+    if type(max_calls) is not int or max_calls < 0:
+        raise ValueError("invalid_max_calls")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "ocr-local-cache.json").write_text(
         json.dumps(
@@ -153,9 +166,9 @@ def run_agent_escalation(
     facade = build_agent_facade_for_benchmark(
         tools_config_path=tools_config_path,
         profile_id=profile_id,
-        max_calls=max(1, len(selected_tail)),
+        max_calls=len(selected_tail),
     )
-    agent_rows = [dict(r, targets=list(r["targets"])) for r in mode_rows["retry"]]
+    agent_rows: list[_AgentRow] = deepcopy(mode_rows["retry"])
     by_code = {r["code"]: r for r in agent_rows}
     calls_log: list[dict[str, Any]] = []
     recovered = 0
@@ -176,11 +189,13 @@ def run_agent_escalation(
         if prov and prov.get("driver") == "codex":
             mode_key = "codex"
         is_correct = False
-        if status == "ok":
-            succeeded += 1
-            row = by_code[code]
+        row = by_code[code]
+        if status == "ok" or (prov and prov.get("input_sha256")):
+            # Failed driver attempts also consume a call. Pre-dispatch refusals do not.
             row["external_calls"] += 1
             row["seconds"] = round(row.get("seconds", 0.0) + secs, 3)
+        if status == "ok":
+            succeeded += 1
             if val is not None and correct(str(val), gold_by_code[code][idx], kind=kind):
                 is_correct = True
                 prev_state = row["targets"][idx]

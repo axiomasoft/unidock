@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from adapters.common.review_revision import RevisionConflict, RevisionRequired
 from adapters.host.review.control import ControlStore
 from adapters.host.review.store import SnapshotArchiveReviewStore, sanitize_download_filename
 from adapters.host.review.ui_html import render_review_ui_html
@@ -92,9 +93,9 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_json(self, code: int, payload: Any) -> None:
+    def _send_json(self, code: int, payload: Any, *, headers: dict[str, str] | None = None) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self._send_bytes(code, raw, "application/json; charset=utf-8")
+        self._send_bytes(code, raw, "application/json; charset=utf-8", extra_headers=headers)
 
     def _check_request_guards(self, path: str, *, require_json_ct: bool) -> bool:
         srv: Any = self.server
@@ -180,7 +181,9 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
         store: SnapshotArchiveReviewStore,
     ) -> bool:
         if m := _DOC_RE.match(path):
-            self._send_json(HTTPStatus.OK, store.get_document(unquote(m.group(1))))
+            document = store.get_document(unquote(m.group(1)))
+            tag = document.pop("revision")
+            self._send_json(HTTPStatus.OK, document, headers={"ETag": tag})
             return True
         if m := _RENDER_RE.match(path):
             dpi = int((qs.get("dpi") or ["150"])[0])
@@ -216,6 +219,12 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def _expected_revision(self) -> str | None:
+        tags = self.headers.get_all("If-Match", [])
+        if len(tags) > 1:
+            raise RevisionConflict("ambiguous_review_revision")
+        return tags[0] if tags else None
+
     def _dispatch_post(self, path: str) -> bool:
         srv: Any = self.server
         store: SnapshotArchiveReviewStore = srv.review_store
@@ -223,7 +232,10 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
         if m := _AMEND_RE.match(path):
             body = self._read_json()
             res = store.apply_amendments(
-                unquote(m.group(1)), body.get("edits") or (), reviewer=str(body.get("reviewer") or "")
+                unquote(m.group(1)),
+                body.get("edits") or (),
+                reviewer=str(body.get("reviewer") or ""),
+                revision=self._expected_revision(),
             )
             self._send_json(HTTPStatus.OK, res)
             return True
@@ -237,6 +249,7 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
                 reviewer=str(body.get("reviewer") or ""),
                 notes=str(body.get("notes") or ""),
                 review_scope=body.get("review_scope", "unspecified"),
+                revision=self._expected_revision(),
                 allow_with_discrepancies=body.get("allow_with_discrepancies") is True,
             )
             self._send_json(HTTPStatus.OK, res)
@@ -260,6 +273,10 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
         except FileNotFoundError as exc:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": _sanitize_error_code(exc, "not_found")})
+        except RevisionRequired as exc:
+            self._send_json(HTTPStatus.PRECONDITION_REQUIRED, {"error": str(exc)})
+        except RevisionConflict as exc:
+            self._send_json(HTTPStatus.PRECONDITION_FAILED, {"error": str(exc)})
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": _sanitize_error_code(exc, "bad_request")})
         except Exception:

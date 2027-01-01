@@ -91,7 +91,7 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
   <input id="reviewer" placeholder="Имя ревьюера" value="">
   <span id="statusMsg" class="msg"></span>
 </header>
-<main>
+<main id="workspace">
   <aside>
     <div class="filters">
       <select id="filterStatus" class="flt-status">
@@ -139,13 +139,14 @@ const SAFE_CLASS_RE = /^[a-z0-9_-]{1,32}$/i;
 function isOfficeDoc(cur){ return !!(cur && !cur.is_visual && cur.has_original && OFFICE_FMTS.has(String(cur.format||'').toLowerCase())); }
 function isTextDoc(cur){ return !!(cur && !cur.is_visual && cur.has_original && TEXT_FMTS.has(String(cur.format||'').toLowerCase())); }
 function safeClass(v){ const s = String(v || ''); return SAFE_CLASS_RE.test(s) ? s : ''; }
-function escHtml(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function authHeaders(extra={}){ const h = {...extra}; if(AUTH_TOKEN) h['X-Unidock-Token'] = AUTH_TOKEN; return h; }
 function msg(text, isErr=false){ const el=$('statusMsg'); el.textContent=String(text||''); el.className='msg'+(isErr?' err':''); }
 async function api(url, opts={}){
   const r = await fetch(url, {...opts, headers: authHeaders(opts.headers || {})});
   const d = await r.json();
+  if(r.status===412) throw new Error('Снимок изменился. Откройте его заново и проверьте изменения.');
   if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
+  if(d.schema==='review-document/1') d.revision = r.headers.get('ETag');
   return d;
 }
 function syncFormatSelect(docs){
@@ -196,14 +197,17 @@ async function loadList(){
   }
 }
 async function openDoc(docId){
+  if($('workspace').inert || (state.edits.length && !confirm('Отменить несохранённые правки?'))) return;
+  $('workspace').inert = true;
   try {
     state.cur = await api('/v1/review/documents/'+encodeURIComponent(docId));
     state.pageIdx = 0; state.printPage = 1; state.edits = []; state.selectedBlock = null; state.hoveredBlock = null; state.overlays = null; state.expandedBands.clear();
     if(state.cur.has_original && (state.cur.is_visual || isOfficeDoc(state.cur))){
-      api('/v1/review/documents/'+encodeURIComponent(docId)+'/overlays').then(ov=>{ state.overlays = ov; renderDoc(); }).catch(()=>{});
+      const current = state.cur;
+      api('/v1/review/documents/'+encodeURIComponent(docId)+'/overlays').then(ov=>{ if(state.cur===current){ state.overlays = ov; renderDoc(); } }).catch(()=>{});
     }
     await renderDoc(); loadList(); msg('');
-  } catch(e){ msg(e.message, true); }
+  } catch(e){ msg(e.message, true); } finally { $('workspace').inert = false; }
 }
 function hoverBlock(bid){
   state.hoveredBlock = bid;
@@ -294,7 +298,7 @@ function renderSparseTable(cur, pg, b, card){
       if(cell.critical) td.classList.add('crit');
       if(cell.value_state){ const sc = safeClass(cell.value_state); if(sc) td.classList.add('st-'+sc); }
       td.textContent = cell.text || ''; td.contentEditable = 'true'; td.title = `${cell.address_ref||''} ${cell.value_state||''}`;
-      td.onblur = ()=>{ if(td.textContent !== (cell.text||'')) recordEdit({page:pg.page, block_id:b.block_id, field:'cell_text', row:cell.row, col:cell.col, value:td.textContent}); };
+      td.oninput = ()=>{ cell.text = td.textContent; recordEdit({page:pg.page, block_id:b.block_id, field:'cell_text', row:cell.row, col:cell.col, value:td.textContent}); };
       tr.appendChild(td);
     }
     tbl.appendChild(tr);
@@ -412,7 +416,7 @@ async function renderDoc(){
     } else {
       const ta = document.createElement('textarea'); ta.className = 'block-text';
       ta.value = b.text || '';
-      ta.onchange = ()=>recordEdit({page:pg.page, block_id:b.block_id, field:'text', value:ta.value});
+      ta.oninput = ()=>{ b.text = ta.value; recordEdit({page:pg.page, block_id:b.block_id, field:'text', value:ta.value}); };
       card.appendChild(ta);
     }
     right.appendChild(card);
@@ -456,30 +460,27 @@ $('btnDownload').onclick = async ()=>{
     setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
   } catch(e){ msg(e.message, true); }
 };
-$('btnSave').onclick = async ()=>{
-  if(!state.cur || !state.edits.length) return msg('Нет правок');
-  const rev = $('reviewer').value.trim(); if(!rev) return msg('Укажите имя ревьюера', true);
+async function submitReview(status){
+  const cur = state.cur;
+  if(!cur || $('workspace').inert) return;
+  if(!cur.revision) return msg('Нужна актуальная версия снимка. Откройте документ заново.', true);
+  if(status && state.edits.length) return msg('Сначала сохраните правки и сверьте документ заново.', true);
+  if(!status && !state.edits.length) return msg('Нет правок');
+  const reviewer = $('reviewer').value.trim(); if(!reviewer) return msg('Укажите имя ревьюера', true);
+  const action = status ? 'status' : 'amendments';
+  const body = status ? {status, reviewer, review_scope: status==='gold_verified' ? 'individual' : undefined} : {reviewer, edits:state.edits};
+  $('workspace').inert = true;
   try {
-    const res = await api(`/v1/review/documents/${encodeURIComponent(state.cur.doc_id)}/amendments`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({reviewer: rev, edits: state.edits}),
+    await api(`/v1/review/documents/${encodeURIComponent(cur.doc_id)}/${action}`, {
+      method:'POST', headers:{'Content-Type':'application/json','If-Match':cur.revision}, body:JSON.stringify(body),
     });
-    state.edits = []; msg(`Сохранено правок: ${res.count}`); openDoc(state.cur.doc_id);
-  } catch(e){ msg(e.message, true); }
-};
-async function changeStatus(st){
-  if(!state.cur) return;
-  const rev = $('reviewer').value.trim(); if(!rev) return msg('Укажите имя ревьюера', true);
-  try {
-    await api(`/v1/review/documents/${encodeURIComponent(state.cur.doc_id)}/status`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({status: st, reviewer: rev, review_scope: st === 'gold_verified' ? 'individual' : undefined}),
-    });
-    msg(`Статус обновлён: ${st}`); openDoc(state.cur.doc_id);
-  } catch(e){ msg(e.message, true); }
+    state.edits = []; cur.revision = null;
+  } catch(e){ return msg(e.message, true); } finally { $('workspace').inert = false; }
+  await openDoc(cur.doc_id);
 }
-$('btnApprove').onclick = ()=>changeStatus('gold_verified');
-$('btnDispute').onclick = ()=>changeStatus('disputed');
+$('btnSave').onclick = ()=>submitReview();
+$('btnApprove').onclick = ()=>submitReview('gold_verified');
+$('btnDispute').onclick = ()=>submitReview('disputed');
 loadList();
 </script>
 </body>

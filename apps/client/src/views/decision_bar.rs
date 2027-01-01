@@ -16,7 +16,8 @@ pub fn draw_decision_bar(
     let p = studio_palette(ui.theme());
     let disc_items = &doc.snapshot.provenance.discrepancies;
     let discs = disc_items.len();
-    let approve_disabled = discs > 0 && !state.allow_with_discrepancies;
+    let dirty = state.has_unsaved_edits();
+    let approve_disabled = dirty || (discs > 0 && !state.allow_with_discrepancies);
     let audit_reason = state
         .audit_row_for(&doc.doc_id)
         .filter(|r| !r.passed)
@@ -75,6 +76,9 @@ pub fn draw_decision_bar(
                 .small()
                 .placeholder("Заметка к решению (необязательно)...");
 
+            if dirty {
+                ui.text("Сохраните правки и сверьте документ заново.").text_size(11).text_color(p.warn_fg);
+            }
             // Prominent green approval button
             let approve_bg = if approve_disabled {
                 p.approve_dis_bg
@@ -110,6 +114,7 @@ pub fn draw_decision_bar(
                 });
             if !approve_disabled && approve_resp.clicked() {
                 let req = StatusRequest {
+                    revision: doc.revision.clone(),
                     status: "gold_verified".into(),
                     review_scope: Some("individual".into()),
                     reviewer: String::new(),
@@ -122,6 +127,7 @@ pub fn draw_decision_bar(
             ui.flow().w_fill().gap(6).items_center().children(|ui| {
                 if ui.button("Есть ошибка — на разбор").small().danger().clicked() {
                     let req = StatusRequest {
+                    revision: doc.revision.clone(),
                         status: "disputed".into(),
                         review_scope: None,
                         reviewer: String::new(),
@@ -132,6 +138,7 @@ pub fn draw_decision_bar(
                 }
                 if ui.button("Снять решение").small().outline().clicked() {
                     let req = StatusRequest {
+                    revision: doc.revision.clone(),
                         status: "silver".into(),
                         review_scope: None,
                         reviewer: String::new(),

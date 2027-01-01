@@ -68,7 +68,7 @@ def drawing(source, records):
     def nodes(element, parent="", ordinal=1):
         ns, tag = element.tag[1:].split("}")
         path = f"{parent}/{tag}[{ordinal}]"
-        seen = Counter()
+        seen: Counter[str] = Counter()
         for child in element:
             seen[child.tag] += 1
             yield from nodes(child, path, seen[child.tag])
@@ -83,13 +83,18 @@ def drawing(source, records):
             raw = archive.read(member)
             parser = ET.iterparse(BytesIO(raw), events=("start-ns", "start"))  # noqa: S314  # local corpus fixture XML
             declarations, pending = {}, {}
+            root = None
             for event, node in parser:
                 if event == "start-ns":
                     prefix, uri = node
                     pending["xmlns:" + prefix if prefix else "xmlns"] = uri
                 else:
+                    if root is None:
+                        root = node
                     declarations[node], pending = pending, {}
-            for path, ns, attrs, text in nodes(parser.root):
+            if root is None:
+                raise ValueError("drawing root missing")
+            for path, ns, attrs, text in nodes(root):
                 part, row = next(records)
                 start, end = row["range"]
                 check(
@@ -152,7 +157,7 @@ def compare(old, new, left, right, source, files, control):
             check(a["state"] == "gap" and b["state"] == "stored", "drawing part")
         else:
             check(a == b, "part changed")
-    result = Counter()
+    result: Counter[str] = Counter()
     for part, original in batch.pages(old, left):
         pid, row = next(records)
         if right["format"] == "xls":
@@ -241,7 +246,8 @@ def main(args):
     a, first = batch.read_run(args.first)
     b, second = batch.read_run(args.second)
     check(a == b and a["client"] == control["images"][0] and len(old) == 71, "installation or inventory")
-    totals, results = Counter(), []
+    totals: Counter[str] = Counter()
+    results = []
     for doc, x, y, z, run, past in zip(documents(index), old, first, second, control["rows"], published, strict=True):
         check(
             (past["code"], past["client"], int(past["items"])) == (x["code"], x["state"], x.get("items", 0))
@@ -326,7 +332,7 @@ def public(
         old = list(csv.DictReader(stream))
     with Path(new_csv).open() as stream:
         rows = list(csv.DictReader(stream))
-    counters = Counter()
+    counters: Counter[str] = Counter()
     for before, row in zip(old, rows, strict=True):
         check(
             (row["code"], row["old_items"], row["estimate_fields"], row["subject"])

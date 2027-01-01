@@ -31,6 +31,23 @@ def _iter_steps(steps_list: list, actions: dict):
 
 
 class WorkflowContractTests(unittest.TestCase):
+    def test_cli_integration_suites_reach_ci(self) -> None:
+        # Only the migration drill, throughput and wire proxy need dedicated installations.
+        dedicated = {"migration", "db_throughput", "pg_concurrency_elle"}
+        cases = {path.stem for path in (REPO_ROOT / "bins/unidock/tests").glob("*.rs")}
+        scripts = [
+            REPO_ROOT / "tests/verify.sh",
+            REPO_ROOT / ".github/workflows/ci-heavy.yml",
+            REPO_ROOT / ".github/workflows/ci-rust.yml",
+        ]
+        verify = scripts[0].read_text(encoding="utf-8")
+        for path in (REPO_ROOT / "tests/verify").glob("verify_*.sh"):
+            if str(path.relative_to(REPO_ROOT)) in verify:
+                scripts.append(path)
+        runs = "\n".join(path.read_text(encoding="utf-8") for path in scripts)
+        targets = set(re.findall(r"--test\s+([a-z0-9_]+)\b", runs))
+        self.assertEqual(sorted(cases - targets - dedicated), [], "CLI test targets missing from CI")
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.workflow_paths = sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml"))
