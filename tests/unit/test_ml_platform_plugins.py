@@ -281,7 +281,7 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
                     2 if cls != "wrong_address" else 0,
                     250,
                     fams,
-                    b_only_errors=4,
+                    b_only_errors=4 if cls != "wrong_address" else 5,
                     t_only_errors=1 if cls != "wrong_address" else 0,
                 )
                 for cls in PROTECTED_ERROR_CLASSES
@@ -411,14 +411,15 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
 
             cat = catalog_to_versions(state["catalog"])
             reg.disabled.add(cat["critic_v2-tuned"])
-            reg._persist_revocations(catalog=cat, disabled_keys=("critic_v2-tuned",), catalog_epoch=2)
+            next_epoch = state["catalog_epoch"] + 1
+            reg._persist_revocations(catalog=cat, disabled_keys=("critic_v2-tuned",), catalog_epoch=next_epoch)
             with self.assertRaisesRegex(ModelLoadError, "version_revoked"):
                 ModelBundleLoader(ws).load_bundle(["critic_v2-tuned"])
-            # Meanwhile non-revoked calibration-tuned still loads at catalog_epoch=2!
-            cal_only = ModelBundleLoader(ws, policy=ModelLoadPolicy(min_catalog_epoch=2)).load_bundle(
+            # A different family remains loadable in the new epoch.
+            cal_only = ModelBundleLoader(ws, policy=ModelLoadPolicy(min_catalog_epoch=next_epoch)).load_bundle(
                 ["calibration-tuned"]
             )
-            self.assertEqual(cal_only.catalog_epoch, 2)
+            self.assertEqual(cal_only.catalog_epoch, next_epoch)
             self.assertIsNotNone(cal_only.meta_scorer)
 
     def test_gate_chain_failure_matrix_to_model_loader_never_loads_candidate(self) -> None:
