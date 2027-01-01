@@ -133,6 +133,27 @@ fn read_framed_response(mut socket: TimedStream, chunked: bool) -> Result<Vec<u8
     }
 }
 
+// Keep the control header bounded even for vector drawings. The optional
+// v2 operators travel in one authenticated frame under the same permit.
+fn request_frames(request: &Value) -> Result<(Vec<u8>, Vec<u8>)> {
+    const HEADER_LIMIT: usize = 32768;
+    let header = serde_json::to_vec(request)?;
+    if header.len() <= HEADER_LIMIT {
+        return Ok((header, Vec::new()));
+    }
+    ensure!(request["wire_version"] == 2, Error::Limit);
+    let mut small = request.as_object().context(Error::BadSchema)?.clone();
+    let ops = small.remove("operators").context(Error::Limit)?;
+    ensure!(ops.is_object(), Error::BadSchema);
+    let payload = serde_json::to_vec(&ops)?;
+    ensure!(payload.len() <= FRAME, Error::Limit);
+    small.insert("operator_bytes".into(), Value::from(payload.len()));
+    small.insert("operator_sha".into(), Value::from(hash(&payload)));
+    let header = serde_json::to_vec(&small)?;
+    ensure!(header.len() <= HEADER_LIMIT, Error::Limit);
+    Ok((header, payload))
+}
+
 impl OcrTransport for UnixOcrTransport {
     fn request_raw(
         &self,
@@ -143,6 +164,7 @@ impl OcrTransport for UnixOcrTransport {
         let started = Instant::now();
         let timeout = read_page_timeout_from_env()?.min(super::read_doc_budget_from_env()?);
         let deadline = started + timeout;
+        let (header, operators) = request_frames(request)?;
         let client = Socket::new(Domain::UNIX, Type::STREAM, None)?;
         client.set_nonblocking(true)?;
         client.connect(&SockAddr::unix(&self.socket_path)?)?;
@@ -151,8 +173,6 @@ impl OcrTransport for UnixOcrTransport {
             socket: UnixStream::from(OwnedFd::from(client)),
             deadline: deadline.min(started + Duration::from_secs(3)),
         };
-        let header = serde_json::to_vec(request)?;
-        ensure!(header.len() <= 32768, Error::Limit);
         let mut method = [0; 32];
         stream.read_exact(&mut method)?;
         ensure!(hex::encode(method) == request["method"], "method");
@@ -162,6 +182,7 @@ impl OcrTransport for UnixOcrTransport {
                 .min(Instant::now() + Duration::from_secs(3));
             stream.write_all(&(header.len() as u32).to_be_bytes())?;
             stream.write_all(&header)?;
+            stream.write_all(&operators)?;
             stream.write_all(bytes)?;
             Ok(())
         })?;
@@ -173,6 +194,25 @@ impl OcrTransport for UnixOcrTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_vector_summary_stays_bound_to_a_small_header() -> Result<()> {
+        let ops = serde_json::json!({"channel_a_segments": vec![[1,2,3,4]; 4000]});
+        let mut req = serde_json::json!({"wire_version":2, "operators":ops});
+        let (head, frame) = request_frames(&req)?;
+        let parsed: Value = serde_json::from_slice(&head)?;
+        assert!(head.len() <= 32768 && frame.len() > 32768);
+        assert!(parsed.get("operators").is_none());
+        assert_eq!(parsed["operator_sha"], hash(&frame));
+        assert_eq!(parsed["operator_bytes"], frame.len());
+        assert_eq!(serde_json::from_slice::<Value>(&frame)?, ops);
+        req["wire_version"] = Value::from(1);
+        assert!(request_frames(&req).is_err());
+        req["wire_version"] = Value::from(2);
+        req["operators"]["large"] = Value::from("a".repeat(FRAME));
+        assert!(request_frames(&req).is_err());
+        Ok(())
+    }
 
     #[test]
     fn slow_handshake_and_blocked_upload_share_an_absolute_deadline() -> Result<()> {

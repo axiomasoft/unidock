@@ -123,6 +123,7 @@ def _trial_inputs(folder: Path, limit: int):
                 "services": {
                     "app": {
                         "environment": {
+                            "FS_OCR_PAGE_TIMEOUT_S": os.environ.get("FS_OCR_PAGE_TIMEOUT_S", "42"),
                             "FS_OCR_SOCKET": "/run/unidock/ocr.sock",
                             "FS_RUNTIME": json.dumps({"synthesis": {"pdf_ocr_enabled": True, "ocr_max_pages": limit}}),
                         },
