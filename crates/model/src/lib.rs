@@ -3,7 +3,7 @@ mod error;
 mod extensible;
 mod host_read;
 use anyhow::{Context, Result, ensure};
-pub use error::Error;
+pub use error::{Error, ErrorDetails};
 pub use extensible::*;
 pub use host_read::*;
 use serde::{Deserialize, Serialize};

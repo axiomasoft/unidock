@@ -2,14 +2,30 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ErrorDetails:
+    """Machine-readable guidance from an explicitly negotiated reply."""
+
+    error_class: str
+    stage: str
+    owner: str
+    retryable: bool
+    reason: str
+
 
 class HostClientError(Exception):
     """Base typed error for D18 host client operations."""
 
-    def __init__(self, message: str, *, code: str | None = None, retry: str = "none"):
+    def __init__(
+        self, message: str, *, code: str | None = None, retry: str = "none", details: ErrorDetails | None = None
+    ):
         super().__init__(message)
         self.code = code or message
         self.retry = retry
+        self.details = details
 
 
 class PolicyDeniedError(HostClientError):
@@ -46,6 +62,8 @@ _ERROR_MAP: dict[str, type[HostClientError]] = {
 }
 
 
-def raise_for_wire_error(code: str, *, retry: str = "none", detail: str | None = None) -> None:
+def raise_for_wire_error(
+    code: str, *, retry: str = "none", detail: str | None = None, details: ErrorDetails | None = None
+) -> None:
     cls = _ERROR_MAP.get(code, HostClientError)
-    raise cls(detail or code, code=code, retry=retry)
+    raise cls(detail or code, code=code, retry=retry, details=details)

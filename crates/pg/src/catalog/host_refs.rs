@@ -36,7 +36,7 @@ fn classify(e: sqlx::Error) -> anyhow::Error {
             return anyhow::anyhow!(Error::Denied);
         }
         if msg == "quota" {
-            return anyhow::anyhow!(Error::Limit);
+            return anyhow::anyhow!(Error::CapacityExhausted);
         }
     }
     e.into()

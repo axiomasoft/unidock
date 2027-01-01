@@ -471,6 +471,15 @@ try:
     raise AssertionError("expected handshake failure for 16 MiB")
 except (SchemaError, TransportLostError):
     pass
+# 5. The same Limit code covers storage and document limits for a legacy client.
+# A negotiated client receives the precise reason from the PostgreSQL allocator.
+detailed = UnixSocketTransport(sock, source="lab", timeout_s=10.0, error_details=True)
+quota, data = b.build_direct(b"synthetic", object_key="py_quota", delivery_key="py_quota")
+r5 = detailed.ingest(quota, data)
+assert "error_details" not in r3
+assert r5["status"] == "error" and r5["error"] == "Limit", r5
+assert r5["error_details"]["reason"] == "capacity_exhausted", r5
+assert r5["error_details"]["retryable"] is False, r5
 print("PY_UNIX_OK")
 "#;
         Command::new("python3")
@@ -481,8 +490,13 @@ print("PY_UNIX_OK")
             .output()
     });
 
-    for idx in 0..4 {
+    for idx in 0..5 {
         let (stream, _) = listener.accept()?;
+        if idx == 4 {
+            sqlx::query("UPDATE lib_resource_pool SET capacity=allocated WHERE pool='lab'")
+                .execute(&mut admin)
+                .await?;
+        }
         let mut db = Ingress {
             source: "lab".into(),
             coordinator: connect(&l.socket, &l.fs, "coordinator").await?,
@@ -499,7 +513,7 @@ print("PY_UNIX_OK")
             &l.worker,
         )
         .await;
-        if idx < 3 {
+        if idx != 3 {
             res?;
         } else {
             assert!(res.is_err(), "mismatched handshake must fail");

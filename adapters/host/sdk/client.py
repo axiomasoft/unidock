@@ -26,6 +26,7 @@ from .schemas import (
     _RESPONSE_VALIDATOR,
     ValidatedReply,
     _sha256_hex,
+    parse_error_details,
     validate_address,
     validate_feedback,
     validate_manifest,
@@ -64,7 +65,7 @@ class HostClient:
             if errors:
                 raise SchemaError(errors[0].message, code="BadSchema")
         if obj["status"] == "error":
-            raise_for_wire_error(obj["error"], retry=obj["retry"])
+            raise_for_wire_error(obj["error"], retry=obj["retry"], details=parse_error_details(obj))
         return obj["data"]
 
     def _validate_read_reply(self, reply: Mapping[str, Any]) -> dict[str, Any]:
@@ -76,7 +77,9 @@ class HostClient:
             if errors:
                 raise SchemaError(errors[0].message, code="BadSchema")
         if obj["status"] == "error":
-            raise_for_wire_error(obj["error"], retry=obj["retry"])
+            raise_for_wire_error(obj["error"], retry=obj["retry"], details=parse_error_details(obj))
+        if obj["data"].get("state") == "failed" and "error_details" in obj:
+            return {**obj["data"], "error_details": obj["error_details"]}
         return obj["data"]
 
     def ingest(self, manifest: Mapping[str, Any], data: bytes) -> dict[str, Any]:
@@ -169,7 +172,8 @@ class HostClient:
             if state == "page":
                 return res
             if state == "failed":
-                raise HostClientError(res["reason"], code=res["reason"])
+                details = parse_error_details({"data": res, "error_details": res.get("error_details")})
+                raise HostClientError(res["reason"], code=res["reason"], details=details)
             if state != "pending":
                 raise SchemaError(f"unexpected_read_state:{state}", code="BadSchema")
             attempts += 1
