@@ -48,7 +48,9 @@ fn observe(
             .require(&page.command, "build")
             .map_err(|_| anyhow::anyhow!(Error::Denied))?;
         page.check(&permit)?;
-        send()
+        let result = send(permit.expires);
+        permit.check()?;
+        result
     });
     let checked = raw.and_then(|buf| {
         ensure!(buf.len() <= wire::MAX_RESPONSE_BYTES, Error::Limit);

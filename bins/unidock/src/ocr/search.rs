@@ -15,7 +15,7 @@ fn native_allowed(rows: &[Value]) -> bool {
         && region["gaps"].as_array().is_some_and(Vec::is_empty)
         && region
             .get("status")
-            .is_none_or(|s| s == "OK" || s == "NATIVE_ONLY")
+            .is_some_and(|s| s == "OK" || s == "NATIVE_ONLY")
         && region
             .get("suspicious_text_layer")
             .is_none_or(|s| s == false)
@@ -128,6 +128,11 @@ mod tests {
                 rows[0]["observation"]["status"] = json!(status);
                 assert_eq!(hit_layers(&rows, "probe")[1], None);
             }
+            rows[0]["observation"]
+                .as_object_mut()
+                .unwrap()
+                .remove("status");
+            assert_eq!(hit_layers(&rows, "probe")[1], None);
             rows[0]["observation"]["status"] = json!("NATIVE_ONLY");
             rows[0]["observation"]["trust_gates"] = json!({"trustworthy":false});
             assert_eq!(hit_layers(&rows, "probe")[1], None);

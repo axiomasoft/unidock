@@ -2,7 +2,9 @@
 
 use super::validate::FRAME;
 use crate::*;
+use socket2::{Domain, SockAddr, Socket, Type};
 use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -36,7 +38,7 @@ fn read_page_timeout_from_env() -> Result<Duration> {
     }
 }
 
-pub type SendFn<'a> = dyn FnMut() -> Result<()> + 'a;
+pub type SendFn<'a> = dyn FnMut(Instant) -> Result<()> + 'a;
 pub type GuardedSend<'a> = dyn FnMut(&mut SendFn<'_>) -> Result<()> + 'a;
 
 /// Transport abstraction for exchanging framed OCR page requests and responses.
@@ -65,23 +67,44 @@ impl UnixOcrTransport {
 }
 
 // Even a stream of tiny frames must obey one deadline for the whole page.
-struct ResponseStream {
+struct TimedStream {
     socket: UnixStream,
     deadline: Instant,
 }
 
-impl Read for ResponseStream {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+impl TimedStream {
+    fn remaining(&self) -> std::io::Result<Duration> {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(std::io::ErrorKind::TimedOut.into());
         }
-        self.socket.set_read_timeout(Some(remaining))?;
-        self.socket.read(buf)
+        Ok(remaining)
     }
 }
 
-fn read_framed_response(mut socket: ResponseStream, chunked: bool) -> Result<Vec<u8>> {
+impl Read for TimedStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.socket.set_read_timeout(Some(self.remaining()?))?;
+        let n = self.socket.read(buf)?;
+        self.remaining()?;
+        Ok(n)
+    }
+}
+
+impl Write for TimedStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.socket.set_write_timeout(Some(self.remaining()?))?;
+        let n = self.socket.write(buf)?;
+        self.remaining()?;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.socket.flush()
+    }
+}
+
+fn read_framed_response(mut socket: TimedStream, chunked: bool) -> Result<Vec<u8>> {
     if chunked {
         let mut all = Vec::new();
         loop {
@@ -119,24 +142,30 @@ impl OcrTransport for UnixOcrTransport {
     ) -> Result<Vec<u8>> {
         let started = Instant::now();
         let timeout = read_page_timeout_from_env()?.min(super::read_doc_budget_from_env()?);
-        let mut socket = UnixStream::connect(&self.socket_path)?;
-        socket.set_write_timeout(Some(Duration::from_secs(3)))?;
+        let deadline = started + timeout;
+        let client = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+        client.set_nonblocking(true)?;
+        client.connect(&SockAddr::unix(&self.socket_path)?)?;
+        client.set_nonblocking(false)?;
+        let mut stream = TimedStream {
+            socket: UnixStream::from(OwnedFd::from(client)),
+            deadline: deadline.min(started + Duration::from_secs(3)),
+        };
         let header = serde_json::to_vec(request)?;
         ensure!(header.len() <= 32768, Error::Limit);
-        socket.set_read_timeout(Some(Duration::from_secs(3)))?;
         let mut method = [0; 32];
-        socket.read_exact(&mut method)?;
+        stream.read_exact(&mut method)?;
         ensure!(hex::encode(method) == request["method"], "method");
-        send_guarded(&mut || {
-            socket.write_all(&(header.len() as u32).to_be_bytes())?;
-            socket.write_all(&header)?;
-            socket.write_all(bytes)?;
+        send_guarded(&mut |expires| {
+            stream.deadline = deadline
+                .min(expires)
+                .min(Instant::now() + Duration::from_secs(3));
+            stream.write_all(&(header.len() as u32).to_be_bytes())?;
+            stream.write_all(&header)?;
+            stream.write_all(bytes)?;
             Ok(())
         })?;
-        let stream = ResponseStream {
-            socket,
-            deadline: started + timeout,
-        };
+        stream.deadline = deadline;
         read_framed_response(stream, request["chunked"] == true)
     }
 }
@@ -144,6 +173,34 @@ impl OcrTransport for UnixOcrTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_handshake_and_blocked_upload_share_an_absolute_deadline() -> Result<()> {
+        let (socket, mut peer) = UnixStream::pair()?;
+        let drip = std::thread::spawn(move || {
+            for _ in 0..32 {
+                if peer.write_all(&[0]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        });
+        let mut stream = TimedStream {
+            socket,
+            deadline: Instant::now() + Duration::from_millis(90),
+        };
+        assert!(stream.read_exact(&mut [0; 32]).is_err());
+        drop(stream);
+        drip.join().unwrap();
+        let (socket, _idle) = UnixStream::pair()?;
+        let mut stream = TimedStream {
+            socket,
+            deadline: Instant::now() + Duration::from_millis(90),
+        };
+        assert!(stream.write_all(&vec![0; 4 << 20]).is_err());
+        assert!(stream.remaining().is_err());
+        Ok(())
+    }
 
     #[test]
     fn frame_eof_without_terminator_never_exposes_prefix() -> Result<()> {
@@ -155,7 +212,7 @@ mod tests {
             }
             drop(peer);
             let result = read_framed_response(
-                ResponseStream {
+                TimedStream {
                     socket,
                     deadline: Instant::now() + Duration::from_secs(3),
                 },

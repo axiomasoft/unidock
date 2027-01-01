@@ -135,7 +135,7 @@ impl OcrTransport for Engine {
         bytes: &[u8],
         send: &mut GuardedSend<'_>,
     ) -> Result<Vec<u8>> {
-        send(&mut || {
+        send(&mut |_| {
             anyhow::ensure!(req["sha"] == hash(bytes) && req["bytes"] == bytes.len());
             self.calls.set(self.calls.get() + 1);
             Ok(())
