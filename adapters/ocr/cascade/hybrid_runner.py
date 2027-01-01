@@ -174,11 +174,13 @@ class HybridCascadeExecutor:
         """Build executor, registry, and policy from ToolsConfig via AgentFacade (zero cli_live)."""
         eff_bundle = model_bundle
         if eff_bundle is None and registry_root is not None:
-            from adapters.ocr.engines.model_loader import ModelBundleLoader
+            from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadError
 
             eff_bundle = ModelBundleLoader(registry_root, policy=model_load_policy).load_bundle(
                 catalog_keys=catalog_keys
             )
+            if not eff_bundle.loaded_versions:
+                raise ModelLoadError("empty_registry_catalog")
         registry = config.build_registry(
             gpu_available=gpu_available,
             gpu_runner=gpu_runner,
