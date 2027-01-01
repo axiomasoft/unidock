@@ -11,7 +11,7 @@
     {"reason": "overloaded", "class": "temporary_infrastructure", "stage": "admission", "owner": "system", "retryable": true},
     {"reason": "Conflict", "class": "conflict", "stage": "binding", "owner": "sender", "retryable": false},
     {"reason": "Corrupt", "class": "integrity", "stage": "verification", "owner": "operator", "retryable": false},
-    {"reason": "CursorConflict", "class": "conflict", "stage": "read", "owner": "sender", "retryable": false},
+    {"reason": "CursorConflict", "class": "conflict", "stage": "read", "owner": "operator", "retryable": false},
     {"reason": "Stale", "class": "conflict", "stage": "verification", "owner": "operator", "retryable": false},
     {"reason": "UnknownCommit", "class": "unknown_outcome", "stage": "commit", "owner": "system", "retryable": false},
     {"reason": "configuration", "class": "configuration", "stage": "startup", "owner": "operator", "retryable": false},

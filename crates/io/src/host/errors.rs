@@ -136,6 +136,27 @@ mod tests {
     }
 
     #[test]
+    fn stored_failures_require_operator_action_and_hide_unknown_codes() {
+        let profile = Profile {
+            hello: read::hello(),
+            reading: true,
+            detailed: true,
+        };
+        for (stored, expected) in [
+            ("CursorConflict", "CursorConflict"),
+            ("Corrupt", "Corrupt"),
+            ("custom_abort", "Unavailable"),
+        ] {
+            let data = json!({"state":"failed", "reason":stored});
+            let reply = profile.success("req", 1, data);
+            let details = &reply["error_details"];
+            assert_eq!(details["reason"], expected);
+            assert_eq!(details["owner"], "operator");
+            assert_eq!(details["retryable"], false);
+        }
+    }
+
+    #[test]
     fn diagnostics_are_complete_and_bounded() -> Result<()> {
         let schema: Value = serde_json::from_slice(SCHEMA)?;
         let validator = jsonschema::validator_for(&schema)?;

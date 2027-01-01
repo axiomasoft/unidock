@@ -44,7 +44,7 @@ errors! {
     Overloaded => ("overloaded", "temporary_infrastructure", "admission", "system", true),
     Conflict => ("Conflict", "conflict", "binding", "sender", false),
     Corrupt => ("Corrupt", "integrity", "verification", "operator", false),
-    CursorConflict => ("CursorConflict", "conflict", "read", "sender", false),
+    CursorConflict => ("CursorConflict", "conflict", "read", "operator", false),
     Stale => ("Stale", "conflict", "verification", "operator", false),
     UnknownCommit => ("UnknownCommit", "unknown_outcome", "commit", "system", false),
     Configuration => ("configuration", "configuration", "startup", "operator", false),
@@ -78,6 +78,8 @@ impl Error {
     /// into a diagnostic or infer that the host should resubmit the document.
     pub fn failed_snapshot(reason: &str) -> ErrorDetails {
         let cause = match reason {
+            "Corrupt" => Self::Corrupt,
+            "CursorConflict" => Self::CursorConflict,
             "reader_failed" => Self::ReaderFailed,
             "revoked" => Self::Revoked,
             "operator_abort" => Self::OperatorAbort,
