@@ -5,11 +5,20 @@ import json
 import struct
 from collections import Counter
 from pathlib import Path
+from typing import TypedDict
 
 import olefile
 
 from benchmarks.corpus import check, documents, encode, sha
 from benchmarks.corpus.score import column
+
+
+class _Sheet(TypedDict):
+    name: str
+    offset: int
+    date1904: bool
+    merge_spans: list[list[int]]
+    visibility: str
 
 
 def u16(b, at=0):
@@ -87,7 +96,7 @@ def expected(raw):
                     break
                 chunks.append(part)
             sst = list(shared(chunks))
-    sheets = {}
+    sheets: dict[str, _Sheet] = {}
     labels = {}
     for _, _, kind, header in globals_:
         if kind != 0x85:
@@ -95,8 +104,8 @@ def expected(raw):
         part = f"sheet{len(sheets) + 1}"
         offset = u32(header)
         name = header[8:].decode("utf-16le" if header[7] & 1 else "latin1")
-        merges = []
-        sheets[part] = dict(
+        merges: list[list[int]] = []
+        sheets[part] = _Sheet(
             name=name,
             offset=offset,
             date1904=epoch,
@@ -177,7 +186,7 @@ def matches(row, ref, expected_cell, raw, merges):
 
 
 def verify(run, index):
-    locations = {}
+    locations: dict[str, dict[str, dict[str, object]]] = {}
     for line in (run / "locations").read_bytes().splitlines():
         key, loc = json.loads(line)
         by_part = locations.setdefault(key, {})

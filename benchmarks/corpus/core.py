@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from typing import TypedDict
 
 from adapters.wire import encode, require as check, sha
 
@@ -27,8 +28,27 @@ MANIFESTS = {
 VERSION = "361e940ff194264d99412def569c275718ff1994f89fded2d6a9e2decbf67df7"
 TOPICS = "acts archives contracts drawings mixed_packages schedules specifications technical_specs".split()
 MIB = 1024**2
-PROFILE = {"name": "local-regression/1", "source": 16*MIB, "packed": 16*MIB,
-           "expanded": 16*MIB, "entries": 256, "depth": 4, "sender": 2*MIB}
+
+
+class _Profile(TypedDict):
+    name: str
+    source: int
+    packed: int
+    expanded: int
+    entries: int
+    depth: int
+    sender: int
+
+
+PROFILE: _Profile = {
+    "name": "local-regression/1",
+    "source": 16 * MIB,
+    "packed": 16 * MIB,
+    "expanded": 16 * MIB,
+    "entries": 256,
+    "depth": 4,
+    "sender": 2 * MIB,
+}
 
 
 def unpack(data):
@@ -110,7 +130,7 @@ def scan(root, local=False, strict=False):
         "rights": "existing_corpus_only"}, "local regression rights or include changed")
 
     for group, manifest in manifests.items():
-        pool = {}
+        pool: dict[tuple[str, int], str] = {}
         for path in sorted(regular(sources, f"{group}/sources", True).iterdir()):
             rel = str(path.relative_to(sources))
             check(path.suffix == ".gz" and not path.name.startswith("."), f"extra {rel}")
@@ -126,8 +146,8 @@ def scan(root, local=False, strict=False):
         for item in manifest["fixtures"]:
             code = item["code"]
             key = item["sha256"], item["size_bytes"]
-            rel = pool.pop(key, None)
-            check(rel, f"missing or mismatched SHA/bytes {code}")
+            check(key in pool, f"missing or mismatched SHA/bytes {code}")
+            rel = pool.pop(key)
             if group == "common":
                 check(rel == "common/" + item["source_path"], f"path mismatch {code}")
             packed = files["inputs/" + rel]
@@ -161,8 +181,8 @@ def scan(root, local=False, strict=False):
     labeled = []
     for item in estimates["fixtures"]:
         if item["gold_path"]:
-            name = Path(item["gold_path"]).relative_to("resources/corpus/estimates/gold")
-            gold = metadata("estimates/gold/" + str(name))["estimates"]
+            gold_path = Path(item["gold_path"]).relative_to("resources/corpus/estimates/gold")
+            gold = metadata("estimates/gold/" + str(gold_path))["estimates"]
             check(len(gold) == item["expected_estimates"] and
                   sum(len(g["rows"]) for g in gold) == item["expected_rows"], "gold shape")
             labeled.append(item["code"])
