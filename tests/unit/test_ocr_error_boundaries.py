@@ -159,3 +159,44 @@ class OcrErrorBoundaryTests(unittest.TestCase):
             self.assertEqual(worker.STATS, [])
             self.assertEqual([s["cpu_s"] for s in bucket], [0.27, 0.27])
             self.assertEqual([s["rss_kib"] for s in bucket], [44, 44])
+
+    def test_measurement_collects_only_action_calls_when_global_history_is_full(self):
+        from adapters.ocr.engines import worker
+        from benchmarks.ocr import measure_pdf
+
+        previous = [{"rss_kib": 999, "cpu_s": 100}] * worker._MAX_GLOBAL_STATS
+        call = {"rss_kib": 42, "cpu_s": 1}
+
+        def action():
+            worker._record_stat(call)
+            return "finished"
+
+        with patch.object(worker, "STATS", previous.copy()):
+            first = measure_pdf.measure("full", action)
+            with worker.capture_stats() as outer:
+                second = measure_pdf.measure("nested", action)
+            self.assertEqual(outer, [])
+            self.assertEqual(worker.STATS, previous)
+        for report in (first, second):
+            self.assertEqual(report["worker_peak_kib"], 42)
+            self.assertEqual(report["processes"], [call])
+            self.assertEqual(report["details"], "finished")
+
+    def test_benchmark_ready_runs_both_workers_and_checks_recognition(self):
+        from adapters.ocr.engines import worker
+        from benchmarks.ocr import measure_pdf
+        from engines.tesseract import probe
+
+        with (
+            patch.object(type(worker.ACTIVE), "check") as check,
+            patch.object(probe, "page", return_value=b"%PDF-1.7"),
+            patch.object(worker, "rasterize", return_value=object()) as render,
+            patch.object(worker, "tesseract", return_value=[{"text": probe.EXPECTED}] * 2) as recognize,
+        ):
+            self.assertEqual(measure_pdf._ready()["words"], 2)
+            render.assert_called_once()
+            recognize.assert_called_once()
+            check.assert_called_once()
+            recognize.return_value = []
+            with self.assertRaisesRegex(ValueError, "recognition"):
+                measure_pdf._ready()

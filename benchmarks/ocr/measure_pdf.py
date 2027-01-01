@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from adapters.ocr.engines import worker
 from adapters.ocr.service.page_prep import read as read_page
 from benchmarks import corpus
+from engines.tesseract import probe
+from ops.scratch import Scratch
 
 
 def cpu(who):
@@ -34,12 +36,12 @@ def tree_rss(pid):
 
 def measure(name, action):
     done = threading.Event()
-    samples = []
+    peak_kib = tree_rss(os.getpid())
 
     def monitor():
-        while not done.is_set():
-            samples.append(tree_rss(os.getpid()))
-            done.wait(0.02)
+        nonlocal peak_kib
+        while not done.wait(0.02):
+            peak_kib = max(peak_kib, tree_rss(os.getpid()))
 
     def usage():
         return cpu(resource.RUSAGE_SELF)
@@ -48,25 +50,37 @@ def measure(name, action):
     monitor_thread.start()
     start = time.monotonic()
     initial = usage()
-    offset = len(worker.STATS)
     try:
-        details = action()
+        with worker.capture_stats() as calls:
+            details = action()
     finally:
         done.set()
         monitor_thread.join()
     elapsed = time.monotonic() - start
-    calls = worker.STATS[offset:]
+    corpus.check(bool(calls), "no recorded worker calls")
     seconds = usage() - initial + sum(c["cpu_s"] for c in calls)
     return {
         "case": name,
         "wall_s": round(elapsed, 3),
         "cpu_s": round(seconds, 3),
         "cores": round(seconds / elapsed, 2),
-        "sampled_tree_kib": max(samples),
+        "sampled_tree_kib": peak_kib,
         "worker_peak_kib": max(c["rss_kib"] for c in calls),
         "details": details,
         "processes": calls,
     }
+
+
+def _ready() -> dict:
+    """Check the selected models and recognize the same synthetic PDF as the CPU image."""
+    worker.ACTIVE.check()
+    with Scratch() as tmp:
+        source = Path(tmp) / "probe.pdf"
+        source.write_bytes(probe.page())
+        image = worker.rasterize(source, 1, 300)
+        words = worker.tesseract(image, 300)
+    corpus.check([word["text"] for word in words] == [probe.EXPECTED, probe.EXPECTED], "recognition")
+    return {"words": len(words), "profile": worker.ACTIVE.name}
 
 
 def page(path, n, dpi):
@@ -138,7 +152,7 @@ def main():
             if line.startswith("model name")
         ),
     }
-    cases = [measure("ready", worker.probe)]
+    cases = [measure("ready", _ready)]
     if args.case:
         for spec in args.case:
             raw_path, page_str, dpi_str = spec.rsplit(":", 2)
