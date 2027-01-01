@@ -126,9 +126,13 @@ async fn hybrid_does_not_rank_or_limit_on_hidden_matches() -> Result<()> {
 
 async fn check_channel(matches: usize, truncated: bool) -> Result<()> {
     let mut lab = Lab::new(false).await?;
-    add(&mut lab, "rows", &"xneedle\n".repeat(matches)).await?;
+    add(&mut lab, "rows", "xneedle\n".repeat(matches).trim_end()).await?;
     let staged = stage(&mut lab.db, &lab.gate).await?;
     library!(lab).publish(&mut lab.db, staged).await?;
+    assert_eq!(
+        lab.count("SELECT count(*) FROM fs.srch_entry").await?,
+        matches as i64
+    );
     let q: Lookup = serde_json::from_value(json!({"mode":"hybrid","term":"needle","limit":50}))?;
     let first = library!(lab).lookup(&mut lab.db, &q, None).await?;
     assert_eq!(first["found"], 50);
