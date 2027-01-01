@@ -89,7 +89,9 @@ impl Raster<'_> {
         (y0..y1).any(|y| {
             let start = (y * self.width as usize + x0) * 4;
             self.rgba[start..start + (x1 - x0) * 4]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|px| is_ink(px[0], px[1], px[2]))
         })
     }
