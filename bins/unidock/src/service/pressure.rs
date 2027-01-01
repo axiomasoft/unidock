@@ -123,10 +123,6 @@ pub async fn sample_pressure(db: &mut PgConnection) -> Result<Pressure> {
     Ok(Sample::live(u64::try_from(pending)?).admission())
 }
 
-pub fn pressure_for_pending(pending: u64) -> Pressure {
-    Sample::live(pending).admission()
-}
-
 pub fn persist_shedder(path: &Path, snap: &ShedderSnapshot) {
     write_json_atomic(path, snap);
 }
