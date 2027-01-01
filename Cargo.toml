@@ -33,8 +33,6 @@ unidock-pg = { version = "0.1.0", path = "crates/pg" }
 unidock-process = { version = "0.1.0", path = "crates/process" }
 unidock-io = { version = "0.1.0", path = "crates/io" }
 unidock-readers = { version = "0.1.0", path = "crates/readers" }
-unidock-doc-geom = { version = "0.1.0", path = "crates/doc-geom" }
-unidock-verifier-core = { version = "0.1.0", path = "crates/verifier-core" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
