@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from adapters.common.reference_review import effective_status
 from adapters.ocr.assembly.page_blocks import assemble_pdf_page_blocks
 from adapters.ocr.assembly.volume_consensus import compute_volume_consensus
 from adapters.ocr.cascade.cascade import CascadeRouter
@@ -50,7 +51,7 @@ def inspect_gold_gate(snapshots_dir: Path = DEFAULT_SNAPSHOTS) -> tuple[list[dic
     all_snaps = load_archive(snapshots_dir, recursive=True)
     splits = validate_family_splits(all_snaps)
     approved = filter_approved_gold(all_snaps)
-    counts = Counter(str(s.get("status") or "silver") for s in all_snaps)
+    counts = Counter(effective_status(s) for s in all_snaps)
     return approved, {
         "total_snapshots": len(all_snaps),
         "gold_approved": len(approved),

@@ -19,6 +19,7 @@ from typing import Any
 import jsonschema
 from PIL import Image
 
+from adapters.common.reference_review import ReviewScope, clear_review, effective_status, individual_gold
 from adapters.host.review.hidden_rows import read_xlsx_hidden_rows
 from adapters.host.review.office_overlays import (
     build_office_preview_overlays,
@@ -204,8 +205,8 @@ class SnapshotArchiveReviewStore:
                 meta = self._meta_by_id.get(doc_id) or {}
                 doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
                 prov = snap.get("provenance") or {}
-                st = str(snap.get("status") or "silver")
-                if st == "gold_verified" and prov.get("human_verified") is True:
+                st = effective_status(snap)
+                if st == "gold_verified":
                     approved += 1
                 if status and st != status:
                     continue
@@ -228,7 +229,7 @@ class SnapshotArchiveReviewStore:
                         "format": doc_fmt,
                         "family_id": str(snap["family_id"]),
                         "status": st,
-                        "human_verified": bool(prov.get("human_verified", False)),
+                        "human_verified": individual_gold(snap),
                         "reviewer": prov.get("reviewer"),
                         "reviewed_at": prov.get("reviewed_at"),
                         "generator": prov.get("generator"),
@@ -255,8 +256,8 @@ class SnapshotArchiveReviewStore:
                     {
                         "doc_id": str(snap["snapshot_id"]),
                         "family_id": str(snap.get("family_id") or ""),
-                        "status": str(snap.get("status") or "silver"),
-                        "human_verified": bool(prov.get("human_verified", False)),
+                        "status": effective_status(snap),
+                        "human_verified": individual_gold(snap),
                         "reviewer": prov.get("reviewer"),
                         "cohort": str(snap.get("cohort") or "validation"),
                     }
@@ -268,6 +269,8 @@ class SnapshotArchiveReviewStore:
             safe = _safe_doc_id(doc_id)
             snap_path, group = self._find_snapshot_path(safe)
             snap = _load_gz_json(snap_path)
+            snap["status"] = effective_status(snap)
+            snap["provenance"]["human_verified"] = individual_gold(snap)
             meta = self._meta_by_id.get(safe) or {}
             doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
             orig_path_str: str | None = None
@@ -413,6 +416,9 @@ class SnapshotArchiveReviewStore:
             amendments = snapshot_to_amendments(before, after, reviewer=rev)
             if amendments:
                 prov = dict(after.get("provenance") or {})
+                clear_review(prov)
+                if after["status"] == "gold_verified":
+                    after["status"] = "silver"
                 prov["last_amended_by"] = rev
                 prov["last_amended_at"] = datetime.now(UTC).isoformat()
                 after["provenance"] = prov
@@ -427,6 +433,7 @@ class SnapshotArchiveReviewStore:
         *,
         reviewer: str,
         notes: str = "",
+        review_scope: str = ReviewScope.UNSPECIFIED,
         allow_with_discrepancies: bool = False,
     ) -> dict[str, Any]:
         if status not in ("silver", "gold_verified", "disputed"):
@@ -440,12 +447,14 @@ class SnapshotArchiveReviewStore:
             snap = _load_gz_json(snap_path)
             prov = dict(snap.get("provenance") or {})
             discs = list(prov.get("discrepancies") or ())
+            clear_review(prov)
             if status == "gold_verified":
+                if review_scope != ReviewScope.INDIVIDUAL:
+                    raise ValueError("individual_review_required")
                 if discs and not allow_with_discrepancies:
                     raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
+                prov["review_scope"] = ReviewScope.INDIVIDUAL.value
                 prov["human_verified"] = True
-            else:
-                prov["human_verified"] = False
             prov["reviewer"] = rev
             prov["reviewed_at"] = datetime.now(UTC).isoformat()
             if notes.strip():

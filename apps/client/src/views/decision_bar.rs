@@ -103,7 +103,7 @@ pub fn draw_decision_bar(
                 )
                 .center()
                 .children_with_response(|ui| {
-                    ui.text("Утвердить как эталон")
+                    ui.text("Лично сверил этот файл")
                         .text_size(13)
                         .font_bold()
                         .text_color(approve_fg);
@@ -111,6 +111,7 @@ pub fn draw_decision_bar(
             if !approve_disabled && approve_resp.clicked() {
                 let req = StatusRequest {
                     status: "gold_verified".into(),
+                    review_scope: Some("individual".into()),
                     reviewer: String::new(),
                     notes: non_empty(&state.review_notes),
                     allow_with_discrepancies: Some(state.allow_with_discrepancies),
@@ -122,6 +123,7 @@ pub fn draw_decision_bar(
                 if ui.button("Есть ошибка — на разбор").small().danger().clicked() {
                     let req = StatusRequest {
                         status: "disputed".into(),
+                        review_scope: None,
                         reviewer: String::new(),
                         notes: non_empty(&state.review_notes),
                         allow_with_discrepancies: None,
@@ -131,6 +133,7 @@ pub fn draw_decision_bar(
                 if ui.button("Снять решение").small().outline().clicked() {
                     let req = StatusRequest {
                         status: "silver".into(),
+                        review_scope: None,
                         reviewer: String::new(),
                         notes: non_empty(&state.review_notes),
                         allow_with_discrepancies: None,

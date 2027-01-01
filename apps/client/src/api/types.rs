@@ -242,6 +242,8 @@ pub struct AmendmentResponse {
 #[derive(Debug, Clone, Serialize)]
 pub struct StatusRequest {
     pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_scope: Option<String>,
     pub reviewer: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,

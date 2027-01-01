@@ -6,7 +6,7 @@ from collections import Counter
 
 from adapters.wire import require, sha
 
-from .cohort_guard import ALLOWED_TRAINING_COHORTS
+from .cohort_guard import ALLOWED_TRAINING_COHORTS, guard_reference_review
 from .store import artifact, component, verified
 
 
@@ -58,6 +58,7 @@ class Authority:
     def check(self, issue, purpose, processor, revoked, revoked_fams=None):
         record = self.records[issue]
         require(record["purpose"] == purpose, "purpose")
+        guard_reference_review(record)
         require(
             record["state"] == "fixed"
             and record["author"] != record["reviewer"]

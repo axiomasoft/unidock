@@ -74,6 +74,7 @@
       "properties": {
         "status": {"enum": ["silver", "gold_verified", "disputed"]},
         "reviewer": {"type": "string", "minLength": 1},
+        "review_scope": {"enum": ["individual", "batch", "unspecified"]},
         "notes": {"type": "string"},
         "allow_with_discrepancies": {"type": "boolean"}
       }

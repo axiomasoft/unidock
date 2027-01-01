@@ -95,6 +95,26 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual(diffs[0]["after"], "Updated")
         self.assertEqual(diffs[0]["reviewer"], "alice")
 
+    def test_legacy_gold_remains_readable_without_admission_or_archive_changes(self) -> None:
+        with Scratch() as tmp:
+            root = Path(tmp)
+            snaps = root / "snapshots"
+            store = SnapshotArchiveReviewStore(snaps, root / "unpacked")
+            legacy = _sample_snap("LEGACY", "gold_verified")
+            legacy["provenance"].update(human_verified=True, reviewer="expert")
+            path = save_snapshot(snaps, legacy, compressed=True, subdir="common", update_manifest=True)
+            data = path.read_bytes()
+            self.assertEqual(store.list_documents()["approved"], 0)
+            self.assertEqual(store.list_documents(status="gold_verified")["documents"], [])
+            for item in (store.list_documents()["documents"][0], store.list_training_summaries()[0]):
+                self.assertEqual(item["status"], "silver")
+                self.assertFalse(item["human_verified"])
+            view = store.get_document("LEGACY")["snapshot"]
+            self.assertEqual(view["status"], "silver")
+            self.assertFalse(view["provenance"]["human_verified"])
+            self.assertEqual(view["pages"], legacy["pages"])
+            self.assertEqual(path.read_bytes(), data)
+
     def test_store_and_http_round_trip(self) -> None:
         with Scratch() as tmp:
             root = Path(tmp)
@@ -181,10 +201,27 @@ class ReviewApiTests(unittest.TestCase):
                     urllib.request.urlopen(bad_req, timeout=5)  # noqa: S310  # loopback test URL
                 self.assertEqual(ctx.exception.code, 400)
 
-                # Approve with reviewer succeeds and updates SHA256SUMS
+                for scope in (None, "batch", "unspecified"):
+                    payload = {"status": "gold_verified", "reviewer": "ivan"}
+                    if scope is not None:
+                        payload["review_scope"] = scope
+                    req = urllib.request.Request(  # noqa: S310
+                        f"{base}/v1/review/documents/DOC-1/status",
+                        data=json.dumps(payload).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req, timeout=5)  # noqa: S310
+                    self.assertEqual(ctx.exception.code, 400)
+                self.assertEqual(store.list_documents()["approved"], 0)
+
+                # Individual review succeeds and updates SHA256SUMS
                 ok_req = urllib.request.Request(  # noqa: S310  # loopback test URL
                     f"{base}/v1/review/documents/DOC-1/status",
-                    data=json.dumps({"status": "gold_verified", "reviewer": "ivan"}).encode("utf-8"),
+                    data=json.dumps(
+                        {"status": "gold_verified", "reviewer": "ivan", "review_scope": "individual"}
+                    ).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
@@ -194,6 +231,12 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertTrue(sres["human_verified"])
                 self.assertEqual(verify_sha256sums(snaps_dir, recursive=True), 1)
                 self.assertEqual(store.list_documents()["approved"], 1)
+                self.assertEqual(len(filter_approved_gold([store.get_document("DOC-1")["snapshot"]])), 1)
+                store.apply_amendments(
+                    "DOC-1", [{"page": 1, "block_id": "p1:b1", "field": "text", "value": "Changed"}], reviewer="ivan"
+                )
+                self.assertEqual(store.list_documents()["approved"], 0)
+                self.assertEqual(filter_approved_gold([store.get_document("DOC-1")["snapshot"]]), [])
 
                 # Discrepancy doc requires explicit checkbox, notes remain optional.
                 disc_snap = _sample_snap("DOC-DISC")
@@ -202,11 +245,12 @@ class ReviewApiTests(unittest.TestCase):
                 ]
                 save_snapshot(snaps_dir, disc_snap, compressed=True, subdir="common", update_manifest=True)
                 with self.assertRaisesRegex(ValueError, "cannot_approve_with_discrepancies"):
-                    store.set_status("DOC-DISC", "gold_verified", reviewer="ivan")
+                    store.set_status("DOC-DISC", "gold_verified", reviewer="ivan", review_scope="individual")
                 res_disc = store.set_status(
                     "DOC-DISC",
                     "gold_verified",
                     reviewer="ivan",
+                    review_scope="individual",
                     notes="",
                     allow_with_discrepancies=True,
                 )

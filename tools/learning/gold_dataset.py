@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from adapters.common.reference_review import effective_status
 from tools.eval.snapshots import (
     ModelVisaPolicy,
     filter_approved_gold,
@@ -30,7 +31,7 @@ def load_approved_gold_for_eval(
     all_snaps = load_archive(Path(snapshots_dir), recursive=recursive)
     splits = validate_family_splits(all_snaps)
     approved = filter_approved_gold(all_snaps)
-    status_counts = Counter(str(s.get("status") or "silver") for s in all_snaps)
+    status_counts = Counter(effective_status(s) for s in all_snaps)
     stats = {
         "total_snapshots": len(all_snaps),
         "gold_approved": len(approved),
@@ -121,7 +122,7 @@ def evaluate_gold_training_readiness(
     val_snaps = load_archive(Path(validation_snapshots_dir), recursive=True)
     val_splits = validate_family_splits(val_snaps)
     val_approved = filter_approved_gold(val_snaps)
-    status_counts = Counter(str(s.get("status") or "silver") for s in val_snaps)
+    status_counts = Counter(effective_status(s) for s in val_snaps)
 
     eff_synthetic = int(synthetic_count)
     synthetic_info: dict[str, Any] | None = None

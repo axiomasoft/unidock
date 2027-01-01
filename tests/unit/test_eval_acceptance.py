@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ops.scratch import Scratch
 from tools.eval import acceptance
-from tools.eval.snapshots import save_snapshot
+from tools.eval.snapshots import filter_approved_gold, load_archive, save_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -117,7 +117,9 @@ class D15CliTests(unittest.TestCase):
             )
             prom = acceptance.cmd_promote_archive(silver_dir, gold_dir)
             self.assertTrue(prom["ok"], prom)
-            self.assertEqual(prom["gold_verified"], 1)
+            self.assertEqual(prom["gold_verified"], 0)
+            self.assertEqual(prom["silver"], 1)
+            self.assertEqual(filter_approved_gold(load_archive(gold_dir)), [])
 
     def test_evaluate_gates_pass_and_fail_closed(self) -> None:
         with Scratch() as tmp:

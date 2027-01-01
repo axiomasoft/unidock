@@ -328,7 +328,8 @@ def _build_bundle_entries(
         rec = {
             "purpose": purpose,
             "state": "fixed",
-            "status": str(snap.get("status") or ("gold_verified" if verifier_kind == "human" else "silver")),
+            "status": snap["status"],
+            "review_scope": prov.get("review_scope", "unspecified"),
             "human_verified": bool(prov.get("human_verified") is True and verifier_kind == "human"),
             "author": "local-ocr/1",
             "reviewer": verifier_id,

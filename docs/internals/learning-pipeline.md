@@ -44,7 +44,7 @@ flowchart LR
 
 Перед дообучением и сравнением в бенчмарках действует отдельный гейт подтверждения человеком (`tools/learning/gold_dataset.py`, CLI `python3 -B -m tools.learning check-gold`):
 
-- `filter_approved_gold()` (`tools/eval/snapshots.py`) и функции `load_approved_gold_for_eval()`, `load_approved_gold_for_training()`, `evaluate_gold_training_readiness()` допускают только слепки со статусом `gold_verified`, `human_verified == True` и непустым `reviewer`.
+- `filter_approved_gold()` (`tools/eval/snapshots.py`) и функции `load_approved_gold_for_eval()`, `load_approved_gold_for_training()`, `evaluate_gold_training_readiness()` допускают только слепки со статусом `gold_verified`, `human_verified == True`, непустым `reviewer` и явным `provenance.review_scope == "individual"`. Групповые решения и записи без указанного вида проверки не дают допуска.
 - Любые машинные слепки всегда остаются `silver` (`human_verified: false`), а весь архив `corpus/snapshots/` (71 документ, 66 семейств) помечен `cohort: "validation"` и жёстко изолирован от обучения по `D15`.
 
 ## 3. Изолированное обучение ядра OCR (`tools/learning/isolate.py`, `train.py`)

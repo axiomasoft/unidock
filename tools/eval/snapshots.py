@@ -12,11 +12,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
 import jsonschema
+
+from adapters.common.reference_review import ReviewScope, clear_review, individual_gold
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SCHEMA_PATH = _ROOT / "schemas/eval/v1/reference-snapshot.json"
@@ -324,20 +325,13 @@ def stamp_model_visa(
         verified_at=datetime.now(UTC).isoformat(),
         notes=notes.strip(),
     )
+    if "review_scope" in prov or prov.get("human_verified") is True:
+        clear_review(prov)
     _attach_visa(prov, visa)
-    prov.pop("review_scope", None)
     prov["human_verified"] = False
     obj["status"] = "silver"
     obj["provenance"] = prov
     return validate_snapshot(obj)
-
-
-class ReviewScope(StrEnum):
-    """What the human reviewer explicitly attested to, independent of cohort and status."""
-
-    INDIVIDUAL = "individual"
-    BATCH = "batch"
-    UNSPECIFIED = "unspecified"
 
 
 def approve_snapshot(
@@ -348,7 +342,7 @@ def approve_snapshot(
     notes: str = "",
     allow_with_discrepancies: bool = False,
 ) -> dict[str, Any]:
-    """Explicit human sign-off: promotes silver/disputed -> gold_verified."""
+    """Record the scope of a decision. Only individual human review can promote a reference."""
     rev = (reviewer or "").strip()
     if not rev:
         raise ValueError("human_reviewer_required")
@@ -357,13 +351,20 @@ def approve_snapshot(
     discs = list(prov.get("discrepancies") or [])
     if discs and not allow_with_discrepancies:
         raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
+    scope = ReviewScope(review_scope)
+    if scope != ReviewScope.INDIVIDUAL and obj["status"] == "gold_verified":
+        raise ValueError("cannot_replace_gold_with_unscoped_review")
+    clear_review(prov)
     now_iso = datetime.now(UTC).isoformat()
     prov["reviewer"] = rev
-    prov["review_scope"] = ReviewScope(review_scope).value
-    prov["human_verified"] = True
+    prov["review_scope"] = scope.value
+    prov["human_verified"] = scope == ReviewScope.INDIVIDUAL
     prov["reviewed_at"] = now_iso
     if notes.strip():
         prov["review_notes"] = notes.strip()
+    obj["provenance"] = prov
+    if scope != ReviewScope.INDIVIDUAL:
+        return validate_snapshot(obj)
     _attach_visa(
         prov,
         VerificationVisa(
@@ -377,30 +378,33 @@ def approve_snapshot(
         ),
     )
     obj["status"] = "gold_verified"
-    obj["provenance"] = prov
     return validate_snapshot(obj)
 
 
-def _approved_scope(snap: Mapping[str, Any]) -> ReviewScope | None:
-    raw_prov = snap.get("provenance")
-    prov = raw_prov if isinstance(raw_prov, Mapping) else {}
-    reviewer = str(prov.get("reviewer") or "").strip()
-    if snap.get("status") != "gold_verified" or prov.get("human_verified") is not True or not reviewer:
+def _recorded_scope(snap: Mapping[str, Any]) -> ReviewScope | None:
+    prov = snap.get("provenance")
+    if not isinstance(prov, Mapping):
         return None
-    return ReviewScope(prov.get("review_scope", ReviewScope.UNSPECIFIED))
+    reviewer = prov.get("reviewer")
+    if not isinstance(reviewer, str) or not reviewer.strip():
+        return None
+    scope = ReviewScope(prov.get("review_scope", ReviewScope.UNSPECIFIED))
+    if scope == ReviewScope.INDIVIDUAL:
+        return scope if individual_gold(snap) else None
+    if snap.get("status") == "gold_verified":
+        return scope if prov.get("human_verified") is True else None
+    if "review_scope" in prov and prov.get("reviewed_at"):
+        return scope
+    return None
 
 
 def filter_approved_gold(
     snapshots: Iterable[Mapping[str, Any]], *, review_scope: str | None = None
 ) -> list[dict[str, Any]]:
-    """Optionally narrow the existing human gold gate to one recorded scope."""
-    wanted = ReviewScope(review_scope) if review_scope is not None else None
-    approved: list[dict[str, Any]] = []
-    for snap in snapshots:
-        scope = _approved_scope(snap)
-        if scope is not None and (wanted is None or scope == wanted):
-            approved.append(validate_snapshot(snap))
-    return approved
+    """Scope filters can narrow, but cannot override, individual human approval."""
+    if review_scope is not None and ReviewScope(review_scope) != ReviewScope.INDIVIDUAL:
+        return []
+    return [validate_snapshot(snap) for snap in snapshots if individual_gold(snap)]
 
 
 def review_report(snapshots: Iterable[Mapping[str, Any]], *, recheck_per_scope: int = 0) -> dict[str, Any]:
@@ -411,12 +415,15 @@ def review_report(snapshots: Iterable[Mapping[str, Any]], *, recheck_per_scope: 
     validate_family_splits(rows)
     groups: dict[str, list[str]] = {scope.value: [] for scope in ReviewScope}
     seen: set[str] = set()
+    historical_unspecified = 0
     for snap in rows:
         key = snap["snapshot_id"]
         if key in seen:
             raise ValueError("duplicate_snapshot_id")
         seen.add(key)
-        scope = _approved_scope(snap)
+        scope = _recorded_scope(snap)
+        if scope == ReviewScope.UNSPECIFIED and snap["status"] == "gold_verified":
+            historical_unspecified += 1
         if scope is not None:
             groups[scope.value].append(key)
 
@@ -424,6 +431,8 @@ def review_report(snapshots: Iterable[Mapping[str, Any]], *, recheck_per_scope: 
         return sorted(ids, key=lambda key: hashlib.sha256(key.encode()).digest())[:recheck_per_scope]
 
     return {
+        "gold_approved": len(groups[ReviewScope.INDIVIDUAL]),
+        "historical_unspecified": historical_unspecified,
         "counts": {scope: len(ids) for scope, ids in groups.items()},
         "recheck": {scope: sample(ids) for scope, ids in groups.items()},
     }

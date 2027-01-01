@@ -71,19 +71,25 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
                 load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
 
             # Approved train snapshot with overlapping validation family rejected (D15).
-            bad_train = approve_snapshot(_snap("TR-1", "fam_val", cohort="train"), reviewer="alice")
+            bad_train = approve_snapshot(
+                _snap("TR-1", "fam_val", cohort="train"), review_scope="individual", reviewer="alice"
+            )
             save_snapshot(train_dir, bad_train, compressed=True, subdir="common", update_manifest=True)
             with self.assertRaisesRegex(ValueError, "validation_family_leak_in_training"):
                 load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
 
             # Approved train snapshot with non-train cohort rejected.
-            bad_cohort = approve_snapshot(_snap("TR-1", "fam_tr", cohort="validation"), reviewer="alice")
+            bad_cohort = approve_snapshot(
+                _snap("TR-1", "fam_tr", cohort="validation"), review_scope="individual", reviewer="alice"
+            )
             save_snapshot(train_dir, bad_cohort, compressed=True, subdir="common", update_manifest=True)
             with self.assertRaisesRegex(ValueError, "non_train_cohort_forbidden_in_training"):
                 load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
 
             # Properly approved train snapshot passes!
-            good_train = approve_snapshot(_snap("TR-1", "fam_tr", cohort="train"), reviewer="alice")
+            good_train = approve_snapshot(
+                _snap("TR-1", "fam_tr", cohort="train"), review_scope="individual", reviewer="alice"
+            )
             save_snapshot(train_dir, good_train, compressed=True, subdir="common", update_manifest=True)
             loaded = load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
             self.assertEqual([s["snapshot_id"] for s in loaded], ["TR-1"])
@@ -209,7 +215,9 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
                 load_approved_gold_for_training(train_dir, validation_snapshots_dir=val_dir)
 
             # Opt-in T20 dev training accepts valid model visa + human visa together.
-            h_snap = approve_snapshot(_snap("TR-HUMAN", "fam_h", cohort="train"), reviewer="vostrikov")
+            h_snap = approve_snapshot(
+                _snap("TR-HUMAN", "fam_h", cohort="train"), review_scope="individual", reviewer="vostrikov"
+            )
             self.assertEqual(h_snap["provenance"]["verification_visa"]["verifier_kind"], "human")
             save_snapshot(train_dir, h_snap, compressed=True, subdir="common", update_manifest=True)
 
@@ -257,7 +265,7 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
             orig_dir, crop_dir = root / "originals", root / "crops"
             orig_dir.mkdir()
             crop_dir.mkdir()
-            s1 = approve_snapshot(_snap("S1", "fam1", cohort="train"), reviewer="alice")
+            s1 = approve_snapshot(_snap("S1", "fam1", cohort="train"), review_scope="individual", reviewer="alice")
             s1["pages"][0]["blocks"] = [
                 {
                     "block_id": "b1",
@@ -268,7 +276,7 @@ class GoldTrainingGateAndBlocksTests(unittest.TestCase):
                     "criticality": "normal",
                 }
             ]
-            s2 = approve_snapshot(_snap("S2", "fam2", cohort="train"), reviewer="alice")
+            s2 = approve_snapshot(_snap("S2", "fam2", cohort="train"), review_scope="individual", reviewer="alice")
             s2["pages"][0]["blocks"] = [
                 {
                     "block_id": "b1",

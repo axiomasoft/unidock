@@ -65,6 +65,8 @@ def _make_dataset_fixture(
         rec["verifier_kind"] = verifier_kind
     if status is not None:
         rec["status"] = status
+        if status == "gold_verified":
+            rec["review_scope"] = "individual"
     if human_verified is not None:
         rec["human_verified"] = human_verified
     rec["proof"] = sha([rec["reviewer"], rec["target"], rec["basis"], rec["label"]])
@@ -353,7 +355,9 @@ class MlPlatformP0FixesTests(unittest.TestCase):
             for fi in range(30):
                 for di in range(5):
                     s = approve_snapshot(
-                        _snap(f"D-{fi:02d}-{di}", f"dev_{fi:03d}", cohort="train", text=f"{fi},{di}"), reviewer="alice"
+                        _snap(f"D-{fi:02d}-{di}", f"dev_{fi:03d}", cohort="train", text=f"{fi},{di}"),
+                        reviewer="alice",
+                        review_scope="individual",
                     )
                     save_snapshot(train_dir, s, compressed=True, subdir="dev", update_manifest=False)
             write_sha256sums(train_dir, recursive=True)
@@ -432,11 +436,30 @@ class MlPlatformP0FixesTests(unittest.TestCase):
         self.assertEqual(parsed.rank, 16)
         self.assertTrue(parsed.rslora)
 
+    def test_authority_rejects_signed_group_or_legacy_reference_before_training(self) -> None:
+        with Scratch() as tmp:
+            auth, _, _, key = _make_dataset_fixture(
+                Path(tmp), verifier_kind="human", status="gold_verified", human_verified=True
+            )
+            record = auth.records["iss_p0"]
+            for scope in (None, "batch", "unspecified"):
+                with self.subTest(scope=scope):
+                    if scope is None:
+                        record.pop("review_scope")
+                    else:
+                        record["review_scope"] = scope
+                    auth.permissions[key]["record"] = sha(record)
+                    with self.assertRaisesRegex(ValueError, "individual_review_required"):
+                        auth.check("iss_p0", "general", "multitask-critic-v2", set())
+
     def test_classify_dataset_admission_matrix_fail_closed(self) -> None:
         base_row = {"cohort": "development", "family_id": "f1"}
         error_cases: list[tuple[dict, str]] = [
             ({}, "unverified_training_row"),
             ({"status": "pending"}, "unverified_training_row"),
+            ({"status": "gold_verified"}, "individual_review_required"),
+            ({"status": "gold_verified", "human_verified": True, "reviewer": "test"}, "individual_review_required"),
+            ({"review_scope": "batch", "human_verified": True, "verifier_kind": "human"}, "individual_review_required"),
             ({"verifier_kind": "", "human_verified": None, "status": ""}, "unverified_training_row"),
             ({"verifier_kind": "unknown"}, "unverified_training_row"),
             ({"status": "draft"}, "unverified_training_row"),
@@ -452,7 +475,10 @@ class MlPlatformP0FixesTests(unittest.TestCase):
         ok_cases: list[tuple[dict, str]] = [
             ({"verifier_kind": "human"}, "human-gold-reviewed"),
             ({"human_verified": True}, "human-gold-reviewed"),
-            ({"status": "gold_verified"}, "human-gold-reviewed"),
+            (
+                {"status": "gold_verified", "review_scope": "individual", "human_verified": True, "reviewer": "test"},
+                "human-gold-reviewed",
+            ),
             ({"verifier_kind": "dual"}, "reviewed-shadow"),
             ({"verifier_kind": "reviewed"}, "reviewed-shadow"),
             ({"status": "reviewed"}, "reviewed-shadow"),

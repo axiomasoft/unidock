@@ -39,7 +39,7 @@ def _approved(key: str, scope: str | None = None) -> dict:
 
 
 class SnapshotReviewScopeTests(unittest.TestCase):
-    def test_explicit_scope_filter_preserves_legacy_gate_and_never_guesses(self) -> None:
+    def test_only_individual_gold_passes_and_legacy_evidence_is_not_guessed(self) -> None:
         legacy = _approved("legacy")
         batch = _approved("group", "batch")
         individual = _approved("single", "individual")
@@ -48,9 +48,15 @@ class SnapshotReviewScopeTests(unittest.TestCase):
         forgeries[1]["provenance"]["human_verified"] = False
         forgeries[2]["provenance"]["reviewer"] = " "
         archive = [legacy, batch, individual, *forgeries]
-        self.assertEqual(snapshots.filter_approved_gold(archive), [legacy, batch, individual])
+        self.assertEqual(snapshots.filter_approved_gold(archive), [individual])
+        report = snapshots.review_report(archive)
+        self.assertEqual(report["gold_approved"], 1)
+        self.assertEqual(report["historical_unspecified"], 1)
+        self.assertEqual(report["counts"], {"individual": 1, "batch": 1, "unspecified": 1})
         for scope, wanted in (("unspecified", legacy), ("batch", batch), ("individual", individual)):
-            self.assertEqual(snapshots.filter_approved_gold(archive, review_scope=scope), [wanted])
+            self.assertEqual(
+                snapshots.filter_approved_gold(archive, review_scope=scope), [wanted] if scope == "individual" else []
+            )
         self.assertNotIn("review_scope", legacy["provenance"])
 
     def test_invalid_scope_rejected_in_schema_filter_and_approval(self) -> None:
@@ -66,9 +72,46 @@ class SnapshotReviewScopeTests(unittest.TestCase):
         machine = snapshots.stamp_model_visa(old, model_id="test")
         self.assertEqual(machine["status"], "silver")
         self.assertNotIn("review_scope", machine["provenance"])
-        new = snapshots.approve_snapshot(old, reviewer="new reviewer")
+        self.assertIsNone(machine["provenance"]["reviewer"])
+        new = snapshots.approve_snapshot(machine, reviewer="new reviewer")
+        self.assertEqual(new["status"], "silver")
+        self.assertFalse(new["provenance"]["human_verified"])
         self.assertEqual(new["provenance"]["review_scope"], "unspecified")
         self.assertEqual(old["provenance"]["review_scope"], "individual")
+
+    def test_only_personal_confirmation_can_promote(self) -> None:
+        from tools.eval.silver_to_gold import SilverToGoldPipeline
+
+        draft = _silver("fixture")
+        for require in (False, True):
+            auto = SilverToGoldPipeline().promote(draft, reviewer="tester", require_human_approval=require)
+            self.assertEqual(auto["status"], "silver")
+            self.assertFalse(auto["provenance"]["human_verified"])
+            self.assertEqual(snapshots.filter_approved_gold([auto]), [])
+        for scope in ("batch", "unspecified"):
+            item = snapshots.approve_snapshot(draft, reviewer="tester", review_scope=scope)
+            self.assertEqual(item["status"], "silver")
+            self.assertFalse(item["provenance"]["human_verified"])
+            self.assertNotIn("verification_visa", item["provenance"])
+            self.assertEqual(snapshots.review_report([item])["counts"][scope], 1)
+            self.assertEqual(snapshots.filter_approved_gold([item]), [])
+        checked = snapshots.approve_snapshot(draft, reviewer="tester", review_scope="individual")
+        self.assertEqual(snapshots.filter_approved_gold([checked]), [checked])
+        self.assertEqual(draft["status"], "silver")
+
+    def test_loaders_reject_legacy_and_group_decisions(self) -> None:
+        from tools.learning.gold_dataset import load_approved_gold_for_eval, load_approved_gold_for_training
+
+        with Scratch() as tmp:
+            root = Path(tmp)
+            for key, scope in (("legacy", None), ("batch", "batch")):
+                snapshots.save_snapshot(root, dict(_approved(key, scope), cohort="train"))
+            admitted, stats = load_approved_gold_for_eval(root)
+            self.assertEqual(admitted, [])
+            self.assertFalse(stats["eligible_for_formal_eval"])
+            self.assertEqual(stats["silver"], 2)
+            with self.assertRaisesRegex(ValueError, "unapproved_snapshots_forbidden"):
+                load_approved_gold_for_training(root, validation_snapshots_dir=None)
 
     def test_recheck_sample_is_bounded_reproducible_and_cohort_safe(self) -> None:
         rows = [_approved(f"sample-{n}", "batch") for n in range(5)] + [_silver("draft"), _approved("legacy")]
@@ -98,6 +141,7 @@ class SnapshotReviewScopeTests(unittest.TestCase):
             args = ["approve", "fixture", "--reviewer", "tester", "--review-scope", "batch", "--out", tmp]
             self.assertEqual(synthesize.main(args), 0)
             self.assertEqual(snapshots.load_snapshot(path)["provenance"]["review_scope"], "batch")
+            self.assertEqual(snapshots.load_snapshot(path)["status"], "silver")
             before = path.read_bytes()
             self.assertEqual(synthesize.main(["verify", "--out", tmp, "--recheck-per-scope", "1"]), 0)
             self.assertEqual(before, path.read_bytes())

@@ -11,6 +11,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from pathlib import Path
 from typing import Any
 
+from adapters.common.reference_review import effective_status
 from benchmarks.corpus.audit_pack import write_visual_dump_entry, write_visual_manifest
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
 from benchmarks.corpus.snapshot_native import (
@@ -91,7 +92,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         saved = save_snapshot(out_dir, snap, compressed=True, subdir=str(doc["group"]), update_manifest=False)
         sz = saved.stat().st_size
         total_bytes += sz
-        status_counts[snap["status"]] += 1
+        status_counts[effective_status(snap)] += 1
         print(
             f"[{idx}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} "
             f"status={snap['status']:13s} pages={len(snap['pages']):3d} gz={sz:8d} B",
@@ -104,10 +105,10 @@ def cmd_build(args: argparse.Namespace) -> int:
         if not args.force_overwrite_gold and existing_path.is_file():
             existing = load_snapshot(existing_path)
             if existing.get("status") == "gold_verified" and (existing.get("provenance") or {}).get("human_verified") is True:
-                status_counts["gold_verified"] += 1
+                status_counts[effective_status(existing)] += 1
                 print(
                     f"[{idx}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} "
-                    "SKIP (gold_verified preserved)",
+                    "SKIP (archived decision preserved)",
                     flush=True,
                 )
                 continue
@@ -163,7 +164,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         allow_with_discrepancies=args.allow_with_discrepancies,
     )
     save_snapshot(args.out, approved, compressed=True, subdir=group, update_manifest=True)
-    print(f"Approved {args.code} -> gold_verified by {args.reviewer}")
+    print(f"Recorded {args.review_scope} review of {args.code} -> {approved['status']}")
     return 0
 
 
@@ -180,12 +181,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
     mismatches: list[str] = []
     status_counts: Counter[str] = Counter()
     reviews = review_report(snaps, recheck_per_scope=args.recheck_per_scope)
-    human_approved = sum(reviews["counts"].values())
+    human_approved = reviews["gold_approved"]
     for code, meta in sorted(expected.items()):
         snap = by_id.get(code)
         if snap is None:
             continue
-        status_counts[snap["status"]] += 1
+        status_counts[effective_status(snap)] += 1
         if snap["source_sha"] != meta["sha"]:
             mismatches.append(f"{code}: source_sha mismatch")
         if snap["family_id"] != meta["family"]:
@@ -242,7 +243,7 @@ def _audit_one_doc(args: tuple[dict[str, Any], str, str, dict[str, Any], str | N
         "row": {
             "code": code,
             "format": fmt,
-            "ref_status": ref["status"],
+            "ref_status": effective_status(ref),
             "passed": rep.passed,
             "matched": rep.matched,
             "missing_blocks": len(rep.missing_blocks),
@@ -386,7 +387,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_build.add_argument("--force-overwrite-gold", action="store_true")
     p_build.set_defaults(func=cmd_build)
 
-    p_approve = sub.add_parser("approve", help="Explicit human approval: silver -> gold_verified")
+    p_approve = sub.add_parser("approve", help="Record human review. Only individual sign-off promotes to gold.")
     p_approve.add_argument("code")
     p_approve.add_argument("--out", type=Path, default=SNAPSHOTS_DIR)
     p_approve.add_argument("--reviewer", required=True)
