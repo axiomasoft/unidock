@@ -12,6 +12,7 @@ from pathlib import Path
 
 from adapters.host.client import HOST, LOCAL, read
 from adapters.ocr.service.local import serve
+from adapters.ocr.service.socket_server import RequestTotals
 from benchmarks.corpus import check, prepare
 from benchmarks.corpus.run import PROJECT, app, memory, output
 from benchmarks.ocr.measure_pdf import track_workers
@@ -34,6 +35,16 @@ def _find_rich_ocr_part(export: Path, rows: list[dict]):
             if points.keys() >= required:
                 return row, part, points
     return None, None, {}
+
+
+def _worker_metrics(totals: RequestTotals) -> dict:
+    check(totals.calls > 0 and totals.errors == 0, "workers")
+    return dict(
+        engine_cpu_s=float(round(totals.engine_cpu_s, 3)),  # Existing numeric JSON output.
+        page_calls=totals.calls,
+        bytes=totals.bytes,
+        peak_kib=totals.peak_kib,
+    )
 
 
 def trial(folder):
@@ -76,7 +87,7 @@ def trial(folder):
                 compose(PROJECT, "-f", override, *args, stdout=subprocess.DEVNULL)
 
             stack("up", "-d", "--wait")
-            first = []
+            first: list[dict[str, object]] = []
             for turn in range(2):
                 if turn:
                     stack("restart", "app")
@@ -87,11 +98,11 @@ def trial(folder):
                 if not turn:
                     costs = dict(cpu_s=round(cpu() - before[0], 3), seconds=round(time.monotonic() - before[1], 3))
                 export = Path(proc.stdout.splitlines()[0])
-                print(export, len(stats), flush=True)
+                print(export, stats.totals.calls, flush=True)
                 _, rows = batch.read_run(export)
                 print(Counter((row["stage"], row["reason"]) for row in rows), stats[:2], flush=True)
                 check(proc.returncode == 2 and len(rows) == expected_count and app("verify-store") is True, "store")
-                check(bool(stats) and all("error" not in s for s in stats), "workers")
+                _worker_metrics(stats.totals)
                 check(all(row["state"] == "partial" and row["replay"] == bool(turn) for row in rows), "receipt")
                 row, part_id, points = _find_rich_ocr_part(export, rows)
                 check(row is not None and part_id is not None, "rich ocr page")
@@ -111,14 +122,11 @@ def trial(folder):
                 json.dumps(
                     dict(
                         **costs,
-                        engine_cpu_s=round(sum(s["engine_cpu_s"] for s in stats), 3),
-                        page_calls=len(stats),
+                        **_worker_metrics(stats.totals),
                         points=len(points),
                         part=part_id,
                         restart=True,
                         revoked=True,
-                        bytes=sum(s["bytes"] for s in stats),
-                        peak_kib=max(s["peak_kib"] for s in stats),
                         app_peak=memory("app"),
                         db_peak=memory("db"),
                     )
