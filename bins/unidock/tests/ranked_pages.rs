@@ -85,3 +85,60 @@ async fn ranked_cursor_respects_score_and_breaks_ties_by_anchor() -> Result<()> 
 async fn hybrid_cursor_respects_fusion_order() -> Result<()> {
     check("hybrid").await
 }
+
+async fn public_hit(hidden_matches: usize) -> Result<Value> {
+    let mut lab = Lab::new(false).await?;
+    let mut body = "needle needle needle\n".repeat(hidden_matches);
+    body.push_str(&"unrelated\n".repeat(100 - hidden_matches));
+    // Keep the visible row and its entire search prefix free of hidden ranges.
+    body.push_str(&"blank ".repeat(80));
+    body.push_str("\nxneedle");
+    add(&mut lab, "rows", &body).await?;
+    let staged = stage(&mut lab.db, &lab.gate).await?;
+    library!(lab).publish(&mut lab.db, staged).await?;
+    let denied = (1..=100)
+        .map(|row| format!("part1-row{row}\n"))
+        .collect::<String>();
+    std::fs::write(lab.gate.0.join("restricted"), denied)?;
+    let q: Lookup = serde_json::from_value(json!({"mode":"hybrid","term":"needle","limit":50}))?;
+    let result = library!(lab).lookup(&mut lab.db, &q, None).await?;
+    assert_eq!(result["found"], 1, "hidden matches {hidden_matches}");
+    assert_eq!(result["more"], false);
+    assert_eq!(result["unknown_remainder"], true);
+    assert!(
+        result["hits"][0]["fragment"]
+            .as_str()
+            .unwrap()
+            .ends_with("xneedle\n")
+    );
+    Ok(result["hits"][0]["rank"].clone())
+}
+
+#[tokio::test]
+async fn hybrid_does_not_rank_or_limit_on_hidden_matches() -> Result<()> {
+    let baseline = public_hit(0).await?;
+    let single = public_hit(1).await?;
+    let saturated = public_hit(100).await?;
+    assert_eq!(single, baseline);
+    assert_eq!(saturated, baseline);
+    Ok(())
+}
+
+#[tokio::test]
+async fn hybrid_channel_limit_preserves_unknown_remainder() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&mut lab, "rows", &"xneedle\n".repeat(101)).await?;
+    let staged = stage(&mut lab.db, &lab.gate).await?;
+    library!(lab).publish(&mut lab.db, staged).await?;
+    let q: Lookup = serde_json::from_value(json!({"mode":"hybrid","term":"needle","limit":50}))?;
+    let first = library!(lab).lookup(&mut lab.db, &q, None).await?;
+    assert_eq!(first["found"], 50);
+    assert_eq!(first["more"], true);
+    let next = library!(lab)
+        .lookup(&mut lab.db, &q, first["cursor"].as_str())
+        .await?;
+    assert_eq!(next["found"], 50);
+    assert_eq!(next["more"], false);
+    assert_eq!(next["unknown_remainder"], true);
+    Ok(())
+}
