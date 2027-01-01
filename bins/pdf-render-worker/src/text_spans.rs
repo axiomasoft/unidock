@@ -1,6 +1,8 @@
 //! Pure-Rust PDF word-span coordinate extractor built on `hayro-interpret::Device`.
 #![forbid(unsafe_code)]
 
+use crate::MAX_SPANS_PER_PAGE;
+use crate::native_visibility::{Background, visible_paint};
 use anyhow::{Context, Result, ensure};
 use hayro::{
     hayro_interpret::{
@@ -20,7 +22,6 @@ use std::sync::Arc;
 pub(crate) const MAX_NATIVE_TEXT_BYTES: usize = 512 * 1024;
 const MAX_PAGES: usize = 200;
 const MAX_GLYPHS_PER_PAGE: usize = 65_536;
-const MAX_SPANS_PER_PAGE: usize = 8_192;
 
 #[derive(Debug, Clone)]
 struct RawGlyph {
@@ -34,6 +35,7 @@ struct TextSpanCollector {
     orderable: bool,
     bytes: usize,
     clips: usize,
+    background: Background,
 }
 
 impl TextSpanCollector {
@@ -43,6 +45,7 @@ impl TextSpanCollector {
             orderable: true,
             bytes: 0,
             clips: 0,
+            background: Background::default(),
         }
     }
 }
@@ -54,26 +57,29 @@ fn glyph_text(glyph: &Glyph<'_>) -> Option<String> {
     }
 }
 
-fn glyph_rect(glyph: &Glyph<'_>, total: Affine) -> Rect {
+fn glyph_rect(glyph: &Glyph<'_>, total: Affine) -> (Rect, bool) {
     if let Glyph::Outline(og) = glyph {
         let r = (total * og.outline()).bounding_box();
         if r.width() > 0.01 && r.height() > 0.01 {
-            return r;
+            return (r, true);
         }
     }
     let p0 = total * Point::new(0.0, -150.0);
     let p1 = total * Point::new(400.0, 750.0);
-    Rect::from_points(p0, p1)
+    (Rect::from_points(p0, p1), false)
 }
 
 impl<'a> Device<'a> for TextSpanCollector {
     fn set_soft_mask(&mut self, mask: Option<hayro::hayro_interpret::SoftMask<'a>>) {
         self.orderable &= mask.is_none();
     }
-    fn set_blend_mode(&mut self, _: BlendMode) {}
-    fn draw_path(&mut self, _: &BezPath, _: Affine, _: &Paint<'a>, _: &PathDrawMode) {
+    fn set_blend_mode(&mut self, mode: BlendMode) {
+        self.orderable &= mode == BlendMode::Normal;
+    }
+    fn draw_path(&mut self, path: &BezPath, transform: Affine, _: &Paint<'a>, mode: &PathDrawMode) {
         // Later painting can obscure previously drawn text.
-        self.orderable &= self.glyphs.is_empty();
+        self.orderable =
+            self.orderable && self.glyphs.is_empty() && self.background.path(path, transform, mode);
     }
     fn push_clip_path(&mut self, _: &ClipPath) {
         self.clips += 1;
@@ -82,9 +88,9 @@ impl<'a> Device<'a> for TextSpanCollector {
         &mut self,
         opacity: f32,
         mask: Option<hayro::hayro_interpret::SoftMask<'a>>,
-        _: BlendMode,
+        mode: BlendMode,
     ) {
-        self.orderable &= opacity == 1.0 && mask.is_none();
+        self.orderable &= opacity == 1.0 && mask.is_none() && mode == BlendMode::Normal;
     }
     fn draw_glyph(
         &mut self,
@@ -112,7 +118,7 @@ impl<'a> Device<'a> for TextSpanCollector {
         }
         let total = transform * glyph_transform;
         let [a, b, c, d, x, y] = total.as_coeffs();
-        let rect = glyph_rect(glyph, total);
+        let (rect, outlined) = glyph_rect(glyph, total);
         // Page coordinates have their origin at the top left. Only horizontal,
         // upright text has a positive x scale and a negative y scale.
         self.orderable &= a > 0.0
@@ -122,6 +128,8 @@ impl<'a> Device<'a> for TextSpanCollector {
             && total.is_finite()
             && rect.is_finite()
             && self.clips == 0
+            && matches!(draw_mode, GlyphDrawMode::Fill)
+            && (outlined || text.trim().is_empty())
             && visible_paint(paint);
         self.glyphs.push(RawGlyph {
             text,
@@ -129,8 +137,17 @@ impl<'a> Device<'a> for TextSpanCollector {
             origin: Point::new(x, y),
         });
     }
-    fn draw_image(&mut self, _: Image<'a, '_>, _: Affine) {
-        self.orderable &= self.glyphs.is_empty();
+    fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
+        let rect = Rect::new(
+            0.0,
+            0.0,
+            f64::from(image.width()),
+            f64::from(image.height()),
+        );
+        self.orderable = self.orderable
+            && self.glyphs.is_empty()
+            && transform.is_finite()
+            && self.background.add(transform.transform_rect_bbox(rect));
     }
     fn pop_clip_path(&mut self) {
         self.clips = self.clips.saturating_sub(1);
@@ -222,14 +239,6 @@ fn group_into_word_spans(glyphs: &[RawGlyph], width_mpt: f64, height_mpt: f64) -
     spans
 }
 
-fn visible_paint(paint: &Paint<'_>) -> bool {
-    let Paint::Color(color) = paint else {
-        return false;
-    };
-    let [r, g, b, a] = color.to_rgba().to_rgba8();
-    a == u8::MAX && [r, g, b] != [u8::MAX; 3]
-}
-
 fn collect_glyphs<'a>(
     page: &Page<'a>,
     cache: &InterpreterCache<'a>,
@@ -261,10 +270,22 @@ impl<'a> NativeLine<'a> {
         let mut tail = text.strip_prefix(&first.text)?;
         let mut bounds = first.rect;
         let mut last_x = first.origin.x;
+        // Space boxes are synthetic and can be wider than their advance.
+        let mut ink_right = if first.text.trim().is_empty() {
+            f64::NEG_INFINITY
+        } else {
+            first.rect.x1
+        };
         while !tail.is_empty() {
             let next = glyphs.next()?;
             if next.origin.y != first.origin.y || next.origin.x <= last_x {
                 return None;
+            }
+            if !next.text.trim().is_empty() {
+                if next.rect.x0 < ink_right {
+                    return None;
+                }
+                ink_right = next.rect.x1;
             }
             last_x = next.origin.x;
             tail = tail.strip_prefix(&next.text)?;
@@ -289,6 +310,14 @@ pub(crate) fn reading_order(page: &Page<'_>, parts: &[String]) -> Option<String>
         &InterpreterSettings::default(),
     );
     if !collected.orderable {
+        return None;
+    }
+    let envelope = collected
+        .glyphs
+        .iter()
+        .map(|g| g.rect)
+        .reduce(|a, b| a.union(b))?;
+    if !collected.background.clear_of(envelope) {
         return None;
     }
     let mut glyphs = collected.glyphs.iter();

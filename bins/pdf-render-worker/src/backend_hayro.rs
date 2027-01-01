@@ -104,9 +104,7 @@ fn compute_ink_check(rgba: &[u8], width: u32, height: u32) -> InkCheckStats {
             .take(width as usize)
             .enumerate()
         {
-            let lum =
-                (u32::from(px[0]) * 299 + u32::from(px[1]) * 587 + u32::from(px[2]) * 114) / 1000;
-            if lum < 245 {
+            if crate::native_visibility::is_ink(px[0], px[1], px[2]) {
                 let x_u32 = x as u32;
                 dark += 1;
                 min_x = min_x.min(x_u32);

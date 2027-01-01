@@ -12,6 +12,17 @@ fn sample_pdf(stream: &[u8], rotation: i64) -> Vec<u8> {
         "Subtype" => "Type1",
         "BaseFont" => "Helvetica",
     });
+    let background = doc.add_object(LStream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 2,
+            "Height" => 2,
+            "ColorSpace" => "DeviceGray",
+            "BitsPerComponent" => 8,
+        },
+        vec![0; 4],
+    ));
     let content = doc.add_object(LStream::new(dictionary! {}, stream.to_vec()));
     let sig_annot = doc.add_object(dictionary! {
         "Type" => "Annot",
@@ -23,7 +34,11 @@ fn sample_pdf(stream: &[u8], rotation: i64) -> Vec<u8> {
         "Type" => "Page",
         "MediaBox" => vec![0.into(), 0.into(), 540.into(), 260.into()],
         "Rotate" => rotation,
-        "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+        "Resources" => dictionary! {
+            "Font" => dictionary! { "F1" => font },
+            "XObject" => dictionary! { "Background" => background },
+            "ExtGState" => dictionary! { "Blend" => dictionary! { "BM" => "Screen" } },
+        },
         "Contents" => content,
         "Annots" => vec![sig_annot.into()],
     });
@@ -298,4 +313,64 @@ fn native_uses_transformed_positions_and_preserves_duplicate_lines() {
     assert_eq!(result["visible"], "214 306 000523 000523");
     assert_eq!(result["hidden"], "");
     assert_eq!(result["glyph_count"], 19);
+}
+
+#[test]
+fn native_declines_painted_backgrounds_and_uncertain_blending() {
+    for (name, commands) in [
+        (
+            "overlapping glyphs",
+            "BT /F1 6 Tf -3.3 Tc 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "light on light",
+            "0.99 g 0 0 540 260 re f BT /F1 6 Tf 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "low contrast on white",
+            "0.99 g BT /F1 6 Tf 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "partial fill",
+            "0 g 50 130 10 5 re f BT /F1 12 Tf 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "transformed fill",
+            "q 1 0 0 1 50 130 cm 0 0 80 10 re f Q BT /F1 12 Tf 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "stroke",
+            "15 w 0 133 m 120 133 l S BT /F1 12 Tf 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "image",
+            "q 540 0 0 260 0 0 cm /Background Do Q BT /F1 6 Tf 50 130 Td (123456789) Tj ET",
+        ),
+        (
+            "screen",
+            "/Blend gs BT /F1 6 Tf 50 130 Td (123456789) Tj ET",
+        ),
+    ] {
+        let result = native(commands.as_bytes(), 0);
+        assert_eq!(result["visible"], "", "{name}");
+        assert_eq!(result["glyph_count"], 9);
+        assert_eq!(result["hidden"], "");
+    }
+    let long = format!(
+        "0 g 0 0 540 260 re f BT /F1 2 Tf 50 130 Td ({}) Tj ET",
+        "0123456789".repeat(21)
+    );
+    let result = native(long.as_bytes(), 0);
+    assert_eq!(result["visible"], "");
+    assert_eq!(result["glyph_count"], 210);
+}
+
+#[test]
+fn native_retains_text_separate_from_previous_artwork() {
+    let result = native(
+        b"0 g 0 0 40 40 re f q 50 0 0 40 360 200 cm /Background Do Q
+          1 w 40 40 200 100 re S BT /F1 18 Tf 60 90 Td (Hello 123) Tj ET",
+        0,
+    );
+    assert_eq!(result["visible"], "Hello 123");
 }
