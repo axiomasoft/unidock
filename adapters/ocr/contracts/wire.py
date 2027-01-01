@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
+
+from adapters.wire import NUMERIC
 
 WORD_BACKED_PROFILES: frozenset[str] = frozenset({"prepared", "ocr", "cell_block", "cell_line"})
 OBSERVATION_KINDS_V1: frozenset[str] = frozenset({"region", "word", "line", "table", "cell", "native", "placement"})
@@ -47,21 +50,66 @@ def _encode_cell_v1(rec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _remap_v1_words(
+    reading: Mapping[str, Any],
+    profile: str,
+    word_rows: Mapping[int, int],
+    encoded: Sequence[Mapping[str, Any]],
+) -> list[int]:
+    """Resolve references in the original row space before checking the retained profile."""
+    mapped: list[int] = []
+    for original in reading.get("words") or ():
+        if type(original) is not int or original not in word_rows:
+            raise ValueError(f"invalid_word_ref:{original}")
+        current = word_rows[original]
+        _check_word_ref(encoded, len(encoded) + 1, current, profile)
+        mapped.append(current)
+    if not mapped:
+        raise ValueError("empty_word_ref")
+    return mapped
+
+
+def _word_fraction(value: Any, *, percent: bool) -> float:
+    # The source supplies the units explicitly. A low percentage is not
+    # distinguishable from a fraction by its magnitude.
+    raw = str(value)
+    if type(value) not in (str, int, float, Decimal) or not NUMERIC.fullmatch(raw):
+        raise ValueError("word_confidence")
+    confidence = Decimal(raw)
+    maximum = 100 if percent else 1
+    if not confidence.is_finite() or not 0 <= confidence <= maximum:
+        raise ValueError("word_confidence")
+    # JSON requires a number. Only convert after the decimal range check.
+    return float(confidence / maximum)
+
+
 class ObservationWireCodec:
     """Encodes/decodes OCR observation records across wire versions `v=1` and `v=2`."""
 
     @staticmethod
-    def encode_records(records: Sequence[Mapping[str, Any]], *, version: int = 2) -> list[dict[str, Any]]:
+    def encode_records(
+        records: Sequence[Mapping[str, Any]], *, version: int = 2, word_percentages: bool = False
+    ) -> list[dict[str, Any]]:
         if version not in (1, 2):
             raise ValueError(f"unsupported_observation_version:{version}")
         encoded: list[dict[str, Any]] = []
-        for raw in records:
+        word_rows: dict[int, int] = {}
+        for original, raw in enumerate(records, 1):
             rec = dict(raw)
             kind = rec.get("kind")
+            if kind == "word":
+                rec["confidence"] = _word_fraction(rec.get("confidence"), percent=word_percentages)
             if version == 1:
                 if kind not in OBSERVATION_KINDS_V1:
                     continue
                 rec = _encode_cell_v1(rec) if kind == "cell" else copy.deepcopy(rec)
+                if kind == "word":
+                    word_rows[original] = len(encoded) + 1
+                elif kind == "line":
+                    rec["words"] = _remap_v1_words(rec, rec["profile"], word_rows, encoded)
+                elif kind == "cell":
+                    for profile, reading in rec["readings"].items():
+                        reading["words"] = _remap_v1_words(reading, profile, word_rows, encoded)
             else:
                 if kind not in OBSERVATION_KINDS_V2:
                     raise ValueError(f"unsupported_observation_kind:{kind}")
