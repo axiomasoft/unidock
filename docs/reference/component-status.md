@@ -19,7 +19,7 @@
 | `fs.lib_replica` | действует | [Выбор доступной копии для чтения](../../crates/pg/sql/next.sql) |
 | `fs.lib_document` | действует | [Проверка области чтения](../../crates/pg/sql/scope.sql) |
 | `fs.lib_revision` | действует | [Проверка версии и прав](../../crates/pg/sql/resolve.sql) |
-| `fs.lib_acquisition` | действует | [Построение очереди pending_read](../../migrations/pg19/010_pending_read.sql) |
+| `fs.lib_acquisition` | действует | [Построение очереди pending_read](../../migrations/pg19/024_pending_read.sql) |
 | `fs.lib_tag` | действует | [Метки документа при отборе](../../crates/pg/sql/scope.sql) |
 | `fs.lib_handler` | действует | [Проверка активного ридера при начале сборки](../../crates/pg/src/storage/blocks/write.rs) |
 | `fs.lib_snapshot` | действует | [Начало и запечатывание сборки](../../crates/pg/src/storage/blocks/write.rs) |
@@ -46,6 +46,7 @@
 | `fs.wrk_run` | действует | [Локальный анализ](../../crates/pg/src/local/mod.rs) |
 | `fs.wrk_request` | действует | [Идемпотентность open_run](../../migrations/pg19/016_snapshot_lifecycle_gc.sql) |
 | `fs.wrk_job` | действует | [Возврат просроченных аренд](../../crates/pg/src/catalog/queue.rs) |
+| `fs.wrk_first_read` | действует | [Ревизии в очереди первичного чтения](../../migrations/pg19/024_pending_read.sql) |
 | `fs.wrk_read_retry` | действует | [Отсрочка отказавших ревизий](../../crates/pg/sql/next.sql) |
 | `fs.wrk_rebuild` | действует | [Явные запросы пересборки и прежняя голова](../../crates/pg/src/rebuild.rs) |
 | `fs.wrk_input` | действует | [Входы локального анализа](../../crates/pg/src/local/mod.rs) |
