@@ -1,11 +1,16 @@
 use super::*;
 
+enum EncodingCheck {
+    Heuristic(&'static str),
+    Uncertain(Vec<&'static str>),
+}
+
 #[derive(Default)]
 pub(super) struct TextPart {
     pub path: String,
     pub records: Vec<Value>,
     pub gap: Option<&'static str>,
-    encoding_alternatives: Option<Vec<&'static str>>,
+    encoding_check: Option<EncodingCheck>,
 }
 
 impl TextPart {
@@ -19,8 +24,14 @@ impl TextPart {
     pub(super) fn encoding_gap(path: &str, alternatives: Vec<&'static str>) -> Self {
         Self {
             gap: Some("encoding_uncertain"),
-            encoding_alternatives: Some(alternatives),
+            encoding_check: Some(EncodingCheck::Uncertain(alternatives)),
             ..Self::new(path)
+        }
+    }
+
+    pub(super) fn note_encoding(&mut self, decoded: &encoding::DecodedText) {
+        if decoded.is_heuristic {
+            self.encoding_check = Some(EncodingCheck::Heuristic(decoded.encoding));
         }
     }
 
@@ -44,8 +55,13 @@ pub(super) fn text(
     let mut loc = vec![];
     for (i, p) in parts.iter().enumerate() {
         let mut locator = json!({"part":format!("part{}",i+1),"format":fmt,"path":p.path,"ordinal":i,"records":p.records.len(),"grouped":true});
-        if let Some(alternatives) = &p.encoding_alternatives {
-            locator["encoding_check"] = json!({"verified":false, "alternatives":alternatives});
+        if let Some(check) = &p.encoding_check {
+            locator["encoding_check"] = match check {
+                EncodingCheck::Heuristic(name) => {
+                    json!({"verified":true, "method":"heuristic", "encoding":name})
+                }
+                EncodingCheck::Uncertain(names) => json!({"verified":false, "alternatives":names}),
+            };
         }
         loc.push(locator);
     }
@@ -114,7 +130,10 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
             }
             decoded.text.as_bytes()
         };
-        let parts = docx::xml(xml_bytes, "/", false)?;
+        let mut parts = docx::xml(xml_bytes, "/", false)?;
+        for part in &mut parts {
+            part.note_encoding(&decoded);
+        }
         if let Some(obj) = inventory[0].as_object_mut() {
             obj.insert("encoding".into(), json!(decoded.encoding));
         }
@@ -144,12 +163,30 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         offset += line.len();
         src_offset += src_len;
     }
+    for part in &mut parts {
+        part.note_encoding(&decoded);
+    }
     text("txt", inventory, parts, emit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepted_heuristic_decisions_are_visible_on_each_locator() -> Result<()> {
+        for source in ["Я!", "<a>Привет</a>"] {
+            let bytes = encoding_rs::WINDOWS_1251.encode(source).0;
+            let probe = plain(&bytes, None)?;
+            let check = &probe["sheets"][0]["encoding_check"];
+            assert_eq!(check["method"], "heuristic");
+            assert_eq!(check["encoding"], "windows-1251");
+            assert_eq!(check["verified"], true);
+        }
+        let utf8 = plain("Я!".as_bytes(), None)?;
+        assert!(utf8["sheets"][0].get("encoding_check").is_none());
+        Ok(())
+    }
 
     #[test]
     fn encoding_uncertain_never_emits_guessed_text() -> Result<()> {
@@ -160,6 +197,9 @@ mod tests {
         let cases = [
             // Same score for Windows-1251 and IBM866.
             ("tie", vec![0xe0]),
+            ("latin-1-separate", b"\xc0 la carte".to_vec()),
+            ("latin-1-sparse", b"\xc0 partir de 10 euros".to_vec()),
+            ("latin-1-symbols", b"\xa9 2000, \xa3 5".to_vec()),
             ("latin-1", b"Pr\xfcfung der Gr\xf6\xdfe".to_vec()),
             ("latin-1-short", b"caf\xe9".to_vec()),
             ("latin-1-xml", b"<a>Pr\xfcfung</a>".to_vec()),

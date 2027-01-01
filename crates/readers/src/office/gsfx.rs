@@ -27,6 +27,7 @@ fn read_xml_member(raw: &[u8], path: &str, member_idx: &Value) -> Result<Vec<Tex
     };
     let mut parts = docx::xml(xml_bytes, path, false)?;
     for part in &mut parts {
+        part.note_encoding(&decoded);
         for rec in &mut part.records {
             rec["member"] = member_idx.clone();
             rec["encoding"] = json!(decoded.encoding);
@@ -47,6 +48,7 @@ fn read_txt_member(raw: &[u8], path: &str, member_idx: &Value) -> Result<TextPar
         }
     };
     let mut part = TextPart::new(path);
+    part.note_encoding(&decoded);
     let mut offset = 0usize;
     for line in decoded.text.split_inclusive('\n') {
         part.add(json!({
@@ -119,6 +121,12 @@ mod tests {
         let mut scratch = vec![0u8; 65536];
         let pkg = crate::archive::unpack(&raw, &mut scratch)?;
         assert!(candidate(&pkg));
+        let catalog = read(&pkg, None)?;
+        for i in [0, 1] {
+            let check = &catalog["sheets"][i]["encoding_check"];
+            assert_eq!(check["method"], "heuristic");
+            assert_eq!(check["encoding"], "windows-1251");
+        }
         let mut xml_recs = vec![];
         let mut txt_recs = vec![];
         let mut gaps = vec![];

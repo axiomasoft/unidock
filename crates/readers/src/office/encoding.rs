@@ -9,6 +9,7 @@ pub(super) struct DecodedText {
     pub encoding: &'static str,
     pub text: String,
     pub is_utf8_exact: bool,
+    pub is_heuristic: bool,
 }
 
 fn has_forbidden_control(s: &str) -> bool {
@@ -176,6 +177,7 @@ struct EncodingPolicy {
     rare_weight: i64,
     max_script_switch_percent: usize,
     max_broken_utf8_percent: usize,
+    min_context_run: usize,
 }
 
 // Scores are comparable only on the same input. A narrow win or sparse evidence
@@ -186,6 +188,7 @@ const LEGACY_POLICY: EncodingPolicy = EncodingPolicy {
     rare_weight: 3,
     max_script_switch_percent: 10,
     max_broken_utf8_percent: 40,
+    min_context_run: 3,
 };
 
 impl EncodingPolicy {
@@ -209,6 +212,9 @@ impl EncodingPolicy {
         let mut high = 0;
         let mut rare = 0;
         let mut letters = 0;
+        let mut ascii_alnum = false;
+        let mut run = 0;
+        let mut longest = 0;
         let mut previous = ' ';
         let mut switches = 0;
         for ch in text.chars() {
@@ -217,6 +223,9 @@ impl EncodingPolicy {
             {
                 switches += 1;
             }
+            ascii_alnum |= ch.is_ascii_alphanumeric();
+            run = if is_cyrillic(ch) { run + 1 } else { 0 };
+            longest = longest.max(run);
             if !ch.is_ascii() {
                 high += 1;
                 letters += usize::from(is_cyrillic(ch));
@@ -224,7 +233,11 @@ impl EncodingPolicy {
             }
             previous = ch;
         }
+        // An isolated short Cyrillic word can stand alone, but surrounded by
+        // ASCII words or prices single high bytes are not evidence of a script.
+        let standalone = !ascii_alnum && letters == longest;
         letters > 0
+            && (standalone || longest >= self.min_context_run)
             && rare * 100 <= high * self.max_rare_percent
             && switches * 100 <= high * self.max_script_switch_percent
     }
@@ -248,6 +261,7 @@ impl EncodingPolicy {
                     encoding: name,
                     text: decoded.into_owned(),
                     is_utf8_exact: false,
+                    is_heuristic: true,
                 });
             }
             ranked.push((score, name));
@@ -287,6 +301,7 @@ pub(super) fn decode_text(input: &[u8]) -> Result<VerificationReceipt> {
             encoding: "UTF-8",
             text: full.to_owned(),
             is_utf8_exact: true,
+            is_heuristic: false,
         }));
     }
     if let Some(rest) = input.strip_prefix(b"\xff\xfe") {
@@ -296,6 +311,7 @@ pub(super) fn decode_text(input: &[u8]) -> Result<VerificationReceipt> {
             encoding: "UTF-16LE",
             text,
             is_utf8_exact: false,
+            is_heuristic: false,
         }));
     }
     if let Some(rest) = input.strip_prefix(b"\xfe\xff") {
@@ -305,6 +321,7 @@ pub(super) fn decode_text(input: &[u8]) -> Result<VerificationReceipt> {
             encoding: "UTF-16BE",
             text,
             is_utf8_exact: false,
+            is_heuristic: false,
         }));
     }
 
@@ -315,6 +332,7 @@ pub(super) fn decode_text(input: &[u8]) -> Result<VerificationReceipt> {
                 encoding: "UTF-8",
                 text: s.to_owned(),
                 is_utf8_exact: true,
+                is_heuristic: false,
             }));
         }
         if let Some((encoding, text)) = detect_utf16_no_bom(input) {
@@ -322,6 +340,7 @@ pub(super) fn decode_text(input: &[u8]) -> Result<VerificationReceipt> {
                 encoding,
                 text,
                 is_utf8_exact: false,
+                is_heuristic: true,
             }));
         }
         bail!(Error::Unsupported);
@@ -333,6 +352,7 @@ pub(super) fn decode_text(input: &[u8]) -> Result<VerificationReceipt> {
             encoding,
             text,
             is_utf8_exact: false,
+            is_heuristic: true,
         }));
     }
 
