@@ -17,6 +17,10 @@ from ops.scratch import Scratch
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Fixed after the structural policy was frozen at 22ff5db.
+DELIVERY_HOLDOUT = ("1152.38", "000250", "666 809", "212572200")
+
+
 def observe(path: Path, body: bytes, method: str, validator: Draft202012Validator) -> tuple[dict[str, Any], ...]:
     path.write_bytes(body)
     document = read_native_document(body)
@@ -73,7 +77,7 @@ def main() -> None:
     failures = 0
     with Scratch() as root:
         path = Path(root) / "page.pdf"
-        for name, labels in SERIES.items():
+        for name, labels in {**SERIES, "delivery_holdout": DELIVERY_HOLDOUT}.items():
             report: dict[str, dict[str, int]] = {}
             for kind, expected, body in cases(labels):
                 rows = observe(path, body, method, validator)
