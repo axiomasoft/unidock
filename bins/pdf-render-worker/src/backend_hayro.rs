@@ -2,6 +2,7 @@
 use crate::{
     backend::{InkCheckStats, InventoryResult, NativeGlyphAudit, PageRenderResult, RenderBackend},
     protocol::{MAX_RENDER_PIXELS, RenderOptions},
+    text_spans::{MAX_NATIVE_TEXT_BYTES, reading_order},
 };
 use anyhow::{Context, Result, ensure};
 use hayro::{
@@ -20,7 +21,12 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-const MAX_NATIVE_TEXT_BYTES: usize = 512 * 1024;
+#[derive(Clone, Copy, Default)]
+struct TextState {
+    mode: i64,
+    unmapped: bool,
+    type3: bool,
+}
 
 pub struct HayroBackend;
 
@@ -155,32 +161,15 @@ fn collect_font_audit(page: &Page<'_>) -> (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>)
     (type3_fonts, missing_tounicode)
 }
 
-fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
-    let (type3_fonts, missing_tounicode) = collect_font_audit(page);
-    let Some(stream) = page.page_stream() else {
-        return NativeGlyphAudit {
-            visible: String::new(),
-            hidden: String::new(),
-            glyph_count: 0,
-            unmapped_count: 0,
-            bad_unicode_count: 0,
-            type3_count: 0,
-            r_unmap: 0.0,
-            r_bad: 0.0,
-            r_type3: 0.0,
-        };
-    };
-    let mut iter = UntypedIter::new(stream);
-    let mut tr = 0i64;
-    let mut cur_font: Vec<u8> = Vec::new();
-    let mut visible = String::new();
-    let mut hidden = String::new();
-    let mut glyph_count = 0usize;
-    let mut unmapped_count = 0usize;
-    let mut bad_unicode_count = 0usize;
-    let mut type3_count = 0usize;
+#[derive(Default)]
+struct NativeRuns {
+    parts: Vec<String>,
+    visible_bytes: usize,
+    audit: NativeGlyphAudit,
+}
 
-    let mut consume_str = |s: &PdfString<'_>, tr_val: i64, font: &[u8]| {
+impl NativeRuns {
+    fn consume(&mut self, s: &PdfString<'_>, state: TextState) {
         let bytes = s.as_bytes();
         let text: Cow<'_, str> = if bytes.starts_with(&[0xFE, 0xFF]) {
             let u16s: Vec<u16> = bytes[2..]
@@ -194,63 +183,90 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
             String::from_utf8_lossy(bytes)
         };
         let n = text.chars().count();
-        glyph_count += n;
-        if missing_tounicode.contains(font) {
-            unmapped_count += n;
+        self.audit.glyph_count += n;
+        if state.unmapped {
+            self.audit.unmapped_count += n;
         }
-        if type3_fonts.contains(font) {
-            type3_count += n;
+        if state.type3 {
+            self.audit.type3_count += n;
         }
         for ch in text.chars() {
             if ch == '\u{FFFD}'
                 || ('\u{E000}'..='\u{F8FF}').contains(&ch)
                 || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
             {
-                bad_unicode_count += 1;
+                self.audit.bad_unicode_count += 1;
             }
         }
-        let append_bounded = |dst: &mut String, piece: &str| {
-            if dst.len() >= MAX_NATIVE_TEXT_BYTES || piece.is_empty() {
-                return;
+        if matches!(state.mode, 3 | 7) {
+            self.append_hidden(&text);
+        } else if !text.is_empty() {
+            self.visible_bytes = self
+                .visible_bytes
+                .saturating_add(text.len() + usize::from(!self.parts.is_empty()));
+            if self.visible_bytes <= MAX_NATIVE_TEXT_BYTES {
+                self.parts.push(text.into_owned());
             }
-            if !dst.is_empty() && dst.len() < MAX_NATIVE_TEXT_BYTES {
-                dst.push(' ');
-            }
-            let avail = MAX_NATIVE_TEXT_BYTES.saturating_sub(dst.len());
-            if piece.len() <= avail {
-                dst.push_str(piece);
-            } else {
-                let mut end = avail;
-                while end > 0 && !piece.is_char_boundary(end) {
-                    end -= 1;
-                }
-                dst.push_str(&piece[..end]);
-            }
-        };
-        if tr_val == 3 {
-            append_bounded(&mut hidden, &text);
-        } else {
-            append_bounded(&mut visible, &text);
         }
-    };
+    }
 
+    fn append_hidden(&mut self, text: &str) {
+        let hidden = &mut self.audit.hidden;
+        if hidden.len() >= MAX_NATIVE_TEXT_BYTES || text.is_empty() {
+            return;
+        }
+        if !hidden.is_empty() {
+            hidden.push(' ');
+        }
+        let end = text.floor_char_boundary(MAX_NATIVE_TEXT_BYTES - hidden.len());
+        hidden.push_str(&text[..end]);
+    }
+
+    fn finish(mut self, page: &Page<'_>) -> NativeGlyphAudit {
+        let audit = &mut self.audit;
+        let denom = audit.glyph_count.max(1) as f64;
+        audit.r_unmap = audit.unmapped_count as f64 / denom;
+        audit.r_bad = audit.bad_unicode_count as f64 / denom;
+        audit.r_type3 = audit.type3_count as f64 / denom;
+        if self.visible_bytes <= MAX_NATIVE_TEXT_BYTES {
+            audit.visible = reading_order(page, &self.parts).unwrap_or_default();
+        }
+        self.audit
+    }
+}
+
+fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
+    let Some(stream) = page.page_stream() else {
+        return NativeGlyphAudit::default();
+    };
+    let (type3_fonts, missing_tounicode) = collect_font_audit(page);
+    let mut iter = UntypedIter::new(stream);
+    let mut state = TextState::default();
+    let mut saved = Vec::new();
+    let mut runs = NativeRuns::default();
     while let Some(instr) = iter.next() {
         let op: &[u8] = instr.operator;
         match op {
+            b"q" if saved.len() < MAX_NATIVE_TEXT_BYTES / size_of::<TextState>() => {
+                saved.push(state)
+            }
+            b"q" => return NativeGlyphAudit::default(),
+            b"Q" => state = saved.pop().unwrap_or_default(),
             b"Tr" => {
                 if let Some(Object::Number(n)) = instr.operands().next() {
-                    tr = n.as_i64();
+                    state.mode = n.as_i64();
                 }
             }
             b"Tf" => {
                 if let Some(Object::Name(n)) = instr.operands().next() {
-                    cur_font = n.as_ref().to_vec();
+                    state.type3 = type3_fonts.contains(n.as_ref());
+                    state.unmapped = missing_tounicode.contains(n.as_ref());
                 }
             }
             b"Tj" | b"'" | b"\"" => {
                 for o in instr.operands() {
                     if let Object::String(s) = o {
-                        consume_str(s, tr, &cur_font);
+                        runs.consume(s, state);
                     }
                 }
             }
@@ -258,7 +274,7 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
                 for o in instr.operands() {
                     if let Object::Array(arr) = o {
                         for elem in arr.iter::<PdfString<'_>>() {
-                            consume_str(&elem, tr, &cur_font);
+                            runs.consume(&elem, state);
                         }
                     }
                 }
@@ -266,18 +282,7 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
             _ => {}
         }
     }
-    let denom = glyph_count.max(1) as f64;
-    NativeGlyphAudit {
-        visible,
-        hidden,
-        glyph_count,
-        unmapped_count,
-        bad_unicode_count,
-        type3_count,
-        r_unmap: unmapped_count as f64 / denom,
-        r_bad: bad_unicode_count as f64 / denom,
-        r_type3: type3_count as f64 / denom,
-    }
+    runs.finish(page)
 }
 
 fn encode_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {

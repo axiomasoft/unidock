@@ -5,17 +5,14 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use unidock_pdf_render_worker::sandbox::{X32_SYSCALL_BIT, apply_seccomp};
 
-fn make_sample_pdf() -> Vec<u8> {
+fn sample_pdf(stream: &[u8], rotation: i64) -> Vec<u8> {
     let mut doc = Document::with_version("1.7");
     let font = doc.add_object(dictionary! {
         "Type" => "Font",
         "Subtype" => "Type1",
         "BaseFont" => "Helvetica",
     });
-    let content = doc.add_object(LStream::new(
-        dictionary! {},
-        b"0 0 0 RG 2 w 40 40 200 100 re S BT /F1 18 Tf 60 90 Td (Hello 123) Tj ET".to_vec(),
-    ));
+    let content = doc.add_object(LStream::new(dictionary! {}, stream.to_vec()));
     let sig_annot = doc.add_object(dictionary! {
         "Type" => "Annot",
         "Subtype" => "Widget",
@@ -24,7 +21,8 @@ fn make_sample_pdf() -> Vec<u8> {
     });
     let page = doc.add_object(dictionary! {
         "Type" => "Page",
-        "MediaBox" => vec![0.into(), 0.into(), 300.into(), 200.into()],
+        "MediaBox" => vec![0.into(), 0.into(), 540.into(), 260.into()],
+        "Rotate" => rotation,
         "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
         "Contents" => content,
         "Annots" => vec![sig_annot.into()],
@@ -177,7 +175,10 @@ fn worker_describe_inventory_and_render_zero_fs() {
     assert_eq!(desc["zero_fs_syscalls"], true);
     assert_eq!(desc["font_provider"]["fontconfig_disabled"], true);
 
-    let pdf = make_sample_pdf();
+    let pdf = sample_pdf(
+        b"0 0 0 RG 2 w 40 40 200 100 re S BT /F1 18 Tf 60 90 Td (Hello 123) Tj ET",
+        0,
+    );
     let (inv, png_empty) = call_worker(json!({"op": "inventory", "pdf_bytes": pdf.len()}), &pdf);
     assert_eq!(inv["ok"], true);
     assert_eq!(inv["pages"], 1);
@@ -224,4 +225,77 @@ fn worker_describe_inventory_and_render_zero_fs() {
     assert_eq!(tile_meta["width"], 128);
     assert_eq!(tile_meta["height"], 96);
     assert!(tile_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+fn native(stream: &[u8], rotation: i64) -> Value {
+    let pdf = sample_pdf(stream, rotation);
+    let (meta, _) = call_worker(
+        json!({
+            "op": "render",
+            "pdf_bytes": pdf.len(),
+            "page": 1,
+            "dpi": 200,
+            "extract_native": true,
+        }),
+        &pdf,
+    );
+    assert_eq!(meta["ok"], true);
+    meta["native"].clone()
+}
+
+#[test]
+fn native_orders_one_column_by_page_geometry() {
+    let result = native(
+        b"BT /F1 34 Tf 50 60 Td (998) Tj ET BT /F1 34 Tf 50 130 Td (7214.25) Tj ET",
+        0,
+    );
+    assert_eq!(result["visible"], "7214.25 998");
+    assert_eq!(result["hidden"], "");
+    assert_eq!(result["glyph_count"], 10);
+}
+
+#[test]
+fn native_separates_invisible_and_clip_only_text_across_graphics_states() {
+    let result = native(
+        b"BT /F1 34 Tf 50 60 Td (998) Tj ET
+          q BT /F1 34 Tf 3 Tr 50 170 Td (hidden) Tj ET Q
+          q BT /F1 34 Tf 7 Tr 50 100 Td (clip) Tj ET Q
+          BT /F1 34 Tf 50 130 Td (214 306) Tj ET",
+        0,
+    );
+    assert_eq!(result["visible"], "214 306 998");
+    assert_eq!(result["hidden"], "hidden clip");
+    assert_eq!(result["glyph_count"], 20);
+}
+
+#[test]
+fn native_abstains_on_columns_overlaps_and_rotated_text() {
+    for (stream, rotation) in [
+        ("BT /F1 34 Tf 50 60 Td (A) Tj 300 70 Td (B) Tj ET", 0),
+        ("BT /F1 34 Tf 50 60 Td (A) Tj 0 2 Td (B) Tj ET", 0),
+        ("BT /F1 34 Tf 50 60 Td (A) Tj 0 70 Td (B) Tj ET", 90),
+        ("BT /F1 34 Tf 0 1 -1 0 50 60 Tm (AB) Tj ET", 0),
+        ("BT /F1 34 Tf 550 60 Td (AB) Tj ET", 0),
+        ("1 g BT /F1 34 Tf 50 60 Td (AB) Tj ET", 0),
+        ("0 0 1 1 re W n BT /F1 34 Tf 50 60 Td (AB) Tj ET", 0),
+        ("BT /F1 34 Tf 50 60 Td (AB) Tj ET 1 g 0 0 540 260 re f", 0),
+    ] {
+        let result = native(stream.as_bytes(), rotation);
+        assert_eq!(result["visible"], "");
+        assert_eq!(result["hidden"], "");
+        assert_eq!(result["glyph_count"], 2);
+    }
+}
+
+#[test]
+fn native_uses_transformed_positions_and_preserves_duplicate_lines() {
+    let result = native(
+        b"BT /F1 34 Tf 50 110 Td (000523) Tj ET
+          q 1 0 0 1 0 150 cm BT /F1 34 Tf 50 40 Td [(214 306)] TJ ET Q
+          BT /F1 34 Tf 50 40 Td (000523) Tj ET",
+        0,
+    );
+    assert_eq!(result["visible"], "214 306 000523 000523");
+    assert_eq!(result["hidden"], "");
+    assert_eq!(result["glyph_count"], 19);
 }
