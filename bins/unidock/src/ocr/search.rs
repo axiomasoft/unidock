@@ -2,11 +2,19 @@
 use serde_json::Value;
 use std::collections::HashSet;
 
+/// Keep transport and historical search in sync without forwarding annotation data.
+pub(super) fn incomplete_page_metadata(source: &Value) -> bool {
+    ["image_gap", "annotation_gap", "annotations"]
+        .into_iter()
+        .any(|key| source.get(key).is_some())
+}
+
 /// The immutable reader record is independent of the renderer and of any
 /// historical OCR method. A renderer label alone is not visibility evidence.
 fn visible_operators(source: &Value) -> bool {
     let ops = &source["operators"];
-    source.get("operator_gap").is_none()
+    !incomplete_page_metadata(source)
+        && source.get("operator_gap").is_none()
         && source
             .get("jbig2_lossy_substitution_risk")
             .is_none_or(|v| v == false)
@@ -139,6 +147,15 @@ mod tests {
         let mut page = clean_page();
         page["operators"]["gaps"] = json!(["oc_property_unresolved"]);
         sources.push(page);
+        for (warning, value) in [
+            ("annotations", json!({"with_appearance": 1})),
+            ("annotation_gap", json!("limit")),
+            ("image_gap", json!("invalid")),
+        ] {
+            let mut page = clean_page();
+            page[warning] = value;
+            sources.push(page);
+        }
         let mut page = clean_page();
         page["operator_gap"] = json!("limit");
         sources.push(page);

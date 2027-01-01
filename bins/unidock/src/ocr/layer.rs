@@ -56,10 +56,7 @@ fn request(page: &Page, method: &str) -> Result<Value> {
         }
     }
     // Never forward unbounded annotation payloads to the recognition service.
-    if ["image_gap", "annotation_gap", "annotations"]
-        .iter()
-        .any(|key| v.get(key).is_some())
-    {
+    if search::incomplete_page_metadata(v) {
         request["page_metadata_incomplete"] = json!(true);
     }
     Ok(request)

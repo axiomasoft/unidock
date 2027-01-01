@@ -101,7 +101,9 @@ def _resolve_eslav_engine(registry: EngineRegistry | None) -> Any:
     return EslavLineRecognizer(enabled=True)
 
 
-def _native_visibility_verified(request: Mapping[str, Any]) -> bool:
+def _native_visibility_verified(request: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
+    if any(item.get("page_metadata_incomplete", False) is not False for item in (request, meta)):
+        return False
     if "operator_gap" in request or request.get("jbig2_lossy_substitution_risk", False) is not False:
         return False
     # Standalone render-only snapshots preserve the raw labels. Transport
@@ -127,7 +129,7 @@ def _native_visibility_verified(request: Mapping[str, Any]) -> bool:
 
 def _guard_native(meta: dict[str, Any], request: Mapping[str, Any], gaps: list[str]) -> None:
     native = meta.get("native") or {}
-    if not native.get("visible") or _native_visibility_verified(request):
+    if not native.get("visible") or _native_visibility_verified(request, meta):
         return
     # The renderer cannot link individual lines to marked-content scopes.
     # Preserve the old hidden records and number appended lines in that layer.
@@ -380,7 +382,6 @@ def _build_geometry_context(n: int, primary: dict[str, Any]) -> PageGeometryCont
 
 
 def _attach_structure(meta: dict[str, Any], request: Mapping[str, Any], gaps: list[str]) -> None:
-    _guard_native(meta, request, gaps)
     for key in ("operator_gap", "jbig2_lossy_substitution_risk", "page_metadata_incomplete", "volume_consensus_cw"):
         if key in request:
             meta[key] = request[key]
@@ -393,6 +394,7 @@ def _attach_structure(meta: dict[str, Any], request: Mapping[str, Any], gaps: li
             r["placement"]["image"] for r in meta.get("raster", [])
         }:
             meta["page_metadata_incomplete"] = True
+    _guard_native(meta, request, gaps)
 
 
 def _render_failure(request: Mapping[str, Any], gaps: list[str]) -> PageObservationResult:
