@@ -42,7 +42,9 @@ class ScaleReprobeTests(unittest.TestCase):
     def assert_region_wire(self, region, gaps, rows, status):
         region.update(kind="region", engine="ocr", weights="a" * 64, gaps=gaps, status=status)
         for version in (1, 2):
-            records = ObservationWireCodec.encode_records(rows, version=version, word_percentages=True)
+            records = ObservationWireCodec.encode_records(
+                ObservationWireCodec.local_word_fractions(rows), version=version
+            )
             ObservationWireCodec.validate_word_refs(records)
             root = Path(__file__).resolve().parents[2]
             schema = json.loads((root / f"schemas/ocr/v{version}/observation.json").read_text())
