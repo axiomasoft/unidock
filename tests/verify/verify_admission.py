@@ -183,6 +183,10 @@ def measure(project: str, overlay: Path) -> None:
                 sleep(1)
                 continue
             assert scan["age_s"] is not None and scan["last_attempt_ok"]
+            ready = json.loads(
+                docker("exec", app, "/unidock", "ready", capture_output=True, text=True, timeout=30).stdout
+            )
+            assert ready["lost"] == 1 and "originals_scan" not in ready
             print(json.dumps({"background_loss": True, **scan}))
             return
         sleep(1)
