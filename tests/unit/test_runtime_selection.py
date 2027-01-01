@@ -68,3 +68,48 @@ class RuntimeSelectionTests(TestCase):
         for bad in (" ", "x" * 64, BASE.upper(), BASE[:32]):
             with self.assertRaises(ValueError):
                 ocr_method(TUNED, bad)
+
+    def test_listener_refuses_a_different_registry_version_before_sending_method(self):
+        import json
+        import os
+        import socket
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from adapters.ocr.engines.critic_v2 import MultiTaskCellCriticV2Model
+        from adapters.ocr.engines.model_loader import ModelBundleLoader
+        from adapters.ocr.service import socket_server
+        from adapters.ocr.service.model_runtime import model_fingerprint, ocr_method
+        from ops.scratch import Scratch
+        from tests.unit.test_host_readiness_e2e import _write_critic_version
+
+        with Scratch() as tmp, patch.object(socket_server, "verify", return_value=BASE):
+            root = Path(tmp)
+            address = os.path.relpath(root / "model.sock")
+
+            def deploy(epoch):
+                model = MultiTaskCellCriticV2Model(temperature_a=epoch)
+                version = _write_critic_version(root / "models", "multitask-critic", "critic_v2", model)
+                catalog = {"local": dict(engine="multitask-critic", task="critic_v2", version=version)}
+                state = dict(v=1, catalog_epoch=epoch, catalog=catalog, revoked_versions=[])
+                (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
+                return model_fingerprint(ModelBundleLoader(root).load_bundle())
+
+            def handshake():
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(4)
+                    client.connect(address)
+                    return client.recv(32, socket.MSG_WAITALL)
+
+            profile = deploy(1)
+            with patch.dict(os.environ, FS_OCR_MODEL_SHA=profile):
+                with socket_server.serve(address, registry_root=root):
+                    self.assertEqual(handshake().hex(), ocr_method(BASE, profile))
+                    self.assertNotEqual(deploy(2), profile)
+                    self.assertEqual(handshake(), b"")
+                with (
+                    self.assertRaisesRegex(ValueError, "ocr_model_profile_changed"),
+                    socket_server.serve(address, registry_root=root),
+                ):
+                    self.fail("unexpected listener")
+                self.assertFalse(Path(address).exists())

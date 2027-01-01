@@ -12,8 +12,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
 from adapters.ocr.service.model_runtime import ocr_method
+from adapters.ocr.service.page_pipeline import build_pdf_requests
 from adapters.ocr.service.socket_server import LOCK
 from adapters.wire import encode, require
+from ops.scratch import Scratch
 
 EXPECTED = "123456789"
 
@@ -31,6 +33,10 @@ def page() -> bytes:
 
 def probe() -> None:
     data = page()
+    with Scratch() as tmp:
+        path = Path(tmp) / "probe.pdf"
+        path.write_bytes(data)
+        (metadata,) = build_pdf_requests(path)
     base = hashlib.sha256(LOCK.read_bytes()).hexdigest()
     method = bytes.fromhex(ocr_method(base, os.environ.get("FS_OCR_MODEL_SHA", "")))
     request = {
@@ -38,10 +44,7 @@ def probe() -> None:
         "method": method.hex(),
         "bytes": len(data),
         "sha": hashlib.sha256(data).hexdigest(),
-        "page": 1,
-        "object": [1, 0],
-        "images": [],
-        "rotate": 0,
+        **metadata,
     }
     msg = encode(request)
     with socket.socket(socket.AF_UNIX) as sock:
