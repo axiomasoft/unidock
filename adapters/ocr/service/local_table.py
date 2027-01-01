@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import subprocess
 
 from adapters.ocr.arbitration.reading_arbiter import reconcile_column_base_case
 from adapters.ocr.arbitration.triggers import detect_numeric_columns
@@ -247,7 +248,7 @@ def table(
                     out_all.extend(proposed)
                     continue
                 rows[0]["gaps"].append("retry_limit")
-            except Exception:
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 rows[0]["gaps"].append("retry_unavailable")
         if reconcile_column_base_case(cells):
             for cell in cells:

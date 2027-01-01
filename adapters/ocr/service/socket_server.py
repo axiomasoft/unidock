@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import signal
 import socket
 import stat
 import struct
+import subprocess
 import threading
 import time
 from collections.abc import Sequence
@@ -22,6 +24,8 @@ from adapters.ocr.service.page_pipeline import observe_page
 from adapters.ocr.service.page_prep import ROOT, worker
 from ops.scratch import Scratch
 
+_LOG = logging.getLogger(__name__)
+MAX_RECENT_REQUESTS = 1024
 LOCK = Path(__file__).resolve().parents[3] / "engines/ocr/method.lock"
 FRAME = 1 << 20
 DEFAULT_MAX_OCR_PAGES = 32
@@ -115,6 +119,13 @@ def verify() -> str:
     return worker.sha(LOCK.read_bytes())
 
 
+def _record(stats: list[dict], entry: dict) -> None:
+    """Keep the most recent outcomes, retaining list slicing for benchmark clients."""
+    stats.append(entry)
+    if len(stats) > MAX_RECENT_REQUESTS:
+        del stats[:-MAX_RECENT_REQUESTS]
+
+
 def handle(
     sock,
     method,
@@ -139,10 +150,17 @@ def handle(
         worker.require(len(raw_req) == size, "request")
         request = json.loads(raw_req, object_pairs_hook=worker.unique)
         worker.require(
-            request["method"] == method
+            isinstance(request, dict)
+            and request.get("method") == method
+            and all(type(request.get(key)) is int for key in ("v", "bytes", "page"))
             and request["v"] == 1
             and 0 < request["bytes"] <= worker.PDF_INPUT_LIMIT
-            and 1 <= request["page"] <= max_ocr_pages(),
+            and 1 <= request["page"] <= max_ocr_pages()
+            and isinstance(request.get("sha"), str)
+            and "object" in request
+            and "rotate" in request
+            and isinstance(request.get("images"), list)
+            and all(isinstance(pair, list) for pair in request["images"]),
             "method",
         )
         with worker.capture_stats() as req_stats, Scratch() as tmp:
@@ -173,7 +191,8 @@ def handle(
             sock.sendall(struct.pack(">I", 0))
         else:
             sock.sendall(struct.pack(">I", len(frame)) + frame)
-        stats.append(
+        _record(
+            stats,
             dict(
                 page=request["page"],
                 seconds=round(time.monotonic() - start, 3),
@@ -181,7 +200,7 @@ def handle(
                 records=len(rows),
                 engine_cpu_s=sum(w.get("cpu_s", 0) for w in req_stats),
                 peak_kib=max((w["rss_kib"] for w in req_stats), default=0),
-            )
+            ),
         )
 
 
@@ -242,8 +261,12 @@ def serve(
                             registry=shared_registry,
                             model_bundle=eff_bundle,
                         )
-                    except Exception as error:
-                        stats.append(dict(error=type(error).__name__))
+                    except (OSError, ValueError, subprocess.SubprocessError) as error:
+                        _record(stats, dict(error=type(error).__name__))
+                    except Exception:
+                        # Keep accepting requests after a fault. Never log document data.
+                        _LOG.error("ocr stage=socket reason=internal_error")
+                        _record(stats, dict(error="internal_error"))
 
         thread = threading.Thread(target=loop)
         thread.start()

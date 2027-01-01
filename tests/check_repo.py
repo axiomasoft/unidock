@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from tests.component_status import check_component_status
+from tests.exception_budget import check_exception_budget
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKLOG = ROOT / "backlog"
@@ -288,6 +289,7 @@ def check_hygiene():
             require(apcfg.get("enabled") is False, f"deploy/tools.example.json agent {apid} must be disabled")
     check_apps()
     check_component_status(ROOT)
+    check_exception_budget(ROOT)
     rs_files, rs_unsafe = check_rust_ratchets()
     print(
         f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), "

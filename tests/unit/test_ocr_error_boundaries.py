@@ -1,0 +1,108 @@
+"""Controlled failures at the table, engine and Unix socket boundaries."""
+
+import os
+import socket
+import struct
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from adapters.ocr.engines.registry import EngineRequest, TesseractEngine
+from adapters.ocr.service import page_pipeline, socket_server
+from ops.scratch import Scratch
+
+
+class OcrErrorBoundaryTests(unittest.TestCase):
+    def observe(self, failure: Exception | None = None) -> list[str]:
+        def prepared(path, n, preview, request, region, rows, readings, gaps, **kwargs):
+            readings["prepared"] = [(2, {})]
+            region.update(object=request["object"], rotate=0)
+            return {"correction_cw": 0}, None, None, False
+
+        with (
+            patch.object(page_pipeline.worker, "inventory", return_value={"pages": 1, "renderer": 1, "gaps": []}),
+            patch.object(page_pipeline.worker, "render", return_value=({}, None)),
+            patch.object(page_pipeline, "_run_page_modes", side_effect=prepared),
+            patch.object(page_pipeline, "table", side_effect=failure, return_value=[]),
+        ):
+            result = page_pipeline.observe_page(Path("dummy.pdf"), {"page": 1, "object": [1, 0], "rotate": 0})
+        return result.records[0]["gaps"]
+
+    def test_absence_outage_and_bug_are_distinct(self):
+        self.assertEqual(self.observe(), [])
+        self.assertEqual(self.observe(TimeoutError("timeout")), ["table_unavailable"])
+        with self.assertLogs("adapters.ocr.service.page_pipeline", level="ERROR") as captured:
+            self.assertEqual(self.observe(TypeError("private bytes")), ["internal_error"])
+        self.assertIn("table", captured.output[0])
+        self.assertIn("internal_error", captured.output[0])
+        self.assertNotIn("private bytes", str(captured.output))
+        self.assertIsNone(captured.records[0].exc_info)
+
+    def test_registry_does_not_disguise_programming_errors_as_unavailable(self):
+        request = EngineRequest("a" * 64, 1, None, 300, None, None)
+        engine = TesseractEngine()
+        with patch.object(page_pipeline.worker, "tesseract", side_effect=FileNotFoundError("missing")):
+            self.assertEqual(engine.run(request).status, "ENGINE_UNAVAILABLE")
+        with (
+            patch.object(page_pipeline.worker, "tesseract", side_effect=TypeError("private bytes")),
+            self.assertRaises(TypeError),
+        ):
+            engine.run(request)
+
+    def test_malformed_headers_are_invalid_requests_not_programming_errors(self):
+        for body in (b"[]", b"{}", b'{"method":"abc","v":1,"bytes":"1"}'):
+            client, peer = socket.socketpair()
+            with self.subTest(body=body), client, peer:
+                client.sendall(struct.pack(">I", len(body)) + body)
+                with self.assertRaises(ValueError):
+                    socket_server.handle(peer, "00" * 32, [])
+
+    def test_successful_socket_responses_share_the_limit(self):
+        stats: list[dict] = []
+        method = "00" * 32
+        pdf = b"%PDF-1.7"
+        for page in (1, 2, 3):
+            frame = socket_server.worker.encode(
+                dict(
+                    v=1,
+                    method=method,
+                    bytes=len(pdf),
+                    sha=socket_server.worker.sha(pdf),
+                    object=[page, 0],
+                    rotate=0,
+                    page=page,
+                    images=[],
+                )
+            )
+            client, peer = socket.socketpair()
+            with (
+                client,
+                peer,
+                patch.object(socket_server, "MAX_RECENT_REQUESTS", 2),
+                patch.object(socket_server, "observe_page", return_value=SimpleNamespace(records=[])),
+            ):
+                client.sendall(struct.pack(">I", len(frame)) + frame + pdf)
+                socket_server.handle(peer, method, stats)
+        self.assertEqual([entry["page"] for entry in stats], [2, 3])
+
+    def test_socket_internal_error_is_sanitized_and_history_is_bounded(self):
+        with Scratch() as tmp:
+            path = Path(tmp).relative_to(Path.cwd()) / "test.sock"
+            faults = [ValueError("private bytes"), OSError("private bytes"), TypeError("private bytes")]
+            with (
+                patch.object(socket_server, "verify", return_value="00" * 32),
+                patch.object(socket_server, "MAX_RECENT_REQUESTS", 2),
+                patch.object(socket_server, "handle", side_effect=faults),
+                self.assertLogs("adapters.ocr.service.socket_server", level="ERROR") as captured,
+                socket_server.serve(path, allowed_uids=frozenset({os.geteuid()})) as stats,
+            ):
+                for _ in faults:
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.settimeout(2)
+                        client.connect(str(path))
+                        self.assertEqual(client.recv(1), b"")
+                self.assertEqual(stats[:], [{"error": "OSError"}, {"error": "internal_error"}])
+        self.assertIn("internal_error", str(captured.output))
+        self.assertNotIn("private bytes", str(captured.output))
+        self.assertIsNone(captured.records[0].exc_info)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -32,6 +33,8 @@ from adapters.ocr.service.page_prep import (
     read,
     worker,
 )
+
+_LOG = logging.getLogger(__name__)
 
 
 def build_pdf_requests(source_path: Path) -> list[dict[str, Any]]:
@@ -138,7 +141,7 @@ def _append_primary_metadata(
             forward = chain(*(tuple(map(float, s["forward"])) for s in steps))
             item["pdf_to_image"] = decimals(inverse(forward))
             item["pdf_mpt"] = points([pt(forward, xy) for xy in corners((0, 0, *item["size"]))])
-        except Exception:
+        except (ValueError, ArithmeticError, OSError):
             gaps.append("placement_unresolved")
         rows.append(item)
 
@@ -389,8 +392,12 @@ def observe_page(
                 rows.extend(extra)
             else:
                 gaps.append("table_limit")
-        except Exception:
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             gaps.append("table_unavailable")
+        except Exception:
+            # Isolate table plugins without reporting their inputs or exception text.
+            _LOG.error("ocr stage=table reason=internal_error")
+            gaps.append("internal_error")
     score_page_with_local_models(
         rows,
         region,
