@@ -75,7 +75,7 @@ def reload():
 
 def expand(raw, seen, members=None):
     """No filesystem extraction. Preserve ordinal chains including failed siblings."""
-    entries = []
+    entries: list[dict[str, object]] = []
     remaining = PROFILE["expanded"]
 
     def visit(data, origin):
@@ -302,7 +302,7 @@ def bench():
     ids = images()
     fresh(PROJECT)
     print("clean project", PROJECT, ids)
-    passes = []
+    passes: list[dict[str, object]] = []
     check(len(rows) == 71 and len({r["sha"] for r in rows}) == 71, "source identity")
     check(sorted(r["format"] for r in rows if r["bytes"] > PROFILE["sender"]) ==
           ["gsfx", "pdf"], "oversize cases")

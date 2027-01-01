@@ -26,12 +26,13 @@ FIELDS = ("source_position_number", "name", "unit", "quantity", "unit_price_curr
 
 def projection(cells, labels, columns):
     """Diagnostic only. How many whole labelled rows have a unique literal witness?"""
-    observed = defaultdict(dict)
+    observed: defaultdict[str, dict[str, str | None]] = defaultdict(dict)
     for (part, ref), (cell, text) in cells.items():
         key = ref.rstrip("0123456789")
         if part == "sheet1" and key in columns:
             observed[ref[len(key) :]][key] = text if text is not None else cell["cache"].get("lexeme")
-    hits, witnesses = Counter(), set()
+    hits: Counter[str] = Counter()
+    witnesses: set[str] = set()
     for estimate in labels["estimates"]:
         for label in estimate["rows"]:
             values = {k: str(label[f]) for k, f in zip(columns, FIELDS, strict=True) if label.get(f) not in (None, "")}
@@ -91,14 +92,15 @@ def xlsx(source, records, row, files, reference, *, columns_map=None):
     code = row["code"]
     common = "evaluator/common/gold/" + code + ".json"
     cols = (columns_map or {}).get(code)
-    cells, counts = {}, Counter()
+    cells = {}
+    counts: Counter[str] = Counter()
     with zipfile.ZipFile(source) as book:
         rels = ET.fromstring(book.read("xl/_rels/workbook.xml.rels"))  # noqa: S314  # local corpus fixture XML
-        targets = {r.get("Id"): posixpath.join("xl", r.get("Target")).lstrip("/") for r in rels}
+        targets = {r.attrib["Id"]: posixpath.join("xl", r.attrib["Target"]).lstrip("/") for r in rels}
         sst = []
         for rel in rels:
-            if rel.get("Type").endswith("/sharedStrings"):
-                sst = [office_check.string(x) for x in ET.fromstring(book.read(targets[rel.get("Id")]))]  # noqa: S314
+            if rel.attrib["Type"].endswith("/sharedStrings"):
+                sst = [office_check.string(x) for x in ET.fromstring(book.read(targets[rel.attrib["Id"]]))]  # noqa: S314
         xml = ET.fromstring(book.read("xl/workbook.xml"))  # noqa: S314  # local corpus fixture XML
         sheets = xml.findall(f"{office_check.MAIN}sheets/{office_check.MAIN}sheet")
         groups = groupby(records, lambda r: r[0])
@@ -112,8 +114,8 @@ def xlsx(source, records, row, files, reference, *, columns_map=None):
                 and part["visibility"] == sheet.get("state", "visible"),
                 "worksheet",
             )
-            loc = dict(part=pid, visibility=part["visibility"], path=targets[sheet.get(office_check.REL + "id")])
-            found = group and group[0] == pid
+            loc = dict(part=pid, visibility=part["visibility"], path=targets[sheet.attrib[office_check.REL + "id"]])
+            sheet_rows = group[1] if group is not None and group[0] == pid else None
 
             def values(items, _pid=pid):
                 for _, value in items:
@@ -122,8 +124,8 @@ def xlsx(source, records, row, files, reference, *, columns_map=None):
                             cells[_pid, ref] = cell, value["strings"].get(ref)
                     yield value
 
-            office_check.rows(book, loc, sst, values(group[1] if found else ()), counts)
-            if found:
+            office_check.rows(book, loc, sst, values(sheet_rows if sheet_rows is not None else ()), counts)
+            if sheet_rows is not None:
                 group = next(groups, None)
         check(group is None, "unexpected sheet")
     check(all(reference[k] == v for k, v in counts.items()), "XML inventory")
@@ -206,7 +208,9 @@ def summarize(before, after, first, second, out, *, columns_map=None):
     a, left = read_run(first)
     b, right = read_run(second)
     check(a["project"] == b["project"] and a["client"] == b["client"] == new["images"][0], "client")
-    totals, groups, details, diagnostics = Counter(), defaultdict(Counter), [], {}
+    totals: Counter[str] = Counter()
+    groups: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    details, diagnostics = [], {}
     for doc, previous, current, x, y in zip(documents(index), old["rows"], new["rows"], left, right, strict=True):
         code = doc["code"]
         for r in (previous, current, x, y):
@@ -317,8 +321,8 @@ def check_files():
     with (PUBLIC / "files.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     data = json.loads((PUBLIC / "batch.json").read_bytes())
-    totals = Counter()
-    groups = defaultdict(Counter)
+    totals: Counter[str] = Counter()
+    groups: defaultdict[str, Counter[str]] = defaultdict(Counter)
     index = json.loads((ARCHIVE / "index.json").read_bytes())
     for doc, row in zip(documents(index), rows, strict=True):
         check((row["code"], row["group"], row["declared"]) == (doc["code"], doc["group"], doc["format"]), "file list")
@@ -387,7 +391,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.summarize:
         columns_map = json.loads(args.columns.read_text(encoding="utf-8")) if args.columns else {}
-        summarize(*args.summarize, args.out, columns_map=columns_map)
+        before, after, first, second = args.summarize
+        summarize(before, after, first, second, args.out, columns_map=columns_map)
     else:
         check_files()
         validate(
