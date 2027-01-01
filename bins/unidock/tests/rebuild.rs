@@ -130,6 +130,12 @@ async fn failed_replacement_does_not_replace_head_or_escape_authority() -> Resul
     assert!(queue::next(&mut lab.db).await?.is_none());
     assert_eq!(head(&mut lab).await?, old.snap);
     assert_eq!(lab.cell(true, &old).await?["cache"]["lexeme"], "600");
+    // Replaying the same ticket must not retry a failed replacement, but an
+    // operator can explicitly approve a new preview of that same old head.
+    assert_eq!(request(&mut lab, &apply).await?["replay"], true);
+    assert!(queue::next(&mut lab.db).await?.is_none());
+    let retry = request(&mut lab, &["sealed", "rev", &old.rev, "1"]).await?;
+    assert_ne!(retry["ticket"], preview["ticket"]);
     lab.revoke().await?;
     assert!(request(&mut lab, &apply).await.is_err());
     assert!(lab.cell(true, &old).await.is_err());

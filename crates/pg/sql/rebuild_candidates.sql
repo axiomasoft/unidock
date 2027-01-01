@@ -1,6 +1,7 @@
 SELECT jsonb_build_object(
     'rev', s.rev, 'snap', s.snap, 'state', s.state,
-    'reader', encode(s.reader, 'hex'), 'reason', s.reason
+    'reader', encode(s.reader, 'hex'), 'reason', s.reason,
+    'prior_requests', (SELECT count(*) FROM wrk_rebuild AS b WHERE b.rev = s.rev)
 )
 FROM lib_snapshot AS s
 INNER JOIN lib_revision AS r USING (rev)
