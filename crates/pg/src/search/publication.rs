@@ -101,10 +101,19 @@ impl Plan {
         .fetch_one(&mut *tx)
         .await?;
         // Never load another source's payload. Retain its eligible references.
-        let carried = query("INSERT INTO srch_index_member SELECT $1,m.snap,m.entries,m.incomplete,m.proof,m.entry_gen
+        let carried = query(
+            "INSERT INTO srch_index_member SELECT $1,m.snap,m.entries,
+                   m.incomplete OR g.storage_totals IS NULL,m.proof,m.entry_gen
             FROM srch_index_member m JOIN lib_head h USING(snap) JOIN host_refs x USING(rev)
-            WHERE m.gen=$2 AND x.source<>$3 AND path_ok(x.rev) AND readable(h.snap)")
-            .bind(generation).bind(previous).bind(&p.source).execute(&mut *tx).await?.rows_affected();
+            JOIN srch_generation g ON g.gen=m.entry_gen
+            WHERE m.gen=$2 AND x.source<>$3 AND path_ok(x.rev) AND readable(h.snap)",
+        )
+        .bind(generation)
+        .bind(previous)
+        .bind(&p.source)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         p.check()?;
         tx.commit().await?;
         Ok((

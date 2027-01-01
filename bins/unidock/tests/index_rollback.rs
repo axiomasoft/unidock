@@ -311,6 +311,10 @@ async fn coordinator_cannot_rebind_a_staged_cut_or_reopen_a_publication() -> Res
     let active = publish(&mut lab).await?;
     drop(pg::search::stage(&mut lab.db, &lab.gate).await?);
     for command in [
+        "UPDATE srch_generation SET state='published', proof=sha256('fake'::bytea),
+            storage_totals=ARRAY[0] WHERE state='building'",
+        "UPDATE srch_generation SET proof=sha256('fake'::bytea) WHERE state='building'",
+        "UPDATE lib_gate SET active_index=NULL",
         "UPDATE srch_generation SET parent_gen=NULL WHERE state='building'",
         "UPDATE srch_generation SET cut=cut+1 WHERE state='building'",
         "UPDATE srch_generation SET built_by='other' WHERE state='building'",
