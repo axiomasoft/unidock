@@ -42,22 +42,23 @@ class ScaleReprobeTests(unittest.TestCase):
     def assert_region_wire(self, region, gaps, rows, status):
         region.update(kind="region", engine="ocr", weights="a" * 64, gaps=gaps, status=status)
         for version in (1, 2):
-            records = ObservationWireCodec.encode_records(rows, version=version)
+            records = ObservationWireCodec.encode_records(rows, version=version, word_percentages=True)
             ObservationWireCodec.validate_word_refs(records)
             root = Path(__file__).resolve().parents[2]
             schema = json.loads((root / f"schemas/ocr/v{version}/observation.json").read_text())
-            Draft202012Validator(schema).validate(
-                dict(
-                    v=version,
-                    page=1,
-                    row=1,
-                    cells={},
-                    strings={},
-                    source_sha="b" * 64,
-                    method="c" * 64,
-                    observation=records[0],
+            for row, record in enumerate(records, 1):
+                Draft202012Validator(schema).validate(
+                    dict(
+                        v=version,
+                        page=1,
+                        row=row,
+                        cells={},
+                        strings={},
+                        source_sha="b" * 64,
+                        method="c" * 64,
+                        observation=record,
+                    )
                 )
-            )
             self.assertEqual(records[0]["gaps"], gaps)
 
     def run_reads(self, prep, first, left, right):

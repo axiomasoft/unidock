@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
+
+from adapters.wire import NUMERIC
 
 WORD_BACKED_PROFILES: frozenset[str] = frozenset({"prepared", "ocr", "cell_block", "cell_line"})
 OBSERVATION_KINDS_V1: frozenset[str] = frozenset({"region", "word", "line", "table", "cell", "native", "placement"})
@@ -47,17 +50,35 @@ def _encode_cell_v1(rec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _word_fraction(value: Any, *, percent: bool) -> float:
+    # The source supplies the units explicitly. A low percentage is not
+    # distinguishable from a fraction by its magnitude.
+    raw = str(value)
+    if type(value) not in (str, int, float, Decimal) or not NUMERIC.fullmatch(raw):
+        raise ValueError("word_confidence")
+    confidence = Decimal(raw)
+    maximum = 100 if percent else 1
+    if not confidence.is_finite() or not 0 <= confidence <= maximum:
+        raise ValueError("word_confidence")
+    # JSON requires a number. Only convert after the decimal range check.
+    return float(confidence / maximum)
+
+
 class ObservationWireCodec:
     """Encodes/decodes OCR observation records across wire versions `v=1` and `v=2`."""
 
     @staticmethod
-    def encode_records(records: Sequence[Mapping[str, Any]], *, version: int = 2) -> list[dict[str, Any]]:
+    def encode_records(
+        records: Sequence[Mapping[str, Any]], *, version: int = 2, word_percentages: bool = False
+    ) -> list[dict[str, Any]]:
         if version not in (1, 2):
             raise ValueError(f"unsupported_observation_version:{version}")
         encoded: list[dict[str, Any]] = []
         for raw in records:
             rec = dict(raw)
             kind = rec.get("kind")
+            if kind == "word":
+                rec["confidence"] = _word_fraction(rec.get("confidence"), percent=word_percentages)
             if version == 1:
                 if kind not in OBSERVATION_KINDS_V1:
                     continue
