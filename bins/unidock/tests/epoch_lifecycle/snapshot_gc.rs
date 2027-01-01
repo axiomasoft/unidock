@@ -138,3 +138,87 @@ async fn resync_wins_before_collection_and_unacked_payload_remains() -> Result<(
     assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn gc_locks_the_receiving_source_and_preserves_a_pin() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let (_, snap, mut admin) = failed(&mut lab).await?;
+    query("UPDATE fs.lib_gate SET retention_policy='compact_superseded'")
+        .execute(&mut admin)
+        .await?;
+    let mut collector = connect(&lab.socket, &lab.fs, "coordinator").await?;
+    let pid: i32 = query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut collector)
+        .await?;
+    let mut tx = lab.db.begin().await?;
+    query("SELECT gate_lock_doc_shared(a.source,r.doc) FROM lib_acquisition a JOIN lib_revision r USING(rev)")
+        .fetch_one(&mut *tx).await?;
+    let policy = apply();
+    let collect = gc::compact_failed(&mut collector, &policy);
+    tokio::pin!(collect);
+    tokio::select! {
+        r=&mut collect => anyhow::bail!("wrong document key: {:?}",r?.snapshots_matched),
+        blocked=wait_for_blocked(&mut tx,pid)=>blocked?,
+    }
+    tx.commit().await?;
+    assert_eq!(collect.await?.total_blocks, 1);
+    let mut other = Lab::new(false).await?;
+    let (_, pinned, mut db) = failed(&mut other).await?;
+    assert_ne!(pinned, snap);
+    query("UPDATE fs.lib_snapshot SET retention_policy='compact_superseded',pin_reason='hold'")
+        .execute(&mut db)
+        .await?;
+    assert!(
+        gc::compact_failed(&mut other.db, &policy)
+            .await?
+            .items
+            .is_empty()
+    );
+    assert_eq!(other.count("SELECT count(*) FROM lib_block").await?, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn old_scope_preserves_head_and_resets_transaction_guard() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let old = lab.build(false, false).await?;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("UPDATE fs.lib_gate SET retention_policy='compact_superseded'")
+        .execute(&mut admin)
+        .await?;
+    let spec = reader_spec(&lab.worker)?;
+    let mut args = vec![
+        "sealed".to_string(),
+        "rev".into(),
+        old.rev.clone(),
+        "1".into(),
+    ];
+    let preview = unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
+    args.extend(["--apply".into(), preview["ticket"].as_str().unwrap().into()]);
+    unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
+    let new = lab.build(false, false).await?;
+    let mut forged = lab.db.begin().await?;
+    query("SET LOCAL unidock.allow_snapshot_gc='on'")
+        .execute(&mut *forged)
+        .await?;
+    assert!(query("UPDATE lib_snapshot SET state='pruned',pruned_at=clock_timestamp(), pruned_reason='forged' WHERE snap=$1")
+        .bind(&old.snap).execute(&mut *forged).await.is_err());
+    forged.rollback().await?;
+    let mut tx = lab.db.begin().await?;
+    let policy = SnapshotGcPolicy {
+        older_than_days: 0,
+        ..apply()
+    };
+    let result = gc::compact_superseded(&mut tx, &policy).await?;
+    assert_eq!(result.snapshots_matched, 1);
+    assert_eq!(result.items[0].snap, old.snap);
+    let guard: bool =
+        query_scalar("SELECT coalesce(current_setting('unidock.allow_snapshot_gc',true),'')='on'")
+            .fetch_one(&mut *tx)
+            .await?;
+    assert!(!guard);
+    tx.commit().await?;
+    assert_eq!(lab.cell(false, &new).await?["cache"]["lexeme"], "600");
+    assert!(lab.cell(false, &old).await.is_err());
+    Ok(())
+}
