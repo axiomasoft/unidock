@@ -54,7 +54,7 @@ def parse_error_details(reply: Mapping[str, Any]) -> ErrorDetails | None:
     return ErrorDetails(raw["class"], raw["stage"], raw["owner"], raw["retryable"], reason)
 
 
-def validate_profile_reply(reply: dict[str, Any], *, reading: bool, detailed: bool) -> None:
+def validate_profile_reply(reply: dict[str, Any], *, reading: bool, detailed: bool, validator: Any = None) -> None:
     """Check the closed extension and the unchanged base contract separately."""
     if not isinstance(reply, dict):
         raise SchemaError("expected_reply_object", code="BadSchema")
@@ -66,7 +66,8 @@ def validate_profile_reply(reply: dict[str, Any], *, reading: bool, detailed: bo
         reply = {key: value for key, value in reply.items() if key != "error_details"}
     elif "error_details" in reply:
         raise SchemaError("unexpected_error_details", code="BadSchema")
-    validator = _READ_VALIDATOR if reading else _RESPONSE_VALIDATOR
+    if validator is None:
+        validator = _READ_VALIDATOR if reading else _RESPONSE_VALIDATOR
     validator.validate(reply)
 
 

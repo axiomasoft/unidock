@@ -153,7 +153,7 @@ class UnixSocketTransport:
         if kind != 4:
             raise SchemaError("expected_response_frame", code="BadSchema")
         reply = json.loads(raw.decode("utf-8"))
-        validate_profile_reply(reply, reading=False, detailed=self.error_details)
+        validate_profile_reply(reply, reading=False, detailed=self.error_details, validator=_RESPONSE_VALIDATOR)
         if reply.get("id") != req_id or reply.get("v") != 1:
             raise SchemaError("response_correlation_mismatch", code="BadSchema")
         if reply.get("data") and reply["data"].get("state") == "accepted":
@@ -209,7 +209,9 @@ class UnixSocketTransport:
                             if not ended or reply.get("status") != "ok" or reply.get("data") != expected_meta:
                                 raise ReceiptConflictError("stream_metadata_mismatch", code="Corrupt")
                             reply["data"] = json.loads(body.decode("utf-8"))
-                        validate_profile_reply(reply, reading=True, detailed=self.error_details)
+                        validate_profile_reply(
+                            reply, reading=True, detailed=self.error_details, validator=_READ_VALIDATOR
+                        )
                         if reply.get("status") == "ok" and reply.get("id") != req_id:
                             raise SchemaError("read_correlation_mismatch", code="BadSchema")
                         return ValidatedReply(reply, schema_kind="read")
