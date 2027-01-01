@@ -89,7 +89,11 @@ pub fn is_shared_db_error(err: &sqlx::Error) -> bool {
             db.code().as_deref(),
             Some(code)
                 if code.starts_with("08")
-                    || matches!(code, "57P01" | "57P02" | "57P03" | "53300")
+                    || code.starts_with("53")
+                    || code.starts_with("57")
+                    || code.starts_with("58")
+                    || code.starts_with("40")
+                    || matches!(code, "55P03" | "25006" | "25P02")
         ),
         _ => false,
     }
@@ -118,6 +122,7 @@ pub fn sqlstate_tag(err: &sqlx::Error) -> Cow<'_, str> {
 pub async fn drain_one_with(
     db: &mut PgConnection,
     backoff: &mut QueueBackoff,
+    worker: &unidock_io::Worker,
     reader_attempts: u8,
     now: Instant,
     mut run_build: impl AsyncFnMut(&mut PgConnection, &str) -> Result<()>,
@@ -143,7 +148,8 @@ pub async fn drain_one_with(
                     return Err(e);
                 }
                 if let Some(sql_err) = sqlx_error(&e) {
-                    let deferred = !is_shared_db_error(sql_err);
+                    let deferred = !is_shared_db_error(sql_err)
+                        && pg::queue::defer_read(db, &rev, &sqlstate_tag(sql_err), &crate::reader_spec(worker)?).await?;
                     if deferred {
                         backoff.record_deferred(rev.clone(), now);
                     }
@@ -326,7 +332,7 @@ mod tests {
         assert!(!is_shared_db_error(&sqlx::Error::RowNotFound));
         assert_eq!(sqlstate_tag(&sqlx::Error::RowNotFound), "row_not_found");
 
-        for code in ["08000", "08006", "57P01", "57P02", "57P03", "53300"] {
+        for code in ["08000", "08006", "57P01", "57P02", "57P03", "53300", "53100", "53200", "57014", "58030", "40001", "40P01", "55P03"] {
             let err = fake_db_err(Some(code), "sensitive-db-message");
             assert!(is_shared_db_error(&err), "expected shared for {code}");
             let tag = sqlstate_tag(&err);

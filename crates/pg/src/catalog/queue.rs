@@ -1,31 +1,24 @@
 use crate::*;
 // The acquisition itself is the durable queue entry, including after a lost COMMIT reply.
 pub async fn next(db: &mut PgConnection) -> Result<Option<String>> {
+    next_skipping(db, &[]).await
+}
+
+pub async fn next_skipping(db: &mut PgConnection, skip_revs: &[String]) -> Result<Option<String>> {
     Ok(query_scalar(include_str!("../../sql/next.sql"))
+        .bind(skip_revs)
         .fetch_optional(db)
         .await?)
 }
 
-/// Returns the next pending revision excluding temporarily deferred `skip_revs`.
-pub async fn next_skipping(db: &mut PgConnection, skip_revs: &[String]) -> Result<Option<String>> {
-    if skip_revs.is_empty() {
-        return next(db).await;
-    }
-    Ok(query_scalar(
-        "SELECT q.rev::text
-         FROM pending_read AS q
-         WHERE NOT (q.rev::text = ANY($1::text[]))
-           AND EXISTS (
-               SELECT FROM lib_revision AS r
-               JOIN lib_replica AS u USING (sha)
-               WHERE r.rev = q.rev AND u.state = 'held'
-           )
-         ORDER BY q.received_at, q.rev
-         LIMIT 1",
-    )
-    .bind(skip_revs)
-    .fetch_optional(db)
-    .await?)
+/// True if still pending. The fifth failure and the audited abort are atomic.
+pub async fn defer_read(db: &mut PgConnection, rev: &str, reason: &str, reader: &Value) -> Result<bool> {
+    Ok(query_scalar("SELECT fs.defer_read($1,$2,$3)")
+        .bind(rev)
+        .bind(reason)
+        .bind(digest(reader))
+        .fetch_one(db)
+        .await?)
 }
 
 // The exclusive writer holds /journal. The previous child has exited or lost

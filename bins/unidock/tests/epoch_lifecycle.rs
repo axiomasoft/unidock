@@ -321,7 +321,7 @@ async fn queue_denial_before_build_needs_a_confirmed_revocation() -> Result<()> 
     let snap = stage(&mut lab, &command(true), &b, Boundary::Plan).await?;
     let mut backoff = QueueBackoff::default();
     let now = Instant::now();
-    let denied = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |_, _| {
+    let denied = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |_, _| {
         anyhow::bail!(Error::Denied)
     })
     .await;
@@ -335,7 +335,7 @@ async fn queue_denial_before_build_needs_a_confirmed_revocation() -> Result<()> 
     // The path closes between next_skipping and the initial binding lookup.
     backoff.clear(&b.rev);
     let gate = lab.gate.clone();
-    let denied = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+    let denied = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
         gate.revoke(&Denial("document/17/51".into()))?;
         query("SELECT fs.revoke_path(1,$1,'test',$2,$3)")
             .bind(rev)

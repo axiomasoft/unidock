@@ -374,7 +374,7 @@ async fn aud0001_revoke_during_build_resumes_stuck_and_seals_three_texts() -> Re
     let gate = lab.gate.clone();
 
     for expected in std::iter::once(&stuck_acc.rev).chain(&text_revs) {
-        let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        let progressed = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
             assert_eq!(rev, expected);
             let (c, r) = docs.get(rev).expect("doc");
             unidock_cli::Runtime {
@@ -455,7 +455,7 @@ async fn aud0001_nul_xlsb_and_22p05_defer_and_seal_three_texts() -> Result<()> {
     let gate = lab.gate.clone();
 
     for _ in 0..3 {
-        let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        let progressed = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
             let (c, r) = docs.get(rev).expect("doc");
             unidock_cli::Runtime {
                 db,
@@ -511,7 +511,7 @@ async fn aud0001_pg_22p05_defers_and_seals_next_text() -> Result<()> {
     let files = lab.files.clone();
     let gate = lab.gate.clone();
 
-    let first = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+    let first = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
         if rev == bad_acc.rev {
             query("SELECT '{\"a\":\"\\u0000\"}'::jsonb")
                 .execute(db)
@@ -535,7 +535,7 @@ async fn aud0001_pg_22p05_defers_and_seals_next_text() -> Result<()> {
     assert_eq!(sqlstate_tag(sql_err), "22P05");
     assert!(backoff.is_deferred(&bad_acc.rev, now));
 
-    let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+    let progressed = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
         let (c, r) = docs.get(rev).expect("doc");
         unidock_cli::Runtime {
             db,
@@ -571,7 +571,7 @@ async fn aud0001_shared_db_error_does_not_defer_document() -> Result<()> {
     let mut backoff = QueueBackoff::default();
     let now = Instant::now();
 
-    let err1 = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |_db, _rev| {
+    let err1 = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |_db, _rev| {
         Err(anyhow::Error::new(sqlx::Error::PoolTimedOut))
     })
     .await
@@ -580,7 +580,7 @@ async fn aud0001_shared_db_error_does_not_defer_document() -> Result<()> {
     assert!(!backoff.is_deferred(&acc.rev, now));
     assert!(backoff.active_skips(now).is_empty());
 
-    let err2 = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |_db, _rev| {
+    let err2 = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |_db, _rev| {
         let io = sqlx::Error::Io(std::io::Error::new(
             std::io::ErrorKind::ConnectionReset,
             "reset",
@@ -596,7 +596,7 @@ async fn aud0001_shared_db_error_does_not_defer_document() -> Result<()> {
     let worker = lab.worker.clone();
     let files = lab.files.clone();
     let gate = lab.gate.clone();
-    let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, _rev| {
+    let progressed = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, _rev| {
         unidock_cli::Runtime {
             db,
             files: &files,
@@ -721,7 +721,7 @@ async fn aud0007_progress_reports_all_stall_scenarios() -> Result<()> {
     for _ in 0..3 {
         let result = drain_one_with(
             &mut lab.db,
-            &mut backoff,
+            &mut backoff, &lab.worker,
             1,
             Instant::now(),
             async |_, _| Err(sqlx::Error::PoolTimedOut.into()),
@@ -749,7 +749,7 @@ async fn aud0007_progress_reports_all_stall_scenarios() -> Result<()> {
 
     let result = drain_one_with(
         &mut lab.db,
-        &mut backoff,
+        &mut backoff, &lab.worker,
         1,
         Instant::now(),
         async |db, rev| {
@@ -839,7 +839,7 @@ async fn aud0003_queue_length_does_not_block_drain_at_103_127_128() -> Result<()
 
     for (expected_before, expected_after) in [(128u64, 127u64), (127, 126), (103, 102)] {
         while pending_read_count(&mut lab.db).await? > expected_before {
-            let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+            let progressed = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
                 let (c, r) = docs.get(rev).expect("doc");
                 unidock_cli::Runtime {
                     db,
@@ -864,7 +864,7 @@ async fn aud0003_queue_length_does_not_block_drain_at_103_127_128() -> Result<()
         let snap = shedder.snapshot();
         assert_eq!(snap.pressure.queue_ratio, pending as f64 / 128.0);
         assert_eq!(snap.max_pressure, pending as f64 / 128.0);
-        let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        let progressed = drain_one_with(&mut lab.db, &mut backoff, &lab.worker, 1, now, async |db, rev| {
             let (c, r) = docs.get(rev).expect("doc");
             unidock_cli::Runtime {
                 db,
