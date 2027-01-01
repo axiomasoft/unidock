@@ -75,13 +75,14 @@ pub(crate) fn eval_ocmd_ve(
     *nodes += 1;
     ensure!(*nodes <= OCMD_VE_MAX_NODES, Error::Limit);
 
-    let mut iter = ve.raw_iter();
+    let mut iter = ve.raw_iter().peekable();
     let Some(first) = iter.next() else {
-        return Ok(true);
+        bail!(Error::Ambiguous);
     };
     let Some((_, Object::Name(op_name))) = resolve_maybe(xref, &first) else {
         bail!(Error::Ambiguous);
     };
+    ensure!(iter.peek().is_some(), Error::Ambiguous);
     match op_name.as_ref() {
         b"Not" => {
             let operand = iter
@@ -100,14 +101,12 @@ pub(crate) fn eval_ocmd_ve(
             Ok(result)
         }
         b"Or" => {
-            let mut has_any = false;
             let mut result = false;
             for operand in iter {
-                has_any = true;
                 let visible = eval_ve_operand(xref, operand, cfg, depth + 1, nodes)?;
                 result = result || visible;
             }
-            Ok(if has_any { result } else { true })
+            Ok(result)
         }
         _ => bail!(Error::Ambiguous),
     }
@@ -129,17 +128,27 @@ fn eval_ve_operand<'a>(
             if let Some(Object::Array(sub_ve)) = xref.get::<Object<'a>>(oid) {
                 return eval_ocmd_ve(xref, &sub_ve, cfg, depth + 1, nodes);
             }
-            Ok(!cfg.is_ocg_hidden(obj_ref_id(r)))
+            let id = obj_ref_id(r);
+            ensure!(known_group(xref, cfg, id), Error::Ambiguous);
+            Ok(!cfg.is_ocg_hidden(id))
         }
         MaybeRef::NotRef(Object::Array(sub_ve)) => {
             eval_ocmd_ve(xref, &sub_ve, cfg, depth + 1, nodes)
         }
-        MaybeRef::NotRef(Object::Dict(d)) => {
-            Ok(!is_oc_dict_hidden(xref, &d, None, cfg, &mut vec![])?)
-        }
-        MaybeRef::NotRef(Object::Null(_)) => Ok(true),
         _ => bail!(Error::Ambiguous),
     }
+}
+
+fn known_group(xref: &XRef, cfg: &OcConfig, id: ObjId) -> bool {
+    cfg.all.contains(&id)
+        && xref
+            .get::<Dict<'_>>(to_oid(id))
+            .is_some_and(|d| d.get::<Name<'_>>(b"Type").as_deref() == Some(b"OCG"))
+}
+
+fn unresolved(gaps: &mut Vec<String>) -> Result<bool> {
+    push_gap(gaps, "oc_property_unresolved");
+    Ok(true)
 }
 
 fn is_oc_dict_hidden(
@@ -149,41 +158,50 @@ fn is_oc_dict_hidden(
     cfg: &OcConfig,
     gaps: &mut Vec<String>,
 ) -> Result<bool> {
-    let is_ocmd = m.get::<Name<'_>>(b"Type").as_deref() == Some(b"OCMD")
-        || m.contains_key(b"VE")
-        || m.contains_key(b"OCGs");
-    if is_ocmd {
-        if let Some(ve) = m.get::<Array<'_>>(b"VE") {
-            let mut nodes = 0usize;
-            return match eval_ocmd_ve(xref, &ve, cfg, 0, &mut nodes) {
-                Ok(visible) => Ok(!visible),
-                Err(e) if Error::from_anyhow(&e) == Some(Error::Limit) => {
-                    push_gap(gaps, "ocmd_ve_limit");
-                    Err(e)
-                }
-                Err(_) => {
-                    push_gap(gaps, "ocmd_ve_invalid");
-                    Ok(false)
-                }
+    match m.get::<Name<'_>>(b"Type").as_deref() {
+        Some(b"OCG") => {
+            let Some(id) = opt_id.filter(|id| cfg.all.contains(id)) else {
+                return unresolved(gaps);
             };
+            return Ok(cfg.is_ocg_hidden(id));
         }
-        let ocgs = match m.get_raw::<Object<'_>>(b"OCGs") {
-            Some(list) => collect_refs(xref, list, MAX_OCGS)?,
-            None => return Ok(false),
-        };
-        if ocgs.is_empty() {
-            return Ok(false);
-        }
-        let policy = m.get::<Name<'_>>(b"P");
-        return Ok(match policy.as_deref().unwrap_or(b"AnyOn") {
-            b"AllOn" => ocgs.iter().any(|id| cfg.is_ocg_hidden(*id)),
-            b"AnyOn" => ocgs.iter().all(|id| cfg.is_ocg_hidden(*id)),
-            b"AnyOff" => ocgs.iter().all(|id| !cfg.is_ocg_hidden(*id)),
-            b"AllOff" => ocgs.iter().any(|id| !cfg.is_ocg_hidden(*id)),
-            _ => false,
-        });
+        Some(b"OCMD") => {}
+        None if !m.contains_key(b"Type") => {}
+        _ => return unresolved(gaps),
     }
-    Ok(opt_id.is_some_and(|id| cfg.is_ocg_hidden(id)))
+    if m.contains_key(b"VE") {
+        let Some(ve) = m.get::<Array<'_>>(b"VE") else {
+            return unresolved(gaps);
+        };
+        let mut nodes = 0usize;
+        return match eval_ocmd_ve(xref, &ve, cfg, 0, &mut nodes) {
+            Ok(visible) => Ok(!visible),
+            Err(e) if Error::from_anyhow(&e) == Some(Error::Limit) => {
+                push_gap(gaps, "ocmd_ve_limit");
+                Err(e)
+            }
+            Err(_) => {
+                push_gap(gaps, "ocmd_ve_invalid");
+                Ok(true)
+            }
+        };
+    }
+    let Some(list) = m.get_raw::<Object<'_>>(b"OCGs") else {
+        return unresolved(gaps);
+    };
+    let ocgs = collect_refs(xref, list, MAX_OCGS)?;
+    if ocgs.is_empty() || ocgs.iter().any(|id| !known_group(xref, cfg, *id)) {
+        return unresolved(gaps);
+    }
+    let policy = m.get::<Name<'_>>(b"P");
+    Ok(match policy.as_deref() {
+        Some(b"AllOn") => ocgs.iter().any(|id| cfg.is_ocg_hidden(*id)),
+        Some(b"AnyOn") => ocgs.iter().all(|id| cfg.is_ocg_hidden(*id)),
+        None if !m.contains_key(b"P") => ocgs.iter().all(|id| cfg.is_ocg_hidden(*id)),
+        Some(b"AnyOff") => ocgs.iter().all(|id| !cfg.is_ocg_hidden(*id)),
+        Some(b"AllOff") => ocgs.iter().any(|id| !cfg.is_ocg_hidden(*id)),
+        _ => return unresolved(gaps),
+    })
 }
 
 pub(super) fn is_oc_hidden_obj<'a>(
@@ -192,13 +210,10 @@ pub(super) fn is_oc_hidden_obj<'a>(
     cfg: &OcConfig,
     gaps: &mut Vec<String>,
 ) -> Result<bool> {
-    let Some((opt_id, obj)) = resolve_maybe(xref, &raw) else {
-        return Ok(false);
+    let Some((opt_id, Object::Dict(m))) = resolve_maybe(xref, &raw) else {
+        return unresolved(gaps);
     };
-    if let Some(m) = dict_of_obj(&obj) {
-        return is_oc_dict_hidden(xref, m, opt_id, cfg, gaps);
-    }
-    Ok(opt_id.is_some_and(|id| cfg.is_ocg_hidden(id)))
+    is_oc_dict_hidden(xref, &m, opt_id, cfg, gaps)
 }
 
 pub(super) fn is_oc_hidden_dict(

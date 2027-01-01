@@ -101,6 +101,42 @@ def _resolve_eslav_engine(registry: EngineRegistry | None) -> Any:
     return EslavLineRecognizer(enabled=True)
 
 
+def _native_visibility_verified(request: Mapping[str, Any]) -> bool:
+    if "operator_gap" in request or request.get("jbig2_lossy_substitution_risk", False) is not False:
+        return False
+    # Standalone render-only snapshots preserve the raw labels. Transport
+    # requests and structural scans require affirmative visibility evidence.
+    if "operators" not in request:
+        return "method" not in request
+    ops = request["operators"]
+    if not isinstance(ops, dict) or ops.get("gaps", []) != []:
+        return False
+    warnings = (
+        "hidden_oc_text_ops",
+        "clip_text_ops",
+        "clipped_text_ops",
+        "invisible_text_ops",
+        "low_contrast_text_ops",
+    )
+    return (
+        type(ops.get("text_ops")) is int
+        and ops["text_ops"] > 0
+        and all(type(ops.get(key)) is int and ops[key] == 0 for key in warnings)
+    )
+
+
+def _guard_native(meta: dict[str, Any], request: Mapping[str, Any], gaps: list[str]) -> None:
+    native = meta.get("native") or {}
+    if not native.get("visible") or _native_visibility_verified(request):
+        return
+    # The renderer cannot link individual lines to marked-content scopes.
+    # Preserve the old hidden records and number appended lines in that layer.
+    hidden = "\n".join(filter(None, (native.get("hidden"), native["visible"])))
+    meta["native"] = dict(native, visible="", hidden=hidden)
+    if "native_visibility_unresolved" not in gaps:
+        gaps.append("native_visibility_unresolved")
+
+
 def _append_primary_metadata(
     primary: dict[str, Any],
     preview: Any,
@@ -109,6 +145,7 @@ def _append_primary_metadata(
     rows: list[dict[str, Any]],
     gaps: list[str],
 ) -> None:
+    _guard_native(primary, request, gaps)
     g = primary["geometry"]
     native = primary["native"]
     region.update(
@@ -353,6 +390,7 @@ def observe_page(
             (minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED
         )
     if isinstance(preview[0], dict):
+        _guard_native(preview[0], request, gaps)
         if "operators" in request:
             preview[0]["operators"] = request["operators"]
             attach_raster(preview[0], request, gaps)

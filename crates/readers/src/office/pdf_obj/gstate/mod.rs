@@ -127,7 +127,15 @@ fn handle_do(
                     nested.ctm_valid = false;
                 }
             }
-            let nested_res = get_dict(m, b"Resources").or_else(|| res.cloned());
+            let nested_res = if m.contains_key(b"Resources") {
+                let resources = get_dict(m, b"Resources");
+                if resources.is_none() {
+                    push_gap(&mut state.gaps, "image_placement_unresolved");
+                }
+                resources
+            } else {
+                res.cloned()
+            };
             let data = dos::decode_stream_bounded(&stream, &mut state.inflate_budget, false)?;
             let res_scan = scan_ops(
                 xref,
