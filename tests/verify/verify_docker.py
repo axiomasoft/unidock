@@ -514,7 +514,7 @@ def test(root):
         "originals",
         "sh",
         "-ec",
-        'chmod 600 "/store/$1"; printf X | dd of="/store/$1" bs=1 count=1 conv=notrunc; chmod 400 "/store/$1"',
+        'cp "/store/$1" /store/repair; chmod 600 "/store/$1"; printf X | dd of="/store/$1" bs=1 count=1 conv=notrunc; chmod 400 "/store/$1"',
         "corrupt",
         obj,
         write=True,
@@ -523,7 +523,19 @@ def test(root):
     assert json.loads(app("ready", target=clone))["lost"] == 1
     assert "originals" in app("verify-store", fail=True, target=clone)
     check_cell(address, target=clone)
-    print("same-size corruption isolated on copy, verified head readable")
+    assert json.loads(app("restore-replica", target=clone))["lost"] == [obj]
+    assert "originals" in app("restore-replica", obj, target=clone, fail=True)
+    utility(clone, "originals", "mv", "/store/repair", "/store/" + obj, write=True)
+    assert "originals" in app("verify-store", fail=True, target=clone)
+    assert json.loads(app("restore-replica", obj, target=clone))["restored"] == obj
+    assert app("verify-store", target=clone) == "true"
+    run("stop", "app", target=clone)
+    run("run", "--rm", "--no-deps", "init", "register", target=clone)
+    run("up", "-d", "--wait", "--no-deps", "app", target=clone)
+    assert json.loads(app("ready", target=clone))["lost"] == 0
+    check_cell(address, target=clone)
+    assert "Denied" in app("read", slot, fail=True, target=clone)
+    print("same-size corruption isolated, replica restored, register and revocation checked")
     if tag := os.environ.get("FS_UPGRADE_FROM"):
         transition(tag)
     print("PASS", project)

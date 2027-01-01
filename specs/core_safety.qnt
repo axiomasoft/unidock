@@ -3,7 +3,7 @@
 // Synchronized with migrations/pg19/001..017 via tools/security/check_spec_sync.py.
 
 module core_safety {
-  pure val SPEC_MIGRATION_VERSION: int = 17
+  pure val SPEC_MIGRATION_VERSION: int = 18
 
   type JobState = str
   type AttemptState = str

@@ -1,6 +1,6 @@
 use super::*;
-use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::Write;
+use unidock_cli::replica;
 use unidock_io::nonce;
 
 pub fn files() -> Files {
@@ -102,8 +102,7 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
         let space:String=query_scalar("SELECT space::text FROM lib_gate WHERE policy_sha=$1 AND ready AND epoch=$2 AND watermark=$3")
             .bind(digest(&config()?)).bind(current.0).bind(&current.1).fetch_one(&mut *tx).await?;
         ensure!(
-            space == fs::read_to_string(paths.journal_space())?
-                && space == fs::read_to_string(paths.originals_space())?,
+            space == fs::read_to_string(paths.journal_space())?,
             Error::Binding
         );
         verify_originals(&mut tx, true).await?;
@@ -153,14 +152,15 @@ pub(super) async fn check_gate(db: &mut PgConnection) -> Result<CheckedGate> {
         .fetch_optional(&mut *db)
         .await?
         .context(Error::Binding)?;
-    for (dir, reason) in [
-        (&paths.journal_dir, Error::Journal),
-        (&paths.originals_dir, Error::Originals),
+    for (dir, marker, reason) in [
+        (&paths.journal_dir, paths.journal_space(), Error::Journal),
+        (
+            &paths.originals_dir,
+            paths.originals_space(),
+            Error::Originals,
+        ),
     ] {
-        ensure!(
-            fs::read_to_string(dir.join("space")).context(reason)? == space,
-            reason
-        );
+        replica::check_space(&marker, &space).context(reason)?;
         let probe = dir.join(nonce()?);
         record(&probe, b"").context(reason)?;
         fs::remove_file(probe).context(reason)?;
@@ -222,45 +222,27 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
 }
 
 pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
-    // Replay checks run on explicit restore only; ordinary reads never reopen originals.
-    let replicas:Vec<(String,i64,String)>=sqlx::query_as("SELECT object_id::text,bytes,encode(sha,'hex') FROM lib_replica JOIN lib_blob USING(sha) WHERE state='held'").fetch_all(&mut *db).await?;
-    for (name, size, expected) in replicas {
-        ensure!(id(&name), Error::Originals);
-        let path = files().root.join(&name);
-        let valid = match fs::symlink_metadata(&path) {
-            Ok(m) if m.is_file() && m.len() == size as u64 => {
-                if full {
-                    let mut data = Vec::new();
-                    File::options()
-                        .read(true)
-                        .custom_flags(libc::O_NOFOLLOW)
-                        .open(path)?
-                        .take(MAX + 1)
-                        .read_to_end(&mut data)?;
-                    hash(data) == expected
-                } else {
-                    true
-                }
-            }
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => false,
-        };
-        if !valid {
-            sqlx::query("UPDATE lib_replica SET state='lost' WHERE state='held' AND object_id=$1")
-                .bind(&name)
-                .execute(&mut *db)
-                .await?;
-            anyhow::bail!(Error::Originals)
+    replica::verify(db, &files().root, full).await
+}
+
+pub async fn restore_replica(settings: Settings, args: &[String]) -> Result<Value> {
+    let mut db = settings.connection("coordinator").await?;
+    let gate = check_gate(&mut db).await?;
+    match args {
+        [] => {
+            let lost: Vec<String> = query_scalar(
+                "SELECT object_id::text FROM fs.lib_replica WHERE state='lost' ORDER BY object_id",
+            )
+            .fetch_all(&mut db)
+            .await?;
+            Ok(json!({"lost": lost}))
         }
+        [name] => {
+            replica::restore(&mut db, &files().root, gate.barrier.0, name).await?;
+            Ok(json!({"restored": name}))
+        }
+        _ => anyhow::bail!(Error::BadSchema),
     }
-    if full {
-        let intact: bool =
-            query_scalar("SELECT NOT EXISTS(SELECT FROM lib_replica WHERE state='lost')")
-                .fetch_one(db)
-                .await?;
-        ensure!(intact, Error::Originals);
-    }
-    Ok(())
 }
 
 pub async fn reconcile(settings: Settings) -> Result<Value> {

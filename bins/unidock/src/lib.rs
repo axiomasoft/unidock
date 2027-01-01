@@ -5,6 +5,7 @@ pub mod pressure;
 #[path = "service/progress.rs"]
 pub mod progress;
 pub mod queue_guard;
+pub mod replica;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 #[cfg(feature = "ocr-trial")]
@@ -72,6 +73,7 @@ impl ReaderDriver for WorkerDriver<'_> {
 }
 
 struct PgStore<'a> {
+    files: &'a Files,
     db: &'a mut PgConnection,
     active_lease: Option<Lease>,
     attempt: &'a mut Option<(String, i64)>,
@@ -90,11 +92,7 @@ impl SnapshotStore for PgStore<'_> {
         Ok((snap, token))
     }
     async fn mark_replica_lost(&mut self, token: &str) -> Result<()> {
-        sqlx::query("UPDATE lib_replica SET state='lost' WHERE object_id=$1 AND state='held'")
-            .bind(token)
-            .execute(&mut *self.db)
-            .await?;
-        Ok(())
+        replica::mark_lost(self.db, &self.files.root, token).await
     }
     async fn plan(&mut self, snap: &str, locators: &[Value], epoch: i64) -> Result<()> {
         // A new plan permit cannot extend a build permit from an older epoch.
@@ -314,6 +312,7 @@ impl Runtime<'_> {
         let validator = CellValidator(cell_validator());
         let driver = WorkerDriver(self.worker);
         let mut store = PgStore {
+            files: self.files,
             db: self.db,
             active_lease: None,
             attempt,
