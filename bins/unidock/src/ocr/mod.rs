@@ -84,8 +84,8 @@ mod tests {
 
     #[test]
     fn bind_and_confine() -> Result<()> {
-        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
-        let mut reply = json!({"request":req,"records":[{"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[],"row":9,"segment":0}]});
+        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":hash("source"),"method":hash("version")});
+        let mut reply = json!({"request":req,"records":[{"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[],"row":9,"segment":0}]});
         let rows = decode(&serde_json::to_vec(&reply)?, &req)?;
         ensure!(rows[0]["row"] == 1 && rows[0]["segment"].is_null());
         ensure!(decode(&serde_json::to_vec(&reply)?, &json!({"page":2})).is_err());
@@ -100,17 +100,17 @@ mod tests {
 
     #[test]
     fn reject_invalid_records_and_cap_layers() -> Result<()> {
-        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
+        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":hash("source"),"method":hash("version")});
         let empty = json!({"request":req,"records":[]});
         ensure!(decode(&serde_json::to_vec(&empty)?, &req).is_err());
         let bad_profile = json!({"request":req,"records":[
-            {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
-            {"kind":"word","profile":"unknown","text":"1","pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}
+            {"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
+            {"kind":"word","px":[],"confidence":0.97,"profile":"unknown","text":"1","pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}
         ]});
         ensure!(decode(&serde_json::to_vec(&bad_profile)?, &req).is_err());
         let bad_coord = json!({"request":req,"records":[
-            {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
-            {"kind":"word","profile":"ocr","text":"1","pdf_mpt":[[2_000_000_000,0],[1,0],[1,1],[0,1]]}
+            {"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
+            {"kind":"word","px":[],"confidence":0.97,"profile":"ocr","text":"1","pdf_mpt":[[2_000_000_000,0],[1,0],[1,1],[0,1]]}
         ]});
         ensure!(decode(&serde_json::to_vec(&bad_coord)?, &req).is_err());
         let pages: Vec<Value> = (1..=40)
@@ -165,7 +165,7 @@ mod tests {
             100
         );
 
-        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
+        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":hash("source"),"method":hash("version")});
         for (status, expected, reason) in [
             (None, OcrPageOutcome::Ok, "ocr_unverified"),
             (Some("OK"), OcrPageOutcome::Ok, "ocr_unverified"),
@@ -182,8 +182,7 @@ mod tests {
             ),
             (Some("OCR_EMPTY"), OcrPageOutcome::OcrEmpty, "ocr_empty"),
         ] {
-            let mut region =
-                json!({"kind":"region","object":[1,0],"rotate":0,"profiles":{},"gaps":[]});
+            let mut region = json!({"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{},"gaps":[]});
             if let Some(s) = status {
                 region["status"] = json!(s);
             }
@@ -209,29 +208,33 @@ mod tests {
 
     #[test]
     fn accepts_v2_seal_multi_table_secondary_and_resolution() -> Result<()> {
-        let req = json!({"page":1,"object":[1,0],"rotate":0,"sha":"source","method":"version"});
+        let req = json!({"wire_version":2,"page":1,"object":[1,0],"rotate":0,"sha":hash("source"),"method":hash("version")});
         let pt = json!([[0, 0], [1000, 0], [1000, 500], [0, 500]]);
         let reply = json!({
             "request": req,
             "records": [
-                {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{},"prepared":{}},"gaps":[]},
-                {"kind":"word","profile":"ocr","text":"10","pdf_mpt":pt},
+                {"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{"ocr":{},"prepared":{}},"gaps":[]},
+                {"kind":"word","px":[],"confidence":0.97,"profile":"ocr","text":"10","pdf_mpt":pt},
                 {"kind":"seal","pdf_mpt":pt,"chromatic_ratio":0.25,"confidence":0.91},
-                {"kind":"table","table_id":0,"x":[0,10],"y":[0,10]},
+                {"kind":"table","inverse":["1","0","0","1","0","0"],"deskew_ccw":"0","row_groups":[],"products":[],"table_id":0,"x":[0,10],"y":[0,10]},
                 {
-                    "kind":"cell","table_id":0,"rows":[0,1],"columns":[0,1],"pdf_mpt":pt,
+                    "kind":"cell","box":[],"alternatives":[],"conflict":false,"table_id":0,"rows":[0,1],"columns":[0,1],"pdf_mpt":pt,
                     "readings":{"ocr":{"words":[2],"text":"10"}},
                     "secondary_readings":{"eslav":{"text":"10","confidence":0.98},"cell_symbol":{"text":"10"}},
                     "resolution":{"winner":"eslav","method":"verified_repair","resolved_conflict":true}
                 },
-                {"kind":"table","table_id":1,"x":[0,10],"y":[20,30]},
-                {"kind":"cell","table_id":1,"rows":[0,1],"columns":[0,1],"pdf_mpt":pt,"readings":{"ocr":{"words":[2],"text":"10"}}}
+                {"kind":"table","inverse":["1","0","0","1","0","0"],"deskew_ccw":"0","row_groups":[],"products":[],"table_id":1,"x":[0,10],"y":[20,30]},
+                {"kind":"cell","box":[],"alternatives":[],"conflict":false,"table_id":1,"rows":[0,1],"columns":[0,1],"pdf_mpt":pt,"readings":{"ocr":{"words":[2],"text":"10"}}}
             ]
         });
         let (rows, outcome) = decode_with_outcome(&serde_json::to_vec(&reply)?, &req)?;
         assert_eq!(outcome, OcrPageOutcome::Ok);
         assert_eq!(rows.len(), 7);
-        assert_eq!(rows[0]["v"], 1);
+        assert!(rows.iter().all(|row| row["v"] == 2));
+        let mut legacy = reply.clone();
+        legacy["request"]["wire_version"] = json!(1);
+        assert!(decode_with_outcome(&serde_json::to_vec(&legacy)?, &legacy["request"]).is_err());
+        assert!(decode_with_outcome(&serde_json::to_vec(&legacy)?, &req).is_err());
         assert_eq!(rows[2]["observation"]["kind"], "seal");
         assert_eq!(
             rows[4]["observation"]["secondary_readings"]["eslav"]["text"],
@@ -242,7 +245,7 @@ mod tests {
         let bad_seal = json!({
             "request": req,
             "records": [
-                {"kind":"region","object":[1,0],"rotate":0,"profiles":{},"gaps":[]},
+                {"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{},"gaps":[]},
                 {"kind":"seal","pdf_mpt":pt,"chromatic_ratio":1.5,"confidence":0.9}
             ]
         });
@@ -251,8 +254,8 @@ mod tests {
         let bad_sec = json!({
             "request": req,
             "records": [
-                {"kind":"region","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
-                {"kind":"word","profile":"ocr","text":"10","pdf_mpt":pt},
+                {"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":[1,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[]},
+                {"kind":"word","px":[],"confidence":0.97,"profile":"ocr","text":"10","pdf_mpt":pt},
                 {"kind":"cell","pdf_mpt":pt,"readings":{"ocr":{"words":[2],"text":"10"}},"secondary_readings":{"eslav":{"text":42}}}
             ]
         });

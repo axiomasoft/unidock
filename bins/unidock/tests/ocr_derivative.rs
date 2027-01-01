@@ -148,12 +148,12 @@ impl OcrTransport for Engine {
             anyhow::bail!("offline");
         }
         let mut records = vec![
-            json!({"kind":"region","object":req["object"],"rotate":req["rotate"],
+            json!({"kind":"region","crop":[],"unit":"1","engine":"test","weights":"test","object":req["object"],"rotate":req["rotate"],
                                        "profiles":{"ocr":{}},"gaps":[]}),
         ];
         for i in 0..130 {
             records.push(
-                json!({"kind":"word","profile":"ocr","text":format!("answer-{call}-{i}"),
+                json!({"kind":"word","px":[],"confidence":0.95,"profile":"ocr","text":format!("answer-{call}-{i}"),
                                "pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}),
             );
         }
@@ -222,6 +222,7 @@ async fn retry_only_incomplete_pages_and_read_committed_reply_after_restart() ->
     let first = execute(&mut lab, &engine, &read).await?;
     let second = execute(&mut lab, &engine, &["read", &snap, "1", method, "129"]).await?;
     assert_eq!(first["address"], *address);
+    assert_eq!(first["items"][0]["v"], 2);
     assert_eq!(first["next"], 129);
     assert_eq!(first["items"].as_array().unwrap().len(), 128);
     assert!(second["next"].is_null());
@@ -298,6 +299,7 @@ async fn earlier_method_remains_addressable_and_interrupted_attempt_is_fenced() 
     let retry = page.begin(&mut lab.db, &p, &old_method).await?.unwrap();
     let mut reply: Value = serde_json::from_slice(&engine.last.borrow())?;
     reply["request"]["method"] = json!(old_method);
+    reply["request"]["wire_version"] = json!(1);
     reply["records"][1]["text"] = json!("previous");
     let raw = serde_json::to_vec(&reply)?;
     let err = page
@@ -325,6 +327,7 @@ async fn earlier_method_remains_addressable_and_interrupted_attempt_is_fenced() 
     .await?;
     assert_eq!(found["address"], fresh["address"]);
     assert_eq!(found["items"][0]["method"], old_method);
+    assert_eq!(found["items"][0]["v"], 1);
     assert_eq!(found["items"][0]["observation"]["text"], "previous");
     assert_eq!(fresh["items"], json!([]));
     assert_eq!(fresh["method"], current);

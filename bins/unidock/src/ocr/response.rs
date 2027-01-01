@@ -26,7 +26,16 @@ impl<'de> Visitor<'de> for Decode {
             if object.keys().next_back().is_some_and(|last| last >= &key) {
                 return Err(A::Error::custom("unordered or duplicate key"));
             }
-            object.insert(key, source.next_value::<Response>()?.0);
+            let item = if matches!(key.as_str(), "confidence" | "chromatic_ratio") {
+                let raw = source.next_value::<&serde_json::value::RawValue>()?.get();
+                if !unit_decimal(raw) {
+                    return Err(A::Error::custom("observation fraction out of range"));
+                }
+                Value::Number(serde_json::from_str(raw).map_err(A::Error::custom)?)
+            } else {
+                source.next_value::<Response>()?.0
+            };
+            object.insert(key, item);
         }
         Ok(Response(Value::Object(object)))
     }
@@ -66,4 +75,24 @@ impl<'de> Visitor<'de> for Decode {
             .map(|n| Response(Value::Number(n)))
             .ok_or_else(|| E::custom("invalid observation number"))
     }
+}
+
+// RawValue already checked JSON syntax. Compare the significant decimal digits
+// with 1 exactly, before a transport number can round down to the boundary.
+fn unit_decimal(raw: &str) -> bool {
+    let magnitude = raw.strip_prefix('-').unwrap_or(raw);
+    let (mantissa, exponent) = magnitude.split_once(['e', 'E']).unwrap_or((magnitude, "0"));
+    let Ok(exponent) = exponent.parse::<i32>() else {
+        return false;
+    };
+    let point = mantissa.find('.').unwrap_or(mantissa.len());
+    let mut digits = mantissa.bytes().filter(|b| *b != b'.').enumerate();
+    let Some((index, first)) = digits.find(|(_, b)| *b != b'0') else {
+        return true;
+    };
+    if raw.starts_with('-') || !first.is_ascii_digit() {
+        return false;
+    }
+    let order = point as i64 + i64::from(exponent) - index as i64 - 1;
+    order < 0 || (order == 0 && first == b'1' && digits.all(|(_, b)| b == b'0'))
 }

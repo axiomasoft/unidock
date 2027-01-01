@@ -42,7 +42,8 @@ fn observe(
 ) -> Result<(OcrPageOutcome, Option<Vec<u8>>)> {
     let budget = read_doc_budget_from_env()?;
     let start = Instant::now();
-    let req = request(page, method)?;
+    let mut req = request(page, method)?;
+    req["wire_version"] = json!(2);
     let raw = transport.request_raw(&req, bytes, &mut |send| {
         let permit = policy
             .require(&page.command, "build")

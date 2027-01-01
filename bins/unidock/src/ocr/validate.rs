@@ -8,12 +8,58 @@ use unidock_core::ocr_plan::{OcrPageOutcome, OcrProfile, is_valid_observation_ki
 pub(super) const FRAME: usize = 1 << 20;
 const MAX_OCR_ROWS: usize = 65_536;
 
-pub(super) fn validate_complete(buf: &[u8], request: &Value) -> Result<(Value, OcrPageOutcome)> {
+fn schema(version: u64) -> Result<&'static jsonschema::Validator> {
+    use std::sync::OnceLock;
+    static V1: OnceLock<jsonschema::Validator> = OnceLock::new();
+    static V2: OnceLock<jsonschema::Validator> = OnceLock::new();
+    let (slot, source) = match version {
+        1 => (
+            &V1,
+            include_str!("../../../../schemas/ocr/v1/observation.json"),
+        ),
+        2 => (
+            &V2,
+            include_str!("../../../../schemas/ocr/v2/observation.json"),
+        ),
+        _ => bail!(Error::BadSchema),
+    };
+    Ok(slot.get_or_init(|| {
+        let schema: Value = serde_json::from_str(source).expect("pinned OCR schema");
+        jsonschema::validator_for(&schema).expect("OCR validator")
+    }))
+}
+
+pub(super) struct Verified {
+    records: Value,
+    version: u64,
+}
+
+fn row(request: &Value, version: u64, index: usize, data: Value) -> Value {
+    let mut row = json!({"row":index+1,"cells":{},"strings":{},"v":version,"page":request["page"],
+                       "source_sha":request["sha"],"method":request["method"]});
+    row["observation"] = data;
+    row
+}
+
+pub(super) fn validate_complete(buf: &[u8], request: &Value) -> Result<(Verified, OcrPageOutcome)> {
     let mut reply = serde_json::from_slice::<super::response::Response>(buf)?.0;
+    let mut expected = request.clone();
+    // Only historical reads may select a stored wire version. A fresh request
+    // always supplies the expected version and must be echoed exactly.
+    if expected.get("wire_version").is_none()
+        && let Some(v) = reply["request"].get("wire_version")
+    {
+        expected["wire_version"] = v.clone();
+    }
     ensure!(
-        reply.as_object().is_some_and(|v| v.len() == 2) && reply["request"] == *request,
+        reply.as_object().is_some_and(|v| v.len() == 2) && reply["request"] == expected,
         Error::Corrupt
     );
+    let version = match expected.get("wire_version") {
+        Some(v) => v.as_u64().context(Error::BadSchema)?,
+        None => 1,
+    };
+    let schema = schema(version)?;
     let values = reply["records"].take();
     let region = &values[0];
     ensure!(
@@ -28,6 +74,31 @@ pub(super) fn validate_complete(buf: &[u8], request: &Value) -> Result<(Value, O
     if region.get("status").is_some() && !region["status"].is_string() {
         bail!(Error::BadSchema);
     }
+    validate_records(&values)?;
+    // Validate a single disposable envelope at a time. Never materialize
+    // or store a packet prefix before the complete answer is committed.
+    for (i, data) in values
+        .as_array()
+        .context(Error::Corrupt)?
+        .iter()
+        .enumerate()
+    {
+        ensure!(
+            schema.is_valid(&row(request, version, i, data.clone())),
+            Error::BadSchema
+        );
+    }
+    Ok((
+        Verified {
+            records: values,
+            version,
+        },
+        outcome,
+    ))
+}
+
+fn validate_records(values: &Value) -> Result<()> {
+    let region = &values[0];
     let references = |words: &Value, profile: &str, before: usize| -> Result<()> {
         let ids = words.as_array().context("words")?;
         ensure!(!ids.is_empty(), "words");
@@ -94,16 +165,10 @@ pub(super) fn validate_complete(buf: &[u8], request: &Value) -> Result<(Value, O
         }
         validate_geometry(kind, data)?;
     }
-    Ok((values, outcome))
+    Ok(())
 }
 
 fn validate_geometry(kind: &str, data: &Value) -> Result<()> {
-    if kind == "seal" {
-        for field in ["chromatic_ratio", "confidence"] {
-            let val = data[field].as_f64().context(field)?;
-            ensure!(val.is_finite() && (0.0..=1.0).contains(&val), field);
-        }
-    }
     if kind == "word" || kind == "cell" || kind == "seal" {
         let points = data["pdf_mpt"].as_array().context("coordinates")?;
         ensure!(
@@ -125,18 +190,16 @@ pub(super) fn decode_with_outcome(
     buf: &[u8],
     request: &Value,
 ) -> Result<(Vec<Value>, OcrPageOutcome)> {
-    let (mut values, outcome) = validate_complete(buf, request)?;
+    let (mut verified, outcome) = validate_complete(buf, request)?;
     let mut rows = Vec::new();
-    for (i, data) in values
+    for (i, data) in verified
+        .records
         .as_array_mut()
         .context(Error::Corrupt)?
         .iter_mut()
         .enumerate()
     {
-        let mut row = json!({"row":i+1,"cells":{},"strings":{},"v":1,"page":request["page"],
-            "source_sha":request["sha"],"method":request["method"]});
-        row["observation"] = data.take();
-        rows.push(row);
+        rows.push(row(request, verified.version, i, data.take()));
     }
     Ok((rows, outcome))
 }
@@ -150,15 +213,44 @@ pub(super) fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
 mod tests {
     use super::*;
 
+    fn sample() -> (Value, Value) {
+        let request = json!({"wire_version":2,"page":1,"sha":hash("pdf"),"method":hash("method"),"object":[4,0],"rotate":0});
+        let reply = json!({"request":request,"records":[
+            {"kind":"region","object":[4,0],"rotate":0,"profiles":{"ocr":{}},"gaps":[],"engine":"test","weights":"test","crop":[],"unit":"1"},
+            {"kind":"word","profile":"ocr","text":"я","px":[],"confidence":0.95,"pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}
+        ]});
+        (request, reply)
+    }
+
     #[test]
     fn accept_python_escaped_observations_and_reject_duplicate_keys() -> Result<()> {
-        let request = json!({"object":[4,0],"rotate":0});
-        let wire=br#"{"records":[{"gaps":[],"kind":"region","object":[4,0],"profiles":{"ocr":{}},"rotate":0},{"kind":"word","pdf_mpt":[[0,0],[1,0],[1,1],[0,1]],"profile":"ocr","text":"\u044f"}],"request":{"object":[4,0],"rotate":0}}"#;
-        let (values, _) = validate_complete(wire, &request)?;
-        assert_eq!(values[1]["text"], "я");
-        let duplicated =
-            String::from_utf8(wire.to_vec())?.replace("\"text\":", r#""text":"x","te\u0078t":"#);
+        let (request, reply) = sample();
+        let wire = reply.to_string().replace("я", r"\u044f");
+        let (values, _) = decode_with_outcome(wire.as_bytes(), &request)?;
+        assert_eq!(values[1]["observation"]["text"], "я");
+        let duplicated = wire.replace("\"text\":", r#""text":"x","te\u0078t":"#);
         assert!(validate_complete(duplicated.as_bytes(), &request).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn missing_required_wire_fields_block_publication() {
+        for field in ["confidence", "px"] {
+            let (request, mut reply) = sample();
+            reply["records"][1].as_object_mut().unwrap().remove(field);
+            assert!(validate_complete(reply.to_string().as_bytes(), &request).is_err());
+        }
+    }
+
+    #[test]
+    fn reject_out_of_range_fractions_before_json_rounding() {
+        let (request, reply) = sample();
+        let wire = reply.to_string();
+        for bad in ["1.0000000000000001", "-1e-500", "10000000000000001e-16"] {
+            assert!(validate_complete(wire.replace("0.95", bad).as_bytes(), &request).is_err());
+        }
+        for good in ["0", "0.1", "1.0000", "1e-6", "10e-1", "0.01e+2"] {
+            assert!(validate_complete(wire.replace("0.95", good).as_bytes(), &request).is_ok());
+        }
     }
 }
