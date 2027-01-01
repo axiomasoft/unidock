@@ -161,6 +161,10 @@ impl Pressure {
     pub fn max_ratio(&self) -> f64 {
         self.queue_ratio.max(self.disk_ratio).max(self.memory_ratio)
     }
+
+    pub fn resource_ratio(&self) -> f64 {
+        self.disk_ratio.max(self.memory_ratio)
+    }
 }
 
 fn ratio(used: u64, limit: u64) -> f64 {
@@ -214,6 +218,18 @@ impl LoadShedder {
         Ok(())
     }
 
+    pub fn admit_drain(&mut self, priority: Priority, pressure: Pressure) -> Result<(), Error> {
+        let idx = priority.as_index();
+        if let Some(limit) = priority.threshold()
+            && pressure.resource_ratio() >= limit
+        {
+            self.shed[idx] += 1;
+            return Err(Error::Limit);
+        }
+        self.admitted[idx] += 1;
+        Ok(())
+    }
+
     pub fn total_admitted(&self) -> u64 {
         self.admitted.iter().sum()
     }
@@ -247,6 +263,12 @@ impl SharedShedder {
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         guard.1 = pressure;
         guard.0.admit(priority, pressure)
+    }
+
+    pub fn admit_drain(&self, priority: Priority, pressure: Pressure) -> Result<(), Error> {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.1 = pressure;
+        guard.0.admit_drain(priority, pressure)
     }
 
     pub fn snapshot(&self) -> ShedderSnapshot {
@@ -322,5 +344,34 @@ mod tests {
         assert_eq!(snap.total_admitted, 1);
         assert_eq!(snap.total_shed, 2);
         assert_eq!(snap.max_pressure, 1.0);
+    }
+
+    #[test]
+    fn admit_drain_ignores_queue_pressure_but_enforces_disk_and_memory() {
+        let shared = SharedShedder::new();
+        let queue_full = Pressure::new(1.0, 0.1, 0.1);
+        assert_eq!(shared.admit_drain(Priority::P2, queue_full), Ok(()));
+        let snap = shared.snapshot();
+        assert_eq!(snap.pressure.queue_ratio, 1.0);
+        assert_eq!(snap.max_pressure, 1.0);
+
+        let disk_high = Pressure::new(0.0, 0.85, 0.1);
+        assert_eq!(
+            shared.admit_drain(Priority::P2, disk_high),
+            Err(Error::Limit)
+        );
+
+        let mem_high = Pressure::new(0.0, 0.1, 0.85);
+        assert_eq!(
+            shared.admit_drain(Priority::P2, mem_high),
+            Err(Error::Limit)
+        );
+
+        // Intake admission remains unchanged and still sheds on queue pressure.
+        let intake_queue_limit = Pressure::new(0.80, 0.1, 0.1);
+        assert_eq!(
+            shared.admit(Priority::P2, intake_queue_limit),
+            Err(Error::Limit)
+        );
     }
 }
