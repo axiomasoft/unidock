@@ -115,7 +115,7 @@ async fn tick(
     run_reconcile: bool,
 ) -> Result<()> {
     let mut db = settings.connection("coordinator").await?;
-    let p = pressure::sample_pressure(&mut db).await?;
+    let p = pressure::sample_pressure(&mut db).await;
     // P0 control plane (checks and G1 orphan reconciliation) is never shed.
     shedder.admit(Priority::P0, p)?;
     check(&mut db).await?;
@@ -130,7 +130,7 @@ async fn tick(
             Ok((stream, _)) => {
                 let p = peer::identify(&stream)?;
                 check(&mut db).await?;
-                let req_pressure = pressure::sample_pressure(&mut db).await?;
+                let req_pressure = pressure::sample_pressure(&mut db).await;
                 let mut catalog = Ingress {
                     coordinator: db,
                     ingress: settings.connection("ingress").await?,
@@ -174,7 +174,7 @@ async fn process_one(
     backoff: &mut queue_guard::QueueBackoff,
 ) -> Result<bool> {
     let mut db = settings.connection("coordinator").await?;
-    let p = pressure::sample_pressure(&mut db).await?;
+    let p = pressure::sample_pressure(&mut db).await;
     // P0 lease reaping always runs and preserves D07 (not_sent only).
     let _ = shedder.admit(Priority::P0, p);
     if let Err(e) = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await {

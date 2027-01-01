@@ -1,5 +1,4 @@
 //! Host/queue pressure sampling and LoadShedder snapshot persistence for `observability/1`.
-use anyhow::Result;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, query_scalar};
 use std::{fs, io::Write, path::Path};
@@ -116,11 +115,20 @@ impl Sample {
     }
 }
 
-pub async fn sample_pressure(db: &mut PgConnection) -> Result<Pressure> {
-    let pending: i64 = query_scalar("SELECT count(*)::bigint FROM pending_read")
+pub async fn sample_pressure(db: &mut PgConnection) -> Pressure {
+    let pending = query_scalar("SELECT count(*)::bigint FROM pending_read")
         .fetch_one(db)
-        .await?;
-    Ok(Sample::live(u64::try_from(pending)?).admission())
+        .await;
+    queue_pressure(pending)
+}
+
+fn queue_pressure(pending: sqlx::Result<i64>) -> Pressure {
+    if let Some(count) = pending.ok().and_then(|n| u64::try_from(n).ok()) {
+        return Sample::live(count).admission();
+    }
+    // Drain ignores queue length, so saturate resource pressure too. P0 remains live.
+    eprintln!("pressure unavailable reason=pending_read");
+    Pressure::new(1.0, 1.0, 1.0)
 }
 
 pub fn persist_shedder(path: &Path, snap: &ShedderSnapshot) {
@@ -207,6 +215,17 @@ mod tests {
 #[cfg(test)]
 mod resource_tests {
     use super::*;
+
+    #[test]
+    fn failed_pending_query_preserves_only_control_plane() {
+        use unidock_core::hardening::{LoadShedder, Priority};
+        let pressure = queue_pressure(Err(sqlx::Error::PoolTimedOut));
+        let mut shedder = LoadShedder::new();
+        assert!(shedder.admit(Priority::P0, pressure).is_ok());
+        assert!(shedder.admit(Priority::P1, pressure).is_err());
+        assert!(shedder.admit_drain(Priority::P2, pressure).is_err());
+        assert!(shedder.admit(Priority::P3, pressure).is_err());
+    }
 
     #[test]
     fn memory_counts_active_pages_without_inactive_cache() {
