@@ -1,5 +1,6 @@
 #[cfg(feature = "ocr-trial")]
 mod ocr;
+pub mod queue_guard;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 #[cfg(feature = "ocr-trial")]

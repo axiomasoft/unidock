@@ -180,3 +180,456 @@ async fn load_shedder_protects_p0_and_status_under_host_admission() -> Result<()
     assert_eq!(metrics["load_shedder"]["total_shed"], 4);
     Ok(())
 }
+
+fn push_biff12_rec(buf: &mut Vec<u8>, id: u16, body: &[u8]) {
+    if id < 0x80 {
+        buf.push(id as u8);
+    } else {
+        buf.push(((id & 0x7F) | 0x80) as u8);
+        buf.push((id >> 7) as u8);
+    }
+    let mut len = body.len();
+    loop {
+        let mut b = (len & 0x7F) as u8;
+        len >>= 7;
+        if len > 0 {
+            b |= 0x80;
+        }
+        buf.push(b);
+        if len == 0 {
+            break;
+        }
+    }
+    buf.extend_from_slice(body);
+}
+
+fn xl_wide(s: &str) -> Vec<u8> {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let mut out = (units.len() as u32).to_le_bytes().to_vec();
+    for u in units {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+fn nul_sheet_xlsb() -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut wb = Vec::new();
+    let mut sh1 = Vec::new();
+    sh1.extend_from_slice(&0u32.to_le_bytes());
+    sh1.extend_from_slice(&1u32.to_le_bytes());
+    sh1.extend_from_slice(&xl_wide("rId1"));
+    sh1.extend_from_slice(&xl_wide("a\0b"));
+    push_biff12_rec(&mut wb, 0x009C, &sh1);
+
+    let mut sheet1 = Vec::new();
+    push_biff12_rec(&mut sheet1, 0x0091, &[]);
+    push_biff12_rec(&mut sheet1, 0x0092, &[]);
+
+    let content_types = br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Override PartName="/xl/workbook.bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/>
+</Types>"#;
+    let root_rels = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.bin"/>
+</Relationships>"#;
+    let wb_rels =
+        br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.bin"/>
+</Relationships>"#;
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let entries: &[(&str, &[u8])] = &[
+        ("[Content_Types].xml", content_types),
+        ("_rels/.rels", root_rels),
+        ("xl/workbook.bin", &wb),
+        ("xl/_rels/workbook.bin.rels", wb_rels),
+        ("xl/worksheets/sheet1.bin", &sheet1),
+    ];
+    for (name, body) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(body)?;
+    }
+    Ok(zip.finish()?.into_inner())
+}
+
+async fn accept_payload(
+    lab: &Lab,
+    key: &str,
+    object_key: &str,
+    origin: serde_json::Value,
+    payload: &[u8],
+) -> Result<(unidock_model::HostCommand, unidock_model::Accepted)> {
+    let slot = origin.as_array().is_some_and(|items| !items.is_empty());
+    let mut cmd = command(slot);
+    cmd.delivery_key = key.into();
+    cmd.external.object_key = object_key.into();
+    cmd.origin = serde_json::from_value(origin)?;
+    cmd.bytes = payload.len() as u64;
+    cmd.sha = unidock_model::hash(payload);
+    let reply = lab
+        .exchange(
+            packet(&cmd, false),
+            Some(payload.to_vec()),
+            unidock_pg::Cut::None,
+            false,
+        )
+        .await?;
+    anyhow::ensure!(reply["status"] == "ok", "ingest error {}", reply["error"]);
+    let acc: unidock_model::Accepted = serde_json::from_value(reply["data"].clone())?;
+    Ok((cmd, acc))
+}
+
+async fn snapshot_state(db: &mut sqlx::PgConnection, rev: &str) -> Result<String> {
+    Ok(
+        query_scalar("SELECT state FROM lib_snapshot WHERE rev = $1 ORDER BY snap DESC LIMIT 1")
+            .bind(rev)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+#[tokio::test]
+async fn aud0001_revoke_during_build_defers_stuck_and_seals_three_texts() -> Result<()> {
+    use std::collections::BTreeMap;
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with, sqlx_error};
+    use unidock_core::PolicyGate;
+
+    let mut lab = Lab::new(false).await?;
+    let mut docs = BTreeMap::new();
+
+    // Accept and seal document `a` (tagged with the origin we will revoke).
+    let (a_cmd, a_acc) = accept_payload(
+        &lab,
+        "doc-a",
+        "obj-a",
+        serde_json::json!([{"kind":"document","id":"17","version":"51","ordinal":3,"inventory":"list-8"}]),
+        b"revokable document\n",
+    )
+    .await?;
+    unidock_cli::Runtime {
+        db: &mut lab.db,
+        files: &lab.files,
+        worker: &lab.worker,
+        policy: &lab.gate,
+    }
+    .build(&a_cmd, &a_acc, false)
+    .await?;
+
+    // Accept `stuck` and plan its read jobs on epoch 1 without sealing it.
+    let xlsx = book()?;
+    let (stuck_cmd, stuck_acc) =
+        accept_payload(&lab, "doc-stuck", "obj-stuck", serde_json::json!([]), &xlsx).await?;
+    let spec = unidock_cli::reader_spec(&lab.worker)?;
+    let (snap, _obj) = unidock_pg::blocks::start(
+        &mut lab.db,
+        &stuck_cmd,
+        &stuck_acc,
+        &lab.gate.require(&stuck_cmd, "build")?,
+        &spec,
+    )
+    .await?;
+    let mut session = lab.worker.start()?;
+    session.begin(&xlsx, Some(&snap))?;
+    let inv = loop {
+        let msg = session.receive()?;
+        if msg["op"] != "Checkpoint" {
+            break msg;
+        }
+        session.resume(msg["layer"].as_str().expect("layer"))?;
+    };
+    let locators = inv["data"]["sheets"].as_array().expect("sheets").clone();
+    drop(session);
+    let epoch1 = lab.gate.require(&stuck_cmd, "plan")?.epoch;
+    unidock_pg::blocks::plan(&mut lab.db, &snap, &locators, epoch1).await?;
+    docs.insert(stuck_acc.rev.clone(), (stuck_cmd, stuck_acc.clone()));
+
+    // Revoking `a` bumps the epoch from 1 to 2 while `stuck` remains in `building`.
+    lab.revoke().await?;
+
+    // Accept 3 ordinary text documents after the revoke.
+    let mut text_revs = Vec::new();
+    for (idx, body) in [b"text one\n".as_slice(), b"text two\n", b"text three\n"]
+        .into_iter()
+        .enumerate()
+    {
+        let (c, r) = accept_payload(
+            &lab,
+            &format!("doc-t{idx}"),
+            &format!("obj-t{idx}"),
+            serde_json::json!([]),
+            body,
+        )
+        .await?;
+        text_revs.push(r.rev.clone());
+        docs.insert(r.rev.clone(), (c, r));
+    }
+
+    let mut backoff = QueueBackoff::default();
+    let now = Instant::now();
+    let worker = lab.worker.clone();
+    let files = lab.files.clone();
+    let gate = lab.gate.clone();
+
+    let first = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        let (c, r) = docs.get(rev).expect("doc");
+        unidock_cli::Runtime {
+            db,
+            files: &files,
+            worker: &worker,
+            policy: &gate,
+        }
+        .build(c, r, false)
+        .await?;
+        Ok(())
+    })
+    .await;
+    let err = first.expect_err("stuck revision must fail after epoch bump");
+    assert!(matches!(sqlx_error(&err), Some(sqlx::Error::RowNotFound)));
+    assert!(backoff.is_deferred(&stuck_acc.rev, now));
+
+    for _ in 0..3 {
+        let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+            let (c, r) = docs.get(rev).expect("doc");
+            unidock_cli::Runtime {
+                db,
+                files: &files,
+                worker: &worker,
+                policy: &gate,
+            }
+            .build(c, r, false)
+            .await?;
+            Ok(())
+        })
+        .await?;
+        assert!(progressed);
+    }
+
+    for rev in &text_revs {
+        assert_eq!(snapshot_state(&mut lab.db, rev).await?, "sealed");
+    }
+    // PR 2 does not change `building` lifecycle state (TASK-0006).
+    assert_eq!(
+        snapshot_state(&mut lab.db, &stuck_acc.rev).await?,
+        "building"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn aud0001_nul_xlsb_and_22p05_defer_and_seal_three_texts() -> Result<()> {
+    use std::collections::BTreeMap;
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with, sqlstate_tag, sqlx_error};
+
+    let mut lab = Lab::new(false).await?;
+    let mut docs = BTreeMap::new();
+
+    let xlsb = nul_sheet_xlsb()?;
+    let (bad_cmd, bad_acc) =
+        accept_payload(&lab, "doc-nul", "obj-nul", serde_json::json!([]), &xlsb).await?;
+    docs.insert(bad_acc.rev.clone(), (bad_cmd, bad_acc.clone()));
+
+    let mut text_revs = Vec::new();
+    for (idx, body) in [
+        b"after nul 1\n".as_slice(),
+        b"after nul 2\n",
+        b"after nul 3\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (c, r) = accept_payload(
+            &lab,
+            &format!("doc-ok{idx}"),
+            &format!("obj-ok{idx}"),
+            serde_json::json!([]),
+            body,
+        )
+        .await?;
+        text_revs.push(r.rev.clone());
+        docs.insert(r.rev.clone(), (c, r));
+    }
+
+    let mut backoff = QueueBackoff::default();
+    let now = Instant::now();
+    let worker = lab.worker.clone();
+    let files = lab.files.clone();
+    let gate = lab.gate.clone();
+
+    let first = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        let (c, r) = docs.get(rev).expect("doc");
+        unidock_cli::Runtime {
+            db,
+            files: &files,
+            worker: &worker,
+            policy: &gate,
+        }
+        .build(c, r, false)
+        .await?;
+        Ok(())
+    })
+    .await;
+    let err = first.expect_err("nul sheet xlsb must fail with 22P05");
+    let sql_err = sqlx_error(&err).expect("sqlx error");
+    assert_eq!(sqlstate_tag(sql_err), "22P05");
+    assert!(backoff.is_deferred(&bad_acc.rev, now));
+
+    for _ in 0..3 {
+        let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+            let (c, r) = docs.get(rev).expect("doc");
+            unidock_cli::Runtime {
+                db,
+                files: &files,
+                worker: &worker,
+                policy: &gate,
+            }
+            .build(c, r, false)
+            .await?;
+            Ok(())
+        })
+        .await?;
+        assert!(progressed);
+    }
+
+    for rev in &text_revs {
+        assert_eq!(snapshot_state(&mut lab.db, rev).await?, "sealed");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn aud0001_pg_22p05_defers_and_seals_next_text() -> Result<()> {
+    use std::collections::BTreeMap;
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with, sqlstate_tag, sqlx_error};
+
+    let mut lab = Lab::new(false).await?;
+    let mut docs = BTreeMap::new();
+
+    let (bad_cmd, bad_acc) = accept_payload(
+        &lab,
+        "doc-22p05",
+        "obj-22p05",
+        serde_json::json!([]),
+        b"bad payload\n",
+    )
+    .await?;
+    docs.insert(bad_acc.rev.clone(), (bad_cmd, bad_acc.clone()));
+    let (good_cmd, good_acc) = accept_payload(
+        &lab,
+        "doc-good",
+        "obj-good",
+        serde_json::json!([]),
+        b"good payload\n",
+    )
+    .await?;
+    docs.insert(good_acc.rev.clone(), (good_cmd, good_acc.clone()));
+
+    let mut backoff = QueueBackoff::default();
+    let now = Instant::now();
+    let worker = lab.worker.clone();
+    let files = lab.files.clone();
+    let gate = lab.gate.clone();
+
+    let first = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        if rev == bad_acc.rev {
+            query("SELECT '{\"a\":\"\\u0000\"}'::jsonb")
+                .execute(db)
+                .await?;
+            return Ok(());
+        }
+        let (c, r) = docs.get(rev).expect("doc");
+        unidock_cli::Runtime {
+            db,
+            files: &files,
+            worker: &worker,
+            policy: &gate,
+        }
+        .build(c, r, false)
+        .await?;
+        Ok(())
+    })
+    .await;
+    let err = first.expect_err("22P05 must be returned");
+    let sql_err = sqlx_error(&err).expect("sqlx error");
+    assert_eq!(sqlstate_tag(sql_err), "22P05");
+    assert!(backoff.is_deferred(&bad_acc.rev, now));
+
+    let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+        let (c, r) = docs.get(rev).expect("doc");
+        unidock_cli::Runtime {
+            db,
+            files: &files,
+            worker: &worker,
+            policy: &gate,
+        }
+        .build(c, r, false)
+        .await?;
+        Ok(())
+    })
+    .await?;
+    assert!(progressed);
+    assert_eq!(snapshot_state(&mut lab.db, &good_acc.rev).await?, "sealed");
+    Ok(())
+}
+
+#[tokio::test]
+async fn aud0001_shared_db_error_does_not_defer_document() -> Result<()> {
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with, sqlx_error};
+
+    let mut lab = Lab::new(false).await?;
+    let (cmd, acc) = accept_payload(
+        &lab,
+        "doc-shared",
+        "obj-shared",
+        serde_json::json!([]),
+        b"retry immediately\n",
+    )
+    .await?;
+
+    let mut backoff = QueueBackoff::default();
+    let now = Instant::now();
+
+    let err1 = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |_db, _rev| {
+        Err(anyhow::Error::new(sqlx::Error::PoolTimedOut))
+    })
+    .await
+    .expect_err("pool timeout must fail");
+    assert!(matches!(sqlx_error(&err1), Some(sqlx::Error::PoolTimedOut)));
+    assert!(!backoff.is_deferred(&acc.rev, now));
+    assert!(backoff.active_skips(now).is_empty());
+
+    let err2 = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |_db, _rev| {
+        let io = sqlx::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "reset",
+        ));
+        Err(anyhow::Error::new(io).context("wrapped infra failure"))
+    })
+    .await
+    .expect_err("io error must fail");
+    assert!(matches!(sqlx_error(&err2), Some(sqlx::Error::Io(_))));
+    assert!(!backoff.is_deferred(&acc.rev, now));
+    assert!(backoff.active_skips(now).is_empty());
+
+    let worker = lab.worker.clone();
+    let files = lab.files.clone();
+    let gate = lab.gate.clone();
+    let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, _rev| {
+        unidock_cli::Runtime {
+            db,
+            files: &files,
+            worker: &worker,
+            policy: &gate,
+        }
+        .build(&cmd, &acc, false)
+        .await?;
+        Ok(())
+    })
+    .await?;
+    assert!(progressed);
+    assert_eq!(snapshot_state(&mut lab.db, &acc.rev).await?, "sealed");
+    Ok(())
+}

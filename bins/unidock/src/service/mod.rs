@@ -199,40 +199,14 @@ async fn process_one(
     }
     pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
     check(&mut db).await?;
-    let skips = backoff.active_skips(Instant::now());
-    if let Some(rev) = pg::queue::next_skipping(&mut db, &skips).await? {
-        for attempt in 1..=settings.reader_attempts {
-            pg::queue::recover(&mut db).await?;
-            match build(&mut db, &rev, settings).await {
-                Ok(()) => {
-                    backoff.clear(&rev);
-                    break;
-                }
-                Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => {
-                    backoff.record_deferred(rev, Instant::now());
-                    return Err(e);
-                }
-                Err(e) if e.downcast_ref::<sqlx::Error>().is_some() => {
-                    return Err(e);
-                }
-                Err(e) => {
-                    let reason = match Error::from_anyhow(&e) {
-                        Some(Error::CursorConflict) => "CursorConflict",
-                        Some(Error::Corrupt) => "Corrupt",
-                        _ if attempt < settings.reader_attempts => continue,
-                        _ => "reader_failed",
-                    };
-                    let closed = pg::queue::interrupted_count(&mut db, &rev, reason).await?;
-                    if closed == 0 {
-                        backoff.record_deferred(rev, Instant::now());
-                    }
-                    return Err(e.context(Error::Incomplete));
-                }
-            }
-        }
-        return Ok(true);
-    }
-    Ok(false)
+    queue_guard::drain_one_with(
+        &mut db,
+        backoff,
+        settings.reader_attempts,
+        Instant::now(),
+        async |db, rev| build(db, rev, settings).await,
+    )
+    .await
 }
 
 // The acquisition is durable. A wakeup is only a hint, including after a lost reply.
