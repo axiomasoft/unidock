@@ -243,13 +243,17 @@ fn worker_describe_inventory_and_render_zero_fs() {
 }
 
 fn native(stream: &[u8], rotation: i64) -> Value {
+    native_at(stream, rotation, 200)
+}
+
+fn native_at(stream: &[u8], rotation: i64, dpi: u32) -> Value {
     let pdf = sample_pdf(stream, rotation);
     let (meta, _) = call_worker(
         json!({
             "op": "render",
             "pdf_bytes": pdf.len(),
             "page": 1,
-            "dpi": 200,
+            "dpi": dpi,
             "extract_native": true,
         }),
         &pdf,
@@ -373,4 +377,16 @@ fn native_retains_text_separate_from_previous_artwork() {
         0,
     );
     assert_eq!(result["visible"], "Hello 123");
+}
+
+#[test]
+fn native_declines_subpixel_text_even_next_to_visible_ink() {
+    for dpi in [72, 150, 200] {
+        for suffix in ["", " BT /F1 6 Tf 49 90 Td (987) Tj ET"] {
+            let text = format!("BT /F1 0.05 Tf 50 130 Td (123456789) Tj ET{suffix}");
+            let result = native_at(text.as_bytes(), 0, dpi);
+            assert_eq!(result["visible"], "", "dpi={dpi}");
+            assert!(result["glyph_count"].as_u64().unwrap() >= 9);
+        }
+    }
 }

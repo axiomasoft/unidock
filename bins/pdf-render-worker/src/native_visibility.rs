@@ -63,3 +63,34 @@ impl Background {
             .all(|area| area.intersect(glyphs).is_zero_area())
     }
 }
+
+/// Full-page raster produced by this render, before any tile is cropped.
+pub(crate) struct Raster<'a> {
+    pub rgba: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+}
+
+impl Raster<'_> {
+    /// An outline alone does not establish that the glyph reached a pixel.
+    pub fn visible(&self, rect: Rect) -> bool {
+        let scale = f64::from(self.scale);
+        if rect.width() * scale < 1.0 || rect.height() * scale < 1.0 {
+            return false;
+        }
+        let x0 = (rect.x0 * scale).floor() as usize;
+        let x1 = ((rect.x1 * scale).ceil() as usize).min(self.width as usize);
+        let y0 = (rect.y0 * scale).floor() as usize;
+        let y1 = ((rect.y1 * scale).ceil() as usize).min(self.height as usize);
+        if x0 >= x1 || y0 >= y1 {
+            return false;
+        }
+        (y0..y1).any(|y| {
+            let start = (y * self.width as usize + x0) * 4;
+            self.rgba[start..start + (x1 - x0) * 4]
+                .chunks_exact(4)
+                .any(|px| is_ink(px[0], px[1], px[2]))
+        })
+    }
+}

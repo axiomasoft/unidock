@@ -1,6 +1,7 @@
 //! Pure-Rust zero-FS PDF renderer backend built on `hayro 0.7.1` + `hayro-syntax 0.7.2` + `png 0.18`.
 use crate::{
     backend::{InkCheckStats, InventoryResult, NativeGlyphAudit, PageRenderResult, RenderBackend},
+    native_visibility::Raster,
     protocol::{MAX_RENDER_PIXELS, RenderOptions},
     text_spans::{MAX_NATIVE_TEXT_BYTES, reading_order},
 };
@@ -220,20 +221,20 @@ impl NativeRuns {
         hidden.push_str(&text[..end]);
     }
 
-    fn finish(mut self, page: &Page<'_>) -> NativeGlyphAudit {
+    fn finish(mut self, page: &Page<'_>, raster: &Raster<'_>) -> NativeGlyphAudit {
         let audit = &mut self.audit;
         let denom = audit.glyph_count.max(1) as f64;
         audit.r_unmap = audit.unmapped_count as f64 / denom;
         audit.r_bad = audit.bad_unicode_count as f64 / denom;
         audit.r_type3 = audit.type3_count as f64 / denom;
         if self.visible_bytes <= MAX_NATIVE_TEXT_BYTES {
-            audit.visible = reading_order(page, &self.parts).unwrap_or_default();
+            audit.visible = reading_order(page, &self.parts, raster).unwrap_or_default();
         }
         self.audit
     }
 }
 
-fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
+fn audit_native_text(page: &Page<'_>, raster: &Raster<'_>) -> NativeGlyphAudit {
     let Some(stream) = page.page_stream() else {
         return NativeGlyphAudit::default();
     };
@@ -280,7 +281,7 @@ fn audit_native_text(page: &Page<'_>) -> NativeGlyphAudit {
             _ => {}
         }
     }
-    runs.finish(page)
+    runs.finish(page, raster)
 }
 
 fn encode_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
@@ -408,7 +409,13 @@ impl RenderBackend for HayroBackend {
             None
         };
         let native = if opts.extract_native {
-            Some(serde_json::to_value(audit_native_text(page))?)
+            let raster = Raster {
+                rgba: raw_bytes,
+                width: full_w,
+                height: full_h,
+                scale,
+            };
+            Some(serde_json::to_value(audit_native_text(page, &raster))?)
         } else {
             None
         };

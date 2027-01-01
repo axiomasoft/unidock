@@ -297,7 +297,11 @@ impl<'a> NativeLine<'a> {
 
 /// A missing order produces no visible candidate, leaving raster fallback
 /// available. Hidden strings and audit counters are independent of this decision.
-pub(crate) fn reading_order(page: &Page<'_>, parts: &[String]) -> Option<String> {
+pub(crate) fn reading_order(
+    page: &Page<'_>,
+    parts: &[String],
+    raster: &crate::native_visibility::Raster<'_>,
+) -> Option<String> {
     if parts.is_empty()
         || parts.len() > MAX_GLYPHS_PER_PAGE
         || !matches!(page.rotation(), Rotation::None)
@@ -341,6 +345,15 @@ pub(crate) fn reading_order(page: &Page<'_>, parts: &[String]) -> Option<String>
     }
     lines.sort_unstable_by(|a, b| a.bounds.y0.total_cmp(&b.bounds.y0));
     if lines.windows(2).any(|p| p[0].bounds.y1 > p[1].bounds.y0) {
+        return None;
+    }
+    // Only scan after verifying disjoint glyphs and lines, so the total
+    // area inspected is bounded by the raster even for a hostile stream.
+    if collected
+        .glyphs
+        .iter()
+        .any(|g| !g.text.trim().is_empty() && !raster.visible(g.rect))
+    {
         return None;
     }
     Some(
