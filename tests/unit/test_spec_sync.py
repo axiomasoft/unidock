@@ -16,24 +16,48 @@ class SpecSyncTests(unittest.TestCase):
         result = check_spec_sync()
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["invariants"], 8)
-        self.assertEqual(result["liveness_properties"], 2)
+        self.assertEqual(result["liveness_properties"], 3)
         self.assertEqual(result["spec_migration_version"], result["migration_count"])
+
+    @staticmethod
+    def _copy_specs(tmp: str) -> Path:
+        repo = Path(__file__).resolve().parents[2]
+        fake = Path(tmp) / "repo"
+        (fake / "specs/itf").mkdir(parents=True)
+        (fake / "migrations/pg19").mkdir(parents=True)
+        for rel in (
+            "specs/core_safety.qnt",
+            "specs/core_safety.cfg",
+            "specs/fault_profiles.json",
+            "specs/itf/core_safety_traces.json",
+            "migrations/pg19/SHA256SUMS",
+        ):
+            shutil.copy2(repo / rel, fake / rel)
+        return fake
+
+    def test_rejects_missing_epoch_and_document_progress_guards(self) -> None:
+        with Scratch() as tmp:
+            fake = self._copy_specs(tmp)
+            qnt_path = fake / "specs/core_safety.qnt"
+            qnt = qnt_path.read_text(encoding="utf-8")
+            cfg_path = fake / "specs/core_safety.cfg"
+            cfg = cfg_path.read_text(encoding="utf-8")
+            prop = "EventualDocumentTermination"
+            cfg_path.write_text(cfg.replace(f"PROPERTY {prop}", rf"\* PROPERTY {prop}"), encoding="utf-8")
+            self.assertFalse(check_spec_sync(fake)["ok"])
+            cfg_path.write_text(cfg, encoding="utf-8")
+            qnt_path.write_text(qnt.replace("analysisEpoch.get(j) == epoch,", "// stale lease"), encoding="utf-8")
+            self.assertFalse(check_spec_sync(fake)["ok"])
+            qnt_path.write_text(qnt.replace(f"temporal {prop}", "temporal commentedOut"), encoding="utf-8")
+            self.assertFalse(check_spec_sync(fake)["ok"])
+            trivial = qnt.replace(f"temporal {prop}", f"temporal {prop} = always(true)\n  temporal unused")
+            qnt_path.write_text(trivial, encoding="utf-8")
+            self.assertFalse(check_spec_sync(fake)["ok"])
 
     def test_rejects_commented_out_or_trivial_true_invariant_and_bad_migrations(self) -> None:
         repo = Path(__file__).resolve().parents[2]
         with Scratch() as tmp:
-            fake = Path(tmp) / "repo"
-            (fake / "specs/itf").mkdir(parents=True)
-            (fake / "migrations/pg19").mkdir(parents=True)
-            for rel in (
-                "specs/core_safety.qnt",
-                "specs/core_safety.cfg",
-                "specs/fault_profiles.json",
-                "specs/itf/core_safety_traces.json",
-                "migrations/pg19/SHA256SUMS",
-            ):
-                shutil.copy2(repo / rel, fake / rel)
-
+            fake = self._copy_specs(tmp)
             qnt = (fake / "specs/core_safety.qnt").read_text(encoding="utf-8")
             qnt_trivial = qnt.replace(
                 "val FenceMonotonicity: bool =\n    Jobs.forall(j => jobFence.get(j) >= maxObservedFence.get(j))",
