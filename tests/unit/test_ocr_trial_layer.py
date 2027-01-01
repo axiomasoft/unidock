@@ -1,11 +1,15 @@
 """Contract between the disposable OCR benchmark and the trial operator commands."""
 
 import json
+import socket
+import struct
 import subprocess
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from adapters.ocr.service import socket_server
 from benchmarks.ocr import ocr_layer as trial
 from ops.scratch import Scratch
 
@@ -60,3 +64,36 @@ class TrialLayerTest(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         trial._expect_denied("host", self.status)
+
+    def test_server_forwards_explicit_observation_version_and_rejects_bad_versions(self):
+        pdf = b"%PDF-1.7"
+        method = "00" * 32
+        request = dict(
+            v=1,
+            method=method,
+            bytes=len(pdf),
+            sha=socket_server.worker.sha(pdf),
+            object=[1, 0],
+            rotate=0,
+            page=1,
+            images=[],
+        )
+        for version in (None, 1, 2, 3, True, "2"):
+            client, peer = socket.socketpair()
+            if version is not None:
+                request["wire_version"] = version
+            frame = socket_server.worker.encode(request)
+            with (
+                self.subTest(version=version),
+                client,
+                peer,
+                patch.object(socket_server, "observe_page", return_value=SimpleNamespace(records=[])) as observe,
+            ):
+                client.sendall(struct.pack(">I", len(frame)) + frame + pdf)
+                if version is None or (type(version) is int and version in (1, 2)):
+                    socket_server.handle(peer, method, [])
+                    self.assertEqual(observe.call_args.kwargs["wire_version"], version or 2)
+                else:
+                    with self.assertRaises(ValueError):
+                        socket_server.handle(peer, method, [])
+                    observe.assert_not_called()

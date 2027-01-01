@@ -197,6 +197,8 @@ def handle(
             and all(isinstance(pair, list) for pair in request["images"]),
             "method",
         )
+        wire_version = request.get("wire_version", 2)
+        worker.require(type(wire_version) is int and wire_version in (1, 2), "wire_version")
         with worker.capture_stats() as req_stats, Scratch() as tmp:
             path = Path(tmp) / "source.pdf"
             worker.stream_pdf_to_path(
@@ -210,6 +212,7 @@ def handle(
                 observe_page(
                     path,
                     request,
+                    wire_version=wire_version,
                     registry=registry,
                     model_bundle=model_bundle,
                     registry_root=registry_root,
