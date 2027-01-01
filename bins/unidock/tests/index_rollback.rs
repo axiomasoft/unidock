@@ -87,6 +87,7 @@ async fn rollback_republishes_prior_cut_with_fresh_cursors_and_live_rights() -> 
     let restored = rollback(&mut lab, current).await?;
     ensure!(restored > current && current > previous);
     assert_active(&mut lab, restored).await?;
+    assert_eq!(lab.count("SELECT count(*) FROM lib_audit WHERE action='rollback_index' AND actor='lab' AND decision='published'").await?,1);
     for old in [saved, stale] {
         assert!(lookup(&mut lab, 1, Some(old)).await.is_err());
     }
@@ -183,5 +184,145 @@ async fn rollback_fails_closed_after_previous_membership_was_cleaned() -> Result
     );
     assert_active(&mut lab, active).await?;
     assert_eq!(lookup(&mut lab, 50, None).await?["found"], 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn switch_function_rejects_a_competitor_even_at_the_same_cut() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&mut lab, 1).await?;
+    let initial = publish(&mut lab).await?;
+    drop(pg::search::stage(&mut lab.db, &lab.gate).await?);
+    let stale = lab
+        .count("SELECT gen FROM srch_generation WHERE state='building'")
+        .await?;
+    let newer = publish(&mut lab).await?;
+    ensure!(newer > stale && stale > initial);
+    // Exercise the SQL compare-and-swap independently of Staged::switch.
+    let err = sqlx::query("SELECT switch_index(1,$1,sha256('test'::bytea))")
+        .bind(stale)
+        .execute(&mut lab.db)
+        .await
+        .unwrap_err();
+    ensure!(
+        err.as_database_error()
+            .is_some_and(|e| e.message() == "stale index"),
+        "{err}"
+    );
+    assert_active(&mut lab, newer).await?;
+    assert_eq!(
+        lab.count("SELECT count(*) FROM srch_generation WHERE state='building'")
+            .await?,
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollback_refuses_incomplete_storage_and_leaves_no_partial_publication() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&mut lab, 1).await?;
+    let previous = publish(&mut lab).await?;
+    let active = publish(&mut lab).await?;
+    let mut admin = pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let deleted = sqlx::query("DELETE FROM fs.srch_entry_tech_ext WHERE gen=$1")
+        .bind(previous)
+        .execute(&mut admin)
+        .await?;
+    assert_eq!(deleted.rows_affected(), 1);
+    let err = rollback(&mut lab, active).await.unwrap_err();
+    let db = err
+        .downcast_ref::<sqlx::Error>()
+        .and_then(sqlx::Error::as_database_error);
+    ensure!(
+        db.is_some_and(|e| e.message() == "index was pruned"),
+        "{err}"
+    );
+    assert_active(&mut lab, active).await?;
+    assert_eq!(lab.count("SELECT count(*) FROM srch_generation").await?, 2);
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_audit WHERE action='rollback_index'")
+            .await?,
+        0
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollback_rejects_another_publisher_and_tenant_filtered_connections() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&mut lab, 1).await?;
+    publish(&mut lab).await?;
+    let active = publish(&mut lab).await?;
+    let mut permit = lab.gate.library()?;
+    permit.source = "other".into();
+    let lib = pg::search::Library {
+        permit: &permit,
+        policy: &lab.gate,
+    };
+    let err = lib.rollback_index(&mut lab.db, active).await.unwrap_err();
+    ensure!(
+        matches!(err.downcast_ref(), Some(Error::Stale | Error::Denied)),
+        "{err}"
+    );
+    assert_active(&mut lab, active).await?;
+    sqlx::query("SET unidock.tenant='lab'")
+        .execute(&mut lab.db)
+        .await?;
+    assert!(rollback(&mut lab, active).await.is_err());
+    assert_active(&mut lab, active).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn publishing_reused_entries_checks_retired_physical_storage() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&mut lab, 1).await?;
+    let origin = publish(&mut lab).await?;
+    let active = publish(&mut lab).await?;
+    let staged = pg::search::stage(&mut lab.db, &lab.gate).await?;
+    let mut admin = pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let deleted = sqlx::query("DELETE FROM fs.srch_part_chunk WHERE gen=$1")
+        .bind(origin)
+        .execute(&mut admin)
+        .await?;
+    assert_eq!(deleted.rows_affected(), 1);
+    let lib = pg::search::Library {
+        permit: &lab.gate.library()?,
+        policy: &lab.gate,
+    };
+    let err = lib.publish(&mut lab.db, staged).await.unwrap_err();
+    let db = err
+        .downcast_ref::<sqlx::Error>()
+        .and_then(sqlx::Error::as_database_error);
+    ensure!(
+        db.is_some_and(|e| e.message() == "index was pruned"),
+        "{err}"
+    );
+    assert_active(&mut lab, active).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn coordinator_cannot_rebind_a_staged_cut_or_reopen_a_publication() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&mut lab, 1).await?;
+    publish(&mut lab).await?;
+    let active = publish(&mut lab).await?;
+    drop(pg::search::stage(&mut lab.db, &lab.gate).await?);
+    for command in [
+        "UPDATE srch_generation SET parent_gen=NULL WHERE state='building'",
+        "UPDATE srch_generation SET cut=cut+1 WHERE state='building'",
+        "UPDATE srch_generation SET built_by='other' WHERE state='building'",
+        "UPDATE srch_generation SET storage_totals=NULL WHERE state='retired'",
+        "UPDATE srch_generation SET state='published' WHERE state='retired'",
+        "UPDATE srch_generation SET state='building' WHERE state='published'",
+    ] {
+        ensure!(
+            sqlx::query(command).execute(&mut lab.db).await.is_err(),
+            "{command}"
+        );
+    }
+    assert_active(&mut lab, active).await?;
     Ok(())
 }
