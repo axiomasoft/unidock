@@ -71,6 +71,16 @@ async fn failed_payload_requires_explicit_grace_and_consent() -> Result<()> {
     query("UPDATE fs.lib_snapshot SET retention_policy='compact_superseded'")
         .execute(&mut admin)
         .await?;
+    // Changing consent restarts the window. Age the fixture only after that change.
+    assert!(
+        gc::compact_failed(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    query("UPDATE fs.lib_snapshot SET lifecycle_updated_at=clock_timestamp()-interval '31 days'")
+        .execute(&mut admin)
+        .await?;
     let later = SnapshotGcPolicy {
         older_than_days: 32,
         ..apply()
@@ -188,6 +198,9 @@ async fn gc_locks_the_receiving_source_and_preserves_a_pin() -> Result<()> {
     let (_, pinned, mut db) = failed(&mut other).await?;
     assert_ne!(pinned, snap);
     query("UPDATE fs.lib_snapshot SET retention_policy='compact_superseded',pin_reason='hold'")
+        .execute(&mut db)
+        .await?;
+    query("UPDATE fs.lib_snapshot SET lifecycle_updated_at=clock_timestamp()-interval '31 days'")
         .execute(&mut db)
         .await?;
     assert!(
@@ -342,5 +355,40 @@ async fn legacy_failure_path_does_not_inherit_the_age_of_a_build() -> Result<()>
         ).await?,
         0
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn changing_consent_restarts_grace_and_coordinator_cannot_backdate() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let (_, snap, _admin) = failed(&mut lab).await?;
+    query("UPDATE fs.lib_snapshot SET retention_policy='compact_superseded' WHERE snap=$1")
+        .bind(&snap)
+        .execute(&mut lab.db)
+        .await?;
+    assert!(
+        gc::compact_failed(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    assert!(query("UPDATE lib_snapshot SET lifecycle_updated_at=clock_timestamp()-interval '31 days' WHERE snap=$1")
+        .bind(&snap).execute(&mut lab.db).await.is_err());
+    for age in [
+        "1 microsecond",
+        "36 hours",
+        "36501 days",
+        "1 month -29 days",
+    ] {
+        assert!(
+            query("SELECT * FROM compact_failed_snapshots($1::interval,1,false)")
+                .bind(age)
+                .fetch_all(&mut lab.db)
+                .await
+                .is_err(),
+            "{age}"
+        );
+    }
+    assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 1);
     Ok(())
 }

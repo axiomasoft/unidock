@@ -22,6 +22,10 @@ BEGIN
             'immutable inventory proof'
         );
         PERFORM fs.demand(OLD.state <> 'pruned', 'snapshot pruned');
+        IF NOT pg_has_role(current_user, 'fs_owner', 'USAGE') THEN
+            PERFORM fs.demand(NEW.lifecycle_updated_at >= OLD.lifecycle_updated_at, 'backdated snapshot');
+            PERFORM fs.demand(NEW.bytes_reclaimed = OLD.bytes_reclaimed, 'immutable reclaimed bytes');
+        END IF;
         IF OLD.state = 'building' THEN
             PERFORM fs.demand(NEW.state IN ('building', 'sealed', 'failed'), 'bad snapshot transition');
             -- Both the interrupt and prepared abort paths used to inherit the
@@ -32,6 +36,9 @@ BEGIN
         ELSIF OLD.state = 'sealed' THEN
             PERFORM fs.demand(NEW.state IN ('sealed', 'superseded', 'quarantined'), 'bad snapshot transition');
         ELSIF OLD.state = 'failed' THEN
+            IF NEW.retention_policy IS DISTINCT FROM OLD.retention_policy THEN
+                NEW.lifecycle_updated_at := clock_timestamp();
+            END IF;
             PERFORM fs.demand(NEW.state IN ('failed', 'quarantined', 'pruned'), 'bad snapshot transition');
         ELSIF OLD.state = 'superseded' THEN
             PERFORM fs.demand(NEW.state IN ('superseded', 'sealed', 'quarantined', 'pruned'), 'bad snapshot transition');
@@ -110,7 +117,14 @@ BEGIN
     PERFORM fs.demand(current_setting('transaction_isolation') = 'read committed', 'isolation');
     PERFORM fs.demand(nullif(current_setting('unidock.tenant', true), '') IS NULL, 'filtered catalog');
     PERFORM fs.demand(p_dry_run IS NOT NULL AND p_failed IS NOT NULL, 'missing gc mode');
-    PERFORM fs.demand(NOT p_failed OR p_older_than > interval '0 days', 'failed grace required');
+    -- Mirror the CLI's day-only window, including for direct SQL calls.
+    PERFORM fs.demand(NOT p_failed OR (
+        isfinite(p_older_than)
+        AND extract(YEAR FROM p_older_than) = 0 AND extract(MONTH FROM p_older_than) = 0
+        AND extract(DAY FROM p_older_than) BETWEEN 1 AND 36500
+        AND extract(HOUR FROM p_older_than) = 0 AND extract(MINUTE FROM p_older_than) = 0
+        AND extract(SECOND FROM p_older_than) = 0
+    ), 'failed grace requires whole days');
     -- Block resync and new deliveries before taking the selection snapshot.
     PERFORM fs.gate_lock_global_exclusive();
     SELECT g.epoch, g.retention_policy
