@@ -1,6 +1,6 @@
 // -*- mode: Bluespec; -*-
 // Formal specification for unidock core safety (8 invariants) and liveness (2 properties).
-// Synchronized with migrations/pg19/001..017 via tools/security/check_spec_sync.py.
+// Synchronized with migrations/pg19/001..018 via tools/security/check_spec_sync.py.
 
 module core_safety {
   pure val SPEC_MIGRATION_VERSION: int = 18
