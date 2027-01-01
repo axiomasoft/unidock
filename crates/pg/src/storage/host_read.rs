@@ -10,6 +10,7 @@ pub(crate) async fn read(
     p: &Permit,
     c: &HostCommand,
     req: &HostRead,
+    content_summary: bool,
 ) -> Result<Value> {
     let r = &req.receipt;
     ensure!(
@@ -66,6 +67,9 @@ pub(crate) async fn read(
     data["snap"] = json!(snap);
     data["space"] = json!(space);
     data["rev"] = json!(r.rev);
+    if content_summary {
+        data["content_summary"] = summarize(&mut tx, &snap, &data).await?;
+    }
     let view = View {
         receipt: r,
         space: &space,
@@ -114,6 +118,37 @@ pub(crate) async fn read(
     p.check()?;
     tx.commit().await?;
     Ok(data)
+}
+
+/// A verified empty part is fully read. A gap can retain a readable block prefix.
+async fn summarize(db: &mut PgConnection, snap: &str, data: &Value) -> Result<Value> {
+    let (readable, gaps, prefix, pending): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE state IN ('stored','empty')),
+             count(*) FILTER (WHERE state='gap'),
+             count(*) FILTER (WHERE state='gap' AND blocks>0),
+             count(*) FILTER (WHERE state='pending')
+         FROM lib_part WHERE snap=$1",
+    )
+    .bind(snap)
+    .fetch_one(db)
+    .await?;
+    ensure!(pending == 0 && readable + gaps > 0, Error::Corrupt);
+    let status = if data["inventory"] == "partial" {
+        "partial"
+    } else {
+        ensure!(
+            data["expected"].as_i64() == Some(readable + gaps),
+            Error::Corrupt
+        );
+        match (readable, gaps, prefix) {
+            (_, 0, _) => "complete",
+            (0, _, 0) => "unreadable",
+            _ => "partial",
+        }
+    };
+    Ok(
+        json!({"state":status,"readable_parts":readable,"gap_parts":gaps,"partial_gap_parts":prefix}),
+    )
 }
 
 struct View<'a> {

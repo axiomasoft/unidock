@@ -50,6 +50,15 @@ pub trait HostReader {
         command: &HostCommand,
         request: &HostRead,
     ) -> Result<Value>;
+    /// Opt-in snapshot-wide totals must come from the same authorized read.
+    async fn host_read_with_summary(
+        &mut self,
+        _p: &Permit,
+        _command: &HostCommand,
+        _request: &HostRead,
+    ) -> Result<Value> {
+        anyhow::bail!(Error::Unavailable)
+    }
 }
 pub async fn ingest(
     db: &mut impl Catalog,

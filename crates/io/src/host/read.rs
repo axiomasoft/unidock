@@ -23,6 +23,7 @@ pub(super) async fn serve_with_admission<F>(
     db: &mut impl HostReader,
     gate: &Policy,
     guard: &mut Option<Permit>,
+    content_summary: bool,
     admit: &mut F,
 ) -> Result<Value>
 where
@@ -40,7 +41,11 @@ where
     read.validate()?;
     let c = db.read_binding(&read.receipt).await?;
     let permit = gate.require(&c, "read")?;
-    let data = db.host_read(&permit, &c, &read).await?;
+    let data = if content_summary {
+        db.host_read_with_summary(&permit, &c, &read).await?
+    } else {
+        db.host_read(&permit, &c, &read).await?
+    };
     permit.check()?;
     let mut reply = gate.require(&c, "reply")?;
     ensure!(

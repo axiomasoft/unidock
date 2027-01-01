@@ -10,6 +10,7 @@ from typing import Any
 from adapters.wire import encode
 
 from .consumers import ResultConsumer
+from .content import PartCounts
 from .docker import HostTransport
 from .errors import (
     AuthorityUnavailableError,
@@ -232,10 +233,8 @@ class HostClient:
         after = consumer.load_cursor(receipt)
         pages = 0
         items_count = 0
-        gaps_count = 0
-        seen_gap_parts: set[str] = set()
+        counts = PartCounts(resumed=after is not None)
         first_meta: dict[str, Any] | None = None
-        last_meta: dict[str, Any] = {}
 
         while pages < max_pages:
             page_data = self._read_page_with_retry(
@@ -249,7 +248,9 @@ class HostClient:
                 read_retry_backoff_s=read_retry_backoff_s,
             )
 
-            meta = {k: page_data[k] for k in ("space", "rev", "snap", "reader")}
+            meta = {k: page_data[k] for k in ("space", "rev", "snap", "reader", "inventory", "expected", "reason")}
+            if "content_summary" in page_data:
+                meta["content_summary"] = page_data["content_summary"]
             if first_meta is None:
                 first_meta = meta
             if meta != first_meta or meta["rev"] != receipt["rev"]:
@@ -257,10 +258,9 @@ class HostClient:
 
             pages += 1
             part = page_data["part"]
+            new_gap = counts.observe(part)
             consumer.on_part(receipt, part)
-            if part["state"] == "gap" and str(part["id"]) not in seen_gap_parts:
-                seen_gap_parts.add(str(part["id"]))
-                gaps_count += 1
+            if new_gap:
                 consumer.on_gap(receipt, part, part["reason"] or "gap")
 
             for item in page_data["items"]:
@@ -272,22 +272,18 @@ class HostClient:
                 items_count += 1
 
             after = page_data["next"]
-            consumer.save_cursor(receipt, after)
-            last_meta = {
-                **meta,
-                "inventory": page_data["inventory"],
-                "expected": page_data["expected"],
-                "reason": page_data["reason"],
-            }
             if after is None:
                 summary = {
-                    **last_meta,
+                    **meta,
+                    **counts.finish(page_data),
                     "pages": pages,
                     "items": items_count,
-                    "gaps": gaps_count,
+                    "gaps": counts.gaps,
                 }
+                consumer.save_cursor(receipt, after)
                 consumer.on_complete(receipt, summary)
                 return summary
+            consumer.save_cursor(receipt, after)
         raise HostClientError("pagination_limit_exceeded", code="Limit")
 
     def register_feedback(

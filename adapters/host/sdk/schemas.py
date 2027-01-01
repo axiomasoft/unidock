@@ -12,6 +12,7 @@ import jsonschema
 
 from adapters.wire import encode
 
+from .content import check_summary
 from .errors import ErrorDetails, SchemaError
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -27,6 +28,10 @@ _FEEDBACK_VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_ROOT / "schemas/host/v1/feedback.json").read_bytes())
 )
 
+
+_CONTENT_SCHEMA = (_ROOT / "schemas/host/v1/content-summary.json").read_bytes()
+_CONTENT_SHA = hashlib.sha256(_CONTENT_SCHEMA).hexdigest()
+_CONTENT_VALIDATOR = jsonschema.Draft202012Validator(json.loads(_CONTENT_SCHEMA))
 
 _DETAILS_SCHEMA = (_ROOT / "schemas/host/v1/error-details.json").read_bytes()
 _DETAILS_SHA = hashlib.sha256(_DETAILS_SCHEMA).hexdigest()
@@ -54,7 +59,9 @@ def parse_error_details(reply: Mapping[str, Any]) -> ErrorDetails | None:
     return ErrorDetails(raw["class"], raw["stage"], raw["owner"], raw["retryable"], reason)
 
 
-def validate_profile_reply(reply: dict[str, Any], *, reading: bool, detailed: bool, validator: Any = None) -> None:
+def validate_profile_reply(
+    reply: dict[str, Any], *, reading: bool, detailed: bool, validator: Any = None, content_summary: bool = False
+) -> None:
     """Check the closed extension and the unchanged base contract separately."""
     if not isinstance(reply, dict):
         raise SchemaError("expected_reply_object", code="BadSchema")
@@ -68,7 +75,17 @@ def validate_profile_reply(reply: dict[str, Any], *, reading: bool, detailed: bo
         raise SchemaError("unexpected_error_details", code="BadSchema")
     if validator is None:
         validator = _READ_VALIDATOR if reading else _RESPONSE_VALIDATOR
-    validator.validate(reply)
+    if content_summary and reading and isinstance(data, dict) and data.get("state") in ("page", "item"):
+        summary = data.get("content_summary")
+        if not isinstance(summary, dict) or not _CONTENT_VALIDATOR.is_valid(summary):
+            raise SchemaError("invalid_content_summary", code="BadSchema")
+        base = {key: value for key, value in data.items() if key != "content_summary"}
+        validator.validate({**reply, "data": base})
+        check_summary(base, summary)
+    elif isinstance(data, dict) and "content_summary" in data:
+        raise SchemaError("unexpected_content_summary", code="BadSchema")
+    else:
+        validator.validate(reply)
 
 
 class ValidatedReply(dict):

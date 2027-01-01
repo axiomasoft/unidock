@@ -54,7 +54,16 @@ impl unidock_core::HostReader for Ingress {
         request: &HostRead,
     ) -> Result<Value> {
         ensure!(p.source == self.source, Error::Denied);
-        crate::host_read::read(&mut self.coordinator, p, c, request).await
+        crate::host_read::read(&mut self.coordinator, p, c, request, false).await
+    }
+    async fn host_read_with_summary(
+        &mut self,
+        p: &Permit,
+        c: &HostCommand,
+        request: &HostRead,
+    ) -> Result<Value> {
+        ensure!(p.source == self.source, Error::Denied);
+        crate::host_read::read(&mut self.coordinator, p, c, request, true).await
     }
 }
 impl Catalog for Ingress {
