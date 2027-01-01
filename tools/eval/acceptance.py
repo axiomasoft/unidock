@@ -171,22 +171,22 @@ def cmd_promote_archive(
             }
 
     pipeline = SilverToGoldPipeline(min_set_iou=min_set_iou)
-    gold_count = 0
+    statuses: Counter[str] = Counter()
     disputed_ids: list[str] = []
     for snap in snapshots:
         ref_boxes = boxes_by_snap.get(str(snap["snapshot_id"]))
         promoted = pipeline.promote(snap, reference_boxes_by_page=ref_boxes)
         save_snapshot(gold_dir, promoted, update_manifest=True)
-        if promoted["status"] == "gold_verified":
-            gold_count += 1
-        else:
+        statuses[promoted["status"]] += 1
+        if promoted["status"] == "disputed":
             disputed_ids.append(str(promoted["snapshot_id"]))
 
     return {
         "schema": "d15-promote-archive/1",
         "ok": len(disputed_ids) == 0,
         "total": len(snapshots),
-        "gold_verified": gold_count,
+        "gold_verified": statuses["gold_verified"],
+        "silver": statuses["silver"],
         "disputed": len(disputed_ids),
         "disputed_ids": disputed_ids,
     }

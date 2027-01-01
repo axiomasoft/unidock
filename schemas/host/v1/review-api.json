@@ -71,9 +71,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["status", "reviewer"],
+      "if": {"properties": {"status": {"const": "gold_verified"}}},
+      "then": {
+        "required": ["review_scope"],
+        "properties": {"review_scope": {"const": "individual"}}
+      },
       "properties": {
         "status": {"enum": ["silver", "gold_verified", "disputed"]},
         "reviewer": {"type": "string", "minLength": 1},
+        "review_scope": {"enum": ["individual", "batch", "unspecified"]},
         "notes": {"type": "string"},
         "allow_with_discrepancies": {"type": "boolean"}
       }

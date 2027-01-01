@@ -229,12 +229,15 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             return True
         if m := _STATUS_RE.match(path):
             body = self._read_json()
+            if not isinstance(body.get("reviewer"), str):
+                raise ValueError("reviewer_required")
             res = store.set_status(
                 unquote(m.group(1)),
                 str(body.get("status") or ""),
                 reviewer=str(body.get("reviewer") or ""),
                 notes=str(body.get("notes") or ""),
-                allow_with_discrepancies=bool(body.get("allow_with_discrepancies", False)),
+                review_scope=body.get("review_scope", "unspecified"),
+                allow_with_discrepancies=body.get("allow_with_discrepancies") is True,
             )
             self._send_json(HTTPStatus.OK, res)
             return True

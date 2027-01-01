@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from adapters.common.reference_review import effective_status, individual_gold
+
 _VALID_ROLES = frozenset(
     {
         "header",
@@ -146,7 +148,7 @@ def db_rows_to_snapshot(
     prov.setdefault("generator", str(meta.get("generator") or "postgres-ir/1"))
     prov.setdefault("model", meta.get("model"))
     prov.setdefault("reviewer", meta.get("reviewer"))
-    prov.setdefault("human_verified", bool(prov.get("human_verified", False)))
+    prov["human_verified"] = individual_gold(meta)
     prov.setdefault("discrepancies", list(prov.get("discrepancies") or []))
 
     return {
@@ -155,7 +157,7 @@ def db_rows_to_snapshot(
         "source_sha": str(meta["source_sha"]),
         "family_id": str(meta["family_id"]),
         "cohort": str(meta.get("cohort") or "validation"),
-        "status": str(meta.get("status") or "silver"),
+        "status": effective_status(meta),
         "provenance": prov,
         "pages": pages,
     }

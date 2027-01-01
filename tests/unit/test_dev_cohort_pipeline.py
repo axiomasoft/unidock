@@ -90,6 +90,7 @@ class DevCohortPipelineTests(unittest.TestCase):
                     s = approve_snapshot(
                         _snap(f"DEV-{fi:02d}-{di}", f"dev_fam_{fi:03d}", cohort="train", text=f"{fi},{di:02d}"),
                         reviewer="human_reviewer",
+                        review_scope="individual",
                     )
                     save_snapshot(train_snaps, s, compressed=True, subdir="dev", update_manifest=False)
             from tools.eval.snapshots import write_sha256sums
@@ -126,6 +127,7 @@ class DevCohortPipelineTests(unittest.TestCase):
             self.assertEqual(exp["real_records"], 150)
             auth, _j, _resolve, meta = load_amendment_bundle(bundle_dir)
             self.assertEqual(len(auth.records), 150)
+            self.assertEqual({row["review_scope"] for row in auth.records.values()}, {"individual"})
             self.assertEqual(meta["cohorts"], ["development"])
 
             # Verify export_dev_bundle extracts real crops from unpacked_dir images when provided.
@@ -140,6 +142,7 @@ class DevCohortPipelineTests(unittest.TestCase):
                     s = approve_snapshot(
                         _snap(f"DEV-{fi:02d}-{di}", f"dev_fam_{fi:03d}", cohort="train", text=f"{fi},{di:02d}"),
                         reviewer="human_reviewer",
+                        review_scope="individual",
                     )
                     s["provenance"]["source_file"] = img_path.name
                     s["pages"][0]["blocks"][0]["bbox"] = [di * 10000, 0, di * 10000 + 300000, 420000]

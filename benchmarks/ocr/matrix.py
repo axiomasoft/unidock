@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from adapters.common.reference_review import effective_status
 from adapters.ocr.assembly.page_blocks import assemble_pdf_page_blocks
 from adapters.ocr.assembly.volume_consensus import compute_volume_consensus
 from adapters.ocr.cascade.cascade import CascadeRouter
@@ -50,7 +51,7 @@ def inspect_gold_gate(snapshots_dir: Path = DEFAULT_SNAPSHOTS) -> tuple[list[dic
     all_snaps = load_archive(snapshots_dir, recursive=True)
     splits = validate_family_splits(all_snaps)
     approved = filter_approved_gold(all_snaps)
-    counts = Counter(str(s.get("status") or "silver") for s in all_snaps)
+    counts = Counter(effective_status(s) for s in all_snaps)
     return approved, {
         "total_snapshots": len(all_snaps),
         "gold_approved": len(approved),
@@ -271,6 +272,11 @@ def _run_pdf_pages_flat(
     return out
 
 
+def _individual_only(*, gold_only: bool, allow_silver_preview: bool) -> bool:
+    """Preview is a property of the selection mode, independent of archive readiness."""
+    return gold_only and not allow_silver_preview
+
+
 def run_comparative_eval(
     plan: list[dict[str, Any]],
     *,
@@ -286,7 +292,7 @@ def run_comparative_eval(
 ) -> list[dict[str, Any]]:
     """Run reproducible local-OCR vs agent-profile comparison on selected PDF documents."""
     approved, _ = inspect_gold_gate(snapshots_dir)
-    if gold_only and not allow_silver_preview:
+    if _individual_only(gold_only=gold_only, allow_silver_preview=allow_silver_preview):
         ref_by_id = {s["snapshot_id"]: s for s in approved}
         if not ref_by_id:
             raise ValueError("formal_eval_requires_human_approved_gold")
@@ -424,10 +430,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan = build_matrix_plan(args.tools_config)
     _critic_reg, critic_info = _load_critic(args.critic_weights)
     critic_info["threshold"] = float(args.threshold)
-    non_promotable = bool(args.allow_silver_preview and not gold_gate["eligible_for_formal_eval"])
+    individual_only = _individual_only(gold_only=args.gold_only, allow_silver_preview=args.allow_silver_preview)
 
     if args.run_eval:
-        if args.gold_only and not args.allow_silver_preview and not gold_gate["eligible_for_formal_eval"]:
+        if individual_only and not gold_gate["eligible_for_formal_eval"]:
             print("Matrix formal eval blocked: 0 human-approved gold_verified snapshots.")
             return 2
         plan = run_comparative_eval(
@@ -447,8 +453,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "schema": "ocr-matrix/1",
         "tools_config": str(args.tools_config),
         "dry_run": bool(args.dry_run or not args.run_eval),
-        "gold_only": bool(args.gold_only),
-        "non_promotable_silver_preview": non_promotable,
+        "gold_only": individual_only,
+        "non_promotable_silver_preview": not individual_only,
         "gold_gate": gold_gate,
         "local_engines": _probe_local_engines(),
         "critic_v2": critic_info,

@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.common.reference_review import individual_gold
 from adapters.extensions.base import guard_family_cohorts
 from tools.eval.snapshots import (
     ModelVisaPolicy,
@@ -37,6 +38,7 @@ __all__ = [
     "classify_dataset_admission",
     "extract_family_id",
     "filter_visa_eligible_snapshots",
+    "guard_reference_review",
     "guard_training_rows",
     "guard_validation_disjoint",
 ]
@@ -125,6 +127,15 @@ def filter_visa_eligible_snapshots(
     return human_gold, model_silver
 
 
+def guard_reference_review(row: Mapping[str, Any]) -> None:
+    """Apply the per-file rule to flattened reference records, preserving field-level labels."""
+    status = str(row.get("status") or "").strip().lower()
+    if status == "silver" or (status != "gold_verified" and "review_scope" not in row):
+        return
+    if row.get("verifier_kind", "human") != "human" or not individual_gold({"status": status, "provenance": row}):
+        raise ValueError("unverified_training_row:individual_review_required")
+
+
 def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
     """Classify dataset admission tier without conflating human gold and model-silver rows.
 
@@ -133,7 +144,7 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
       - `"model-silver-shadow"`: any row carries `verifier_kind == "model"`, `status == "silver"`,
         or `human_verified is False` (or manifest declares `silver_assisted`)
       - `"human-gold-reviewed"`: real rows explicitly verified by human (`verifier_kind == "human"`
-        or `human_verified is True` or `status == "gold_verified"`)
+        or `human_verified is True`). Reference snapshots additionally require individual sign-off.
       - `"reviewed-shadow"`: explicitly reviewed records (`verifier_kind` in `{dual, reviewed}`
         or `status` in `{reviewed, reviewed_shadow}`)
     """
@@ -143,6 +154,9 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
         cohorts = sorted({str(r.get("cohort") or "synthetic").strip().lower() for r in rows} or {"synthetic"})
     if cohorts == ["synthetic"]:
         return "synthetic-shadow"
+
+    for row in rows:
+        guard_reference_review(row)
 
     if manifest.get("silver_assisted") is True:
         return "model-silver-shadow"
@@ -165,7 +179,7 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
             raise ValueError(f"disallowed_training_row_status:{status}")
         if vkind == "model" or status == "silver" or hver is False:
             return "model-silver-shadow"
-        is_explicit_human = (vkind == "human") or (hver is True) or (status == "gold_verified")
+        is_explicit_human = (vkind == "human") or (hver is True)
         is_explicit_reviewed = (vkind in ("human", "dual", "reviewed")) or (status in ("reviewed", "reviewed_shadow"))
         if not is_explicit_human and not is_explicit_reviewed:
             raise ValueError("unverified_training_row")

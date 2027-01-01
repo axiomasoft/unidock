@@ -19,6 +19,7 @@ from typing import Any
 
 from adapters.common.alignment import io_new, set_iou
 from adapters.common.numeric import parse_decimal_strict
+from adapters.common.reference_review import clear_review
 from tools.eval.silver_providers import (
     AgentDraftProvider,
     AgyNeonDraftProvider,
@@ -49,7 +50,8 @@ class BlindAnnotationRecord:
     disagreed: bool
     arbitrator_c: str | None
     resolved_payload: dict[str, Any]
-    status: str = "gold_verified"
+    # Family-level arbitration does not sign off an individual reference file.
+    status: str = "silver"
 
 
 def build_blind_gold_record(
@@ -441,7 +443,7 @@ class SilverToGoldPipeline:
         l3_model_family: str | None = None,
         require_human_approval: bool = False,
     ) -> dict[str, Any]:
-        snap = validate_snapshot(silver)
+        snap = copy.deepcopy(validate_snapshot(silver))
         eff_l3 = l3_model_family if l3_model_family is not None else self.l3_model_family
         validate_cross_family_silver(
             snap["provenance"].get("model"),
@@ -460,20 +462,8 @@ class SilverToGoldPipeline:
                 unresolved.append({**disc, "verdict": verdict})
             else:
                 unresolved.append(disc)
-        if require_human_approval:
-            snap["status"] = "disputed" if unresolved else "silver"
-            snap["provenance"] = {
-                **snap["provenance"],
-                "reviewer": None,
-                "human_verified": False,
-                "auto_audit": "clean" if not unresolved else "has_discrepancies",
-                "discrepancies": unresolved,
-            }
-        else:
-            snap["status"] = "gold_verified" if not unresolved else "disputed"
-            snap["provenance"] = {
-                **snap["provenance"],
-                "reviewer": reviewer,
-                "discrepancies": unresolved,
-            }
+        # Legacy caller options cannot turn automated checks into personal sign-off.
+        snap["status"] = "disputed" if unresolved else "silver"
+        clear_review(snap["provenance"])
+        snap["provenance"].update(auto_audit="has_discrepancies" if unresolved else "clean", discrepancies=unresolved)
         return validate_snapshot(snap)

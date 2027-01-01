@@ -214,6 +214,7 @@ class EvalHardeningTests(unittest.TestCase):
             arbitrated_payload={"val": "10"},
         )
         self.assertTrue(rec.disagreed)
+        self.assertEqual(rec.status, "silver")
         with self.assertRaises(ValueError):
             build_blind_gold_record(
                 family_id="bf2", annotator_a="a", annotator_b="b", payload_a={}, payload_b={}, vlm_hints_used=True
@@ -282,7 +283,10 @@ class EvalHardeningTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(pipe.promote(sil)["status"], "gold_verified")
+        checked = pipe.promote(sil)
+        self.assertEqual(checked["status"], "silver")
+        self.assertEqual(checked["provenance"]["auto_audit"], "clean")
+        self.assertFalse(checked["provenance"]["human_verified"])
 
     def test_passport_emit_sign_verify_and_tamper_rejection(self) -> None:
         priv, pub = generate_ed25519_keypair()

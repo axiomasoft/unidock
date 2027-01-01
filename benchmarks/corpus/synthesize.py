@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import json
+import time
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-import json
 from pathlib import Path
-import time
 from typing import Any
 
+from adapters.common.reference_review import effective_status
 from benchmarks.corpus.audit_pack import write_visual_dump_entry, write_visual_manifest
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
 from benchmarks.corpus.snapshot_native import (
@@ -25,9 +26,11 @@ from benchmarks.corpus.snapshot_visual import (
 )
 from tools.eval.comparator import TwoLevelComparator
 from tools.eval.snapshots import (
+    ReviewScope,
     approve_snapshot,
     load_archive,
     load_snapshot,
+    review_report,
     save_snapshot,
     validate_family_splits,
     write_sha256sums,
@@ -89,7 +92,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         saved = save_snapshot(out_dir, snap, compressed=True, subdir=str(doc["group"]), update_manifest=False)
         sz = saved.stat().st_size
         total_bytes += sz
-        status_counts[snap["status"]] += 1
+        status_counts[effective_status(snap)] += 1
         print(
             f"[{idx}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} "
             f"status={snap['status']:13s} pages={len(snap['pages']):3d} gz={sz:8d} B",
@@ -102,10 +105,10 @@ def cmd_build(args: argparse.Namespace) -> int:
         if not args.force_overwrite_gold and existing_path.is_file():
             existing = load_snapshot(existing_path)
             if existing.get("status") == "gold_verified" and (existing.get("provenance") or {}).get("human_verified") is True:
-                status_counts["gold_verified"] += 1
+                status_counts[effective_status(existing)] += 1
                 print(
                     f"[{idx}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} "
-                    "SKIP (gold_verified preserved)",
+                    "SKIP (archived decision preserved)",
                     flush=True,
                 )
                 continue
@@ -156,11 +159,12 @@ def cmd_approve(args: argparse.Namespace) -> int:
     approved = approve_snapshot(
         snap,
         reviewer=args.reviewer,
+        review_scope=args.review_scope,
         notes=args.notes or "",
         allow_with_discrepancies=args.allow_with_discrepancies,
     )
     save_snapshot(args.out, approved, compressed=True, subdir=group, update_manifest=True)
-    print(f"Approved {args.code} -> gold_verified by {args.reviewer}")
+    print(f"Recorded {args.review_scope} review of {args.code} -> {approved['status']}")
     return 0
 
 
@@ -176,14 +180,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     extra = sorted(set(by_id) - set(expected))
     mismatches: list[str] = []
     status_counts: Counter[str] = Counter()
-    human_approved = 0
+    reviews = review_report(snaps, recheck_per_scope=args.recheck_per_scope)
+    human_approved = reviews["gold_approved"]
     for code, meta in sorted(expected.items()):
         snap = by_id.get(code)
         if snap is None:
             continue
-        status_counts[snap["status"]] += 1
-        if snap["status"] == "gold_verified" and (snap.get("provenance") or {}).get("human_verified") is True:
-            human_approved += 1
+        status_counts[effective_status(snap)] += 1
         if snap["source_sha"] != meta["sha"]:
             mismatches.append(f"{code}: source_sha mismatch")
         if snap["family_id"] != meta["family"]:
@@ -196,6 +199,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         f"statuses={dict(status_counts)} human_approved={human_approved} "
         f"missing={len(missing)} extra={len(extra)} mismatches={len(mismatches)}"
     )
+    print(json.dumps(reviews, sort_keys=True))
     if missing or extra or mismatches:
         if missing:
             print("Missing:", missing[:20])
@@ -239,7 +243,7 @@ def _audit_one_doc(args: tuple[dict[str, Any], str, str, dict[str, Any], str | N
         "row": {
             "code": code,
             "format": fmt,
-            "ref_status": ref["status"],
+            "ref_status": effective_status(ref),
             "passed": rep.passed,
             "matched": rep.matched,
             "missing_blocks": len(rep.missing_blocks),
@@ -383,16 +387,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_build.add_argument("--force-overwrite-gold", action="store_true")
     p_build.set_defaults(func=cmd_build)
 
-    p_approve = sub.add_parser("approve", help="Explicit human approval: silver -> gold_verified")
+    p_approve = sub.add_parser("approve", help="Record human review. Only individual sign-off promotes to gold.")
     p_approve.add_argument("code")
     p_approve.add_argument("--out", type=Path, default=SNAPSHOTS_DIR)
     p_approve.add_argument("--reviewer", required=True)
+    p_approve.add_argument("--review-scope", choices=list(ReviewScope), default=ReviewScope.UNSPECIFIED)
     p_approve.add_argument("--notes", default="")
     p_approve.add_argument("--allow-with-discrepancies", action="store_true")
     p_approve.set_defaults(func=cmd_approve)
 
     p_verify = sub.add_parser("verify", help="Verify snapshot archive integrity and coverage")
     p_verify.add_argument("--out", type=Path, default=SNAPSHOTS_DIR)
+    p_verify.add_argument("--recheck-per-scope", type=int, default=0, help="Local sample size per approval scope")
     p_verify.set_defaults(func=cmd_verify)
 
     p_audit = sub.add_parser("audit", help="Compare live local synthesis against snapshots")

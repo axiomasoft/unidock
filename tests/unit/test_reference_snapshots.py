@@ -99,11 +99,13 @@ class ReferenceSnapshotsTests(unittest.TestCase):
             cohort="train",
             pages=_sample_snapshot()["pages"],
         )
-        gold = pipeline.promote(
+        checked = pipeline.promote(
             silver,
             reference_boxes_by_page={1: [(12, 12, 198, 38), (42, 82, 498, 218)]},
         )
-        self.assertEqual(gold["status"], "gold_verified")
+        self.assertEqual(checked["status"], "silver")
+        self.assertEqual(checked["provenance"]["auto_audit"], "clean")
+        self.assertFalse(checked["provenance"]["human_verified"])
 
         # Arithmetic error blocks promotion to gold_verified.
         bad = copy.deepcopy(silver)
@@ -116,8 +118,10 @@ class ReferenceSnapshotsTests(unittest.TestCase):
         from tools.eval.snapshots import approve_snapshot
 
         with self.assertRaisesRegex(ValueError, "cannot_approve_with_discrepancies"):
-            approve_snapshot(disputed, reviewer="alice")
-        approved_disc = approve_snapshot(disputed, reviewer="alice", notes="", allow_with_discrepancies=True)
+            approve_snapshot(disputed, reviewer="alice", review_scope="individual")
+        approved_disc = approve_snapshot(
+            disputed, reviewer="alice", review_scope="individual", notes="", allow_with_discrepancies=True
+        )
         self.assertEqual(approved_disc["status"], "gold_verified")
         self.assertTrue(approved_disc["provenance"]["human_verified"])
 

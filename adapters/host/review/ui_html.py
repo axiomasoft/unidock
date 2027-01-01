@@ -119,7 +119,7 @@ _REVIEW_UI_TEMPLATE = r"""<!DOCTYPE html>
         <button id="btnToggleHidden" hidden>Скрытые (0)</button>
         <button id="btnToggleJson">JSON</button>
         <button id="btnSave" class="primary">Сохранить правки</button>
-        <button id="btnApprove" class="approve">Подтвердить эталон</button>
+        <button id="btnApprove" class="approve">Лично сверил этот файл. Подтвердить</button>
         <button id="btnDispute" class="dispute">Спорный</button>
       </span>
     </div>
@@ -473,7 +473,7 @@ async function changeStatus(st){
   try {
     await api(`/v1/review/documents/${encodeURIComponent(state.cur.doc_id)}/status`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({status: st, reviewer: rev}),
+      body: JSON.stringify({status: st, reviewer: rev, review_scope: st === 'gold_verified' ? 'individual' : undefined}),
     });
     msg(`Статус обновлён: ${st}`); openDoc(state.cur.doc_id);
   } catch(e){ msg(e.message, true); }
