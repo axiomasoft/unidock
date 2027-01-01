@@ -10,6 +10,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import jsonschema
+
 from adapters.host.review import (
     SnapshotArchiveReviewStore,
     create_review_server,
@@ -75,6 +77,18 @@ def _sample_snap(doc_id: str = "DOC-1", status: str = "silver") -> dict:
 
 
 class ReviewApiTests(unittest.TestCase):
+    def test_status_request_contract_requires_personal_review_for_gold(self) -> None:
+        path = Path(__file__).resolve().parents[2] / "schemas/host/v1/review-api.json"
+        contract = json.loads(path.read_bytes())["$defs"]["status_request"]
+        validator = jsonschema.Draft202012Validator(contract)
+        request = {"status": "gold_verified", "reviewer": "expert"}
+        self.assertFalse(validator.is_valid(request))
+        for scope in ("batch", "unspecified", "bogus"):
+            self.assertFalse(validator.is_valid(dict(request, review_scope=scope)))
+        validator.validate(dict(request, review_scope="individual"))
+        for status in ("silver", "disputed"):
+            validator.validate(dict(request, status=status))
+
     def test_pg19_projector_and_amendment_diff(self) -> None:
         snap = db_rows_to_snapshot(
             meta={"snapshot_id": "PG-1", "source_sha": "b" * 64, "family_id": "fam_pg"},

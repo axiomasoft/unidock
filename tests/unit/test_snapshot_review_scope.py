@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from benchmarks.corpus import synthesize
+from benchmarks.ocr import matrix
 from ops.scratch import Scratch
 from tools.eval import snapshots
 
@@ -98,6 +99,38 @@ class SnapshotReviewScopeTests(unittest.TestCase):
         checked = snapshots.approve_snapshot(draft, reviewer="tester", review_scope="individual")
         self.assertEqual(snapshots.filter_approved_gold([checked]), [checked])
         self.assertEqual(draft["status"], "silver")
+
+    def test_matrix_marks_every_unfiltered_run_as_preview_even_with_one_individual(self) -> None:
+        rows = [_approved("one", "individual"), _approved("legacy"), _approved("group", "batch")]
+        docs = [
+            {"code": r["snapshot_id"], "format": "pdf", "sha": r["source_sha"], "family": r["family_id"]} for r in rows
+        ]
+        pages = {r["snapshot_id"]: ({}, r["pages"]) for r in rows}
+        with (
+            patch.object(matrix, "load_archive", return_value=rows),
+            patch.object(matrix, "build_matrix_plan", return_value=[]),
+            patch.object(matrix, "_load_critic", return_value=(None, {})),
+            patch.object(matrix, "_probe_local_engines", return_value={}),
+            patch.object(matrix, "scan", return_value=({}, None)),
+            patch.object(matrix, "prepare", return_value=Path(".")),
+            patch.object(matrix, "documents", return_value=docs),
+            patch.object(matrix, "_run_pdf_pages_flat", return_value=pages) as observed,
+            patch.object(matrix.ToolsConfig, "from_file"),
+            patch.object(Path, "mkdir"),
+            patch.object(Path, "write_text") as write,
+            redirect_stdout(io.StringIO()),
+        ):
+            for flags in ([], ["--no-gold-only"], ["--allow-silver-preview"]):
+                with self.subTest(flags=flags):
+                    self.assertEqual(matrix.main(["--snapshots", ".", "--run-eval", *flags]), 0)
+                    self.assertEqual(observed.call_args.args[0], docs if flags else docs[:1])
+                    report = json.loads(write.call_args_list[-2].args[0])
+                    self.assertEqual(report["gold_gate"]["gold_approved"], 1)
+                    self.assertTrue(report["gold_gate"]["eligible_for_formal_eval"])
+                    self.assertEqual(report["non_promotable_silver_preview"], bool(flags))
+                    self.assertEqual(report["gold_only"], not flags)
+                    mode = "non_promotable_silver_preview" if flags else "gold_only"
+                    self.assertIn(f"`{mode}`", write.call_args.args[0])
 
     def test_loaders_reject_legacy_and_group_decisions(self) -> None:
         from tools.learning.gold_dataset import load_approved_gold_for_eval, load_approved_gold_for_training
