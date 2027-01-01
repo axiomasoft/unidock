@@ -5,6 +5,8 @@
 #     -f deploy/compose.yaml -f deploy/profiles/cpu-ocr-local.yaml up -d --wait
 services:
   app:
+    depends_on:
+      ocr-cpu: {condition: service_started}
     network_mode: none
     environment:
       FS_CASCADE_SCHEME: cpu-only
@@ -26,10 +28,8 @@ services:
     volumes:
       - ocr_ipc:/ocr-ipc:ro
   ocr-cpu:
+    command: "${FS_MODEL_REGISTRY_HOST_PATH:+--registry-root=/models}"
     image: ${FS_IMAGE_PREFIX:-unidock}/ocr-cpu:${FS_IMAGE_TAG:-current}
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.ocr-cpu
     network_mode: none
     pull_policy: never
     read_only: true
@@ -41,13 +41,12 @@ services:
     pids_limit: ${FS_OCR_PIDS_LIMIT:-32}
     cpus: ${FS_OCR_CPUS:-4}
     stop_grace_period: 60s
-    tmpfs: ["/scratch:size=${FS_OCR_SCRATCH_SIZE:-256m},uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
+    tmpfs: ["/opt/unidock/tmp:size=${FS_OCR_SCRATCH_SIZE:-256m},uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
     environment:
       FS_OCR_SOCKET: /ocr-ipc/ocr.sock
       FS_OCR_ALLOWED_UIDS: "33"
       FS_OCR_MAX_PAGES: ${FS_OCR_MAX_PAGES:-300}
       FS_OCR_REQUEST_DEADLINE_S: ${FS_OCR_REQUEST_DEADLINE_S:-38}
-      FS_MODEL_REGISTRY_ROOT: /models
       FS_MODEL_ALLOW_SYNTHETIC_SHADOW: ${FS_MODEL_ALLOW_SYNTHETIC_SHADOW:-false}
       FS_GPU_ENABLED: "false"
       FS_GPU_ENGINE: "none"
@@ -55,9 +54,10 @@ services:
       - ocr_ipc:/ocr-ipc
       - ${FS_MODEL_REGISTRY_HOST_PATH:-./empty}:/models:ro
     healthcheck:
-      test: ["CMD", "python3", "-B", "-c", "import adapters.ocr.service.socket_server, adapters.ocr.engines.model_loader"]
-      interval: 30s
-      timeout: 5s
+      test: ["CMD", "python3", "-B", "-m", "engines.tesseract.probe"]
+      interval: 60s
+      timeout: 45s
+      start_period: 15s
       retries: 3
 volumes:
   ocr_ipc:

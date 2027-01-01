@@ -1,8 +1,3 @@
-43a3c46cc7c98ab3741050d805dc35153f9b5d2bbe045fd3cc2701d9bc79387d  /usr/bin/pdftoppm
-a77b2df7a2461aba1f33706daaf5ba4d78304e971686173b6db3b10a9fe44d65  /usr/bin/pdfinfo
-c056494e0bc97c478d1d77c6a90008a9a67cdfa1f08c931acd00c35e1ae4b37e  /usr/bin/pdfdetach
-46e5639c4096edd4bb06963cc7219401f9b91e0390fe40b3ba1482d1b5386c63  /usr/bin/pdftotext
-0f2d017b1b9bb0ed1545185cc8c35237f34cdf48342af3c6b9a711ffbed8ce0b  /usr/lib/x86_64-linux-gnu/libpoppler.so.134
 9f831cab7525c3dab04af41bda35182af7ea1df9dceeaaa2f3bf207ac45c06a5  tess/usr/bin/tesseract
 0d3b71cd757860c6639918c1b2d9407c8652ee22babc8d5c5f18cc35dde6334b  tess/usr/lib/x86_64-linux-gnu/libtesseract.so.5
 b31a50179665871ddb6bdbcfeefc8673febaa29a006e78136024d4083b6ee5e5  tess/usr/lib/x86_64-linux-gnu/liblept.so.5
