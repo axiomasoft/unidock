@@ -449,7 +449,9 @@ async fn exhausted_read_budget_closes_an_existing_build_and_jobs_once() -> Resul
         .execute(&mut admin)
         .await?;
     for _ in 0..2 {
-        assert!(!unidock_pg::queue::defer_read(&mut lab.db, &b.rev, "22P05", &spec, "last").await?);
+        assert!(
+            !unidock_pg::queue::defer_read(&mut lab.db, &b.rev, "22P05", &spec, "last", 0).await?
+        );
     }
     assert_aborted(&mut lab.db, &snap, "document_db_error", 1).await
 }

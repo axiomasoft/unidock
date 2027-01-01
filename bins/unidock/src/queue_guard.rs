@@ -15,6 +15,7 @@ const BACKOFF_SCHEDULE_S: [u64; 4] = [5, 15, 60, 300];
 #[derive(Debug)]
 struct PendingFault {
     rev: String,
+    generation: i64,
     reason: String,
     id: String,
     reader: serde_json::Value,
@@ -48,20 +49,26 @@ impl QueueBackoff {
         let Some(fault) = &self.pending else {
             return Ok(());
         };
-        let deferred =
-            pg::queue::defer_read(db, &fault.rev, &fault.reason, &fault.reader, &fault.id)
-                .await
-                .map_err(|err| {
-                    let tag = sqlx_error(&err)
-                        .map(sqlstate_tag)
-                        .unwrap_or(Cow::Borrowed("unknown"));
-                    let msg = format!(
-                        "queue rev={} fault={} persist={tag}",
-                        fault.rev, fault.reason
-                    );
-                    eprintln!("{msg}");
-                    err.context(msg)
-                })?;
+        let deferred = pg::queue::defer_read(
+            db,
+            &fault.rev,
+            &fault.reason,
+            &fault.reader,
+            &fault.id,
+            fault.generation,
+        )
+        .await
+        .map_err(|err| {
+            let tag = sqlx_error(&err)
+                .map(sqlstate_tag)
+                .unwrap_or(Cow::Borrowed("unknown"));
+            let msg = format!(
+                "queue rev={} fault={} persist={tag}",
+                fault.rev, fault.reason
+            );
+            eprintln!("{msg}");
+            err.context(msg)
+        })?;
         let rev = fault.rev.clone();
         self.pending = None;
         if deferred {
@@ -76,12 +83,14 @@ impl QueueBackoff {
         &mut self,
         db: &mut PgConnection,
         rev: &str,
+        generation: i64,
         reason: &str,
         worker: &unidock_io::Worker,
         now: Instant,
     ) -> Result<()> {
         self.pending = Some(PendingFault {
             rev: rev.into(),
+            generation,
             reason: reason.into(),
             id: unidock_io::nonce()?,
             reader: crate::reader_spec(worker)?,
@@ -186,7 +195,7 @@ pub async fn drain_one_with(
 ) -> Result<bool> {
     backoff.flush(db, now).await?;
     let skips = backoff.active_skips(now);
-    let Some(rev) = pg::queue::next_skipping(db, &skips).await? else {
+    let Some((rev, generation)) = pg::queue::next_attempt(db, &skips).await? else {
         return Ok(false);
     };
     for attempt in 1..=reader_attempts {
@@ -209,7 +218,7 @@ pub async fn drain_one_with(
                     let document_fault = !is_shared_db_error(sql_err);
                     if document_fault {
                         backoff
-                            .persist(db, &rev, &sqlstate_tag(sql_err), worker, now)
+                            .persist(db, &rev, generation, &sqlstate_tag(sql_err), worker, now)
                             .await?;
                     }
                     eprintln!(
@@ -245,7 +254,9 @@ pub async fn drain_one_with(
                     _ if attempt < reader_attempts => continue,
                     _ => "reader_failed",
                 };
-                backoff.persist(db, &rev, reason, worker, now).await?;
+                backoff
+                    .persist(db, &rev, generation, reason, worker, now)
+                    .await?;
                 return Err(e.context(Error::Incomplete));
             }
         }
