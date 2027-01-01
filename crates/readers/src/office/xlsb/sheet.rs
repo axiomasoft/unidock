@@ -153,6 +153,7 @@ fn flush_row(
     row_no: u32,
     hidden: bool,
     cells: &mut serde_json::Map<String, Value>,
+    raw: &mut serde_json::Map<String, Value>,
     strings: &mut serde_json::Map<String, Value>,
     num_src: &mut serde_json::Map<String, Value>,
     blocks: &mut crate::dispatch::Blocks<'_>,
@@ -164,6 +165,7 @@ fn flush_row(
         "row": row_no,
         "hidden": hidden,
         "cells": std::mem::take(cells),
+        "raw": std::mem::take(raw),
         "strings": std::mem::take(strings),
     });
     if !num_src.is_empty() {
@@ -290,6 +292,7 @@ pub(super) fn stream_sheet(
     let mut cur_row: Option<u32> = None;
     let mut cur_row_hidden = false;
     let mut cells_map = serde_json::Map::new();
+    let mut raw_map = serde_json::Map::new();
     let mut strings_map = serde_json::Map::new();
     let mut numeric_src_map = serde_json::Map::new();
 
@@ -302,6 +305,7 @@ pub(super) fn stream_sheet(
                         rn,
                         cur_row_hidden,
                         &mut cells_map,
+                        &mut raw_map,
                         &mut strings_map,
                         &mut numeric_src_map,
                         blocks,
@@ -321,6 +325,7 @@ pub(super) fn stream_sheet(
                             rn,
                             cur_row_hidden,
                             &mut cells_map,
+                            &mut raw_map,
                             &mut strings_map,
                             &mut numeric_src_map,
                             blocks,
@@ -369,6 +374,9 @@ pub(super) fn stream_sheet(
                         &mut strings_map,
                         &mut numeric_src_map,
                     )?;
+                    let raw_bytes = bytes.get(rec.offset..rec.end).context(Error::Ambiguous)?;
+                    ensure!(!raw_bytes.is_empty(), Error::Ambiguous);
+                    raw_map.insert(addr.clone(), json!(hex::encode(raw_bytes)));
                     cells_map.insert(
                         addr.clone(),
                         build_cell(

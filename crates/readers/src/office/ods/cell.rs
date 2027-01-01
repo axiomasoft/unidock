@@ -17,6 +17,7 @@ pub(super) struct PendingCell {
     pub(super) col_span: u32,
     pub(super) row_span: u32,
     pub(super) covered: bool,
+    pub(super) raw_span: (usize, usize),
 }
 
 impl PendingCell {
@@ -59,6 +60,7 @@ impl PendingCell {
             col_span,
             row_span,
             covered,
+            raw_span: (0, 0),
         })
     }
 
