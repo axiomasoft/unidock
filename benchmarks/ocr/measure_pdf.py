@@ -7,6 +7,7 @@ import resource
 import subprocess
 import threading
 import time
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -84,27 +85,37 @@ def page(path, n, dpi):
 def track_workers():
     # The outer RUSAGE_CHILDREN only sees the sandbox launcher here.
     # Measure inside the namespace with the same GNU time as the RSS check.
-    process_cpu = []
+    current = threading.local()
+    record = worker._record_stat
+    time_format = "worker_cpu=%U %S rss=%M"
 
     def measured_run(cmd, *, check, **kwargs):
         cmd = list(cmd)
-        cmd[cmd.index("rss=%M")] = "worker_cpu=%U %S rss=%M"
+        if "rss=%M" in cmd:
+            cmd[cmd.index("rss=%M")] = time_format
+        else:
+            # pdf-render-worker uses capture_output and has no inner GNU time.
+            cmd = ["/usr/bin/time", "-f", time_format, "--", *cmd]
         result = subprocess.run(cmd, check=check, **kwargs)  # noqa: S603
-        stream = kwargs["stderr"]
-        stream.seek(max(0, stream.tell() - 2048))
-        tail = stream.read().rsplit(b"worker_cpu=", 1)[-1].split()
-        process_cpu.append(round(float(tail[0]) + float(tail[1]), 2))
+        if "stderr" in kwargs:
+            stream = kwargs["stderr"]
+            stream.seek(max(0, stream.tell() - 2048))
+            output = stream.read()
+        else:
+            output = result.stderr
+        _, marker, tail = output.rpartition(b"worker_cpu=")
+        corpus.check(marker and len(tail.split()) == 3, "missing worker timing")
+        user, system, rss = tail.split()
+        current.cpu_s = float(Decimal(user.decode("ascii")) + Decimal(system.decode("ascii")))
+        current.peak_kib = int(rss.removeprefix(b"rss="))
         return result
 
-    saved = worker.run
-
-    def timed(*args, **kwargs):
-        result = saved(*args, **kwargs)
-        worker.STATS[-1]["cpu_s"] = process_cpu[-1]
-        return result
+    def measured_stat(entry):
+        # Record before routing to capture_stats() or the bounded global history.
+        record(dict(entry, cpu_s=current.cpu_s, rss_kib=current.peak_kib))
 
     worker.subprocess = SimpleNamespace(run=measured_run)
-    worker.run = timed
+    worker._record_stat = measured_stat
 
 
 def main():

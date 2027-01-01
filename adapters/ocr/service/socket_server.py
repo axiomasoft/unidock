@@ -15,6 +15,8 @@ import threading
 import time
 from collections.abc import Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadPolicy, ReloadableModelBundle
@@ -119,9 +121,41 @@ def verify() -> str:
     return worker.sha(LOCK.read_bytes())
 
 
+@dataclass(frozen=True)
+class RequestTotals:
+    calls: int = 0
+    errors: int = 0
+    bytes: int = 0
+    peak_kib: int = 0
+    engine_cpu_s: Decimal = Decimal(0)
+
+
+class RequestStats(list[dict]):
+    """One writer publishes immutable totals independently of recent history."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.totals = RequestTotals()
+
+    def append(self, entry: dict, /) -> None:
+        _record(self, entry)
+
+    def update_totals(self, entry: dict) -> None:
+        prev = self.totals
+        self.totals = RequestTotals(
+            calls=prev.calls + 1,
+            errors=prev.errors + int("error" in entry),
+            bytes=prev.bytes + entry.get("bytes", 0),
+            peak_kib=max(prev.peak_kib, entry.get("peak_kib", 0)),
+            engine_cpu_s=prev.engine_cpu_s + Decimal(str(entry.get("engine_cpu_s", 0))),
+        )
+
+
 def _record(stats: list[dict], entry: dict) -> None:
-    """Keep the most recent outcomes, retaining list slicing for benchmark clients."""
-    stats.append(entry)
+    """Also bound the ordinary list accepted by the standalone handle()."""
+    if isinstance(stats, RequestStats):
+        stats.update_totals(entry)
+    list.append(stats, entry)
     if len(stats) > MAX_RECENT_REQUESTS:
         del stats[:-MAX_RECENT_REQUESTS]
 
@@ -230,7 +264,7 @@ def serve(
     sock_path = Path(path)
     prepare_socket_path(sock_path, cleanup_stale_socket=cleanup_stale_socket)
     stop = threading.Event()
-    stats: list[dict] = []
+    stats = RequestStats()
     with socket.socket(socket.AF_UNIX) as server:
         mask = 0o117 if group_shared else 0o177
         old_umask = os.umask(mask)
@@ -262,11 +296,11 @@ def serve(
                             model_bundle=eff_bundle,
                         )
                     except (OSError, ValueError, subprocess.SubprocessError) as error:
-                        _record(stats, dict(error=type(error).__name__))
+                        stats.append(dict(error=type(error).__name__))
                     except Exception:
                         # Keep accepting requests after a fault. Never log document data.
                         _LOG.error("ocr stage=socket reason=internal_error")
-                        _record(stats, dict(error="internal_error"))
+                        stats.append(dict(error="internal_error"))
 
         thread = threading.Thread(target=loop)
         thread.start()
@@ -353,6 +387,7 @@ __all__ = [
     "FRAME",
     "HARD_MAX_OCR_PAGES",
     "LOCK",
+    "RequestTotals",
     "allowed_peer_uids",
     "build_cli_parser",
     "handle",

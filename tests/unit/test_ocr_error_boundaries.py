@@ -106,3 +106,56 @@ class OcrErrorBoundaryTests(unittest.TestCase):
         self.assertIn("internal_error", str(captured.output))
         self.assertNotIn("private bytes", str(captured.output))
         self.assertIsNone(captured.records[0].exc_info)
+
+    def test_long_runs_keep_aggregates_and_early_failures_after_history_eviction(self):
+        from benchmarks.ocr.ocr_layer import _worker_metrics
+
+        with Scratch() as tmp, patch.object(socket_server, "verify", return_value="00" * 32):
+            path = Path(tmp).relative_to(Path.cwd()) / "test.sock"
+            with socket_server.serve(path) as stats:
+                stats.append({"engine_cpu_s": 1, "bytes": 7, "peak_kib": 99})
+                sample = {"engine_cpu_s": 2, "bytes": 11, "peak_kib": 3}
+                n = socket_server.MAX_RECENT_REQUESTS + 100
+                for _ in range(n):
+                    stats.append(sample)
+                self.assertEqual(len(stats), socket_server.MAX_RECENT_REQUESTS)
+                self.assertEqual(
+                    _worker_metrics(stats.totals),
+                    {"page_calls": n + 1, "bytes": n * 11 + 7, "peak_kib": 99, "engine_cpu_s": 2 * n + 1},
+                )
+                stats.append({"error": "internal_error"})
+                for _ in range(n):
+                    stats.append(sample)
+                self.assertEqual(stats[:], [sample] * socket_server.MAX_RECENT_REQUESTS)
+                self.assertEqual(stats.totals.errors, 1)
+                with self.assertRaisesRegex(ValueError, "workers"):
+                    _worker_metrics(stats.totals)
+
+    def test_worker_times_go_to_request_bucket_including_renderer(self):
+        import io
+
+        from adapters.ocr.engines import worker
+        from benchmarks.ocr import measure_pdf
+
+        def run(cmd, **kwargs):
+            payload = b"worker_cpu=0.25 0.02 rss=44\n"
+            if "stderr" in kwargs:
+                kwargs["stderr"].write(payload)
+            return SimpleNamespace(stderr=payload, returncode=0)
+
+        with (
+            patch.object(worker, "subprocess"),
+            patch.object(worker, "run", worker.run),
+            patch.object(worker, "_record_stat", worker._record_stat),
+            patch.object(worker, "STATS", []),
+            patch.object(measure_pdf.subprocess, "run", side_effect=run),
+            worker.capture_stats() as bucket,
+        ):
+            measure_pdf.track_workers()
+            worker.subprocess.run(["time", "-f", "rss=%M"], check=False, stderr=io.BytesIO())
+            worker._record_stat({"rss_kib": 44})
+            worker.subprocess.run(["prlimit", "--", "renderer"], check=False, capture_output=True)
+            worker._record_stat({"rss_kib": 0})
+            self.assertEqual(worker.STATS, [])
+            self.assertEqual([s["cpu_s"] for s in bucket], [0.27, 0.27])
+            self.assertEqual([s["rss_kib"] for s in bucket], [44, 44])
