@@ -27,6 +27,7 @@
 | `fs.lib_part` | действует | [Просмотр частей через host.read](../../crates/pg/src/storage/host_read.rs) |
 | `fs.lib_block` | действует | [Чтение содержимого](../../crates/pg/src/storage/blocks/read.rs) |
 | `fs.lib_anchor` | действует | [Разрешение адреса](../../crates/pg/src/storage/blocks/read.rs) |
+| `fs.lib_ocr_page` | действует | [Ответы опытного OCR по странице и методу](../../crates/pg/src/ocr.rs) |
 | `fs.lib_link` | заготовка | [Библиотечная запись и обход цепочек связей](../../crates/pg/src/storage/ir/links.rs) |
 | `fs.lib_migration_item` | заготовка | [Подготовленные запросы переноса документов](../../crates/pg/sql/statements.sql) |
 | `fs.lib_resource_pool` | действует | [Изменение квот источника](../../crates/pg/src/storage/usage.rs) |

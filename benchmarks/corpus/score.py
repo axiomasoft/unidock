@@ -40,7 +40,7 @@ def matches(expected, cell, string):
 
 
 def compare(parts, cells):
-    counts = Counter()
+    counts: Counter[str] = Counter()
     issues = []
     for part in parts:
         sheet = part["address"].replace(":", "")
@@ -88,7 +88,7 @@ def score(work):
         report["independent"] = verify(run, index)
         from benchmarks.office import biff_check
         report["biff"] = biff_check.verify(run, index)
-    cells = defaultdict(dict)
+    cells: defaultdict[str, dict[tuple[str, str], tuple[dict[str, object], str | None]]] = defaultdict(dict)
     labeled = {r["sha"] for r in index["rows"]
                if "evaluator/common/gold/" + r["code"] + ".json" in files}
     with (run / "observations").open("rb") as stream:
@@ -106,7 +106,7 @@ def score(work):
         return json.loads(files["evaluator/" + path], parse_float=Decimal)
 
     estimates = {f["code"]: f for f in label("estimates/manifest.json")["fixtures"]}
-    totals = defaultdict(Counter)
+    totals: defaultdict[str, Counter[str]] = defaultdict(Counter)
     rows = []
     check(set(results) == {r["sha"] for r in index["rows"]}, "missing input")
     for row in index["rows"]:
@@ -123,7 +123,7 @@ def score(work):
                         estimate_correct=0, confirmations=0, false_confirmations=0, usd8=0)
         gold = "common/gold/" + code + ".json"
         parts = label(gold)["parts"] if "evaluator/" + gold in files else []
-        if sealed:
+        if snap is not None and sealed:
             stats["parts"] = len(snap["parts"])
             stats["read"] = sum(p[1] == "stored" for p in snap["parts"])
             stats["empty"] = sum(p[1] == "empty" for p in snap["parts"])

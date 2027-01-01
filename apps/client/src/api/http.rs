@@ -84,6 +84,7 @@ pub struct HttpResponse {
     pub content_type: String,
     pub content_disposition: String,
     pub render_pages: Option<usize>,
+    pub etag: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -182,11 +183,28 @@ pub fn http_request(
     path_and_query: &str,
     json_body: Option<&[u8]>,
 ) -> Result<HttpResponse, String> {
+    http_request_if_match(endpoint, method, path_and_query, json_body, None)
+}
+
+pub(super) fn http_request_if_match(
+    endpoint: &ApiEndpoint,
+    method: &str,
+    path_and_query: &str,
+    json_body: Option<&[u8]>,
+    revision: Option<&str>,
+) -> Result<HttpResponse, String> {
     validate_request_target(method, path_and_query)?;
     let mut head = format!(
         "{method} {path_and_query} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: */*\r\n",
         endpoint.host_header()
     );
+    if let Some(tag) = revision {
+        let digest = tag.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+        if !digest.is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return Err("Не удалось определить версию снимка. Откройте его заново.".into());
+        }
+        head.push_str(&format!("If-Match: {tag}\r\n"));
+    }
     if let Some(body) = json_body {
         head.push_str("Content-Type: application/json; charset=utf-8\r\n");
         head.push_str(&format!("Content-Length: {}\r\n", body.len()));
@@ -315,6 +333,7 @@ fn parse_http_response<R: BufRead>(reader: &mut R) -> Result<HttpResponse, Strin
         content_type,
         content_disposition,
         render_pages,
+        etag: headers.remove("etag"),
         body,
     })
 }

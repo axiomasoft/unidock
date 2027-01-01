@@ -21,6 +21,10 @@ use crate::views::{
 pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &BackgroundWorker) {
     let t = ui.theme();
     let p = studio_palette(t);
+    if state.doc_loading {
+        ui.text("Загрузка…");
+        return;
+    }
     let Some(doc) = state.active_doc.clone() else {
         ui.column().fill().bg(t.surface).center().children(|ui| {
             ui.text("Документ не выбран").muted();
@@ -239,7 +243,7 @@ pub fn draw_inspector(ui: &mut Ui<'_>, state: &mut AppState, worker: &Background
             let (_, scroll_resp) = ui.scroll().fill().children_with_response(|ui| {
                 ui.column().w_fill().gap(6).children(|ui| {
                     if state.inspector_mode == InspectorMode::Edit {
-                        draw_editors(ui, state, worker, &doc.doc_id);
+                        draw_editors(ui, state, worker, &doc);
                     }
                     if visible_blocks.is_empty() {
                         ui.text("На этой странице нет видимых извлечённых блоков.")

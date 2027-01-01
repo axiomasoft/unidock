@@ -35,13 +35,17 @@ jobs:
           sandbox: "true"
       - name: ./tests/verify.sh
         run: ./tests/verify.sh
-      - name: lab tests outside verify.sh (D12, Russian search numbers, zstd blocks)
+      - name: Additional PG19 tests for formats, admission, isolation and search
         run: |
           inputs=$(python3 -B -m benchmarks.corpus prepare)
+          export FS_INPUTS="$inputs"
           export FS_FIXTURE="$inputs/common/MIX-XLSX-001.xlsx"
           FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1); export FS_READER_SHA
           tests/cluster.sh cargo test --offline --locked -p unidock-cli --features lab \
-            --test domain_extensions --test search_ru_num --test zstd_blocks --test ir_evolution -- --nocapture --test-threads=1
+            --test domain_extensions --test search_ru_num --test zstd_blocks --test ir_evolution \
+            --test format_registry_e2e --test encoding_gap --test content_summary \
+            --test host_capabilities --test resource_isolation --test originals_admission \
+            -- --nocapture --test-threads=1
       - uses: ./.github/actions/collect-diagnostics
         if: failure()
         with:

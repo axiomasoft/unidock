@@ -7,12 +7,15 @@ import resource
 import subprocess
 import threading
 import time
+from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType
 
 from adapters.ocr.engines import worker
 from adapters.ocr.service.page_prep import read as read_page
 from benchmarks import corpus
+from engines.tesseract import probe
+from ops.scratch import Scratch
 
 
 def cpu(who):
@@ -33,12 +36,12 @@ def tree_rss(pid):
 
 def measure(name, action):
     done = threading.Event()
-    samples = []
+    peak_kib = tree_rss(os.getpid())
 
     def monitor():
-        while not done.is_set():
-            samples.append(tree_rss(os.getpid()))
-            done.wait(0.02)
+        nonlocal peak_kib
+        while not done.wait(0.02):
+            peak_kib = max(peak_kib, tree_rss(os.getpid()))
 
     def usage():
         return cpu(resource.RUSAGE_SELF)
@@ -47,25 +50,37 @@ def measure(name, action):
     monitor_thread.start()
     start = time.monotonic()
     initial = usage()
-    offset = len(worker.STATS)
     try:
-        details = action()
+        with worker.capture_stats() as calls:
+            details = action()
     finally:
         done.set()
         monitor_thread.join()
     elapsed = time.monotonic() - start
-    calls = worker.STATS[offset:]
+    corpus.check(bool(calls), "no recorded worker calls")
     seconds = usage() - initial + sum(c["cpu_s"] for c in calls)
     return {
         "case": name,
         "wall_s": round(elapsed, 3),
         "cpu_s": round(seconds, 3),
         "cores": round(seconds / elapsed, 2),
-        "sampled_tree_kib": max(samples),
+        "sampled_tree_kib": peak_kib,
         "worker_peak_kib": max(c["rss_kib"] for c in calls),
         "details": details,
         "processes": calls,
     }
+
+
+def _ready() -> dict:
+    """Check the selected models and recognize the same synthetic PDF as the CPU image."""
+    worker.ACTIVE.check()
+    with Scratch() as tmp:
+        source = Path(tmp) / "probe.pdf"
+        source.write_bytes(probe.page())
+        image = worker.rasterize(source, 1, 300)
+        words = worker.tesseract(image, 300)
+    corpus.check([word["text"] for word in words] == [probe.EXPECTED, probe.EXPECTED], "recognition")
+    return {"words": len(words), "profile": worker.ACTIVE.name}
 
 
 def page(path, n, dpi):
@@ -84,27 +99,41 @@ def page(path, n, dpi):
 def track_workers():
     # The outer RUSAGE_CHILDREN only sees the sandbox launcher here.
     # Measure inside the namespace with the same GNU time as the RSS check.
-    process_cpu = []
+    current = threading.local()
+    record = worker._record_stat
+    time_format = "worker_cpu=%U %S rss=%M"
 
     def measured_run(cmd, *, check, **kwargs):
         cmd = list(cmd)
-        cmd[cmd.index("rss=%M")] = "worker_cpu=%U %S rss=%M"
+        if "rss=%M" in cmd:
+            cmd[cmd.index("rss=%M")] = time_format
+        else:
+            # pdf-render-worker uses capture_output and has no inner GNU time.
+            cmd = ["/usr/bin/time", "-f", time_format, "--", *cmd]
         result = subprocess.run(cmd, check=check, **kwargs)  # noqa: S603
-        stream = kwargs["stderr"]
-        stream.seek(max(0, stream.tell() - 2048))
-        tail = stream.read().rsplit(b"worker_cpu=", 1)[-1].split()
-        process_cpu.append(round(float(tail[0]) + float(tail[1]), 2))
+        if "stderr" in kwargs:
+            stream = kwargs["stderr"]
+            stream.seek(max(0, stream.tell() - 2048))
+            output = stream.read()
+        else:
+            output = result.stderr
+        _, marker, tail = output.rpartition(b"worker_cpu=")
+        corpus.check(marker and len(tail.split()) == 3, "missing worker timing")
+        user, system, rss = tail.split()
+        current.cpu_s = float(Decimal(user.decode("ascii")) + Decimal(system.decode("ascii")))
+        current.peak_kib = int(rss.removeprefix(b"rss="))
         return result
 
-    saved = worker.run
+    def measured_stat(entry):
+        # Record before routing to capture_stats() or the bounded global history.
+        record(dict(entry, cpu_s=current.cpu_s, rss_kib=current.peak_kib))
 
-    def timed(*args, **kwargs):
-        result = saved(*args, **kwargs)
-        worker.STATS[-1]["cpu_s"] = process_cpu[-1]
-        return result
+    class _TimedSubprocess(ModuleType):
+        # Keep instrumentation local to the worker module.
+        run = staticmethod(measured_run)
 
-    worker.subprocess = SimpleNamespace(run=measured_run)
-    worker.run = timed
+    worker.subprocess = _TimedSubprocess("subprocess")
+    worker._record_stat = measured_stat
 
 
 def main():
@@ -127,7 +156,7 @@ def main():
             if line.startswith("model name")
         ),
     }
-    cases = [measure("ready", worker.probe)]
+    cases = [measure("ready", _ready)]
     if args.case:
         for spec in args.case:
             raw_path, page_str, dpi_str = spec.rsplit(":", 2)

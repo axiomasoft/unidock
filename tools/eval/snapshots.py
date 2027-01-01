@@ -18,6 +18,7 @@ from typing import Any, Literal
 import jsonschema
 
 from adapters.common.reference_review import ReviewScope, clear_review, individual_gold
+from adapters.common.review_revision import atomic_write_bytes
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SCHEMA_PATH = _ROOT / "schemas/eval/v1/reference-snapshot.json"
@@ -145,7 +146,7 @@ def write_sha256sums(directory: Path, *, recursive: bool = False) -> Path:
         rel = path.relative_to(directory).as_posix()
         entries.append(f"{digest}  {rel}")
     manifest = directory / "SHA256SUMS"
-    manifest.write_text("\n".join(entries) + ("\n" if entries else ""), encoding="utf-8")
+    atomic_write_bytes(manifest, ("\n".join(entries) + ("\n" if entries else "")).encode("utf-8"))
     return manifest
 
 
@@ -218,7 +219,7 @@ def save_snapshot(
         raise ValueError(f"snapshot path escapes directory: {obj['snapshot_id']}")
     if compressed:
         payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
-        target.write_bytes(gzip.compress(payload, compresslevel=9, mtime=0))
+        atomic_write_bytes(target, gzip.compress(payload, compresslevel=9, mtime=0))
     else:
         target.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if update_manifest:

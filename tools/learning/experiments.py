@@ -9,17 +9,11 @@ from typing import Any
 from ops.scratch import Scratch
 
 from . import isolate
-from .amendments import (
-    FileJournal,
-    catalog_to_versions,
-    load_workspace_state,
-    save_workspace_state,
-    versions_to_catalog,
-)
+from .amendments import FileJournal
 from .cohort_guard import classify_dataset_admission
 from .contracts import TrainingSpec
 from .evaluate import cmd_evaluate
-from .gates import PromotionContext, PromotionGateChain, default_promotion_chain
+from .gates import PromotionContext, PromotionGateChain, default_promotion_chain, stage_candidate
 from .io_utils import sha256_bytes
 from .registry import Registry
 from .trainers.protocol import ModelFamilyPlugin
@@ -82,13 +76,19 @@ def _run_direct_dataset_experiment(
     if not manifest_path.is_file():
         raise FileNotFoundError(f"missing_dataset_manifest:{manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    admission = classify_dataset_admission(manifest)
+    # TSR trains on samples.json. Only its trainer sees the rows actually consumed.
+    tsr = plugin.spec.family_id == "tsr_edges"
+    if tsr and "rows" in manifest:
+        raise ValueError("tsr_manifest_rows")
+    admission = None if tsr else classify_dataset_admission(manifest)
     signing_pem = Path(spec.signing_key_path).read_text(encoding="utf-8") if spec.signing_key_path else None
 
     files, train_metrics, primary_sha, res = _execute_direct_train(spec, ds_dir, plugin)
-    state = load_workspace_state(workspace)
+    if tsr:
+        admission = json.loads(files["tsr_edge_model.json"])["admission"]
+        if not isinstance(admission, str):
+            raise ValueError("tsr_admission")
     reg = Registry(workspace / "models", None, {}, state_path=workspace / "state.json")
-    catalog = catalog_to_versions(state.get("catalog") or {})
     tuned_ver = reg.register(
         plugin.spec.engine,
         plugin.spec.task,
@@ -104,20 +104,13 @@ def _run_direct_dataset_experiment(
         signing_key_pem=signing_pem,
         key_id=spec.key_id,
     )
-    catalog[f"{plugin.spec.family_id}-tuned"] = tuned_ver
-    state["catalog"] = versions_to_catalog(catalog, existing_raw=state.get("catalog"))
-    save_workspace_state(workspace, state)
-
-    raw_rollout = (state.get("rollouts") or {}).get(plugin.spec.family_id)
-    raw_stable = raw_rollout.get("active_sha") if isinstance(raw_rollout, dict) else None
-    existing_stable = str(raw_stable) if raw_stable else None
-
+    stage_candidate(workspace, plugin.spec.family_id, tuned_ver)
     promo = gate_chain.evaluate(
         PromotionContext(
             model_family=plugin.spec.family_id,
             workspace=workspace,
             candidate_version=tuned_ver.version,
-            stable_version=existing_stable,
+            stable_version=None,
             spec=spec,
             env_dir=Path(spec.env_dir) if spec.env_dir else None,
             require_python_pins=(spec.env_dir is not None),
@@ -223,7 +216,7 @@ def run_experiment(
             model_family=plugin.spec.family_id,
             workspace=workspace,
             candidate_version=train_rep["tuned_version"]["version"],
-            stable_version=train_rep["base_version"]["version"] if train_rep["base_version"] is not None else None,
+            stable_version=None,
             spec=spec,
             env_dir=env_p,
             require_python_pins=(env_p is not None),

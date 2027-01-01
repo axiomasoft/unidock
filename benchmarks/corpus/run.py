@@ -75,7 +75,7 @@ def reload():
 
 def expand(raw, seen, members=None):
     """No filesystem extraction. Preserve ordinal chains including failed siblings."""
-    entries = []
+    entries: list[dict[str, object]] = []
     remaining = PROFILE["expanded"]
 
     def visit(data, origin):
@@ -139,8 +139,8 @@ def expand(raw, seen, members=None):
     return dict(state=state, entries=entries)
 
 
-def output(*args):
-    return compose(PROJECT, *args, capture_output=True, timeout=100, text=True).stdout.strip()
+def output(*args, timeout=100):
+    return compose(PROJECT, *args, capture_output=True, timeout=timeout, text=True).stdout.strip()
 
 
 def sql(statement):
@@ -149,8 +149,8 @@ def sql(statement):
                   "BEGIN READ ONLY; SET search_path=fs,pg_catalog;" + statement)
 
 
-def app(*args):
-    return json.loads(output("exec", "-T", "app", "/unidock", *args))
+def app(*args, timeout=100):
+    return json.loads(output("exec", "-T", "app", "/unidock", *args, timeout=timeout))
 
 
 def send(row, raw):
@@ -302,7 +302,7 @@ def bench():
     ids = images()
     fresh(PROJECT)
     print("clean project", PROJECT, ids)
-    passes = []
+    passes: list[dict[str, object]] = []
     check(len(rows) == 71 and len({r["sha"] for r in rows}) == 71, "source identity")
     check(sorted(r["format"] for r in rows if r["bytes"] > PROFILE["sender"]) ==
           ["gsfx", "pdf"], "oversize cases")
