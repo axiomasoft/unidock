@@ -23,6 +23,7 @@ from extensions.estimates.engine.classify import (
     update_passport_from_text,
 )
 from extensions.estimates.engine.records import new_estimate
+from extensions.estimates.engine.rim import corroborated_service_blocks, printed_estimate
 from extensions.estimates.engine.smeta_ru import extract_smeta_ru_structured
 from extensions.estimates.parsers.dispatcher import default_raw_dispatcher
 from extensions.estimates.training.classifiers import train_estimate_classifiers
@@ -100,14 +101,27 @@ class EstimateBuilderState:
 
 def dispatch_raw_and_smeta(document: DomainDocument, state: EstimateBuilderState) -> Any:
     """Dispatch structured smeta-ru sheets and raw XML/native parsers before table fallback."""
-    smeta_res = extract_smeta_ru_structured(document.blocks, state.weights, state.unit_aliases, start_ordinal=1)
+    for block in document.blocks:
+        printed = printed_estimate(block, state.weights, state.unit_aliases, len(state.estimates) + 1)
+        if printed is not None:
+            state.register_raw_estimate(printed)
+            state.raw_consumed.add(block.block_id)
+            state.accepted_block_ids.add(block.block_id)
+            state.gaps.extend(printed["gaps"])
+    backing = corroborated_service_blocks(document.blocks, state.estimates, state.weights)
+    state.raw_consumed.update(backing)
+    state.accepted_block_ids.update(backing)
+    remaining = [b for b in document.blocks if b.block_id not in state.raw_consumed]
+    smeta_res = extract_smeta_ru_structured(
+        remaining, state.weights, state.unit_aliases, start_ordinal=len(state.estimates) + 1
+    )
     for s_est in smeta_res.estimates:
         state.register_raw_estimate(s_est)
     state.accepted_block_ids.update(smeta_res.consumed_block_ids)
     state.gaps.extend(smeta_res.gaps)
 
     dispatcher = default_raw_dispatcher()
-    for block in document.blocks:
+    for block in remaining:
         if block.block_id in smeta_res.consumed_block_ids:
             continue
         if (

@@ -9,6 +9,7 @@ from typing import Any
 
 from adapters.extensions.structural import parse_decimal_exact
 
+from extensions.estimates.contracts.manifest import infer_missing_positions
 from extensions.estimates.verification.models import (
     ONE,
     ZERO,
@@ -234,22 +235,30 @@ def verify_position_sequence(items: Sequence[Mapping[str, Any]]) -> tuple[list[V
         if top_int is not None:
             int_positions.add(top_int)
 
-    missing: list[str] = []
-    if len(int_positions) >= 2:
-        expected = set(range(1, max(int_positions) + 1))
-        missing = [str(n) for n in sorted(expected - int_positions)]
-        if missing:
-            diags.append(
-                VerificationDiagnostic(
-                    code="position_number_gap",
-                    level=2,
-                    severity="warning",
-                    message=f"Пропущены номера позиций: {', '.join(missing[:20])}.",
-                    non_reaskable=False,
-                    expected=str(max(int_positions)),
-                    actual=str(len(int_positions)),
-                )
+    missing = infer_missing_positions(int_positions, len(items))
+    if missing is None:
+        missing = []
+        diags.append(
+            VerificationDiagnostic(
+                code="position_sequence_unverified",
+                level=2,
+                severity="warning",
+                message="Нумерация не подтверждает непрерывный ряд позиций.",
+                non_reaskable=True,
             )
+        )
+    elif missing:
+        diags.append(
+            VerificationDiagnostic(
+                code="position_number_gap",
+                level=2,
+                severity="warning",
+                message=f"Пропущены номера позиций: {', '.join(missing[:20])}.",
+                non_reaskable=False,
+                expected=str(max(int_positions)),
+                actual=str(len(int_positions)),
+            )
+        )
     if dup_exact:
         diags.append(
             VerificationDiagnostic(

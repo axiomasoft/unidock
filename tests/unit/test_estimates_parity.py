@@ -231,6 +231,32 @@ class EstimatesParityTests(unittest.TestCase):
         self.assertEqual(est["position_manifest"]["mode"], "exact")
         self.assertTrue(est["position_manifest"]["mandatory"])
 
+    def test_smeta_metadata_is_not_a_position_header(self) -> None:
+        block = DomainBlock(
+            "b_src",
+            page=1,
+            role="table",
+            text="",
+            visibility="veryHidden",
+            address=_addr("Source", "r1", "1"),
+            metadata={"sheet_name": "Source"},
+            table={
+                "rows": 2,
+                "cols": 3,
+                "cells": [
+                    {"row": 0, "col": 0, "text": "Сметные нормы списания"},
+                    {"row": 0, "col": 1, "text": "Коды ценников"},
+                    {"row": 0, "col": 2, "text": "Приказ ведомства № 123/пр"},
+                    {"row": 1, "col": 1, "text": "1"},
+                    {"row": 1, "col": 2, "text": "12345.67"},
+                ],
+            },
+        )
+        doc = DomainDocument(doc_id="metadata", family_id="smeta", cohort="validation", blocks=(block,))
+        res = EstimateExtension().analyze(doc)
+        self.assertFalse(res.entities)
+        self.assertIn("smeta_ru_unresolved_header", [g["reason"] for g in res.gaps])
+
     def test_raw_auto_dispatcher_all_formats_and_fail_closed(self) -> None:
         gge_xml = '<LocalEstimateResourceIndexMethod version="3.01"><Position><Code>G-1</Code><Name>Work</Name><Quantity>2</Quantity><UnitPrice>10</UnitPrice><Total>20</Total></Position></LocalEstimateResourceIndexMethod>'
         fns_xml = '<Файл ВерсФорм="1.00"><Документ КНД="1175001"><АктВыпРаб><СведРаб НаимРаб="Раб" КолВо="1" Цена="50" СтВсего="50"/></АктВыпРаб></Документ></Файл>'
