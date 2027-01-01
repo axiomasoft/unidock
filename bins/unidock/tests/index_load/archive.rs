@@ -194,7 +194,7 @@ pub(super) async fn library_cost(lab: &mut Lab, size: usize) -> Result<()> {
                     times.len(),
                     now.elapsed().as_millis()
                 );
-                return Ok(());
+                return Err(error);
             }
         };
         times.push(now.elapsed().as_micros());
@@ -214,6 +214,41 @@ pub(super) async fn library_cost(lab: &mut Lab, size: usize) -> Result<()> {
     println!(
         "library samples=20 p95_us={elapsed} target_met={}",
         elapsed <= 200_000
+    );
+    ensure!(elapsed <= 200_000, "library p95 exceeded 200 ms");
+    Ok(())
+}
+
+pub(super) async fn walk(lab: &mut Lab, size: usize) -> Result<()> {
+    let q: Lookup = serde_json::from_value(json!({"mode":"literal","term":"needle","limit":50}))?;
+    let mut keys = std::collections::BTreeSet::new();
+    let mut token: Option<String> = None;
+    loop {
+        let page = Library {
+            permit: &lab.gate.library()?,
+            policy: &lab.gate,
+        }
+        .lookup(&mut lab.db, &q, token.as_deref())
+        .await?;
+        for hit in page["hits"].as_array().unwrap() {
+            ensure!(
+                hit["source"] == "lab" && keys.insert(hit["title"].as_str().unwrap().to_owned())
+            );
+        }
+        token = page["cursor"].as_str().map(str::to_owned);
+        ensure!(page["more"] == token.is_some());
+        if token.is_none() {
+            break;
+        }
+        ensure!(page["found"] == 50 && keys.len() < size / 100);
+    }
+    ensure!(
+        keys.into_iter()
+            .eq((3..size).step_by(100).map(|id| format!("archive-{id:06}")))
+    );
+    println!(
+        "library_cursor visible={} missing=0 duplicates=0",
+        size / 100
     );
     Ok(())
 }

@@ -47,29 +47,23 @@ impl Library<'_> {
                 && q.tag.iter().flatten().all(|v| id(v)),
             Error::BadSchema
         );
-        let approved = self.authorize_search(db).await?;
-        let mut tx = db.begin().await?;
-        let scope = self.scope(&mut tx, &approved, q.tag.as_ref()).await?;
         let fp = digest(&json!(["lookup/1", q]));
-        let mut last = (String::new(), String::new(), -1i32);
-        if let Some(token) = cursor {
-            last=sqlx::query_as("SELECT snap::text,ref::text,fragment FROM srch_cursor
-                WHERE token=$1::text::uuid AND scope_sha=$2 AND query_sha=$3 AND expires>clock_timestamp()")
-                .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context(Error::Stale)?;
-        }
+        let page = self.page(db, q, cursor, &fp).await?;
+        let approved = if page.is_none() {
+            self.authorize_search(db).await?
+        } else {
+            ApprovedCommands::new()
+        };
+        let mut tx = db.begin().await?;
+        let scope = if let Some(page) = page {
+            page.recheck(&mut tx, self.permit).await?
+        } else {
+            self.scope(&mut tx, &approved, q.tag.as_ref()).await?
+        };
+        let mut last = page::after(&mut tx, cursor, &scope.fingerprint, &fp).await?;
         let snaps: Vec<_> = scope.current.keys().collect();
         let (rows, use_rank) = if matches!(q.mode, Mode::Literal | Mode::FullText) && !q.ranked {
-            let sql = match q.mode {
-                Mode::Literal => {
-                    "position(convert_to($2,'UTF8') in substring(convert_to(body,'UTF8') FROM greatest(1,(mapping->>'prefix')::int-octet_length($2::text)+2)))>0"
-                }
-                Mode::FullText => {
-                    "to_tsvector('simple',mapping->>'normalized') @@ phraseto_tsquery('simple',$2) AND
-                 (NOT (to_tsvector('simple',mapping->>'before') @@ phraseto_tsquery('simple',$2))
-                 OR to_tsvector('simple',mapping->>'after') @@ phraseto_tsquery('simple',$2))"
-                }
-                _ => unreachable!(),
-            };
+            let sql = page::predicate(q.mode);
             let statement = include_str!("../../sql/lookup.sql").replace("/*match*/", sql);
             let rows = query(&statement)
                 .bind(scope.generation)
@@ -292,6 +286,13 @@ impl Library<'_> {
 
 impl Scope {
     async fn index_lag(&self, db: &mut PgConnection) -> Result<Value> {
+        if self.unindexed.is_empty() {
+            let cut: Option<i64> = query_scalar("SELECT cut FROM srch_generation WHERE gen=$1")
+                .bind(self.generation)
+                .fetch_optional(db)
+                .await?;
+            return Ok(json!({"cut":cut,"heads":0,"oldest_ms":0}));
+        }
         let (cut, heads, age): (Option<i64>, i64, Option<i64>) = sqlx::query_as(
             "WITH times AS (
                  SELECT m.snap,max(e.ts) AS promoted FROM unnest($2::text[]) m(snap)

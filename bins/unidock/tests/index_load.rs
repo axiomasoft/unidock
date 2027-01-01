@@ -44,6 +44,7 @@ async fn archive_cost() -> Result<()> {
     ensure!(bytes < 4_000_000_000);
     archive::library_cost(&mut lab, size).await?;
     archive::measure(&mut lab, size).await?;
+    archive::walk(&mut lab, size).await?;
     Ok(())
 }
 

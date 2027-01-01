@@ -292,3 +292,124 @@ async fn publishing_an_empty_source_preserves_foreign_references_without_reading
     assert_eq!(own["index_lag"]["heads"], 1);
     Ok(())
 }
+
+struct CheckGrants<'a> {
+    gate: &'a dyn PolicyGate,
+    calls: Cell<usize>,
+    deny_at: Option<usize>,
+}
+
+impl PolicyGate for CheckGrants<'_> {
+    fn require(&self, c: &HostCommand, action: &str) -> Result<Permit> {
+        self.calls.set(self.calls.get() + 1);
+        ensure!(
+            self.deny_at != Some(self.calls.get()),
+            unidock_model::Error::Denied
+        );
+        self.gate.require(c, action)
+    }
+}
+
+#[tokio::test]
+async fn page_checks_grants_including_lookahead_and_closes_old_cursor_on_revoke() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add_document(&lab, 1, true).await?;
+    add(&lab, 2).await?;
+    add(&lab, 3).await?;
+    let initial = stage(&mut lab.db, &lab.gate).await?;
+    library!(lab).publish(&mut lab.db, initial).await?;
+    let q: Lookup = serde_json::from_value(json!({"mode":"literal","term":"example","limit":1}))?;
+    let mut token = None;
+    for deny_at in [Some(1), Some(2), None] {
+        let policy = CheckGrants {
+            gate: &lab.gate,
+            calls: Cell::new(0),
+            deny_at,
+        };
+        let api = Library {
+            permit: &lab.gate.library()?,
+            policy: &policy,
+        };
+        let answer = api.lookup(&mut lab.db, &q, None).await;
+        if deny_at.is_some() {
+            assert!(matches!(
+                answer.unwrap_err().downcast_ref(),
+                Some(unidock_model::Error::Denied)
+            ));
+            assert_eq!(lab.count("SELECT count(*) FROM srch_cursor").await?, 0);
+            continue;
+        }
+        let first = answer?;
+        assert_eq!(policy.calls.get(), 2);
+        token = first["cursor"].as_str().map(str::to_owned);
+        assert!(token.is_some());
+        let next = api.lookup(&mut lab.db, &q, token.as_deref()).await?;
+        assert_ne!(first["hits"][0]["title"], next["hits"][0]["title"]);
+    }
+    lab.revoke().await?;
+    assert!(
+        library!(lab)
+            .lookup(&mut lab.db, &q, token.as_deref())
+            .await
+            .is_err()
+    );
+    let visible = lookup(&mut lab).await?;
+    assert_eq!(visible["found"], 2);
+    assert!(
+        visible["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| h["title"] != "test-1")
+    );
+    Ok(())
+}
+
+struct WriteDuringGrant<'a>(Feed<'a>);
+
+impl PolicyGate for WriteDuringGrant<'_> {
+    fn require(&self, c: &HostCommand, action: &str) -> Result<Permit> {
+        // Add a revision between the candidate read and payload read.
+        // This would hit lock_timeout if authorization retained a PG gate.
+        self.0.library()?;
+        self.0.require(c, action)
+    }
+}
+
+#[tokio::test]
+async fn page_rechecks_catalog_after_releasing_the_gate_for_grants() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&lab, 1).await?;
+    let initial = stage(&mut lab.db, &lab.gate).await?;
+    library!(lab).publish(&mut lab.db, initial).await?;
+    for mode in ["literal", "full_text"] {
+        for term in ["example", "unmatched"] {
+            let mut q: Lookup =
+                serde_json::from_value(json!({"mode":mode,"term":term,"limit":50}))?;
+            let fast = library!(lab).lookup(&mut lab.db, &q, None).await?;
+            q.include_chunks = true;
+            let mut reference = library!(lab).lookup(&mut lab.db, &q, None).await?;
+            reference.as_object_mut().unwrap().remove("chunks");
+            assert_eq!(fast, reference);
+        }
+    }
+    let permit = lab.gate.library()?;
+    let mut db = connect(&lab.socket, &lab.fs, "coordinator").await?;
+    let policy = WriteDuringGrant(Feed {
+        lab: RefCell::new(&mut lab),
+        calls: Cell::new(1),
+    });
+    let lib = Library {
+        permit: &permit,
+        policy: &policy,
+    };
+    let q: Lookup = serde_json::from_value(json!({"mode":"literal","term":"example","limit":1}))?;
+    let error = lib.lookup(&mut db, &q, None).await.unwrap_err();
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(unidock_model::Error::Stale)
+    ));
+    assert_eq!(lab.count("SELECT count(*) FROM srch_cursor").await?, 0);
+    assert_eq!(lookup(&mut lab).await?["index_lag"]["heads"], 1);
+    Ok(())
+}

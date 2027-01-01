@@ -9,6 +9,7 @@ use unidock_model::Error;
 
 mod hybrid;
 mod index;
+mod page;
 mod projection;
 mod publication;
 mod scan;
@@ -36,6 +37,22 @@ struct Scope {
 type ApprovedCommands = std::collections::BTreeSet<Vec<u8>>;
 
 impl Library<'_> {
+    fn authorize_command(&self, c: &HostCommand) -> Result<Vec<u8>> {
+        let p = self.permit;
+        p.check()?;
+        c.validate_bounded(MAX_ORIGINAL)?;
+        let grant = self.policy.require(c, "search")?;
+        ensure!(
+            grant.epoch == p.epoch
+                && grant.watermark == p.watermark
+                && grant.source == p.source
+                && grant.denied_anchors == p.denied_anchors,
+            Error::Denied
+        );
+        grant.check()?;
+
+        Ok(c.fingerprint_for(&p.source))
+    }
     // The shared library permit serializes policy changes. Materialize
     // approved command digests before taking any catalog or scan locks.
     // The actual inventory and tag filter are read again under the guard.
@@ -62,18 +79,7 @@ impl Library<'_> {
                 continue;
             }
             let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
-            c.validate_bounded(MAX_ORIGINAL)?;
-            let grant = self.policy.require(&c, "search")?;
-            ensure!(
-                grant.epoch == p.epoch
-                    && grant.watermark == p.watermark
-                    && grant.source == p.source
-                    && grant.denied_anchors == p.denied_anchors,
-                Error::Denied
-            );
-            grant.check()?;
-
-            allowed.insert(c.fingerprint_for(&p.source));
+            allowed.insert(self.authorize_command(&c)?);
         }
         p.check()?;
         Ok(allowed)
