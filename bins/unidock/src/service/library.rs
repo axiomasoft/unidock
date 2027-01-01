@@ -1,3 +1,4 @@
+mod index;
 use super::*;
 use std::io::Write;
 use unidock_pg::search::Library;
@@ -31,16 +32,11 @@ pub async fn command(db: &mut PgConnection, policy: &Policy, args: &[String]) ->
         )
         .await;
     }
-    if args == ["index"] {
-        let staged = pg::search::stage(db, policy).await?;
-        let permit = policy.library()?;
-        let generation = Library {
-            permit: &permit,
-            policy,
-        }
-        .publish(db, staged)
-        .await?;
-        return Ok(json!({"generation":generation}));
+    if matches!(
+        args.first().map(String::as_str),
+        Some("index" | "rollback-index")
+    ) {
+        return index::command(db, policy, args).await;
     }
     let permit = policy.library()?;
     let lib = Library {

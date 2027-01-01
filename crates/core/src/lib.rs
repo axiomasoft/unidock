@@ -19,6 +19,13 @@ impl Permit {
     }
 }
 pub trait PolicyGate {
+    /// Opt in only when the library permit guarantees that no command in
+    /// the source can be denied search while the permit barrier is held.
+    /// Each selected command still requires a separate search grant.
+    fn uniform_search(&self, _permit: &Permit) -> Result<bool> {
+        Ok(false)
+    }
+
     fn library(&self) -> Result<Permit> {
         anyhow::bail!(Error::Denied)
     }

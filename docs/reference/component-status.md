@@ -95,12 +95,12 @@
 |---|---|---|
 | `fs.hst_external_document` | действует | [Привязка документа в receive_bound](../../migrations/pg19/011_gate_advisory_pitr_rls.sql) |
 | `fs.hst_external_version` | действует | [Связь версии с квитанцией в host_refs](../../migrations/pg19/004_hst.sql) |
-| `fs.srch_generation` | действует | [Публикация поколения](../../crates/pg/src/search/index.rs) |
+| `fs.srch_generation` | действует | [Публикация поколения](../../crates/pg/src/search/publication.rs) |
 | `fs.srch_entry` | действует | [Построение поисковой проекции](../../crates/pg/src/search/projection.rs) |
 | `fs.srch_entry_stage` | заготовка | [Управление секциями attach_search_stage и drop_search_stage, без записи штатным индексатором](../../migrations/pg19/005_srch.sql) |
 | `fs.srch_part_chunk` | действует | [Фрагменты частей](../../crates/pg/src/search/projection.rs) |
 | `fs.srch_observation_number` | действует | [Числовые наблюдения](../../crates/pg/src/search/projection.rs) |
-| `fs.srch_index_member` | действует | [Состав поколения](../../crates/pg/src/search/index.rs) |
+| `fs.srch_index_member` | действует | [Состав поколения](../../crates/pg/src/search/publication.rs) |
 | `fs.srch_cursor` | действует | [Продолжение выдачи](../../crates/pg/src/search/index.rs) |
 | `fs.srch_scan` | действует | [Состояние обхода](../../crates/pg/src/search/scan.rs) |
 | `fs.srch_scan_item` | действует | [Позиции обхода](../../crates/pg/src/search/scan.rs) |
