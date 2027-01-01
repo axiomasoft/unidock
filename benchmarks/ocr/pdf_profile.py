@@ -12,6 +12,13 @@ from adapters.ocr.engines import worker
 from adapters.ocr.service.page_prep import STATUS_NATIVE_ONLY, read
 from ops.scratch import Scratch
 
+SERIES = {
+    "development": ("7214.25", "000523", "214 306", "123456789"),
+    "regression": ("3456.70", "000187", "834 512", "907362451"),
+    "scale_regression": ("6082.14", "000946", "162 805", "346052891"),
+    "holdout": ("4618.27", "000364", "292 183", "621809432"),
+}
+
 
 def digital(content: bytes) -> bytes:
     objects = [
@@ -98,12 +105,7 @@ def main() -> None:
     with Scratch() as root:
         path = Path(root) / "case.pdf"
         check_invalid(path)
-        reports = {
-            "development": compare(path, ("7214.25", "000523", "214 306", "123456789")),
-            "regression": compare(path, ("3456.70", "000187", "834 512", "907362451")),
-            "scale_regression": compare(path, ("6082.14", "000946", "162 805", "346052891")),
-            "holdout": compare(path, ("4618.27", "000364", "292 183", "621809432")),
-        }
+        reports = {name: compare(path, labels) for name, labels in SERIES.items()}
     print(json.dumps(reports, sort_keys=True))
     for report in reports.values():
         for result in report.values():
