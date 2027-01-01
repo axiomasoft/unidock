@@ -1,3 +1,4 @@
+mod capabilities;
 mod errors;
 pub mod read;
 use crate::{Files, Worker, policy_client::Policy};
@@ -179,8 +180,16 @@ where
             )
             .await;
         }
-        let req: Envelope<HostCommand> =
-            serde_json::from_slice(&raw).map_err(|_| anyhow::anyhow!(Error::BadSchema))?;
+        let Ok(req) = serde_json::from_slice::<Envelope<HostCommand>>(&raw) else {
+            return capabilities::serve(
+                &raw,
+                &mut request_id,
+                gate,
+                worker,
+                &mut reply_guard,
+                &mut admit,
+            );
+        };
         ensure!(req.v == 1 && id(&req.id), Error::BadSchema);
         request_id = req.id;
         let c = req.payload;
