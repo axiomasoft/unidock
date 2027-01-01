@@ -1,19 +1,26 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     fs::File,
     io::Seek,
     os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 use unidock_model::{RSS, hash_reader};
 
+mod deadline;
+pub use deadline::ReaderGuard;
+use deadline::{ACTIVE_SECONDS, HARD_SECONDS, Tree};
 pub mod cgroup;
 pub use cgroup::{CgroupGuard, CgroupLimits, CgroupMode, CgroupPolicy, CgroupTelemetry};
 
 pub const WORKER_STACK_LIMIT: u64 = 8 << 20;
 
 pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
+    spawn_timed(path, expected, work, ACTIVE_SECONDS)
+}
+
+fn spawn_timed(path: &Path, expected: &str, work: &Path, hard: u32) -> Result<Child> {
     let mut file = File::open(path)?;
     let actual = hash_reader(&mut file)?;
     file.rewind()?;
@@ -29,11 +36,11 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             for (resource, n) in [
                 (libc::RLIMIT_AS, RSS),
                 (libc::RLIMIT_STACK, WORKER_STACK_LIMIT),
-                (libc::RLIMIT_CPU, 30),
+                (libc::RLIMIT_CPU, ACTIVE_SECONDS.into()),
                 (libc::RLIMIT_CORE, 0),
                 (libc::RLIMIT_FSIZE, unidock_model::EXPANDED),
             ] {
@@ -58,7 +65,7 @@ pub fn spawn(path: &Path, expected: &str, work: &Path) -> Result<Child> {
             {
                 return Err(std::io::Error::last_os_error());
             }
-            libc::alarm(30);
+            libc::alarm(hard);
             Ok(())
         });
     }
@@ -72,11 +79,17 @@ pub fn spawn_guarded(
     expected: &str,
     work: &Path,
     limits: CgroupLimits,
-) -> Result<(Child, CgroupGuard)> {
-    let mut child = spawn(path, expected, work)?;
+) -> Result<(ChildStdin, ChildStdout, ReaderGuard)> {
+    let started = std::time::Instant::now();
+    let mut child = spawn_timed(path, expected, work, HARD_SECONDS)?;
     let policy = CgroupGuard::policy_from_env();
     match CgroupGuard::attach_checked(child.id(), limits, policy) {
-        Ok(guard) => Ok((child, guard)),
+        Ok(group) => {
+            let mut tree = Tree { child, group };
+            let input = tree.child.stdin.take().context("stdin")?;
+            let output = tree.child.stdout.take().context("stdout")?;
+            Ok((input, output, ReaderGuard::start(tree, started)?))
+        }
         Err(err) => {
             let _ = child.kill();
             let _ = child.wait();
