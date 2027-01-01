@@ -231,16 +231,32 @@ class CleanNodeVolumesTests(unittest.TestCase):
             self.assertNotIn("image_archives", manifest)
             self.assertFalse((bk / "images").exists())
 
+    def test_restore_checks_all_tags_before_loading_any_image(self) -> None:
+        missing = subprocess.CompletedProcess([], 0, stdout=b"")
+        conflict = subprocess.CompletedProcess([], 0, stdout=APP_ID.encode())
+        error = subprocess.CalledProcessError(1, ["docker"], stderr=b"permission denied")
+        for result, exception in ((conflict, ValueError), (error, subprocess.CalledProcessError)):
+            with (
+                self.subTest(result=result),
+                Scratch() as tmp,
+                patch.object(volumes, "fresh"),
+                patch.object(volumes, "docker", side_effect=[missing, result]) as docker,
+                self.assertRaises(exception),
+            ):
+                volumes.restore("clean-conflict", _make_v2_backup(Path(tmp)), standalone=True)
+            self.assertEqual([call.args[-1] for call in docker.call_args_list], [APP_REF, DB_REF])
+            self.assertFalse(any(call.args[0] == "load" for call in docker.call_args_list))
+
     def test_restore_clean_node_verifies_loads_and_rechecks_image_id(self) -> None:
         local_store: dict[str, str] = {}
         loaded_paths: list[Path] = []
         compose_calls: list[tuple[object, ...]] = []
 
         def fake_docker(*args, **kwargs):
-            if args[:3] == ("image", "inspect", "--format"):
+            if args[:4] == ("image", "ls", "--quiet", "--no-trunc"):
                 ref = str(args[4])
                 if ref not in local_store:
-                    raise subprocess.CalledProcessError(1, list(args), stderr=b"No such image")
+                    return subprocess.CompletedProcess([], 0, stdout=b"")
                 return subprocess.CompletedProcess([], 0, stdout=(local_store[ref] + "\n").encode(), stderr=b"")
             if args[:2] == ("load", "-i"):
                 archive = Path(str(args[2]))
@@ -314,10 +330,10 @@ class CleanNodeVolumesTests(unittest.TestCase):
         local_store: dict[str, str] = {}
 
         def fake_docker(*args, **kwargs):
-            if args[:3] == ("image", "inspect", "--format"):
+            if args[:4] == ("image", "ls", "--quiet", "--no-trunc"):
                 ref = str(args[4])
                 if ref not in local_store:
-                    raise subprocess.CalledProcessError(1, list(args))
+                    return subprocess.CompletedProcess([], 0, stdout=b"")
                 return subprocess.CompletedProcess([], 0, stdout=(local_store[ref] + "\n").encode(), stderr=b"")
             if args[:2] == ("load", "-i"):
                 local_store[APP_REF] = wrong_id
@@ -446,7 +462,7 @@ class CleanNodeVolumesTests(unittest.TestCase):
             local_store = {APP_REF: APP_ID, DB_REF: DB_ID}
 
             def fake_docker(*args, **kwargs):
-                if args[:3] == ("image", "inspect", "--format"):
+                if args[:4] == ("image", "ls", "--quiet", "--no-trunc"):
                     ref = str(args[4])
                     return subprocess.CompletedProcess([], 0, stdout=(local_store[ref] + "\n").encode(), stderr=b"")
                 raise AssertionError(f"unexpected docker call: {args}")

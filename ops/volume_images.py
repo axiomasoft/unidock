@@ -248,10 +248,8 @@ def verify_image_archives(
 
 
 def _inspect_local_image_id(image_ref: str, *, docker_fn: DockerFn) -> str | None:
-    try:
-        res = docker_fn("image", "inspect", "--format", "{{.Id}}", image_ref, capture_output=True)
-    except subprocess.CalledProcessError:
-        return None
+    # An empty successful listing means absent. Daemon and permission errors must propagate.
+    res = docker_fn("image", "ls", "--quiet", "--no-trunc", image_ref, capture_output=True)
     stdout = res.stdout.decode("utf-8") if isinstance(res.stdout, bytes) else str(res.stdout)
     value = stdout.strip()
     return value or None
@@ -285,10 +283,14 @@ def ensure_images_for_restore(
             f"backup image_ref list does not match this installation: expected {list(expected_refs)}, "
             f"got {refs}. Check FS_IMAGE_TAG."
         )
+    missing = []
     for item in archives:
         local_id = _inspect_local_image_id(item.image_ref, docker_fn=docker_fn)
-        if local_id == item.image_id:
-            continue
+        if local_id is None:
+            missing.append(item)
+        elif local_id != item.image_id:
+            raise ValueError(f"image tag already in use: {item.image_ref}")
+    for item in missing:
         docker_fn("load", "-i", str(item.path))
         reloaded_id = _inspect_local_image_id(item.image_ref, docker_fn=docker_fn)
         if reloaded_id != item.image_id:

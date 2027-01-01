@@ -32,10 +32,12 @@ COPY pyproject.toml /opt/unidock/pyproject.toml
 COPY adapters/ /opt/unidock/adapters/
 COPY schemas/ /opt/unidock/schemas/
 COPY ops/scratch.py /opt/unidock/ops/scratch.py
+COPY ops/volume_images.py /opt/unidock/ops/volume_images.py
 COPY ops/volumes.py /opt/unidock/ops/volumes.py
 RUN printf '' > /opt/unidock/ops/__init__.py && chmod -R a+rX /opt/unidock /opt/venv
 
 USER 11002:33
+RUN ["python3", "-B", "-c", "import adapters.host.sdk.bridge, jsonschema"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD ["python3", "-B", "-c", "import adapters.host.sdk.bridge, jsonschema"]
 ENTRYPOINT ["python3", "-B", "-m", "adapters.host.sdk.bridge"]

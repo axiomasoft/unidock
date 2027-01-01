@@ -98,6 +98,8 @@ class DeploySecurityTests(unittest.TestCase):
         text = (DEPLOY / "Dockerfile.bridge").read_text(encoding="utf-8")
         self.assertIn("AS builder", text)
         self.assertIn("AS runtime", text)
+        self.assertIn("COPY ops/volume_images.py /opt/unidock/ops/volume_images.py", text)
+        self.assertIn('RUN ["python3", "-B", "-c", "import adapters.host.sdk.bridge, jsonschema"]', text)
         self.assertIn("COPY --from=builder /opt/venv /opt/venv", text)
         self.assertIn("HEALTHCHECK", text)
         self.assertIn("USER 11002:33", text)
