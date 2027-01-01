@@ -206,14 +206,14 @@ pub async fn drain_one_with(
                     return Err(e);
                 }
                 if let Some(sql_err) = sqlx_error(&e) {
-                    let deferred = !is_shared_db_error(sql_err);
-                    if deferred {
+                    let document_fault = !is_shared_db_error(sql_err);
+                    if document_fault {
                         backoff
                             .persist(db, &rev, &sqlstate_tag(sql_err), worker, now)
                             .await?;
                     }
                     eprintln!(
-                        "queue db_error rev={rev} sqlstate={} deferred={deferred}",
+                        "queue db_error rev={rev} sqlstate={} document_fault={document_fault}",
                         sqlstate_tag(sql_err)
                     );
                     return Err(e);
