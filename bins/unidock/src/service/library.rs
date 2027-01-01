@@ -5,6 +5,17 @@ use unidock_pg::search::Library;
 // This is the operator interface inside the trusted coordinator, never
 // a host-supplied SQL endpoint. Peer identity binds the policy and actor.
 pub async fn command(db: &mut PgConnection, policy: &Policy, args: &[String]) -> Result<Value> {
+    if let [op, selection @ ..] = args
+        && op == "rebuild"
+    {
+        return pg::rebuild::command(
+            db,
+            policy,
+            &unidock_cli::reader_spec(&worker()?)?,
+            selection,
+        )
+        .await;
+    }
     if args == ["index"] {
         let staged = pg::search::stage(db, policy).await?;
         let permit = policy.library()?;

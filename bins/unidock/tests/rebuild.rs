@@ -135,3 +135,47 @@ async fn failed_replacement_does_not_replace_head_or_escape_authority() -> Resul
     assert!(lab.cell(true, &old).await.is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn target_reader_is_pinned_and_invalidated_previews_do_not_mutate() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let old = lab.build(false, false).await?;
+    let spec = reader_spec(&lab.worker)?;
+    let mut next = spec.clone();
+    next["lab_revision"] = serde_json::json!(2);
+    sqlx::query("INSERT INTO lib_handler VALUES($1,'next','2','reader',$2,'enabled')")
+        .bind(unidock_model::digest(&next))
+        .bind(&next)
+        .execute(&mut lab.db)
+        .await?;
+    let old_sha = unidock_model::hash_json(&spec)?;
+    let mut args = vec![
+        "sealed".to_string(),
+        "reader".to_string(),
+        old_sha,
+        "1".to_string(),
+    ];
+    let preview = rebuild::command(&mut lab.db, &lab.gate, &next, &args).await?;
+    assert_eq!(preview["items"][0]["snap"], old.snap);
+    args.extend(["--apply".into(), preview["ticket"].as_str().unwrap().into()]);
+    assert!(
+        rebuild::command(&mut lab.db, &lab.gate, &spec, &args)
+            .await
+            .is_err()
+    );
+    assert_eq!(lab.count("SELECT count(*) FROM wrk_rebuild").await?, 0);
+    rebuild::command(&mut lab.db, &lab.gate, &next, &args).await?;
+    let c = command(false);
+    let r = lab.accept(false).await?;
+    let p = lab.gate.require(&c, "build")?;
+    assert!(blocks::start(&mut lab.db, &c, &r, &p, &spec).await.is_err());
+    let (snap, _) = blocks::start(&mut lab.db, &c, &r, &p, &next).await?;
+    assert_ne!(snap, old.snap);
+    assert_eq!(head(&mut lab).await?, old.snap);
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_audit WHERE action='rebuild'")
+            .await?,
+        1
+    );
+    Ok(())
+}
