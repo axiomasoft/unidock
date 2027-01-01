@@ -585,3 +585,35 @@ async fn atomic_revoke_keeps_unrelated_documents_available() -> Result<()> {
     assert_eq!(new_reply["data"]["state"], "accepted");
     Ok(())
 }
+
+#[tokio::test]
+async fn read_rebuild_changes_only_fresh_reads() -> Result<()> {
+    let mut l = Lab::new(false).await?;
+    let receipt = l.accept(false).await?;
+    let old = l.build(false, false).await?;
+    let first = json!({"page":{"limit":1}});
+    let before = host_read(&l, &receipt, first.clone()).await?;
+    let next = json!({"page":{"limit":1,"after":before["data"]["next"]}});
+    let old_page = host_read(&l, &receipt, next.clone()).await?;
+    let point = json!({"address":old});
+    let old_cell = host_read(&l, &receipt, point.clone()).await?;
+    let spec = unidock_cli::reader_spec(&l.worker)?;
+    let mut args = vec![
+        "sealed".to_string(),
+        "doc".to_string(),
+        receipt.doc.clone(),
+        "1".into(),
+    ];
+    let preview = unidock_pg::rebuild::command(&mut l.db, &l.gate, &spec, &args).await?;
+    args.extend(["--apply".into(), preview["ticket"].as_str().unwrap().into()]);
+    unidock_pg::rebuild::command(&mut l.db, &l.gate, &spec, &args).await?;
+    assert_eq!(host_read(&l, &receipt, first.clone()).await?, before);
+    let new = l.build(false, false).await?;
+    let after = host_read(&l, &receipt, first).await?;
+    assert_ne!(old.snap, new.snap);
+    assert_eq!(after["data"]["reader"], preview["target_reader"]);
+    assert_eq!(after["data"]["snap"], new.snap);
+    assert_eq!(host_read(&l, &receipt, next).await?, old_page);
+    assert_eq!(host_read(&l, &receipt, point).await?, old_cell);
+    Ok(())
+}
