@@ -379,6 +379,28 @@ def _build_geometry_context(n: int, primary: dict[str, Any]) -> PageGeometryCont
     )
 
 
+def _attach_structure(meta: dict[str, Any], request: Mapping[str, Any], gaps: list[str]) -> None:
+    _guard_native(meta, request, gaps)
+    for key in ("operator_gap", "jbig2_lossy_substitution_risk", "page_metadata_incomplete", "volume_consensus_cw"):
+        if key in request:
+            meta[key] = request[key]
+    if "operators" in request:
+        meta["operators"] = request["operators"]
+        attach_raster(meta, request, gaps)
+    if "method" in request or "operators" in request:
+        resources = {" ".join(map(str, pair)) for pair in request.get("images", [])}
+        if not isinstance(request.get("operators"), dict) or resources != {
+            r["placement"]["image"] for r in meta.get("raster", [])
+        }:
+            meta["page_metadata_incomplete"] = True
+
+
+def _render_failure(request: Mapping[str, Any], gaps: list[str]) -> PageObservationResult:
+    gaps.append("render_failed")
+    region = minimal_region(request, gaps, STATUS_RENDER_FAILED)
+    return PageObservationResult((region,), status=STATUS_RENDER_FAILED)
+
+
 def observe_page(
     path: Path,
     request: Mapping[str, Any],
@@ -403,17 +425,9 @@ def observe_page(
     try:
         preview = worker.render(path, n, 72)
     except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
-        gaps.append("render_failed")
-        return PageObservationResult(
-            (minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED
-        )
+        return _render_failure(request, gaps)
     if isinstance(preview[0], dict):
-        _guard_native(preview[0], request, gaps)
-        if "operators" in request:
-            preview[0]["operators"] = request["operators"]
-            attach_raster(preview[0], request, gaps)
-        if "volume_consensus_cw" in request:
-            preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
+        _attach_structure(preview[0], request, gaps)
         if retain_rectified_rgb:
             preview[0]["retain_rectified_rgb"] = True
 
@@ -423,10 +437,7 @@ def observe_page(
         path, n, preview, request, region, rows, readings, gaps, eslav_engine=eslav_eng
     )
     if primary is None and saw_render_failed:
-        gaps.append("render_failed")
-        return PageObservationResult(
-            (minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED
-        )
+        return _render_failure(request, gaps)
     worker.require(primary is not None, "no engine")
     if primary is None:
         raise RuntimeError("no engine")

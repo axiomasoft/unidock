@@ -164,3 +164,100 @@ class ScaleReprobeTests(unittest.TestCase):
         self.assertEqual(list(readings), ["prepared"])
         self.assert_region_wire(region, gaps, rows, "OK")
         self.assertEqual([row["text"] for row in rows if row.get("kind") == "word"], ["observed"])
+
+    def test_clean_structural_text_and_scans_are_eligible_for_confirmation(self):
+        from tests.unit.test_preview_scale import scan_metadata, structural_operators
+
+        for prep, meta in (
+            (prepared(visible="text"), {"operators": structural_operators(text_ops=1)}),
+            (prepared(), scan_metadata()),
+            (self.quarantined(), {}),
+        ):
+            prep.meta.update(meta)
+            result, calls = self.run_reads(prep, word("teit", 70), word("text", 91, 72), word("text", 93, 100))
+            self.assertEqual([x.args[1] for x in calls], [150, 72, 100])
+            self.assertEqual(result[0]["text"], "text")
+            self.assertTrue(prep.scale_verified)
+
+    def quarantined(self, **overrides):
+        from tests.unit.test_preview_scale import structural_operators
+
+        prep = prepared(hidden="absolutely unrelated")
+        ops = structural_operators(text_ops=2, invisible_text_ops=1, tr3_class="hidden_text_injection")
+        ops.update(overrides)
+        prep.meta["operators"] = ops
+        return prep
+
+    def test_quarantined_native_is_never_used_as_corroboration(self):
+        prep = self.quarantined()
+        result, _ = self.run_reads(prep, word("other", 60), word("text", 93, 72), word("other", 92, 100))
+        self.assertEqual(result, [])
+        self.assertTrue(prep.scale_conflict)
+        self.assertEqual(prep.meta["native"]["visible"], "")
+        self.assertEqual(prep.meta["native"]["hidden"], "absolutely unrelated")
+
+    def test_only_corroborated_raster_can_rejoin_a_split_word(self):
+        for shift in (0, 160):
+            prep = self.quarantined()
+            first, second = word("st", 53), word("ep", 65)
+            first["quad"] = [[min(x, 150) + shift, y] for x, y in first["quad"]]
+            second["quad"] = [[max(x, 160) + shift, y] for x, y in second["quad"]]
+            responses = [[first, second], [word("step", 93, 72)], [word("step", 92, 100)]]
+            with (
+                patch.object(page_prep.worker, "tesseract", side_effect=responses),
+                patch.object(page_prep, "_probe_vertical_orientation", return_value=None),
+            ):
+                result = page_prep._run_prepared_ocr_with_reprobe(prep, paragraphs=True)
+            self.assertEqual([w["text"] for w in result], [] if shift else ["step"])
+            self.assertEqual(prep.scale_conflict, bool(shift))
+
+    def test_mixed_uncertain_or_incomplete_operators_keep_standard_retries(self):
+        for overrides in (
+            {"text_ops": 1},
+            {"tr3_class": "unknown"},
+            {"gaps": ["limit"]},
+            {"clip_text_ops": 1},
+            {"low_contrast_text_ops": 1},
+            {"invisible_text_ops": False},
+            {"unknown": True},
+            {"image_ops": 1},
+            {"vector_ops": True},
+            {"text_ops": 3},
+        ):
+            prep = self.quarantined(**overrides)
+            _, calls = self.run_reads(prep, *[word("image", 65) for _ in range(3)])
+            self.assertEqual([x.kwargs["psm"] for x in calls], [3, 6, 11])
+
+    def test_missing_or_unreliable_transport_metadata_does_not_enable_standalone_checks(self):
+        from adapters.ocr.geometry.preview_scale import ScaleSource, scale_source
+        from tests.unit.test_preview_scale import scan_metadata
+
+        valid = dict(method="f" * 64, images=[[4, 0]], operators=scan_metadata()["operators"])
+        for request, source in (
+            ({}, ScaleSource.RENDER_ONLY),
+            (valid, ScaleSource.FULL_PAGE_SCAN),
+            ({"method": "f" * 64}, None),
+            (dict(valid, operators=[]), None),
+            (dict(valid, images=[]), None),
+            (dict(valid, operator_gap="limit"), None),
+            (dict(valid, page_metadata_incomplete=True), None),
+            (dict(valid, jbig2_lossy_substitution_risk=True), None),
+        ):
+            meta = prepared().meta
+            meta["geometry"] = scan_metadata()["geometry"]
+            page_pipeline._attach_structure(meta, request, [])
+            self.assertEqual(scale_source(meta), source)
+
+    def test_quarantined_primary_conflict_cannot_override_a_confident_or_invalid_reading(self):
+        for confidence in (80, "invalid"):
+            prep = self.quarantined()
+            result, _ = self.run_reads(prep, word("other", confidence), word("text", 93, 72), word("text", 92, 100))
+            self.assertEqual(result, [])
+            self.assertTrue(prep.scale_conflict)
+
+    def test_quarantined_needs_one_band_of_ink(self):
+        prep = self.quarantined()
+        draw = ImageDraw.Draw(prep.rectified)
+        draw.rectangle((100, 100, 209, 147), fill=0)
+        _, calls = self.run_reads(prep, *[word("image", 65) for _ in range(3)])
+        self.assertEqual([x.kwargs["psm"] for x in calls], [3, 6, 11])

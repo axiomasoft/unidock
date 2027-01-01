@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Any, Protocol
 
 from adapters.ocr.geometry.tiling import (
@@ -13,6 +14,115 @@ from adapters.ocr.geometry.tiling import (
     SmartDpiPlan,
     plan_smart_dpi_and_tiling,
 )
+
+
+class ScaleSource(Enum):
+    RENDER_ONLY = auto()
+    FULL_PAGE_SCAN = auto()
+    TEXT = auto()
+    QUARANTINED = auto()
+
+
+_ZERO_COUNTERS = frozenset(
+    {
+        "clip_ops",
+        "clip_text_ops",
+        "clipped_text_ops",
+        "form_ops",
+        "hidden_oc_ops",
+        "hidden_oc_text_ops",
+        "low_contrast_text_ops",
+        "vector_ops",
+        "xobj_invocations",
+    }
+)
+_COUNTS = frozenset({"text_ops", "image_ops", "invisible_text_ops"})
+_SUPPORTED = (
+    _ZERO_COUNTERS
+    | _COUNTS
+    | {
+        "channel_a_status",
+        "channel_a_segments",
+        "vector_only",
+        "image_placements",
+        "smart_dpi_plan",
+        "gaps",
+        "tr3_class",
+    }
+)
+
+
+def _full_page_scan(meta: Mapping[str, Any], placements: Any) -> bool:
+    """Require the reader's single invocation and a matching verified placement."""
+    raster = meta.get("raster")
+    if not isinstance(raster, list) or len(raster) != 1 or not isinstance(placements, list) or len(placements) != 1:
+        return False
+    hit, placed = placements[0], raster[0]
+    if not isinstance(hit, dict) or not isinstance(placed, dict) or not placed.get("structural"):
+        return False
+    crop = meta["geometry"]["crop"]
+    return (
+        crop[:2] == [0, 0]
+        and hit.get("ctm") == [crop[2], 0, 0, crop[3], 0, 0]
+        and hit.get("ordinal") == placed.get("ordinal") == 1
+        and placed.get("info") == {"width": hit.get("width"), "height": hit.get("height")}
+        and isinstance(hit.get("object"), list)
+        and placed.get("placement") == {"image": " ".join(map(str, hit["object"]))}
+    )
+
+
+def scale_source(meta: Mapping[str, Any]) -> ScaleSource | None:
+    """Select the eligible raster checks. Never infer visibility from an operator summary."""
+    if (
+        meta.get("annotations")
+        or "operator_gap" in meta
+        or meta.get("jbig2_lossy_substitution_risk", False) is not False
+        or meta.get("page_metadata_incomplete", False) is not False
+    ):
+        return None
+    ops = meta.get("operators", [])
+    if ops == [] and not meta.get("raster"):
+        return ScaleSource.RENDER_ONLY
+    if (
+        not isinstance(ops, dict)
+        or not ops.keys() <= _SUPPORTED
+        or ops.get("channel_a_status") != "ok"
+        or ops.get("channel_a_segments") != []
+        or ops.get("vector_only") is not False
+        or ops.get("gaps", []) != []
+        or any(type(ops.get(k)) is not int or ops[k] != 0 for k in _ZERO_COUNTERS)
+        or any(type(ops.get(k)) is not int or ops[k] < 0 for k in _COUNTS)
+    ):
+        return None
+    images, text, invisible = ops["image_ops"], ops["text_ops"], ops["invisible_text_ops"]
+    placements = ops.get("image_placements")
+    native = meta["native"]
+    if images:
+        if (
+            images == 1
+            and text == invisible == 0
+            and "tr3_class" not in ops
+            and not native.get("glyph_count")
+            and not native.get("visible")
+            and not native.get("hidden")
+            and _full_page_scan(meta, placements)
+        ):
+            return ScaleSource.FULL_PAGE_SCAN
+        return None
+    if placements != [] or meta.get("raster"):
+        return None
+    if invisible == 0 and text and "tr3_class" not in ops and native.get("visible") and not native.get("hidden"):
+        return ScaleSource.TEXT
+    # A single painted text operation can be checked in pixels only. The guard
+    # must already have quarantined all strings, including the painted one.
+    if (
+        invisible
+        and text - invisible == 1
+        and ops.get("tr3_class") == "hidden_text_injection"
+        and native.get("visible") == ""
+    ):
+        return ScaleSource.QUARANTINED
+    return None
 
 
 @dataclass(frozen=True)
@@ -110,9 +220,7 @@ def plan_preview(
         or native.get("glyph_count")
         or native.get("visible")
         or native.get("hidden")
-        or len(meta.get("raster") or ()) > 1
-        or meta.get("operators")
-        or meta.get("annotations")
+        or scale_source(meta) not in (ScaleSource.RENDER_ONLY, ScaleSource.FULL_PAGE_SCAN)
     ):
         return plan
     # The renderer rounds each dimension to whole pixels.

@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
-from adapters.common.bbox import box_iou
+from adapters.common.bbox import box_ioa, box_iou
 from adapters.common.numeric import parse_decimal_strict
 from adapters.ocr.engines import worker
 from adapters.ocr.geometry.affine import bounds
-from adapters.ocr.geometry.preview_scale import IsolatedLineProbe
+from adapters.ocr.geometry.preview_scale import IsolatedLineProbe, ScaleSource, scale_source
 from adapters.ocr.geometry.tiling import MIN_SMART_DPI, TARGET_CAP_HEIGHT_PX
 
 if TYPE_CHECKING:
@@ -50,11 +50,11 @@ def _text(words: list[Word]) -> str:
     return " ".join(w["text"] for w in words)
 
 
-def _target_dpi(prep: PreparedPage, policy: ScalePolicy) -> int | None:
+def _target_dpi(prep: PreparedPage, policy: ScalePolicy, *, single_band: bool) -> int | None:
     threshold = policy.isolated.policy.dark_below
     rows = prep.rectified.point(lambda value: 255 if value < threshold else 0).getprojection()[1]
     heights = [sum(1 for _ in group) for occupied, group in groupby(rows) if occupied]
-    if not heights or len(heights) > policy.max_bands:
+    if not heights or len(heights) > (1 if single_band else policy.max_bands):
         return None
     if max(heights) - min(heights) > 2 * policy.isolated.policy.edge_error_px:
         return None
@@ -78,8 +78,28 @@ def _near(a: Word, b: Word, policy: ScalePolicy) -> bool:
     return box_iou(bounds(a["quad"]), bounds(b["quad"])) >= policy.minimum_overlap
 
 
+def _rejoined(primary: list[Word], candidate: list[Word], policy: ScalePolicy) -> bool:
+    """A split low-confidence primary can only be joined within its original line."""
+    if len(primary) < 2 or len(candidate) != 1:
+        return False
+    if len({(w.get("block"), w.get("paragraph"), w.get("line")) for w in primary}) != 1:
+        return False
+    if any(not 0 <= _confidence(w) < policy.confidence_floor for w in primary):
+        return False
+    boxes = [bounds(w["quad"]) for w in primary]
+    if any(a[2] > b[0] for a, b in zip(boxes, boxes[1:], strict=False)):
+        return False
+    reading = bounds(candidate[0]["quad"])
+    original = bounds([p for w in primary for p in w["quad"]])
+    return (
+        box_ioa(reading, original) >= policy.minimum_overlap
+        and all(2 * box[1] < reading[1] + reading[3] < 2 * box[3] for box in boxes)
+        and box_iou((reading[0], 0, reading[2], 1), (original[0], 0, original[2], 1)) >= policy.minimum_overlap
+    )
+
+
 def _verify(
-    primary: list[Word], left: list[Word], right: list[Word], visible: str, policy: ScalePolicy
+    primary: list[Word], left: list[Word], right: list[Word], visible: str, policy: ScalePolicy, *, quarantined: bool
 ) -> ScaleReading:
     conflict = ScaleReading(False)
     if not left or len(left) != len(right) or len(left) > policy.max_words:
@@ -87,7 +107,7 @@ def _verify(
     if visible and _text(right) != visible:
         return conflict
     same_layout = len(primary) == len(right) and all(_near(a, b, policy) for a, b in zip(primary, right, strict=True))
-    if not visible and not same_layout:
+    if not visible and not same_layout and not (quarantined and _rejoined(primary, right, policy)):
         return conflict
     accepted: list[Word] = []
     for i, (a, b) in enumerate(zip(left, right, strict=True)):
@@ -96,8 +116,10 @@ def _verify(
         weaker = min((a, b), key=_confidence)
         if _confidence(weaker) < policy.confidence_floor:
             return conflict
-        if not visible and primary[i]["text"] != b["text"] and _confidence(weaker) <= _confidence(primary[i]):
-            return conflict
+        if not visible and same_layout and primary[i]["text"] != b["text"]:
+            original = _confidence(primary[i])
+            if not 0 <= original < _confidence(weaker) or (quarantined and original >= policy.confidence_floor):
+                return conflict
         # The PDF string can veto a candidate but cannot supply any word.
         quad = primary[i]["quad"] if same_layout else b["quad"]
         accepted.append(dict(b, quad=quad, confidence=weaker["confidence"]))
@@ -116,23 +138,27 @@ def verify_scale(
         or prep.turn_cw != 0
         or prep.geometry.get("rotate")
         or prep.trust.suspicious_text_layer
-        or prep.meta.get("operators")
-        or prep.meta.get("annotations")
-        or prep.meta.get("raster")
-        or prep.meta.get("jbig2_lossy_substitution_risk")
     ):
         return None
+    source = scale_source(prep.meta)
+    if source is None:
+        return None
+    quarantined = source == ScaleSource.QUARANTINED
     native = prep.meta["native"]
     visible = " ".join(native["visible"].split())
-    if not visible and (
-        native.get("glyph_count")
-        or native.get("hidden")
-        or prep.dpi != MIN_SMART_DPI
-        or min(map(_confidence, words)) >= policy.confidence_floor
-        or not policy.isolated.measure(prep.rectified, prep.dpi).verified
+    if (
+        not visible
+        and not quarantined
+        and (
+            native.get("glyph_count")
+            or native.get("hidden")
+            or prep.dpi != MIN_SMART_DPI
+            or min(map(_confidence, words)) >= policy.confidence_floor
+            or not policy.isolated.measure(prep.rectified, prep.dpi).verified
+        )
     ):
         return None
-    target = _target_dpi(prep, policy)
+    target = _target_dpi(prep, policy, single_band=quarantined)
     if target is None:
         return None
     if visible and _text(words) == visible and min(map(_confidence, words)) >= policy.confidence_floor:
@@ -140,7 +166,7 @@ def verify_scale(
     else:
         left = _observe(prep, policy.preview_dpi, paragraphs)
         right = _observe(prep, target, paragraphs)
-        decision = _verify(words, left, right, visible, policy)
+        decision = _verify(words, left, right, visible, policy, quarantined=quarantined)
     if decision.verified:
         limit = policy.isolated.policy.dark_below
         ink = prep.rectified.point(lambda value: 255 if value < limit else 0).getbbox()
