@@ -87,9 +87,17 @@ class ObservationWireCodec:
     """Encodes/decodes OCR observation records across wire versions `v=1` and `v=2`."""
 
     @staticmethod
-    def encode_records(
-        records: Sequence[Mapping[str, Any]], *, version: int = 2, word_percentages: bool = False
-    ) -> list[dict[str, Any]]:
+    def local_word_fractions(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Convert local engine percentages once, before page and cell scoring."""
+        return [
+            dict(row, confidence=_word_fraction(row.get("confidence"), percent=True))
+            if row.get("kind") == "word"
+            else row
+            for row in records
+        ]
+
+    @staticmethod
+    def encode_records(records: Sequence[Mapping[str, Any]], *, version: int = 2) -> list[dict[str, Any]]:
         if version not in (1, 2):
             raise ValueError(f"unsupported_observation_version:{version}")
         encoded: list[dict[str, Any]] = []
@@ -98,7 +106,7 @@ class ObservationWireCodec:
             rec = dict(raw)
             kind = rec.get("kind")
             if kind == "word":
-                rec["confidence"] = _word_fraction(rec.get("confidence"), percent=word_percentages)
+                rec["confidence"] = _word_fraction(rec.get("confidence"), percent=False)
             if version == 1:
                 if kind not in OBSERVATION_KINDS_V1:
                     continue

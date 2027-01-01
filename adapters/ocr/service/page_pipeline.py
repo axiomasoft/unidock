@@ -398,6 +398,9 @@ def observe_page(
             # Isolate table plugins without reporting their inputs or exception text.
             _LOG.error("ocr stage=table reason=internal_error")
             gaps.append("internal_error")
+    # Tesseract, sparse supplements and retries supply word percentages.
+    # A value of one means one percent here, including for critic inputs.
+    rows = ObservationWireCodec.local_word_fractions(rows)
     score_page_with_local_models(
         rows,
         region,
@@ -405,9 +408,7 @@ def observe_page(
         model_bundle=eff_bundle,
         registry=registry,
     )
-    # All local word sources (Tesseract, sparse supplements and cell retries)
-    # supply percentages. Cell, region and seal confidence already use fractions.
-    encoded = ObservationWireCodec.encode_records(rows, version=wire_version, word_percentages=True)
+    encoded = ObservationWireCodec.encode_records(rows, version=wire_version)
     geom = _build_geometry_context(n, primary)
     return PageObservationResult(
         tuple(encoded),

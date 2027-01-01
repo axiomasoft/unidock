@@ -88,6 +88,32 @@ class WordConfidenceTests(unittest.TestCase):
                     [r["confidence"] for r in records if r["kind"] == "word"], [0, 0.005, 0.94, 1] * 2 + [0.755, 0.755]
                 )
 
+    def test_low_percentages_reach_cell_region_and_critic_as_fractions(self):
+        from adapters.ocr.service import model_runtime
+
+        def observe(percent, version):
+            def modes(_path, _n, _preview, _request, _region, rows, readings, *_args, **_kwargs):
+                word = dict(kind="word", profile="prepared", text="value", confidence=percent)
+                cell = dict(kind="cell", readings={"prepared": dict(text="value", words=[2])})
+                rows.extend([word, cell])
+                readings["prepared"] = [word]
+                return dict(correction_cw=None, status="OK"), None, None, False
+
+            with (
+                patch.object(page_pipeline.worker, "inventory", return_value={"pages": 1, "renderer": 1, "gaps": []}),
+                patch.object(page_pipeline.worker, "render", return_value=({}, None)),
+                patch.object(page_pipeline, "_run_page_modes", side_effect=modes),
+                patch.object(model_runtime, "_score_cells_with_critic_cpu", return_value={}) as critic,
+            ):
+                rows = page_pipeline.observe_page(Path("fixture.pdf"), dict(page=1), wire_version=version).records
+                meta = model_runtime._cell_meta_from_words(rows[2], critic.call_args.args[2])
+                return [r["confidence"] for r in rows] + [meta["ctc_stats"]["mean_confidence"]]
+
+        for version in (1, 2):
+            for percent, expected in (("0.5", 0.005), ("1", 0.01), ("94", 0.94)):
+                with self.subTest(version=version, percent=percent):
+                    self.assertEqual(observe(percent, version), [expected] * 4)
+
     def test_normalized_values_and_historical_decode_unchanged(self):
         rows = [{"kind": "word", "confidence": x} for x in (0, 0.005, 0.5, 1)]
         for version in (1, 2):
@@ -109,7 +135,11 @@ class WordConfidenceTests(unittest.TestCase):
                 101 if percent else 1.01,
             ):
                 with self.subTest(percent=percent, value=value), self.assertRaisesRegex(ValueError, "word_confidence"):
-                    ObservationWireCodec.encode_records([dict(kind="word", confidence=value)], word_percentages=percent)
+                    rows = [dict(kind="word", confidence=value)]
+                    if percent:
+                        ObservationWireCodec.local_word_fractions(rows)
+                    else:
+                        ObservationWireCodec.encode_records(rows)
 
     def test_v1_renumbers_cell_and_line_refs_even_when_old_number_points_to_valid_word(self):
         def hit(text):
