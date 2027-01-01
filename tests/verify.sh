@@ -43,7 +43,8 @@ for pass in 1 2; do
     # Retain only aggregate counters and successful test names, including on failure.
     tests/cluster.sh cargo test --locked --offline -p unidock-cli \
         --features lab --test contract --test host_ingest --test corpus --test restart \
-        --test access --test billing --test delivery --test epoch_lifecycle --test restore_replica -- --nocapture --test-threads=1 |
+        --test access --test billing --test delivery --test epoch_lifecycle --test restore_replica \
+        --test rebuild --test queue_durable --test queue_observability -- --nocapture --test-threads=1 |
         awk -v report="$summary" 'BEGIN {printf "" > report}
             {print; fflush()}
             /^test [a-z_]+ \.\.\. (ok|P04 )/ {print > report; fflush(report)}'
