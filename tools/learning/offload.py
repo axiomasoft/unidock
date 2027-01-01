@@ -280,16 +280,16 @@ def canary_bucket(family_id: str) -> int:
 class OffloadRolloutManager:
     """State machine for `shadow -> canary_5 -> canary_20 -> promoted` with SHA-256 rollback."""
 
-    def __init__(self, *, candidate_sha: str, stable_sha: str) -> None:
+    def __init__(self, *, candidate_sha: str, stable_sha: str | None = None) -> None:
         self.candidate_sha = candidate_sha
-        self.stable_sha = stable_sha
+        self.stable_sha: str | None = stable_sha
         self.stage = "shadow"
-        self.active_sha = stable_sha
+        self.active_sha: str | None = stable_sha
 
     def canary_percent(self) -> int:
         return {"shadow": 0, "canary_5": 5, "canary_20": 20, "promoted": 100, "rolled_back": 0}[self.stage]
 
-    def route_family(self, family_id: str) -> str:
+    def route_family(self, family_id: str) -> str | None:
         """Return pinned SHA-256 serving `family_id` (`5%` / `20%` canary by whole family)."""
         pct = self.canary_percent()
         if pct == 0:

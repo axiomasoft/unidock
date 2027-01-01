@@ -382,7 +382,7 @@ def cmd_cycle(
             model_family=plugin.spec.family_id,
             workspace=workspace,
             candidate_version=train_rep["tuned_version"]["version"],
-            stable_version=(train_rep["base_version"] or train_rep["tuned_version"])["version"],
+            stable_version=train_rep["base_version"]["version"] if train_rep["base_version"] is not None else None,
             env_dir=env_dir,
             require_python_pins=(env_dir is not None),
             repro_report=env_rep,

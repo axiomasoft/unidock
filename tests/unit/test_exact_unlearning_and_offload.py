@@ -55,6 +55,7 @@ def _make_multi_issue_family_fixture(root: Path):
             "target": basis_item,
             "basis": [basis_item],
             "label": f"{idx},00",
+            "verifier_kind": "dual",
         }
         rec["proof"] = sha([rec["reviewer"], rec["target"], rec["basis"], rec["label"]])
         gk = sha([issue, "general", "multitask-critic-v2"])
@@ -264,6 +265,25 @@ class HolmBonferroniAndRolloutTests(unittest.TestCase):
         rb = mgr.verify_or_rollback("c" * 64)
         self.assertTrue(rb["rolled_back"])
         self.assertEqual(rb["active_sha"], "b" * 64)
+
+    def test_rollout_manager_without_stable_sha_fails_closed_to_none(self) -> None:
+        good = holm_bonferroni_gate(self._samples(n_fam=250))
+        mgr = OffloadRolloutManager(candidate_sha="a" * 64)
+        self.assertIsNone(mgr.stable_sha)
+        self.assertIsNone(mgr.active_sha)
+        self.assertIsNone(mgr.route_family("fam_any"))
+
+        self.assertEqual(mgr.advance(good), "canary_5")
+        self.assertIsNone(mgr.active_sha)
+        routed = {mgr.route_family(f"fam_{i}") for i in range(100)}
+        self.assertIn(None, routed)
+
+        rb = mgr.verify_or_rollback("c" * 64)
+        self.assertTrue(rb["rolled_back"])
+        self.assertEqual(rb["stage"], "rolled_back")
+        self.assertIsNone(rb["active_sha"])
+        self.assertIsNone(mgr.active_sha)
+        self.assertIsNone(mgr.route_family("fam_any"))
 
     def test_store_uses_scratch_without_tempfile(self) -> None:
         src = (ROOT / "tools/learning/store.py").read_text(encoding="utf-8")

@@ -154,6 +154,68 @@ def _is_entry_revoked(
     return False
 
 
+def _index_catalog_groups(
+    catalog: Mapping[str, Any],
+) -> tuple[dict[tuple[str, str], list[tuple[str, str]]], dict[str, tuple[str, str]]]:
+    by_group: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    sha_to_group: dict[str, tuple[str, str]] = {}
+    for key in sorted(catalog.keys()):
+        entry = catalog[key]
+        if not isinstance(entry, Mapping):
+            raise ModelLoadError(f"unknown_catalog_key:{key}")
+        grp = (str(entry.get("engine") or ""), str(entry.get("task") or ""))
+        ver = str(entry.get("version") or "").lower()
+        by_group.setdefault(grp, []).append((key, ver))
+        sha_to_group.setdefault(ver, grp)
+    return by_group, sha_to_group
+
+
+def _find_rollout_group(
+    r_name: str,
+    sha_hint: str,
+    by_group: Mapping[tuple[str, str], list[tuple[str, str]]],
+    sha_to_group: Mapping[str, tuple[str, str]],
+) -> tuple[str, str] | None:
+    by_task = next((g for g in by_group if g[1] == r_name), None)
+    if by_task is not None:
+        return by_task
+    by_sha = sha_to_group.get(sha_hint) if sha_hint else None
+    if by_sha is not None:
+        return by_sha
+    return next(
+        (g for g, ents in by_group.items() if any(k == r_name or k.startswith(f"{r_name}-") for k, _ in ents)),
+        None,
+    )
+
+
+def _resolve_rollout_policies(
+    rollouts: Mapping[str, Any],
+    by_group: Mapping[tuple[str, str], list[tuple[str, str]]],
+    sha_to_group: Mapping[str, tuple[str, str]],
+) -> tuple[dict[tuple[str, str], str], set[tuple[str, str]], set[str]]:
+    active_by_group: dict[tuple[str, str], str] = {}
+    blocked_groups: set[tuple[str, str]] = set()
+    blocked_names: set[str] = set()
+    for rollout_name, rollout_cfg in sorted(rollouts.items()):
+        r_name = str(rollout_name)
+        raw_sha = rollout_cfg.get("active_sha") if isinstance(rollout_cfg, Mapping) else None
+        if raw_sha is None or (isinstance(raw_sha, str) and not raw_sha.strip()):
+            blocked_names.add(r_name)
+            cand_sha = (
+                str(rollout_cfg.get("candidate_sha") or "").strip().lower() if isinstance(rollout_cfg, Mapping) else ""
+            )
+            target_grp = _find_rollout_group(r_name, cand_sha, by_group, sha_to_group)
+            if target_grp is not None:
+                blocked_groups.add(target_grp)
+            continue
+        active_sha = _validate_sha_hex(raw_sha, label=f"rollouts.{r_name}.active_sha")
+        target_grp = _find_rollout_group(r_name, active_sha, by_group, sha_to_group)
+        if target_grp is None:
+            raise ModelLoadError(f"rollout_active_missing:{r_name}:{active_sha}")
+        active_by_group[target_grp] = active_sha
+    return active_by_group, blocked_groups, blocked_names
+
+
 def _select_catalog_keys(
     state: Mapping[str, Any],
     explicit_keys: Sequence[str] | None,
@@ -168,41 +230,18 @@ def _select_catalog_keys(
     if not resolve_rollout_active or not isinstance(rollouts, Mapping) or not rollouts:
         return tuple(sorted(catalog.keys()))
 
-    active_by_name: dict[str, str] = {}
-    for rollout_name, rollout_cfg in sorted(rollouts.items()):
-        if not isinstance(rollout_cfg, Mapping):
-            continue
-        raw_sha = rollout_cfg.get("active_sha")
-        if raw_sha is not None:
-            active_by_name[str(rollout_name)] = _validate_sha_hex(raw_sha, label=f"rollouts.{rollout_name}.active_sha")
-    if not active_by_name:
-        return tuple(sorted(catalog.keys()))
-
-    # Group catalog keys by (engine, task); match rollouts by task name or by exact active SHA
+    # Group catalog keys by (engine, task); match rollouts by task name, exact SHA, or key prefix
     # (handles e.g. rollout key "calibration" pointing to catalog task "calibrate").
-    by_group: dict[tuple[str, str], list[tuple[str, str]]] = {}
-    sha_to_group: dict[str, tuple[str, str]] = {}
-    for key in sorted(catalog.keys()):
-        entry = catalog[key]
-        if not isinstance(entry, Mapping):
-            raise ModelLoadError(f"unknown_catalog_key:{key}")
-        grp = (str(entry.get("engine") or ""), str(entry.get("task") or ""))
-        ver = str(entry.get("version") or "").lower()
-        by_group.setdefault(grp, []).append((key, ver))
-        sha_to_group.setdefault(ver, grp)
-
-    active_by_group: dict[tuple[str, str], str] = {}
-    for r_name, active_sha in sorted(active_by_name.items()):
-        target_grp = next((g for g in by_group if g[1] == r_name), None) or sha_to_group.get(active_sha)
-        if target_grp is None:
-            raise ModelLoadError(f"rollout_active_missing:{r_name}:{active_sha}")
-        active_by_group[target_grp] = active_sha
+    by_group, sha_to_group = _index_catalog_groups(catalog)
+    active_by_group, blocked_groups, blocked_names = _resolve_rollout_policies(rollouts, by_group, sha_to_group)
 
     selected: list[str] = []
     for grp, entries in sorted(by_group.items()):
+        if grp in blocked_groups or grp[1] in blocked_names:
+            continue
         grp_active_sha = active_by_group.get(grp)
         if grp_active_sha is None:
-            selected.extend(k for k, _ in entries)
+            selected.extend(k for k, _ in entries if k not in blocked_names)
             continue
         hits = [k for k, ver in entries if ver == grp_active_sha]
         if not hits:

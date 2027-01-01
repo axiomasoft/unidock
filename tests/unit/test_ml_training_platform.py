@@ -25,6 +25,7 @@ from tools.eval.emit_passport import (
 from tools.eval.snapshots import approve_snapshot, save_snapshot, write_sha256sums
 from tools.learning import dev_cohort, infer, isolate, repro, train
 from tools.learning.amendments import FileJournal
+from tools.learning.cohort_guard import classify_dataset_admission
 from tools.learning.registry import Registry, verify_manifest_attestation
 from tools.learning.selection import Authority
 from tools.learning.unlearning import ExactUnlearningExecutor, SisaPartitioner
@@ -430,6 +431,71 @@ class MlPlatformP0FixesTests(unittest.TestCase):
         self.assertEqual(parsed.branch, "l1_lora")
         self.assertEqual(parsed.rank, 16)
         self.assertTrue(parsed.rslora)
+
+    def test_classify_dataset_admission_matrix_fail_closed(self) -> None:
+        base_row = {"cohort": "development", "family_id": "f1"}
+        error_cases: list[tuple[dict, str]] = [
+            ({}, "unverified_training_row"),
+            ({"status": "pending"}, "unverified_training_row"),
+            ({"verifier_kind": "", "human_verified": None, "status": ""}, "unverified_training_row"),
+            ({"verifier_kind": "unknown"}, "unverified_training_row"),
+            ({"status": "draft"}, "unverified_training_row"),
+            ({"status": "disputed"}, "disallowed_training_row_status:disputed"),
+            ({"status": "unreviewed"}, "disallowed_training_row_status:unreviewed"),
+        ]
+        for extra, expected_err in error_cases:
+            with self.subTest(case=extra):
+                manifest = {"cohorts": ["development"], "rows": [{**base_row, **extra}]}
+                with self.assertRaisesRegex(ValueError, expected_err):
+                    classify_dataset_admission(manifest)
+
+        ok_cases: list[tuple[dict, str]] = [
+            ({"verifier_kind": "human"}, "human-gold-reviewed"),
+            ({"human_verified": True}, "human-gold-reviewed"),
+            ({"status": "gold_verified"}, "human-gold-reviewed"),
+            ({"verifier_kind": "dual"}, "reviewed-shadow"),
+            ({"verifier_kind": "reviewed"}, "reviewed-shadow"),
+            ({"status": "reviewed"}, "reviewed-shadow"),
+            ({"status": "reviewed_shadow"}, "reviewed-shadow"),
+            ({"verifier_kind": "model"}, "model-silver-shadow"),
+            ({"human_verified": False}, "model-silver-shadow"),
+            ({"status": "silver"}, "model-silver-shadow"),
+        ]
+        for extra, expected_tier in ok_cases:
+            with self.subTest(case=extra):
+                manifest = {"cohorts": ["development"], "rows": [{**base_row, **extra}]}
+                self.assertEqual(classify_dataset_admission(manifest), expected_tier)
+
+        # Mixed rows: human + dual -> reviewed-shadow; human + unverified -> error; human + model -> model-silver.
+        self.assertEqual(
+            classify_dataset_admission(
+                {
+                    "cohorts": ["development"],
+                    "rows": [{**base_row, "verifier_kind": "human"}, {**base_row, "verifier_kind": "dual"}],
+                }
+            ),
+            "reviewed-shadow",
+        )
+        with self.assertRaisesRegex(ValueError, "unverified_training_row"):
+            classify_dataset_admission(
+                {
+                    "cohorts": ["development"],
+                    "rows": [{**base_row, "verifier_kind": "human"}, dict(base_row)],
+                }
+            )
+        self.assertEqual(
+            classify_dataset_admission(
+                {
+                    "cohorts": ["development"],
+                    "rows": [{**base_row, "verifier_kind": "human"}, {**base_row, "verifier_kind": "model"}],
+                }
+            ),
+            "model-silver-shadow",
+        )
+        self.assertEqual(
+            classify_dataset_admission({"cohorts": ["synthetic"], "rows": [{"cohort": "synthetic"}]}),
+            "synthetic-shadow",
+        )
 
 
 if __name__ == "__main__":

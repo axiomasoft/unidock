@@ -49,6 +49,7 @@ def _make_authority_fixture(root: Path, *, cohort: str = "development", grant_id
         "target": basis_item,
         "basis": [basis_item],
         "label": "100,50",
+        "verifier_kind": "dual",
     }
     record["proof"] = sha([record["reviewer"], record["target"], record["basis"], record["label"]])
     issue = "iss_1"
