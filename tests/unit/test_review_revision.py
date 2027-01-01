@@ -1,5 +1,6 @@
 """A personal sign-off and every edit must refer to the displayed snapshot."""
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -25,7 +26,11 @@ class ReviewRevisionTests(unittest.TestCase):
     def setUp(self) -> None:
         root = Path(self.enterContext(Scratch()))
         self.store = SnapshotArchiveReviewStore(root / "snapshots", root / "originals")
-        self.path = save_snapshot(self.store.snapshots_dir, _sample_snap(), compressed=True, update_manifest=True)
+        self.original = self.store.unpacked_dir / "DOC-1.txt"
+        self.original.parent.mkdir()
+        self.original.write_bytes(b"fixture")
+        snap = dict(_sample_snap(), source_sha=hashlib.sha256(self.original.read_bytes()).hexdigest())
+        self.path = save_snapshot(self.store.snapshots_dir, snap, compressed=True, update_manifest=True)
         srv = create_review_server(self.store, host="127.0.0.1", port=0)
         assert isinstance(srv, ThreadingHTTPServer)
         self.port = srv.server_port
@@ -46,6 +51,21 @@ class ReviewRevisionTests(unittest.TestCase):
             headers["If-Match"] = tag
         code, _, _ = _raw_http(self.port, "POST", f"{_PATH}/{action}", headers, json.dumps(body).encode())
         return code
+
+    def test_replaced_source_cannot_be_viewed_or_confirmed(self) -> None:
+        tag = self.get_tag()
+        self.assertEqual(self.store.read_original("DOC-1")[0], b"fixture")
+        before = self.path.read_bytes()
+        self.original.write_bytes(b"changed")
+        for path in ("", "/original", "/pages/1/render", "/hidden-rows?part=sheet1&row_start=0&row_end=1"):
+            with self.subTest(path=path):
+                code, _, data = _raw_http(self.port, "GET", _PATH + path, {})
+                self.assertEqual(code, 412)
+                self.assertEqual(json.loads(data)["error"], "review_source_changed")
+        self.assertEqual(self.post("status", _GOLD, tag), 412)
+        self.original.unlink()
+        self.assertEqual(self.post("status", _GOLD, tag), 404)
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_second_tab_cannot_confirm_or_overwrite_a_new_edit(self) -> None:
         first_tab = self.get_tag()

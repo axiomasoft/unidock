@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import threading
@@ -23,11 +24,11 @@ from ops.scratch import Scratch
 from tools.eval.snapshots import filter_approved_gold, save_snapshot, verify_sha256sums
 
 
-def _sample_snap(doc_id: str = "DOC-1", status: str = "silver") -> dict:
+def _sample_snap(doc_id: str = "DOC-1", status: str = "silver", source: bytes = b"original content") -> dict:
     return {
         "schema": "reference-snapshot/1",
         "snapshot_id": doc_id,
-        "source_sha": "a" * 64,
+        "source_sha": hashlib.sha256(source).hexdigest(),
         "family_id": "fam_r",
         "cohort": "validation",
         "status": status,
@@ -261,6 +262,7 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertEqual(filter_approved_gold([store.get_document("DOC-1")["snapshot"]]), [])
 
                 # Discrepancy doc requires explicit checkbox, notes remain optional.
+                (unpacked_dir / "common/DOC-DISC.txt").write_bytes(b"original content")
                 disc_snap = _sample_snap("DOC-DISC")
                 disc_snap["provenance"]["discrepancies"] = [
                     {"type": "reader_gap", "part": "sheet1", "reason": "biff_drawing_or_note"}
@@ -298,7 +300,13 @@ class ReviewApiTests(unittest.TestCase):
             unpacked_dir = root / "unpacked"
             (unpacked_dir / "common").mkdir(parents=True)
             (unpacked_dir / "common/DOC-RTF.rtf").write_bytes(rb"{\rtf1\ansi Hello Office Preview\par}")
-            save_snapshot(snaps_dir, _sample_snap("DOC-RTF"), compressed=True, subdir="common", update_manifest=True)
+            save_snapshot(
+                snaps_dir,
+                _sample_snap("DOC-RTF", source=(unpacked_dir / "common/DOC-RTF.rtf").read_bytes()),
+                compressed=True,
+                subdir="common",
+                update_manifest=True,
+            )
 
             index_path = root / "index.json"
             index_path.write_text(json.dumps({"rows": [{"code": "DOC-RTF", "format": "rtf"}]}), encoding="utf-8")
@@ -489,7 +497,11 @@ class ReviewApiTests(unittest.TestCase):
                     "</sheetData></worksheet>",
                 )
             save_snapshot(
-                snaps_dir, _sample_snap("XLS-HR-1"), compressed=True, subdir="estimates", update_manifest=True
+                snaps_dir,
+                _sample_snap("XLS-HR-1", source=xlsx_path.read_bytes()),
+                compressed=True,
+                subdir="estimates",
+                update_manifest=True,
             )
             index_path = root / "index.json"
             index_path.write_text(json.dumps({"rows": [{"code": "XLS-HR-1", "format": "xlsx"}]}), encoding="utf-8")

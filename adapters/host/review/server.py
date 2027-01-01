@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from adapters.common.review_revision import RevisionConflict, RevisionRequired
 from adapters.host.review.control import ControlStore
-from adapters.host.review.revision import RevisionConflict, RevisionRequired
 from adapters.host.review.store import SnapshotArchiveReviewStore, sanitize_download_filename
 from adapters.host.review.ui_html import render_review_ui_html
 
