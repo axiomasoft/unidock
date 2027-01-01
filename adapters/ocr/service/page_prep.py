@@ -22,13 +22,14 @@ from adapters.ocr.geometry.page_orient import (
     decide,
     score,
 )
+from adapters.ocr.geometry.preview_scale import plan_preview
 from adapters.ocr.geometry.remap import fused_remap_single_pass
 from adapters.ocr.geometry.tiling import (
     SINGLE_PASS_MAX_PIXELS,
     deduplicate_tile_words,
-    plan_smart_dpi_and_tiling,
     stitch_tiled_lines,
 )
+from adapters.ocr.service.scale_reprobe import retry_segmentation, verify_scale
 from adapters.ocr.verification.text_trust import text_layer_trustworthy
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -71,6 +72,8 @@ class PreparedPage:
     trust: Any
     tiling_info: dict[str, Any]
     is_vector: bool = False
+    scale_conflict: bool = False
+    scale_verified: bool = False
 
 
 def is_blank_image(image, *, threshold=245, min_dark_pixels=16) -> bool:
@@ -147,26 +150,14 @@ def _ocr_tiled(path, page, plan, *, paragraphs=False):
     return stitch_tiled_lines(deduplicate_tile_words(collected, iou_threshold=0.45))
 
 
-def _reliable_ocr_score(ws: list[dict[str, Any]]) -> tuple[float, float, int]:
-    rel = [w for w in ws if float(w.get("confidence", 0.0)) >= 55.0 and any(c.isalnum() for c in w.get("text", ""))]
-    mass = sum(float(w["confidence"]) * sum(c.isalnum() for c in w["text"]) for w in rel)
-    mean_c = (sum(float(w["confidence"]) for w in rel) / len(rel)) if rel else 0.0
-    return mass, mean_c, len(rel)
-
-
 def _run_prepared_ocr_with_reprobe(prep: PreparedPage, *, paragraphs: bool) -> list[dict[str, Any]]:
     words = worker.tesseract(prep.rectified, prep.dpi, psm=3, paragraphs=paragraphs)
-    if sum(1 for w in words if w.get("text", "").strip()) < 20:
-        best_mass, _mc, best_cnt = _reliable_ocr_score(words)
-        alt6 = worker.tesseract(prep.rectified, prep.dpi, psm=6, paragraphs=paragraphs)
-        mass6, mc6, cnt6 = _reliable_ocr_score(alt6)
-        if mass6 > best_mass * 1.15 and mc6 >= 60.0:
-            words, best_mass, best_cnt = alt6, mass6, cnt6
-        if best_cnt < 10:
-            alt11 = worker.tesseract(prep.rectified, prep.dpi, psm=11, paragraphs=paragraphs)
-            mass11, mc11, _cnt11 = _reliable_ocr_score(alt11)
-            if mass11 > best_mass * 1.20 and mc11 >= 62.0:
-                words = alt11
+    scale = verify_scale(prep, words, paragraphs=paragraphs)
+    prep.scale_conflict = scale is not None and not scale.verified
+    prep.scale_verified = scale is not None and scale.verified
+    if prep.scale_conflict:
+        return []
+    words = list(scale.words) if scale is not None else retry_segmentation(prep, words, paragraphs=paragraphs)
     if prep.q_eff == 0 and sum(prep.rectified.histogram()[:245]) >= 3000:
         h_mass = _horizontal_mass(words)
         h_conf = float(score(words, horizontal=True))
@@ -177,6 +168,7 @@ def _run_prepared_ocr_with_reprobe(prep: PreparedPage, *, paragraphs: bool) -> l
                 alt_q = ANGLES[best_idx]
                 if alt_q in (90, 270) and re_probs[best_idx] >= max(0.55, re_probs[0] * 1.8):
                     w, h = prep.deskewed.size
+                    prep.scale_verified = False
                     prep.q_eff = prep.turn_cw = alt_q
                     prep.out_size = (h, w)
                     prep.fused_m = chain(prep.deskew_m, clockwise(prep.deskewed.size, alt_q))
@@ -267,7 +259,7 @@ def prepare_page_raster(
     crop = g["crop"]
     width_pt, height_pt = max(1.0, abs(crop[2] - crop[0])), max(1.0, abs(crop[3] - crop[1]))
     user_unit = float(g.get("unit", 1.0))
-    plan = plan_smart_dpi_and_tiling(width_pt, height_pt, user_unit=user_unit)
+    plan = plan_preview(mode, meta, thumb, preview_dpi, width_pt, height_pt, user_unit)
     vec_flag = is_vector_drawing(meta, thumb)
     trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=vec_flag)
     if trust.trustworthy:
@@ -450,6 +442,8 @@ def ocr_prepared_page(prep: PreparedPage, mode: str, *, paragraphs: bool) -> dic
         trust=prep.trust.to_dict(),
         suspicious_text_layer=prep.trust.suspicious_text_layer,
         tiling=prep.tiling_info,
+        scale_conflict=prep.scale_conflict,
+        scale_verified=prep.scale_verified,
         pure_vector_no_text=bool(
             prep.is_vector
             and not prep.meta.get("raster")

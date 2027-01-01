@@ -46,10 +46,24 @@ pub(super) fn validate_complete(buf: &[u8], request: &Value) -> Result<(Verified
     let mut expected = request.clone();
     // Only historical reads may select a stored wire version. A fresh request
     // always supplies the expected version and must be echoed exactly.
-    if expected.get("wire_version").is_none()
-        && let Some(v) = reply["request"].get("wire_version")
-    {
-        expected["wire_version"] = v.clone();
+    if expected.get("wire_version").is_none() {
+        let saved = &reply["request"];
+        if let Some(v) = saved.get("wire_version") {
+            expected["wire_version"] = v.clone();
+        }
+        // Earlier methods sent none of the structural warnings. Accept that
+        // exact old envelope only for projection. Search consults the page itself.
+        let keys = [
+            "operator_gap",
+            "jbig2_lossy_substitution_risk",
+            "page_metadata_incomplete",
+        ];
+        if keys.iter().all(|key| saved.get(key).is_none()) {
+            let obj = expected.as_object_mut().context(Error::BadSchema)?;
+            for key in keys {
+                obj.remove(key);
+            }
+        }
     }
     ensure!(
         reply.as_object().is_some_and(|v| v.len() == 2) && reply["request"] == expected,
@@ -220,6 +234,29 @@ mod tests {
             {"kind":"word","profile":"ocr","text":"я","px":[],"confidence":0.95,"pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}
         ]});
         (request, reply)
+    }
+
+    #[test]
+    fn page_warnings_echoed_on_send_and_optional_only_on_historical_reads() -> Result<()> {
+        let (mut req, mut reply) = sample();
+        let original = reply.to_string();
+        req["operator_gap"] = json!("limit");
+        req["jbig2_lossy_substitution_risk"] = json!(true);
+        req["page_metadata_incomplete"] = json!(true);
+        assert!(validate_complete(original.as_bytes(), &req).is_err());
+        reply["request"] = req.clone();
+        validate_complete(reply.to_string().as_bytes(), &req)?;
+        req.as_object_mut().unwrap().remove("wire_version");
+        decode_with_outcome(original.as_bytes(), &req)?;
+        decode_with_outcome(reply.to_string().as_bytes(), &req)?;
+        reply["request"]["operator_gap"] = json!("changed");
+        assert!(decode_with_outcome(reply.to_string().as_bytes(), &req).is_err());
+        reply["request"]
+            .as_object_mut()
+            .unwrap()
+            .remove("operator_gap");
+        assert!(decode_with_outcome(reply.to_string().as_bytes(), &req).is_err());
+        Ok(())
     }
 
     #[test]

@@ -118,7 +118,7 @@ impl Library<'_> {
                 if let Some(part) = part {
                     let mut out = projection::Projection::default();
                     ensure!(
-                        out.advance(&mut tx, &scope, p, &snap, &part, Task::Scan(&q.term))
+                        out.advance(&mut tx, &scope.space, p, &snap, &part, Task::Scan(&q.term))
                             .await?,
                         Error::Incomplete
                     );

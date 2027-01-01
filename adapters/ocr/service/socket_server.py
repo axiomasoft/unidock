@@ -22,6 +22,7 @@ from pathlib import Path
 from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadPolicy, ReloadableModelBundle
 from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
+from adapters.ocr.service.model_runtime import ocr_method, pinned_models
 from adapters.ocr.service.page_pipeline import observe_page
 from adapters.ocr.service.page_prep import ROOT, worker
 from ops.scratch import Scratch
@@ -285,7 +286,8 @@ def serve(
     backlog: int = DEFAULT_SOCKET_BACKLOG,
     cleanup_stale_socket: bool = True,
 ):
-    method = verify()
+    fingerprint = os.environ.get("FS_OCR_MODEL_SHA", "")
+    method = ocr_method(verify(), fingerprint)
     accepted_uids = allowed_peer_uids(allowed_uids)
     eff_deadline = request_deadline_s_from_env() if request_deadline_s is None else float(request_deadline_s)
     eff_bundle = _init_model_bundle(
@@ -293,6 +295,7 @@ def serve(
         registry_root=registry_root,
         model_load_policy=model_load_policy,
     )
+    pinned_models(eff_bundle, fingerprint)
     shared_registry = registry if registry is not None else default_registry(eslav_enabled=True)
     sock_path = Path(path)
     prepare_socket_path(sock_path, cleanup_stale_socket=cleanup_stale_socket)
@@ -326,7 +329,7 @@ def serve(
                             stats,
                             request_deadline_s=eff_deadline,
                             registry=shared_registry,
-                            model_bundle=eff_bundle,
+                            model_bundle=pinned_models(eff_bundle, fingerprint),
                         )
                     except (OSError, ValueError, subprocess.SubprocessError) as error:
                         stats.append(dict(error=type(error).__name__))
@@ -395,6 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_synthetic_shadow=bool(args.allow_synthetic_shadow),
             allow_model_silver_shadow=bool(args.allow_model_silver_shadow),
             resolve_rollout_active=True,
+            require_non_empty_catalog=True,
         )
         if args.registry_root
         else None

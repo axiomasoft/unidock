@@ -327,7 +327,12 @@ class HostReadinessE2ETests(unittest.TestCase):
                     "critic_v2-shadow": {"engine": "multitask-critic", "task": "critic_v2", "version": tuned_sha},
                 },
                 "rollouts": {
-                    "critic_v2": {"active_sha": base_sha, "candidate_sha": tuned_sha, "stage": "shadow"},
+                    "critic_v2": {
+                        "active_sha": base_sha,
+                        "stable_sha": base_sha,
+                        "candidate_sha": tuned_sha,
+                        "stage": "shadow",
+                    },
                 },
                 "revoked_versions": [],
             }
@@ -343,6 +348,7 @@ class HostReadinessE2ETests(unittest.TestCase):
             # Promote tuned candidate by incrementing catalog_epoch.
             state["catalog_epoch"] = 2
             state["rollouts"]["critic_v2"]["active_sha"] = tuned_sha
+            state["rollouts"]["critic_v2"]["stage"] = "promoted"
             state_path.write_text(json.dumps(state), encoding="utf-8")
             b2 = hot.get()
             self.assertEqual(b2.catalog_epoch, 2)

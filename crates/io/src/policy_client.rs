@@ -117,6 +117,23 @@ impl Policy {
 }
 
 impl PolicyGate for Policy {
+    fn uniform_search(&self, permit: &Permit) -> Result<bool> {
+        permit.check()?;
+        // A remote ready response cannot certify per-command approval.
+        if self.1.is_some() || !permit.denied_anchors.is_empty() {
+            return Ok(false);
+        }
+        let current = self.library()?;
+        ensure!(
+            current.source == permit.source
+                && current.epoch == permit.epoch
+                && current.watermark == permit.watermark
+                && current.denied_anchors == permit.denied_anchors,
+            Error::Denied
+        );
+        Ok(self.entries()?.is_empty())
+    }
+
     fn library(&self) -> Result<Permit> {
         Policy::library(self)
     }

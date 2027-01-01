@@ -233,6 +233,35 @@ def _append_words_and_lines(
             gaps.append(mode + "_layers_unresolved")
 
 
+def _prepared_details(
+    page: dict[str, Any], primary_rectified: Any, rows: list[dict[str, Any]], eslav_engine: Any
+) -> None:
+    seal_inv = page.get("page_inverse") or page.get("inverse")
+    for seal in page.get("seal_candidates") or ():
+        if seal_inv is not None:
+            rows.append(
+                dict(
+                    kind="seal",
+                    pdf_mpt=points([pt(seal_inv, p) for p in corners(seal.bbox)]),
+                    chromatic_ratio=round(float(seal.chromatic_ratio), 6),
+                    confidence=round(float(seal.confidence), 4),
+                )
+            )
+    if page.get("words") is not None:
+        from adapters.ocr.service.sparse_fallback import supplement_sparse_page_words
+
+        if primary_rectified is not None and not page.get("scale_verified") and len(page["words"]) < 12:
+            page["words"] = supplement_sparse_page_words(
+                primary_rectified,
+                page["words"],
+                page["inverse"],
+                eslav_engine=eslav_engine,
+                pure_vector_no_text=bool(page.get("pure_vector_no_text")),
+                native_visible=str((page.get("native") or {}).get("visible") or ""),
+                suspicious_text_layer=bool(page.get("suspicious_text_layer")),
+            )
+
+
 def _run_page_modes(
     path: Path,
     n: int,
@@ -289,6 +318,16 @@ def _run_page_modes(
         else:
             page.pop("_rectified_img", None)
             page.pop("_rectified_rgb", None)
+        if page.get("scale_conflict"):
+            gaps.append("prepared_layers_unresolved")
+            break
+        if (
+            mode == "ocr"
+            and primary.get("scale_verified")
+            and ([w["text"] for w in primary["words"]] != [w["text"] for w in page["words"]])
+        ):
+            gaps.append("ocr_layers_unresolved")
+            break
         if page["inverse"] is None:
             break
         if page["correction_cw"] is None:
@@ -300,36 +339,15 @@ def _run_page_modes(
         ):
             gaps.append(GAP_TRANSFORM_INVALID)
         if mode == "prepared":
-            seal_inv = page.get("page_inverse") or page.get("inverse")
-            for seal in page.get("seal_candidates") or ():
-                if seal_inv is not None:
-                    rows.append(
-                        dict(
-                            kind="seal",
-                            pdf_mpt=points([pt(seal_inv, p) for p in corners(seal.bbox)]),
-                            chromatic_ratio=round(float(seal.chromatic_ratio), 6),
-                            confidence=round(float(seal.confidence), 4),
-                        )
-                    )
-        if mode == "prepared" and page.get("inverse") is not None and page.get("words") is not None:
-            from adapters.ocr.service.sparse_fallback import supplement_sparse_page_words
-
-            if primary_rectified is not None and len(page["words"]) < 12:
-                page["words"] = supplement_sparse_page_words(
-                    primary_rectified,
-                    page["words"],
-                    page["inverse"],
-                    eslav_engine=eslav_engine,
-                    pure_vector_no_text=bool(page.get("pure_vector_no_text")),
-                    native_visible=str((page.get("native") or {}).get("visible") or ""),
-                    suspicious_text_layer=bool(page.get("suspicious_text_layer")),
-                )
+            _prepared_details(page, primary_rectified, rows, eslav_engine)
         _append_words_and_lines(page, mode, rows, readings, region, gaps)
     return primary, primary_rectified, primary_rgb, saw_render_failed
 
 
 def _resolve_region_status(primary: dict[str, Any], readings: Mapping[str, list[Any]], gaps: list[str]) -> str:
     p_status = primary.get("status", STATUS_OK)
+    if primary.get("scale_conflict"):
+        return STATUS_OCR_EMPTY
     if p_status == STATUS_EMPTY_RENDER:
         gaps.append("empty_render")
         return STATUS_EMPTY_RENDER
@@ -361,6 +379,28 @@ def _build_geometry_context(n: int, primary: dict[str, Any]) -> PageGeometryCont
     )
 
 
+def _attach_structure(meta: dict[str, Any], request: Mapping[str, Any], gaps: list[str]) -> None:
+    _guard_native(meta, request, gaps)
+    for key in ("operator_gap", "jbig2_lossy_substitution_risk", "page_metadata_incomplete", "volume_consensus_cw"):
+        if key in request:
+            meta[key] = request[key]
+    if "operators" in request:
+        meta["operators"] = request["operators"]
+        attach_raster(meta, request, gaps)
+    if "method" in request or "operators" in request:
+        resources = {" ".join(map(str, pair)) for pair in request.get("images", [])}
+        if not isinstance(request.get("operators"), dict) or resources != {
+            r["placement"]["image"] for r in meta.get("raster", [])
+        }:
+            meta["page_metadata_incomplete"] = True
+
+
+def _render_failure(request: Mapping[str, Any], gaps: list[str]) -> PageObservationResult:
+    gaps.append("render_failed")
+    region = minimal_region(request, gaps, STATUS_RENDER_FAILED)
+    return PageObservationResult((region,), status=STATUS_RENDER_FAILED)
+
+
 def observe_page(
     path: Path,
     request: Mapping[str, Any],
@@ -385,17 +425,9 @@ def observe_page(
     try:
         preview = worker.render(path, n, 72)
     except (ValueError, RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
-        gaps.append("render_failed")
-        return PageObservationResult(
-            (minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED
-        )
+        return _render_failure(request, gaps)
     if isinstance(preview[0], dict):
-        _guard_native(preview[0], request, gaps)
-        if "operators" in request:
-            preview[0]["operators"] = request["operators"]
-            attach_raster(preview[0], request, gaps)
-        if "volume_consensus_cw" in request:
-            preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
+        _attach_structure(preview[0], request, gaps)
         if retain_rectified_rgb:
             preview[0]["retain_rectified_rgb"] = True
 
@@ -405,10 +437,7 @@ def observe_page(
         path, n, preview, request, region, rows, readings, gaps, eslav_engine=eslav_eng
     )
     if primary is None and saw_render_failed:
-        gaps.append("render_failed")
-        return PageObservationResult(
-            (minimal_region(request, gaps, STATUS_RENDER_FAILED),), status=STATUS_RENDER_FAILED
-        )
+        return _render_failure(request, gaps)
     worker.require(primary is not None, "no engine")
     if primary is None:
         raise RuntimeError("no engine")

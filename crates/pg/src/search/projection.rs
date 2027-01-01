@@ -42,7 +42,7 @@ impl Projection {
     pub(super) async fn advance(
         &mut self,
         db: &mut PgConnection,
-        scope: &Scope,
+        space: &str,
         p: &Permit,
         snap: &str,
         part: &str,
@@ -152,7 +152,7 @@ impl Projection {
                     };
                     self.core.record(
                         row,
-                        json!({"v": 1, "rev": rev, "space": scope.space, "snap": snap, "part": part, "ref": key}),
+                        json!({"v": 1, "rev": rev, "space": space, "snap": snap, "part": part, "ref": key}),
                         term,
                     )?;
                 }

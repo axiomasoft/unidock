@@ -15,6 +15,7 @@ services:
       FS_GPU_ENABLED: "false"
       FS_GPU_ENGINE: "none"
       FS_OCR_SOCKET: /ocr-ipc/ocr.sock
+      FS_OCR_MODEL_SHA: ${FS_MODEL_REGISTRY_HOST_PATH:+${FS_OCR_MODEL_SHA:-missing}}
       FS_OCR_PAGE_TIMEOUT_S: ${FS_OCR_PAGE_TIMEOUT_S:-42}
       FS_OCR_DOC_BUDGET_S: ${FS_OCR_DOC_BUDGET_S:-480}
       FS_TOOL_DEEPSEEK_OCR_ENABLED: "false"
@@ -44,6 +45,7 @@ services:
     tmpfs: ["/opt/unidock/tmp:size=${FS_OCR_SCRATCH_SIZE:-256m},uid=33,gid=33,mode=0700,noexec,nosuid,nodev"]
     environment:
       FS_OCR_SOCKET: /ocr-ipc/ocr.sock
+      FS_OCR_MODEL_SHA: ${FS_MODEL_REGISTRY_HOST_PATH:+${FS_OCR_MODEL_SHA:-missing}}
       FS_OCR_ALLOWED_UIDS: "33"
       FS_OCR_MAX_PAGES: ${FS_OCR_MAX_PAGES:-300}
       FS_OCR_REQUEST_DEADLINE_S: ${FS_OCR_REQUEST_DEADLINE_S:-38}

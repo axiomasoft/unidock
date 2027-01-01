@@ -113,13 +113,32 @@ pub async fn compact_superseded(
     db: &mut PgConnection,
     policy: &SnapshotGcPolicy,
 ) -> Result<SnapshotGcReport> {
+    compact(db, policy, false).await
+}
+
+/// Only failed payloads. Retain the snapshot identity and reason for rebuild.
+pub async fn compact_failed(
+    db: &mut PgConnection,
+    policy: &SnapshotGcPolicy,
+) -> Result<SnapshotGcReport> {
+    ensure!(policy.older_than_days > 0, Error::BadSchema);
+    compact(db, policy, true).await
+}
+
+async fn compact(
+    db: &mut PgConnection,
+    policy: &SnapshotGcPolicy,
+    failed: bool,
+) -> Result<SnapshotGcReport> {
     policy.validate()?;
     let older_than = format!("{} days", policy.older_than_days);
-    let rows = query(
-        "SELECT snap::text AS snap, rev::text AS rev, prev_state, blocks_deleted, \
-                bytes_reclaimed, dry_run, action \
-         FROM fs.compact_superseded_snapshots($1::interval, $2::integer, $3::boolean)",
-    )
+    let rows = query(if failed {
+        "SELECT snap::text, rev::text, prev_state, blocks_deleted, bytes_reclaimed, dry_run, action
+         FROM fs.compact_failed_snapshots($1::interval, $2::integer, $3::boolean)"
+    } else {
+        "SELECT snap::text, rev::text, prev_state, blocks_deleted, bytes_reclaimed, dry_run, action
+         FROM fs.compact_superseded_snapshots($1::interval, $2::integer, $3::boolean)"
+    })
     .bind(older_than)
     .bind(policy.limit)
     .bind(policy.dry_run)

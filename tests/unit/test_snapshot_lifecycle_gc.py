@@ -206,6 +206,25 @@ class SnapshotLifecycleAndScaleTests(unittest.TestCase):
         self.assertIn("OLD.manifest IS NULL OR NEW.manifest = OLD.manifest", sql)
         self.assertIn("OLD.inventory_proof IS NULL OR NEW.inventory_proof = OLD.inventory_proof", sql)
 
+    def test_gc_requires_explicit_failed_scope_and_one_ordered_lock_path(self) -> None:
+        directory = ROOT / "migrations/pg19"
+        (migration,) = directory.glob("*_failed_snapshot_gc.sql")
+        sql = " ".join(migration.read_text(encoding="utf-8").lower().split())
+        self.assertIn("fs.compact_failed_snapshots(", sql)
+        self.assertIn("fs.compact_superseded_snapshots(", sql)
+        self.assertGreaterEqual(sql.count("p_dry_run boolean default true"), 2)
+        self.assertIn("p_dry_run is not null", sql)
+        self.assertIn("fs.lib_acquisition", sql)
+        self.assertNotIn("gate_lock_doc_exclusive('gc'", sql)
+        self.assertLess(sql.index("fs.gate_lock_global_exclusive()"), sql.index("fs.gate_lock_doc_exclusive("))
+        self.assertIn("fs.wrk_delivery", sql)
+        self.assertIn("fs.wrk_input", sql)
+        self.assertIn("fs.lib_head", sql)
+        self.assertIn("fs.rev_training_permission", sql)
+        self.assertIn("fs.lib_audit", sql)
+        self.assertIn("current_user = 'fs_owner'", sql)
+        self.assertIn("set search_path = pg_catalog, fs, pg_temp", sql)
+
     def test_scale_telemetry_and_doctor_and_control_storage_endpoint(self) -> None:
         proj = estimate_scale_projection()
         self.assertEqual([t["documents"] for t in proj["tiers"]], [100_000, 500_000, 1_000_000])

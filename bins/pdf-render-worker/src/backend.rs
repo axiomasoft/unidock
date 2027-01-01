@@ -12,7 +12,7 @@ pub struct InkCheckStats {
     pub ink_bbox: Option<[u32; 4]>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct NativeGlyphAudit {
     pub visible: String,
     pub hidden: String,
