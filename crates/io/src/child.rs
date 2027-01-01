@@ -56,6 +56,29 @@ impl Worker {
         ensure!(reply == s.hello, Error::Unavailable);
         Ok(s)
     }
+    /// Probe an isolated worker without opening a document or changing the manifest.
+    pub fn isolation(&self) -> Result<Value> {
+        use unidock_process::CgroupMode;
+        let mut session = self.start()?;
+        let mode = match session.cgroup.mode() {
+            CgroupMode::V2 { .. } => "v2",
+            CgroupMode::ProcessGroupFallback { .. } => "process_group_fallback",
+        };
+        write(&mut session.input, &json!({"op":"isolation"}))?;
+        let reply = read(&mut session.output)?;
+        session.finish()?;
+        let abi = reply.get("landlock_abi").context(Error::Unavailable)?;
+        ensure!(
+            abi.is_null() || abi.as_u64().is_some_and(|v| v > 0),
+            Error::Unavailable
+        );
+        Ok(json!({
+            "cgroup":mode, "landlock_abi":abi,
+            "landlock":if abi.is_null() { "unsupported" } else { "applied" },
+            "degraded":mode != "v2" || abi.is_null()
+        }))
+    }
+
     pub fn ready(&self) -> Result<Value> {
         let mut s = self.start()?;
         write(&mut s.input, &json!({"op":"stop"}))?;
