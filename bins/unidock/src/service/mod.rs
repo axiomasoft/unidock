@@ -192,9 +192,9 @@ async fn process_one(
         pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
         return Ok(false);
     }
-    if shedder.admit(Priority::P2, p).is_err() {
+    if shedder.admit_drain(Priority::P2, p).is_err() {
         pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());
-        eprintln!("queue shed priority=P2 pressure={:.2}", p.max_ratio());
+        eprintln!("queue shed priority=P2 pressure={:.2}", p.resource_ratio());
         return Ok(false);
     }
     pressure::persist_shedder(Path::new(pressure::SHEDDER_STATE_PATH), &shedder.snapshot());

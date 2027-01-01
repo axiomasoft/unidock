@@ -633,3 +633,108 @@ async fn aud0001_shared_db_error_does_not_defer_document() -> Result<()> {
     assert_eq!(snapshot_state(&mut lab.db, &acc.rev).await?, "sealed");
     Ok(())
 }
+
+async fn pending_read_count(db: &mut sqlx::PgConnection) -> Result<u64> {
+    let pending: i64 = query_scalar("SELECT count(*)::bigint FROM pending_read")
+        .fetch_one(db)
+        .await?;
+    Ok(pending.max(0) as u64)
+}
+
+#[tokio::test]
+async fn aud0003_queue_length_does_not_block_drain_at_103_127_128() -> Result<()> {
+    use std::collections::BTreeMap;
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with};
+    use unidock_core::hardening::SharedShedder;
+
+    let mut lab = Lab::new(false).await?;
+    let mut docs = BTreeMap::new();
+    for idx in 0..128u64 {
+        let body = format!("queue drain doc {idx}\n");
+        let (c, r) = accept_payload(
+            &lab,
+            &format!("doc-q-{idx}"),
+            &format!("obj-q-{idx}"),
+            serde_json::json!([]),
+            body.as_bytes(),
+        )
+        .await?;
+        docs.insert(r.rev.clone(), (c, r));
+    }
+
+    assert_eq!(pending_read_count(&mut lab.db).await?, 128);
+    let shedder = SharedShedder::new();
+    let mut backoff = QueueBackoff::default();
+    let now = Instant::now();
+    let worker = lab.worker.clone();
+    let files = lab.files.clone();
+    let gate = lab.gate.clone();
+
+    // Disk and memory pressure still block drain when queue is saturated at 128.
+    let disk_full = Pressure::from_counts(128, 128, 85, 100, 0, 0);
+    assert_eq!(disk_full.disk_ratio, 0.85);
+    assert_eq!(
+        shedder.admit_drain(Priority::P2, disk_full),
+        Err(Error::Limit)
+    );
+    assert_eq!(pending_read_count(&mut lab.db).await?, 128);
+
+    let mem_full = Pressure::from_counts(128, 128, 0, 0, 85, 100);
+    assert_eq!(mem_full.memory_ratio, 0.85);
+    assert_eq!(
+        shedder.admit_drain(Priority::P2, mem_full),
+        Err(Error::Limit)
+    );
+    assert_eq!(pending_read_count(&mut lab.db).await?, 128);
+
+    for (expected_before, expected_after) in [(128u64, 127u64), (127, 126), (103, 102)] {
+        while pending_read_count(&mut lab.db).await? > expected_before {
+            let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+                let (c, r) = docs.get(rev).expect("doc");
+                unidock_cli::Runtime {
+                    db,
+                    files: &files,
+                    worker: &worker,
+                    policy: &gate,
+                }
+                .build(c, r, false)
+                .await?;
+                Ok(())
+            })
+            .await?;
+            assert!(progressed);
+        }
+        let pending = pending_read_count(&mut lab.db).await?;
+        assert_eq!(pending, expected_before);
+        let p = Pressure::from_counts(pending, 128, 0, 0, 0, 0);
+        // Intake admission stays blocked at 103, 127, and 128 (>= 0.80).
+        assert_eq!(shedder.admit(Priority::P2, p), Err(Error::Limit));
+        // Drain admission succeeds and preserves the real queue_ratio for metrics.
+        assert_eq!(shedder.admit_drain(Priority::P2, p), Ok(()));
+        let snap = shedder.snapshot();
+        assert_eq!(snap.pressure.queue_ratio, pending as f64 / 128.0);
+        assert_eq!(snap.max_pressure, pending as f64 / 128.0);
+        let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
+            let (c, r) = docs.get(rev).expect("doc");
+            unidock_cli::Runtime {
+                db,
+                files: &files,
+                worker: &worker,
+                policy: &gate,
+            }
+            .build(c, r, false)
+            .await?;
+            Ok(())
+        })
+        .await?;
+        assert!(progressed);
+        assert_eq!(pending_read_count(&mut lab.db).await?, expected_after);
+    }
+
+    // At 102 (102/128 = 0.796875 < 0.80), intake admission opens again.
+    let p102 = Pressure::from_counts(102, 128, 0, 0, 0, 0);
+    assert_eq!(shedder.admit(Priority::P2, p102), Ok(()));
+    assert_eq!(shedder.snapshot().pressure.queue_ratio, 102.0 / 128.0);
+    Ok(())
+}
