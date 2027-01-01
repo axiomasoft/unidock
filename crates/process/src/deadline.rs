@@ -1,7 +1,7 @@
 //! The coordinator owns the clock. The sandbox cannot extend a deadline by
 //! trickling partial frames. A separate child alarm survives coordinator loss.
 use super::{CgroupGuard, CgroupMode};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use std::{
     process::Child,
     sync::mpsc::{SyncSender, sync_channel},
@@ -48,17 +48,25 @@ impl Budget {
         (self.since + remaining).min(self.hard)
     }
 
+    fn check(&self, now: Instant) -> Result<()> {
+        // A descheduled caller can wake after both deadlines. Classify by
+        // whichever would have stopped the worker first.
+        if now >= self.deadline() {
+            if self.phase == Phase::Reader && self.since + self.active <= self.hard {
+                anyhow::bail!(Error::ReaderFailed);
+            }
+            anyhow::bail!(Error::Overloaded);
+        }
+        Ok(())
+    }
+
     fn switch(&mut self, now: Instant, next: Phase) -> Result<()> {
+        self.check(now)?;
         let elapsed = now.duration_since(self.since);
         match self.phase {
-            Phase::Reader => self.active = self.active.saturating_sub(elapsed),
-            Phase::Coordinator => self.waiting = self.waiting.saturating_sub(elapsed),
+            Phase::Reader => self.active -= elapsed,
+            Phase::Coordinator => self.waiting -= elapsed,
         }
-        ensure!(!self.active.is_zero(), Error::ReaderFailed);
-        ensure!(
-            now < self.hard && !self.waiting.is_zero(),
-            Error::Overloaded
-        );
         self.since = now;
         self.phase = next;
         Ok(())
@@ -126,18 +134,27 @@ impl ReaderGuard {
     fn switch(&mut self, next: Phase) -> Result<()> {
         let changed = self.budget.phase != next;
         self.budget.switch(Instant::now(), next)?;
-        if changed {
-            self.tx
+        if changed
+            && self
+                .tx
                 .as_ref()
                 .context(Error::Worker)?
                 .send(self.budget.deadline())
-                .map_err(|_| Error::Worker)?;
+                .is_err()
+        {
+            self.budget.check(Instant::now())?;
+            anyhow::bail!(Error::Worker);
         }
         Ok(())
     }
 
-    pub fn active(&mut self) -> Result<()> {
-        self.switch(Phase::Reader)
+    /// Check both sides of every blocking operation. Killing the worker may
+    /// return EOF, BrokenPipe or even a successful read of buffered data.
+    pub fn active_io<T>(&mut self, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.switch(Phase::Reader)?;
+        let result = operation();
+        self.budget.check(Instant::now())?;
+        result
     }
 
     pub fn waiting(&mut self) -> Result<()> {
@@ -147,7 +164,9 @@ impl ReaderGuard {
     pub fn finish(&mut self) -> Result<bool> {
         self.tx.take();
         let handle = self.handle.take().context(Error::Worker)?;
-        Ok(handle.join().map_err(|_| Error::Worker)??)
+        let result = handle.join();
+        self.budget.check(Instant::now())?;
+        Ok(result.map_err(|_| Error::Worker)??)
     }
 }
 
@@ -193,6 +212,64 @@ mod tests {
     }
 
     #[test]
+    fn late_wakeup_preserves_the_first_expired_deadline() -> Result<()> {
+        for (waiting, reason) in [(35, Error::Overloaded), (20, Error::ReaderFailed)] {
+            let start = Instant::now();
+            let mut budget = Budget::new(start);
+            budget.switch(start + Duration::from_secs(19), Phase::Coordinator)?;
+            budget.switch(start + Duration::from_secs(19 + waiting), Phase::Reader)?;
+            let err = budget
+                .switch(start + Duration::from_secs(70), Phase::Coordinator)
+                .unwrap_err();
+            assert_eq!(Error::from_anyhow(&err), Some(reason));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn blocked_pipes_and_finish_report_the_absolute_limit() -> Result<()> {
+        use std::{
+            io::{Read, Write},
+            process::Stdio,
+        };
+        for reading in [true, false] {
+            let mut child = Command::new("sleep")
+                .arg("60")
+                .process_group(0)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let group = CgroupGuard::attach(child.id(), Default::default());
+            let mut output = child.stdout.take().unwrap();
+            let mut input = child.stdin.take().unwrap();
+            let mut guard = ReaderGuard::start(Tree { child, group }, Instant::now())?;
+            // Simulate 19 s of active work plus a long DB wait, leaving
+            // 200 ms to the hard deadline but 11 s on the reader clock.
+            let started = Instant::now() - Duration::from_millis(54_800);
+            guard.budget = Budget::new(started);
+            guard
+                .budget
+                .switch(started + Duration::from_secs(19), Phase::Coordinator)?;
+            let err = guard
+                .active_io(|| {
+                    if reading {
+                        output.read_exact(&mut [0])?;
+                    } else {
+                        input.write_all(&vec![0; 2 << 20])?;
+                    }
+                    Ok(())
+                })
+                .unwrap_err();
+            assert_eq!(Error::from_anyhow(&err), Some(Error::Overloaded));
+            assert_eq!(
+                Error::from_anyhow(&guard.finish().unwrap_err()),
+                Some(Error::Overloaded)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn monitor_kills_a_stalled_child_even_without_io() -> Result<()> {
         let child = Command::new("sleep").arg("60").process_group(0).spawn()?;
         let group = CgroupGuard::attach(child.id(), Default::default());
@@ -204,7 +281,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(guard.handle.as_ref().unwrap().is_finished());
-        assert!(!guard.finish()?);
+        assert_eq!(
+            Error::from_anyhow(&guard.finish().unwrap_err()),
+            Some(Error::ReaderFailed)
+        );
         Ok(())
     }
 }

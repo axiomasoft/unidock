@@ -36,8 +36,8 @@ impl Worker {
             hello: h,
         };
         // An early scratch refusal may race the hello write on a closed pipe.
-        let sent = write(&mut s.input, &s.hello);
-        let reply = read(&mut s.output)?;
+        let sent = s.guard.active_io(|| write(&mut s.input, &s.hello));
+        let reply = s.frame()?;
         ensure!(
             reply != json!({"op":"unavailable","reason":"scratch"}),
             Error::Limit
@@ -54,8 +54,8 @@ impl Worker {
             CgroupMode::V2 { .. } => "v2",
             CgroupMode::ProcessGroupFallback { .. } => "process_group_fallback",
         };
-        write(&mut session.input, &json!({"op":"isolation"}))?;
-        let reply = read(&mut session.output)?;
+        session.send(&json!({"op":"isolation"}))?;
+        let reply = session.frame()?;
         session.finish()?;
         let abi = reply.get("landlock_abi").context(Error::Unavailable)?;
         ensure!(
@@ -71,7 +71,7 @@ impl Worker {
 
     pub fn ready(&self) -> Result<Value> {
         let mut s = self.start()?;
-        write(&mut s.input, &json!({"op":"stop"}))?;
+        s.send(&json!({"op":"stop"}))?;
         s.finish()?;
         Ok(manifest(&self.binary))
     }
@@ -101,6 +101,14 @@ fn validate_stream(value: &Value) -> Result<()> {
     Ok(())
 }
 impl Session {
+    fn send(&mut self, message: &Value) -> Result<()> {
+        self.guard.active_io(|| write(&mut self.input, message))
+    }
+
+    fn frame(&mut self) -> Result<Value> {
+        self.guard.active_io(|| read(&mut self.output))
+    }
+
     pub fn begin(&mut self, b: &[u8], snapshot: Option<&str>) -> Result<()> {
         ensure!(b.len() <= MAX as usize, Error::Limit);
         let mut cmd = json!({"protocol":"reader/1","nonce":self.hello["nonce"],"spec":self.hello["spec"],"limits":limits(),"bytes":b.len(),"input_sha":hash(b),"op":"probe"});
@@ -113,28 +121,27 @@ impl Session {
         } else {
             validate_stream(&cmd)?;
         }
-        write(&mut self.input, &cmd)?;
-        self.input.write_all(b)?;
-        Ok(())
+        self.guard.active_io(|| {
+            write(&mut self.input, &cmd)?;
+            self.input.write_all(b)?;
+            Ok(())
+        })
     }
     pub fn lease(&mut self, snap: &str, input_sha: &str, part: &str, fence: i64) -> Result<()> {
         let cmd = json!({"op":"Begin","version":1,"spec":self.hello["spec"],"snap":snap,"input_sha":input_sha,"limits":limits(),"part":part,"fence":fence});
         validate_stream(&cmd)?;
-        self.guard.active()?;
-        write(&mut self.input, &cmd)?;
+        self.send(&cmd)?;
         // The coordinator validates the already committed prefix before the
         // next receive. CPU is still bounded if the child computes ahead.
         self.guard.waiting()
     }
     pub fn body(&mut self) -> Result<Value> {
-        self.guard.active()?;
-        let body = read(&mut self.output)?;
+        let body = self.frame()?;
         self.guard.waiting()?;
         Ok(body)
     }
     pub fn receive(&mut self) -> Result<Value> {
-        self.guard.active()?;
-        let msg = read(&mut self.output)?;
+        let msg = self.frame()?;
         if matches!(
             msg["op"].as_str(),
             Some("Part" | "Checkpoint" | "Inventory" | "End")
@@ -145,16 +152,15 @@ impl Session {
         Ok(msg)
     }
     pub fn resume(&mut self, layer: &str) -> Result<()> {
-        self.guard.active()?;
-        write(&mut self.input, &json!({"resume":layer}))
+        self.send(&json!({"resume":layer}))
     }
     pub fn ack(&mut self, part: &str, n: i32) -> Result<()> {
-        self.guard.active()?;
-        write(&mut self.input, &json!({"ack":n,"part":part}))
+        self.send(&json!({"ack":n,"part":part}))
     }
     pub fn finish(&mut self) -> Result<()> {
-        self.guard.active()?;
-        let eof = self.output.read(&mut [0])? == 0;
+        let eof = self
+            .guard
+            .active_io(|| Ok(self.output.read(&mut [0])? == 0))?;
         let ok = self.guard.finish()?;
         ensure!(eof && ok, Error::Unavailable);
         Ok(())
@@ -164,7 +170,7 @@ impl Probe for Worker {
     fn probe(&self, b: &[u8]) -> Result<Value> {
         let mut s = self.start()?;
         s.begin(b, None)?;
-        let result = read(&mut s.output)?;
+        let result = s.frame()?;
         validate_probe(&result)?;
         ensure!(
             result["op"] == "probe_result"
