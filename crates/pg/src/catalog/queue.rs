@@ -17,11 +17,13 @@ pub async fn defer_read(
     rev: &str,
     reason: &str,
     reader: &Value,
+    fault_id: &str,
 ) -> Result<bool> {
-    Ok(query_scalar("SELECT fs.defer_read($1,$2,$3)")
+    Ok(query_scalar("SELECT fs.defer_read($1,$2,$3,$4)")
         .bind(rev)
         .bind(reason)
         .bind(digest(reader))
+        .bind(fault_id)
         .fetch_one(db)
         .await?)
 }

@@ -444,12 +444,12 @@ async fn exhausted_read_budget_closes_an_existing_build_and_jobs_once() -> Resul
     let snap = stage(&mut lab, &command(false), &b, Boundary::Claim).await?;
     let spec = reader_spec(&lab.worker)?;
     let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
-    query("INSERT INTO fs.wrk_read_retry VALUES ($1,4,'22P05',clock_timestamp())")
+    query("INSERT INTO fs.wrk_read_retry VALUES ($1,4,'22P05','prior',clock_timestamp())")
         .bind(&b.rev)
         .execute(&mut admin)
         .await?;
     for _ in 0..2 {
-        assert!(!unidock_pg::queue::defer_read(&mut lab.db, &b.rev, "22P05", &spec).await?);
+        assert!(!unidock_pg::queue::defer_read(&mut lab.db, &b.rev, "22P05", &spec, "last").await?);
     }
     assert_aborted(&mut lab.db, &snap, "document_db_error", 1).await
 }

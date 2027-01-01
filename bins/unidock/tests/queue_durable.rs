@@ -96,3 +96,117 @@ async fn resource_exhaustion_does_not_consume_a_document_attempt() -> Result<()>
     lab.build(false, false).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn unknown_failure_before_start_is_bounded_across_restarts() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let rev = lab.accept(false).await?.rev;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    for _ in 0..5 {
+        let err = drain_one_with(
+            &mut lab.db,
+            &mut QueueBackoff::default(),
+            &lab.worker,
+            1,
+            Instant::now(),
+            async |_, _| anyhow::bail!("unknown"),
+        )
+        .await;
+        assert!(err.is_err());
+        lab.reconnect().await?;
+        assert_eq!(queue::next(&mut lab.db).await?, None);
+        query("UPDATE fs.wrk_read_retry SET due_at=clock_timestamp() WHERE rev=$1")
+            .bind(&rev)
+            .execute(&mut admin)
+            .await?;
+    }
+    assert_eq!(
+        lab.count(
+            "SELECT count(*) FROM lib_snapshot WHERE state='failed' AND reason='reader_failed'"
+        )
+        .await?,
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn disconnect_during_recording_replays_only_the_document_fault() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let rev = lab.accept(false).await?.rev;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    let pid: i32 = query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let mut backoff = QueueBackoff::default();
+    let err = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        Instant::now(),
+        async |db, _| {
+            let error = query(r#"SELECT '{"x":"\u0000"}'::jsonb"#)
+                .execute(db)
+                .await
+                .unwrap_err();
+            query("SELECT pg_terminate_backend($1, 2000)")
+                .bind(pid)
+                .execute(&mut admin)
+                .await?;
+            Err(error.into())
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("22P05 persist="));
+    lab.reconnect().await?;
+    assert_eq!(
+        lab.count("SELECT count(*) FROM fs.wrk_read_retry").await?,
+        0
+    );
+    let next = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        Instant::now(),
+        async |_, _| panic!("retry before due"),
+    )
+    .await?;
+    assert!(!next);
+    assert_eq!(
+        lab.count("SELECT count(*) FROM fs.wrk_read_retry WHERE attempts=1 AND reason='22P05'")
+            .await?,
+        1
+    );
+    for _ in 1..5 {
+        query("UPDATE fs.wrk_read_retry SET due_at=clock_timestamp() WHERE rev=$1")
+            .bind(&rev)
+            .execute(&mut admin)
+            .await?;
+        let err = drain_one_with(
+            &mut lab.db,
+            &mut QueueBackoff::default(),
+            &lab.worker,
+            1,
+            Instant::now(),
+            async |db, _| {
+                query(r#"SELECT '{"x":"\u0000"}'::jsonb"#)
+                    .execute(db)
+                    .await?;
+                Ok(())
+            },
+        )
+        .await;
+        assert!(err.is_err());
+    }
+    assert_eq!(
+        lab.count(
+            "SELECT count(*) FROM lib_snapshot WHERE state='failed' AND reason='document_db_error'"
+        )
+        .await?,
+        1
+    );
+    Ok(())
+}
