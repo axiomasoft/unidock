@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
@@ -59,7 +60,14 @@ class WordConfidenceTests(unittest.TestCase):
             dict(kind="word", profile=name, text="cell", confidence="75.5", px=pt, pdf_mpt=pt)
             for name in ("cell_line", "cell_block")
         ]
+
+        def with_seal(*args, **kwargs):
+            page = page_prep.ocr_prepared_page(*args, **kwargs)
+            page["seal_candidates"] = [SimpleNamespace(bbox=(10, 10, 20, 20), chromatic_ratio=0.25, confidence=0.90)]
+            return page
+
         with (
+            patch.object(page_pipeline, "ocr_prepared_page", side_effect=with_seal),
             patch.object(page_pipeline.worker, "inventory", return_value={"pages": 1, "renderer": 1, "gaps": []}),
             patch.object(page_pipeline.worker, "render", return_value=(meta, image)),
             patch.object(page_prep.worker, "rasterize", return_value=image),
@@ -73,6 +81,9 @@ class WordConfidenceTests(unittest.TestCase):
                 self.assertEqual(result.status, "OK")
                 records = result.records
                 self.assert_wire(records, version)
+                self.assertEqual(records[1]["kind"], "seal" if version == 2 else "word")
+                first_line = next(r for r in records if r["kind"] == "line")
+                self.assertEqual(first_line["words"], [3, 4, 5, 6] if version == 2 else [2, 3, 4, 5])
                 self.assertEqual(
                     [r["confidence"] for r in records if r["kind"] == "word"], [0, 0.005, 0.94, 1] * 2 + [0.755, 0.755]
                 )
@@ -99,3 +110,37 @@ class WordConfidenceTests(unittest.TestCase):
             ):
                 with self.subTest(percent=percent, value=value), self.assertRaisesRegex(ValueError, "word_confidence"):
                     ObservationWireCodec.encode_records([dict(kind="word", confidence=value)], word_percentages=percent)
+
+    def test_v1_renumbers_cell_and_line_refs_even_when_old_number_points_to_valid_word(self):
+        def hit(text):
+            return dict(kind="word", profile="prepared", text=text, confidence=0.9)
+
+        rows = [
+            dict(kind="region"),
+            dict(kind="seal"),
+            hit("first"),
+            hit("second"),
+            dict(kind="seal"),
+            hit("last"),
+            dict(kind="line", profile="prepared", words=[3, 6]),
+            dict(kind="cell", readings={"prepared": dict(words=[3, 6], text="first last")}),
+        ]
+        for version in (1, 2):
+            encoded = ObservationWireCodec.encode_records(rows, version=version)
+            ObservationWireCodec.validate_word_refs(encoded)
+            line = encoded[-2]["words"]
+            self.assertEqual(line, encoded[-1]["readings"]["prepared"]["words"])
+            self.assertEqual([encoded[i - 1]["text"] for i in line], ["first", "last"])
+        self.assertEqual(rows[-2]["words"], [3, 6])
+        self.assertEqual(rows[-1]["readings"]["prepared"]["words"], [3, 6])
+
+    def test_v1_refuses_references_to_dropped_future_or_foreign_rows(self):
+        for ref in (2, 4, True, 3):
+            rows = [
+                dict(kind="region"),
+                dict(kind="seal"),
+                dict(kind="word", profile="ocr", confidence=0.9),
+                dict(kind="line", profile="prepared", words=[ref]),
+            ]
+            with self.assertRaisesRegex(ValueError, "word_ref"):
+                ObservationWireCodec.encode_records(rows, version=1)

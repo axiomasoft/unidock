@@ -50,6 +50,25 @@ def _encode_cell_v1(rec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _remap_v1_words(
+    reading: Mapping[str, Any],
+    profile: str,
+    word_rows: Mapping[int, int],
+    encoded: Sequence[Mapping[str, Any]],
+) -> list[int]:
+    """Resolve references in the original row space before checking the retained profile."""
+    mapped: list[int] = []
+    for original in reading.get("words") or ():
+        if type(original) is not int or original not in word_rows:
+            raise ValueError(f"invalid_word_ref:{original}")
+        current = word_rows[original]
+        _check_word_ref(encoded, len(encoded) + 1, current, profile)
+        mapped.append(current)
+    if not mapped:
+        raise ValueError("empty_word_ref")
+    return mapped
+
+
 def _word_fraction(value: Any, *, percent: bool) -> float:
     # The source supplies the units explicitly. A low percentage is not
     # distinguishable from a fraction by its magnitude.
@@ -74,7 +93,8 @@ class ObservationWireCodec:
         if version not in (1, 2):
             raise ValueError(f"unsupported_observation_version:{version}")
         encoded: list[dict[str, Any]] = []
-        for raw in records:
+        word_rows: dict[int, int] = {}
+        for original, raw in enumerate(records, 1):
             rec = dict(raw)
             kind = rec.get("kind")
             if kind == "word":
@@ -83,6 +103,13 @@ class ObservationWireCodec:
                 if kind not in OBSERVATION_KINDS_V1:
                     continue
                 rec = _encode_cell_v1(rec) if kind == "cell" else copy.deepcopy(rec)
+                if kind == "word":
+                    word_rows[original] = len(encoded) + 1
+                elif kind == "line":
+                    rec["words"] = _remap_v1_words(rec, rec["profile"], word_rows, encoded)
+                elif kind == "cell":
+                    for profile, reading in rec["readings"].items():
+                        reading["words"] = _remap_v1_words(reading, profile, word_rows, encoded)
             else:
                 if kind not in OBSERVATION_KINDS_V2:
                     raise ValueError(f"unsupported_observation_kind:{kind}")
