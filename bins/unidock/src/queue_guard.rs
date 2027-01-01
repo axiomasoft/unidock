@@ -13,7 +13,16 @@ const DEFAULT_MAX_ENTRIES: usize = 1024;
 const BACKOFF_SCHEDULE_S: [u64; 4] = [5, 15, 60, 300];
 
 #[derive(Debug)]
+struct PendingFault {
+    rev: String,
+    reason: String,
+    id: String,
+    reader: serde_json::Value,
+}
+
+#[derive(Debug)]
 pub struct QueueBackoff {
+    pending: Option<PendingFault>,
     entries: HashMap<String, (u32, Instant)>,
     max_entries: usize,
 }
@@ -27,9 +36,57 @@ impl Default for QueueBackoff {
 impl QueueBackoff {
     pub fn new(max_entries: usize) -> Self {
         Self {
+            pending: None,
             entries: HashMap::new(),
             max_entries: max_entries.max(1),
         }
+    }
+
+    // Only one build runs at a time. Never start another before recording its
+    // predecessor's failure, even if the previous COMMIT reply was lost.
+    async fn flush(&mut self, db: &mut PgConnection, now: Instant) -> Result<()> {
+        let Some(fault) = &self.pending else {
+            return Ok(());
+        };
+        let deferred =
+            pg::queue::defer_read(db, &fault.rev, &fault.reason, &fault.reader, &fault.id)
+                .await
+                .map_err(|err| {
+                    let tag = sqlx_error(&err)
+                        .map(sqlstate_tag)
+                        .unwrap_or(Cow::Borrowed("unknown"));
+                    let msg = format!(
+                        "queue rev={} fault={} persist={tag}",
+                        fault.rev, fault.reason
+                    );
+                    eprintln!("{msg}");
+                    err.context(msg)
+                })?;
+        let rev = fault.rev.clone();
+        self.pending = None;
+        if deferred {
+            self.record_deferred(rev, now);
+        } else {
+            self.clear(&rev);
+        }
+        Ok(())
+    }
+
+    async fn persist(
+        &mut self,
+        db: &mut PgConnection,
+        rev: &str,
+        reason: &str,
+        worker: &unidock_io::Worker,
+        now: Instant,
+    ) -> Result<()> {
+        self.pending = Some(PendingFault {
+            rev: rev.into(),
+            reason: reason.into(),
+            id: unidock_io::nonce()?,
+            reader: crate::reader_spec(worker)?,
+        });
+        self.flush(db, now).await
     }
 
     fn active_revisions(&self, now: Instant) -> impl Iterator<Item = &String> {
@@ -89,7 +146,11 @@ pub fn is_shared_db_error(err: &sqlx::Error) -> bool {
             db.code().as_deref(),
             Some(code)
                 if code.starts_with("08")
-                    || matches!(code, "57P01" | "57P02" | "57P03" | "53300")
+                    || code.starts_with("53")
+                    || code.starts_with("57")
+                    || code.starts_with("58")
+                    || code.starts_with("40")
+                    || matches!(code, "55P03" | "25006" | "25P02")
         ),
         _ => false,
     }
@@ -118,10 +179,12 @@ pub fn sqlstate_tag(err: &sqlx::Error) -> Cow<'_, str> {
 pub async fn drain_one_with(
     db: &mut PgConnection,
     backoff: &mut QueueBackoff,
+    worker: &unidock_io::Worker,
     reader_attempts: u8,
     now: Instant,
     mut run_build: impl AsyncFnMut(&mut PgConnection, &str) -> Result<()>,
 ) -> Result<bool> {
+    backoff.flush(db, now).await?;
     let skips = backoff.active_skips(now);
     let Some(rev) = pg::queue::next_skipping(db, &skips).await? else {
         return Ok(false);
@@ -143,26 +206,46 @@ pub async fn drain_one_with(
                     return Err(e);
                 }
                 if let Some(sql_err) = sqlx_error(&e) {
-                    let deferred = !is_shared_db_error(sql_err);
-                    if deferred {
-                        backoff.record_deferred(rev.clone(), now);
+                    let document_fault = !is_shared_db_error(sql_err);
+                    if document_fault {
+                        backoff
+                            .persist(db, &rev, &sqlstate_tag(sql_err), worker, now)
+                            .await?;
                     }
                     eprintln!(
-                        "queue db_error rev={rev} sqlstate={} deferred={deferred}",
+                        "queue db_error rev={rev} sqlstate={} document_fault={document_fault}",
                         sqlstate_tag(sql_err)
                     );
                     return Err(e);
                 }
-                let reason = match Error::from_anyhow(&e) {
+                let cause = Error::from_anyhow(&e);
+                if matches!(
+                    cause,
+                    Some(
+                        Error::Policy
+                            | Error::Worker
+                            | Error::Journal
+                            | Error::Database
+                            | Error::Writer
+                            | Error::Overloaded
+                            | Error::CapacityExhausted
+                            | Error::Configuration
+                            | Error::Migrations
+                            | Error::Offline
+                            | Error::Originals
+                            | Error::Binding
+                            | Error::UnknownCommit
+                    )
+                ) {
+                    return Err(e);
+                }
+                let reason = match cause {
                     Some(Error::CursorConflict) => "CursorConflict",
                     Some(Error::Corrupt) => "Corrupt",
                     _ if attempt < reader_attempts => continue,
                     _ => "reader_failed",
                 };
-                let closed = pg::queue::interrupted_count(db, &rev, reason).await?;
-                if closed == 0 {
-                    backoff.record_deferred(rev, now);
-                }
+                backoff.persist(db, &rev, reason, worker, now).await?;
                 return Err(e.context(Error::Incomplete));
             }
         }
@@ -326,7 +409,10 @@ mod tests {
         assert!(!is_shared_db_error(&sqlx::Error::RowNotFound));
         assert_eq!(sqlstate_tag(&sqlx::Error::RowNotFound), "row_not_found");
 
-        for code in ["08000", "08006", "57P01", "57P02", "57P03", "53300"] {
+        for code in [
+            "08000", "08006", "57P01", "57P02", "57P03", "53300", "53100", "53200", "57014",
+            "58030", "40001", "40P01", "55P03",
+        ] {
             let err = fake_db_err(Some(code), "sensitive-db-message");
             assert!(is_shared_db_error(&err), "expected shared for {code}");
             let tag = sqlstate_tag(&err);

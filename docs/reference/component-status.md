@@ -45,6 +45,7 @@
 | `fs.wrk_run` | действует | [Локальный анализ](../../crates/pg/src/local/mod.rs) |
 | `fs.wrk_request` | действует | [Идемпотентность open_run](../../migrations/pg19/016_snapshot_lifecycle_gc.sql) |
 | `fs.wrk_job` | действует | [Возврат просроченных аренд](../../crates/pg/src/catalog/queue.rs) |
+| `fs.wrk_read_retry` | действует | [Отсрочка отказавших ревизий](../../crates/pg/sql/next.sql) |
 | `fs.wrk_input` | действует | [Входы локального анализа](../../crates/pg/src/local/mod.rs) |
 | `fs.wrk_dependency` | действует | [Порядок обработки окон](../../crates/pg/src/local/mod.rs) |
 | `fs.wrk_wallet` | действует | [Резервирование лимита в reserve](../../migrations/pg19/008_analysis_tx.sql) |
