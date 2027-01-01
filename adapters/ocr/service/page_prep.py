@@ -22,11 +22,11 @@ from adapters.ocr.geometry.page_orient import (
     decide,
     score,
 )
+from adapters.ocr.geometry.preview_scale import plan_preview
 from adapters.ocr.geometry.remap import fused_remap_single_pass
 from adapters.ocr.geometry.tiling import (
     SINGLE_PASS_MAX_PIXELS,
     deduplicate_tile_words,
-    plan_smart_dpi_and_tiling,
     stitch_tiled_lines,
 )
 from adapters.ocr.verification.text_trust import text_layer_trustworthy
@@ -267,7 +267,7 @@ def prepare_page_raster(
     crop = g["crop"]
     width_pt, height_pt = max(1.0, abs(crop[2] - crop[0])), max(1.0, abs(crop[3] - crop[1]))
     user_unit = float(g.get("unit", 1.0))
-    plan = plan_smart_dpi_and_tiling(width_pt, height_pt, user_unit=user_unit)
+    plan = plan_preview(mode, meta, thumb, preview_dpi, width_pt, height_pt, user_unit)
     vec_flag = is_vector_drawing(meta, thumb)
     trust = text_layer_trustworthy(meta, thumb=thumb, is_vector_drawing=vec_flag)
     if trust.trustworthy:
