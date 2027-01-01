@@ -16,6 +16,7 @@ async fn document_errors_survive_restart_and_close_without_a_build() -> Result<(
         let error = drain_one_with(
             &mut lab.db,
             &mut QueueBackoff::default(),
+            &lab.worker,
             1,
             Instant::now(),
             async |db, _| {
@@ -71,7 +72,8 @@ async fn resource_exhaustion_does_not_consume_a_document_attempt() -> Result<()>
     let mut backoff = QueueBackoff::default();
     let error = drain_one_with(
         &mut lab.db,
-        &mut backoff, &lab.worker,
+        &mut backoff,
+        &lab.worker,
         1,
         Instant::now(),
         async |db, _| {

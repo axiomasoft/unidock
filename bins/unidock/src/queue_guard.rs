@@ -149,7 +149,13 @@ pub async fn drain_one_with(
                 }
                 if let Some(sql_err) = sqlx_error(&e) {
                     let deferred = !is_shared_db_error(sql_err)
-                        && pg::queue::defer_read(db, &rev, &sqlstate_tag(sql_err), &crate::reader_spec(worker)?).await?;
+                        && pg::queue::defer_read(
+                            db,
+                            &rev,
+                            &sqlstate_tag(sql_err),
+                            &crate::reader_spec(worker)?,
+                        )
+                        .await?;
                     if deferred {
                         backoff.record_deferred(rev.clone(), now);
                     }
@@ -332,7 +338,10 @@ mod tests {
         assert!(!is_shared_db_error(&sqlx::Error::RowNotFound));
         assert_eq!(sqlstate_tag(&sqlx::Error::RowNotFound), "row_not_found");
 
-        for code in ["08000", "08006", "57P01", "57P02", "57P03", "53300", "53100", "53200", "57014", "58030", "40001", "40P01", "55P03"] {
+        for code in [
+            "08000", "08006", "57P01", "57P02", "57P03", "53300", "53100", "53200", "57014",
+            "58030", "40001", "40P01", "55P03",
+        ] {
             let err = fake_db_err(Some(code), "sensitive-db-message");
             assert!(is_shared_db_error(&err), "expected shared for {code}");
             let tag = sqlstate_tag(&err);

@@ -81,6 +81,7 @@ impl Error {
             "Corrupt" => Self::Corrupt,
             "CursorConflict" => Self::CursorConflict,
             "reader_failed" => Self::ReaderFailed,
+            "document_db_error" => Self::Database,
             "revoked" => Self::Revoked,
             "operator_abort" => Self::OperatorAbort,
             _ => Self::Unavailable,

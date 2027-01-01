@@ -195,6 +195,7 @@ async fn process_one(
     queue_guard::drain_one_with(
         &mut db,
         backoff,
+        &worker()?,
         settings.reader_attempts,
         Instant::now(),
         async |db, rev| build(db, rev, settings).await,

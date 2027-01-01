@@ -12,7 +12,12 @@ pub async fn next_skipping(db: &mut PgConnection, skip_revs: &[String]) -> Resul
 }
 
 /// True if still pending. The fifth failure and the audited abort are atomic.
-pub async fn defer_read(db: &mut PgConnection, rev: &str, reason: &str, reader: &Value) -> Result<bool> {
+pub async fn defer_read(
+    db: &mut PgConnection,
+    rev: &str,
+    reason: &str,
+    reader: &Value,
+) -> Result<bool> {
     Ok(query_scalar("SELECT fs.defer_read($1,$2,$3)")
         .bind(rev)
         .bind(reason)
