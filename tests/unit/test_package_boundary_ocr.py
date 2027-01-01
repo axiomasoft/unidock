@@ -26,7 +26,6 @@ COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
         "adapters/ocr/detection/ink_assign.py:assign_tokens_ink_aware",
         "adapters/ocr/detection/table_orchestrator.py:recognize_table_grid",
         "adapters/ocr/detection/table_orchestrator.py:detect_multi",
-        "adapters/ocr/engines/worker.py:run",
         "adapters/ocr/pipeline/summary.py:build_page_summary",
         "adapters/ocr/service/page_prep.py:prepare_page_raster",
         "adapters/providers/transports/cli_base.py:run_bundle",

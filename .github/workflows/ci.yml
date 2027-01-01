@@ -71,6 +71,7 @@ jobs:
       shell: ${{ steps.f.outputs.shell }}
       sql: ${{ steps.f.outputs.sql }}
       heavy: ${{ steps.f.outputs.heavy }}
+      ocr: ${{ steps.f.outputs.ocr }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,7 +88,7 @@ jobs:
         run: |
           out() { echo "$1=$2" >>"$GITHUB_OUTPUT"; echo "$1=$2"; }
           if [[ $EVENT != pull_request ]]; then
-            for k in rust python docs client deploy shell sql; do out "$k" true; done
+            for k in rust python docs client deploy shell sql ocr; do out "$k" true; done
             if [[ $EVENT == workflow_dispatch && $SCOPE == routine ]]; then
               out heavy false
             else
@@ -103,6 +104,7 @@ jobs:
           out docs   "$(has "$ci|^docs/|^package(-lock)?\.json$|\.md$")"
           out client "$(has "$ci|^apps/client/|^rust-toolchain\.toml$")"
           out deploy "$(has "$ci|^deploy/|^ops/|^\.dockerignore$|^engines/.*/Dockerfile")"
+          out ocr    "$(has "$ci|^(adapters/ocr/|engines/(ocr|tesseract)/|bins/pdf-render-worker/|tests/verify/verify_ocr_cpu|deploy/(Dockerfile.ocr-cpu|profiles/cpu-ocr-local)|ops/scratch.py)")"
           out shell  "$(has "$ci|\.sh$")"
           out sql    "$(has "$ci|\.sql$|^migrations/|^crates/pg/sql/")"
           core=$(has '^(crates|bins|migrations|schemas|specs|deploy|ops|tests|corpus|extensions)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml)$')
@@ -136,6 +138,7 @@ jobs:
     with:
       run-containers: ${{ needs.changes.outputs.deploy == 'true' || needs.changes.outputs.shell == 'true' }}
       run-docs: ${{ needs.changes.outputs.docs == 'true' }}
+      run-ocr: ${{ needs.changes.outputs.ocr == 'true' }}
 
   heavy:
     name: heavy verification

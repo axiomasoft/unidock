@@ -1,43 +1,25 @@
-# Read-only CPU-only local OCR worker sidecar (zero GPU/CUDA, zero secrets, zero DB).
-# Serves adapters.ocr.service.socket_server over AF_UNIX with SO_PEERCRED and method.lock verification.
-ARG PYTHON_BASE_IMAGE=python:3.12-slim
+# Use engines/tesseract/image.sh. Its private build context contains only
+# verified dependencies, the sandboxed renderer, and the service runtime.
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS build
+COPY wheels/ /wheels/
+COPY wheels.lock /wheels.lock
+RUN python3 -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir --no-index --only-binary=:all: \
+        --find-links=/wheels --require-hashes -r /wheels.lock
 
-# hadolint ignore=DL3006
-FROM ${PYTHON_BASE_IMAGE} AS builder
-
-ARG PIP_WHEEL_DIR=""
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_CACHE_DIR=1
-
-RUN python3 -m venv /opt/venv
-RUN if [ -n "${PIP_WHEEL_DIR}" ] && [ -d "${PIP_WHEEL_DIR}" ]; then \
-        /opt/venv/bin/pip install --no-cache-dir --no-index --find-links="${PIP_WHEEL_DIR}" \
-            "jsonschema==4.26.0" "Pillow" "numpy" "onnxruntime"; \
-    else \
-        /opt/venv/bin/pip install --no-cache-dir \
-            "jsonschema==4.26.0" "Pillow" "numpy" "onnxruntime"; \
-    fi
-
-# hadolint ignore=DL3006
-FROM ${PYTHON_BASE_IMAGE} AS runtime
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PATH="/opt/venv/bin:${PATH}"
-
+    PATH="/opt/venv/bin:${PATH}" \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_THREAD_LIMIT=1 \
+    FS_TESSERACT_SANDBOX=landlock
+COPY --from=build /opt/venv /opt/venv
+COPY runtime/ /
 WORKDIR /opt/unidock
-
-COPY --from=builder /opt/venv /opt/venv
-COPY pyproject.toml /opt/unidock/pyproject.toml
-COPY adapters/ /opt/unidock/adapters/
-COPY schemas/ /opt/unidock/schemas/
-COPY engines/ /opt/unidock/engines/
-COPY ops/scratch.py /opt/unidock/ops/scratch.py
-RUN printf '' > /opt/unidock/ops/__init__.py && chmod -R a+rX /opt/unidock /opt/venv
-
+RUN mkdir -p /ocr-ipc && chown 33:33 /ocr-ipc && chmod 0700 /ocr-ipc
 USER 33:33
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD ["python3", "-B", "-c", "import adapters.ocr.service.socket_server, adapters.ocr.engines.model_loader"]
+RUN python3 -B -c "from adapters.ocr.service.socket_server import verify; verify()" && /pdf-render-worker describe
+HEALTHCHECK --interval=60s --timeout=45s --start-period=15s --retries=3 \
+    CMD ["python3", "-B", "-m", "engines.tesseract.probe"]
 ENTRYPOINT ["python3", "-B", "-m", "adapters.ocr.service.socket_server"]

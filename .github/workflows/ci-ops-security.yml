@@ -7,6 +7,10 @@ on:
         description: Run shellcheck, hadolint, compose validation, and bridge smoke build
         type: boolean
         default: true
+      run-ocr:
+        description: Build the locked CPU OCR image offline and recognize a page over its Unix socket
+        type: boolean
+        default: true
       run-docs:
         description: Run VitePress docs build
         type: boolean
@@ -54,11 +58,12 @@ jobs:
           sha256: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
           archive: raw
           dest: local
-      - name: hadolint all 5 Dockerfiles
+      - name: hadolint all 6 Dockerfiles
         run: >-
           hadolint
           deploy/Dockerfile
           deploy/Dockerfile.bridge
+          deploy/Dockerfile.ocr-cpu
           engines/deepseek-ocr/Dockerfile.gpu
           engines/learning/Dockerfile.train-gpu
           engines/vlm-gpu/Dockerfile.gpu
@@ -73,6 +78,27 @@ jobs:
           docker compose --env-file deploy/profiles/gpu-hybrid.env --profile gpu -f deploy/compose.yaml -f deploy/profiles/gpu-hybrid.yaml config -q
       - name: Build deploy/Dockerfile.bridge smoke image
         run: docker build -f deploy/Dockerfile.bridge -t unidock/bridge:ci-smoke .
+      - uses: ./.github/actions/check-clean
+        if: always()
+
+  ocr-cpu:
+    name: CPU OCR · offline image and socket recognition
+    if: inputs.run-ocr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FS_IMAGE_TAG: ci-ocr-smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-unidock
+      - name: Fetch and verify locked engine, language models, libraries and wheels
+        run: bash engines/tesseract/image.sh --fetch
+      - name: Build offline and verify the image-only PDF through the live sidecar
+        run: |
+          bash engines/tesseract/image.sh
+          bash tests/verify/verify_ocr_cpu.sh
       - uses: ./.github/actions/check-clean
         if: always()
 

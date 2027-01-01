@@ -157,9 +157,7 @@ def _affinity_slice(width=3):
     return [avail[(off + i) % len(avail)] for i in range(width)]
 
 
-def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
-    """Run Tesseract inside a minimal bwrap sandbox with zero host FS/network."""
-    require(cmd[0] == "/tesseract", "unsupported_bwrap_binary")
+def _bwrap_command(cmd, path, tess_lang, bundle):
     args = [
         "bwrap",
         "--unshare-all",
@@ -236,6 +234,21 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
                 "/lang",
             ]
         )
+    return [*args, "--ro-bind", "/usr/bin/time", "/time", "--", "/time", "-f", "rss=%M", *cmd]
+
+
+def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
+    """Use exactly one configured sandbox, never retry without isolation."""
+    require(cmd[0] == "/tesseract", "unsupported_bwrap_binary")
+    sandbox = os.environ.get("FS_TESSERACT_SANDBOX", "bwrap")
+    if sandbox == "landlock":
+        from adapters.ocr.engines.tess_sandbox import isolated_command
+
+        require(path is None and bundle is None and ACTIVE.name == "best", "unregistered model")
+        args, env = isolated_command(cmd, tess_lang)
+    else:
+        require(sandbox == "bwrap", "unknown sandbox")
+        args, env = _bwrap_command(cmd, path, tess_lang, bundle), None
     start = time.monotonic_ns()
     cores = _affinity_slice(3)
     with Scratch() as scratch_dir:
@@ -245,7 +258,7 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
         if not taskset_bin:
             raise RuntimeError("taskset_unavailable")
         with dest_path.open("w+b") as dest, log_path.open("w+b") as log:
-            proc = subprocess.run(  # noqa: S603 - sandboxed bwrap command with list argv
+            proc = subprocess.run(  # noqa: S603 - sandboxed OCR command with list argv
                 [
                     taskset_bin,
                     "-c",
@@ -257,15 +270,8 @@ def run(op, cmd, path=None, data=b"", *, tess_lang=None, bundle=None):
                     "--core=0",
                     "--",
                     *args,
-                    "--ro-bind",
-                    "/usr/bin/time",
-                    "/time",
-                    "--",
-                    "/time",
-                    "-f",
-                    "rss=%M",
-                    *cmd,
                 ],
+                env=env,
                 input=data,
                 stdout=dest,
                 stderr=log,
