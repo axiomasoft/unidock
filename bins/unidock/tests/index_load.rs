@@ -42,7 +42,9 @@ async fn archive_cost() -> Result<()> {
         now.elapsed().as_millis()
     );
     ensure!(bytes < 4_000_000_000);
-    archive::library_cost(&mut lab, size).await?;
+    let first = archive::library_cost(&mut lab, size, 0).await;
+    archive::pressure(&mut lab, size).await?;
+    first?;
     archive::measure(&mut lab, size).await?;
     archive::walk(&mut lab, size).await?;
     Ok(())

@@ -170,7 +170,7 @@ pub(super) async fn measure(lab: &mut Lab, size: usize) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn library_cost(lab: &mut Lab, size: usize) -> Result<()> {
+pub(super) async fn library_cost(lab: &mut Lab, size: usize, lag: usize) -> Result<()> {
     let mut times = Vec::new();
     for _ in 0..20 {
         let now = Instant::now();
@@ -198,6 +198,7 @@ pub(super) async fn library_cost(lab: &mut Lab, size: usize) -> Result<()> {
             }
         };
         times.push(now.elapsed().as_micros());
+        ensure!(output["index_lag"]["heads"] == lag && output["unknown_remainder"] == (lag > 0));
         let mut seen = std::collections::BTreeSet::new();
         for hit in output["hits"].as_array().unwrap() {
             let id = hit["title"]
@@ -212,7 +213,7 @@ pub(super) async fn library_cost(lab: &mut Lab, size: usize) -> Result<()> {
     }
     let elapsed = p95(&mut times);
     println!(
-        "library samples=20 p95_us={elapsed} target_met={}",
+        "library lag_heads={lag} samples=20 p95_us={elapsed} target_met={}",
         elapsed <= 200_000
     );
     ensure!(elapsed <= 200_000, "library p95 exceeded 200 ms");
@@ -251,4 +252,34 @@ pub(super) async fn walk(lab: &mut Lab, size: usize) -> Result<()> {
         size / 100
     );
     Ok(())
+}
+
+pub(super) async fn pressure(lab: &mut Lab, size: usize) -> Result<()> {
+    for pending in [0, 1] {
+        let added = if pending == 1 {
+            let mut ingress = connect(&lab.socket, &lab.fs, "ingress").await?;
+            receive(&mut ingress, vec![document(size + 3)]).await?
+        } else {
+            Vec::new()
+        };
+        let mut times = Vec::new();
+        let acquisitions = lab.count("SELECT count(*) FROM lib_acquisition").await?;
+        ensure!(acquisitions == i64::try_from(size)? + pending);
+        for _ in 0..20 {
+            let start = Instant::now();
+            let count = lab
+                .count("SELECT count(*)::bigint FROM pending_read")
+                .await?;
+            times.push(start.elapsed().as_micros());
+            ensure!(count == pending);
+        }
+        println!(
+            "pressure acquisitions={acquisitions} pending={pending} samples=20 p95_us={}",
+            p95(&mut times)
+        );
+        if pending == 1 {
+            heads(&mut lab.db, &added).await?;
+        }
+    }
+    library_cost(lab, size, 1).await
 }
