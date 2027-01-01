@@ -14,7 +14,12 @@ pub(crate) fn candidate(pkg: &Package) -> bool {
 
 fn read_xml_member(raw: &[u8], path: &str, member_idx: &Value) -> Result<Vec<TextPart>> {
     ensure!(raw.len() <= MAX_MEMBER_BYTES, Error::Limit);
-    let decoded = encoding::decode_text(raw)?;
+    let decoded = match encoding::decode_text(raw)? {
+        encoding::VerificationReceipt::Verified(decoded) => decoded,
+        encoding::VerificationReceipt::Uncertain(alternatives) => {
+            return Ok(vec![TextPart::encoding_gap(path, alternatives)]);
+        }
+    };
     let xml_bytes = if decoded.is_utf8_exact {
         raw
     } else {
@@ -22,6 +27,7 @@ fn read_xml_member(raw: &[u8], path: &str, member_idx: &Value) -> Result<Vec<Tex
     };
     let mut parts = docx::xml(xml_bytes, path, false)?;
     for part in &mut parts {
+        part.note_encoding(&decoded);
         for rec in &mut part.records {
             rec["member"] = member_idx.clone();
             rec["encoding"] = json!(decoded.encoding);
@@ -35,8 +41,14 @@ fn read_xml_member(raw: &[u8], path: &str, member_idx: &Value) -> Result<Vec<Tex
 
 fn read_txt_member(raw: &[u8], path: &str, member_idx: &Value) -> Result<TextPart> {
     ensure!(raw.len() <= MAX_MEMBER_BYTES, Error::Limit);
-    let decoded = encoding::decode_text(raw)?;
+    let decoded = match encoding::decode_text(raw)? {
+        encoding::VerificationReceipt::Verified(decoded) => decoded,
+        encoding::VerificationReceipt::Uncertain(alternatives) => {
+            return Ok(TextPart::encoding_gap(path, alternatives));
+        }
+    };
     let mut part = TextPart::new(path);
+    part.note_encoding(&decoded);
     let mut offset = 0usize;
     for line in decoded.text.split_inclusive('\n') {
         part.add(json!({
@@ -109,6 +121,12 @@ mod tests {
         let mut scratch = vec![0u8; 65536];
         let pkg = crate::archive::unpack(&raw, &mut scratch)?;
         assert!(candidate(&pkg));
+        let catalog = read(&pkg, None)?;
+        for i in [0, 1] {
+            let check = &catalog["sheets"][i]["encoding_check"];
+            assert_eq!(check["method"], "heuristic");
+            assert_eq!(check["encoding"], "windows-1251");
+        }
         let mut xml_recs = vec![];
         let mut txt_recs = vec![];
         let mut gaps = vec![];
@@ -139,6 +157,41 @@ mod tests {
         assert_eq!(txt_recs[0]["text"], "key=Значение\n");
         assert_eq!(gaps.len(), 1);
         assert_eq!(gaps[0].1, "unsupported_layer");
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_members_keep_own_gaps_and_other_members_readable() -> Result<()> {
+        let raw = make_zip(&[
+            ("Properties.txt", b"caf\xe9"),
+            ("Data.xml", b"<a>Pr\xfcfung</a>"),
+            ("more.txt", b"ok"),
+            ("Data.sign", b"sig"),
+        ])?;
+        let mut scratch = vec![0u8; 65536];
+        let pkg = crate::archive::unpack(&raw, &mut scratch)?;
+        let mut gaps = vec![];
+        let mut blocks = vec![];
+        read(
+            &pkg,
+            Some(&mut |event| {
+                match event["op"].as_str() {
+                    Some("Gap") => gaps.push(event["reason"].clone()),
+                    Some("Block") => blocks.push(event["part"].clone()),
+                    _ => {}
+                }
+                Ok(())
+            }),
+        )?;
+        assert_eq!(
+            gaps,
+            [
+                "encoding_uncertain",
+                "encoding_uncertain",
+                "unsupported_layer"
+            ]
+        );
+        assert_eq!(blocks, ["part3"]);
         Ok(())
     }
 
