@@ -258,9 +258,12 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             rep = pipeline.run_experiment(spec, ws, trainer_registry=custom_reg)
             self.assertEqual(rep["model_family"], "custom_demo")
             self.assertEqual(rep["spec_sha256"], spec.sha256())
-            self.assertEqual(rep["promotion"]["blocking_reasons"], [])
+            self.assertEqual(rep["promotion"]["blocking_reasons"], ["unevaluated_direct_dataset"])
+            self.assertFalse(rep["promotion"]["promoted"])
+            self.assertIsNone(rep["promotion"]["active_version"])
             state = load_workspace_state(ws)
             self.assertIn("custom_demo-tuned", state["catalog"])
+            self.assertIsNone(state["rollouts"]["custom_demo"]["active_sha"])
 
     def test_promotion_gates_and_persisted_rollout_state_across_restarts(self) -> None:
         with Scratch() as tmp:
@@ -332,9 +335,12 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             buf = io.StringIO()
             with patch("sys.stdout", buf):
                 rc = cli_main.main(["run-spec", str(spec_path), "--workspace", str(ws)])
-            self.assertEqual(rc, 0)
+            self.assertEqual(rc, 1)
             critic_rep = json.loads(buf.getvalue())
             self.assertEqual(critic_rep["admission"], "human-gold-reviewed")
+            self.assertFalse(critic_rep["promotion"]["promoted"])
+            self.assertIsNone(critic_rep["promotion"]["active_version"])
+            self.assertEqual(critic_rep["promotion"]["blocking_reasons"], ["unevaluated_direct_dataset"])
 
             # 2) Confidence Calibrator (human gold development -> human-gold-reviewed -> ModelBundleLoader + scoring!)
             cal_ds = _make_calibration_dataset(root)
@@ -380,7 +386,16 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(ModelLoadError, "admission_rejected"):
                 ModelBundleLoader(ws).load_bundle(["tsr_edges-tuned"])
 
-            full_bundle = ModelBundleLoader(ws, policy=ModelLoadPolicy(allow_synthetic_shadow=True)).load_bundle()
+            # Direct run-spec never promotes -> default rollout-aware load_bundle() stays empty (fail-closed).
+            unpromoted = ModelBundleLoader(ws, policy=ModelLoadPolicy(allow_synthetic_shadow=True)).load_bundle()
+            self.assertEqual(unpromoted.loaded_versions, {})
+            self.assertIsNone(unpromoted.critic_v2)
+            self.assertIsNone(unpromoted.meta_scorer)
+            self.assertIsNone(unpromoted.tsr_edge_model)
+
+            full_bundle = ModelBundleLoader(
+                ws, policy=ModelLoadPolicy(allow_synthetic_shadow=True, resolve_rollout_active=False)
+            ).load_bundle()
             self.assertIsNotNone(full_bundle.tsr_edge_model)
             self.assertIsNotNone(full_bundle.critic_v2)
             self.assertIsNotNone(full_bundle.meta_scorer)
@@ -401,6 +416,164 @@ class MlPlatformPluginsAndBridgeTests(unittest.TestCase):
             )
             self.assertEqual(cal_only.catalog_epoch, 2)
             self.assertIsNotNone(cal_only.meta_scorer)
+
+    def test_gate_chain_failure_matrix_to_model_loader_never_loads_candidate(self) -> None:
+        with Scratch() as tmp:
+            ws = Path(tmp) / "ws"
+            reg = Registry(ws / "models", None, {}, state_path=ws / "state.json")
+            contract = {
+                "operation": "critic_v2",
+                "input": "RGB8",
+                "schema": 1,
+                "output": "critic_v2",
+                "memory_mib": 128,
+                "cpu_ms": 5,
+                "usd8": 0,
+                "gpu": False,
+            }
+            m_stable = MultiTaskCellCriticV2Model(temperature_a=1.0)
+            m_stable.b_a = -0.3
+            m_cand = MultiTaskCellCriticV2Model(temperature_a=1.3)
+            m_cand.b_a = 0.8
+            v_stable = reg.register(
+                "multitask-critic",
+                "critic_v2",
+                {
+                    "critic_v2.weights.bin": m_stable.to_canonical_bytes(),
+                    "critic_v2.manifest.json": (json.dumps(m_stable.metadata_dict(), sort_keys=True) + "\n").encode(
+                        "utf-8"
+                    ),
+                },
+                contract,
+                "stable",
+                "Apache-2.0",
+                "dev",
+                admission="human-gold-reviewed",
+            )
+            v_cand = reg.register(
+                "multitask-critic",
+                "critic_v2",
+                {
+                    "critic_v2.weights.bin": m_cand.to_canonical_bytes(),
+                    "critic_v2.manifest.json": (json.dumps(m_cand.metadata_dict(), sort_keys=True) + "\n").encode(
+                        "utf-8"
+                    ),
+                },
+                contract,
+                "cand",
+                "Apache-2.0",
+                "dev",
+                admission="human-gold-reviewed",
+            )
+
+            gate_failures: list[tuple[str, dict]] = [
+                (
+                    "readiness",
+                    {"gate_flags": {"require_readiness": True, "require_repro": False, "require_offload": False}},
+                ),
+                (
+                    "repro",
+                    {"repro_report": {"ok": False}, "gate_flags": {"require_repro": True, "require_offload": False}},
+                ),
+                (
+                    "domain_gap",
+                    {"gate_flags": {"require_domain_gap": True, "require_repro": False, "require_offload": False}},
+                ),
+                (
+                    "canary",
+                    {
+                        "canary_inputs": {"baseline_cer": 0.01, "tuned_cer": 0.08, "canary_lines": 200},
+                        "gate_flags": {"require_canary": True, "require_repro": False, "require_offload": False},
+                    },
+                ),
+                (
+                    "offload",
+                    {
+                        "offload_summary": {"admitted": False},
+                        "gate_flags": {"require_repro": False, "require_offload": True},
+                    },
+                ),
+            ]
+            chain = default_promotion_chain()
+            for gate_name, kwargs in gate_failures:
+                for stable_ver in (v_stable.version, None):
+                    with self.subTest(gate=gate_name, has_stable=stable_ver is not None):
+                        state = {
+                            "v": 1,
+                            "catalog_epoch": 1,
+                            "catalog": {
+                                "critic_v2-stable": v_stable.to_dict(),
+                                "critic_v2-cand": v_cand.to_dict(),
+                            },
+                            "rollouts": {},
+                        }
+                        (ws / "state.json").write_text(json.dumps(state), encoding="utf-8")
+                        ctx = PromotionContext(
+                            model_family="critic_v2",
+                            workspace=ws,
+                            candidate_version=v_cand.version,
+                            stable_version=stable_ver,
+                            **kwargs,
+                        )
+                        dec = chain.evaluate(ctx, advance_rollout=True)
+                        self.assertFalse(dec.promoted)
+                        self.assertEqual(dec.active_version, stable_ver)
+                        saved_rollout = load_workspace_state(ws)["rollouts"]["critic_v2"]
+                        self.assertEqual(saved_rollout["active_sha"], stable_ver)
+                        self.assertNotEqual(saved_rollout["active_sha"], "None")
+
+                        bundle = ModelBundleLoader(ws).load_bundle()
+                        if stable_ver is None:
+                            self.assertEqual(bundle.loaded_versions, {})
+                            self.assertIsNone(bundle.critic_v2)
+                        else:
+                            self.assertEqual(list(bundle.loaded_versions.keys()), ["critic_v2-stable"])
+                            self.assertEqual(bundle.loaded_versions["critic_v2-stable"]["version"], v_stable.version)
+
+            # None, empty string, missing active_sha, and non-Mapping rollout entries all block fail-closed.
+            bad_entries: list[tuple[str, object]] = [
+                ("none", {"candidate_sha": v_cand.version, "active_sha": None}),
+                ("empty", {"candidate_sha": v_cand.version, "active_sha": ""}),
+                ("missing_key", {"candidate_sha": v_cand.version}),
+                ("non_mapping", "corrupted"),
+            ]
+            for label, bad_entry in bad_entries:
+                with self.subTest(bad_rollout=label):
+                    state = {
+                        "v": 1,
+                        "catalog_epoch": 1,
+                        "catalog": {"critic_v2-cand": v_cand.to_dict()},
+                        "rollouts": {"critic_v2": bad_entry},
+                    }
+                    (ws / "state.json").write_text(json.dumps(state), encoding="utf-8")
+                    self.assertEqual(ModelBundleLoader(ws).load_bundle().loaded_versions, {})
+                    reloaded = PersistedRolloutManager.load(
+                        ws, "critic_v2", candidate_sha=v_cand.version, stable_sha=None
+                    )
+                    self.assertIsNone(reloaded.manager.active_sha)
+
+            # Passing all gates with advance_rollout=False and no stable still leaves active_sha=None.
+            state = {
+                "v": 1,
+                "catalog_epoch": 1,
+                "catalog": {"critic_v2-cand": v_cand.to_dict()},
+                "rollouts": {},
+            }
+            (ws / "state.json").write_text(json.dumps(state), encoding="utf-8")
+            pass_ctx = PromotionContext(
+                model_family="critic_v2",
+                workspace=ws,
+                candidate_version=v_cand.version,
+                stable_version=None,
+                repro_report={"ok": True},
+                offload_summary={"admitted": True},
+                gate_flags={"require_repro": True, "require_offload": True},
+            )
+            no_adv = chain.evaluate(pass_ctx, advance_rollout=False)
+            self.assertFalse(no_adv.promoted)
+            self.assertIsNone(no_adv.active_version)
+            self.assertIsNone(load_workspace_state(ws)["rollouts"]["critic_v2"]["active_sha"])
+            self.assertEqual(ModelBundleLoader(ws).load_bundle().loaded_versions, {})
 
 
 if __name__ == "__main__":

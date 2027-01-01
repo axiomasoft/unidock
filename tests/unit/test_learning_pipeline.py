@@ -47,6 +47,7 @@ def _build_bundle(
         "target": basis_item,
         "basis": [basis_item],
         "label": "123,45",
+        "verifier_kind": "dual",
     }
     rec["proof"] = sha([rec["reviewer"], rec["target"], rec["basis"], rec["label"]])
     issue = "iss_1"

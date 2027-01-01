@@ -157,7 +157,8 @@ class OffloadHolmBonferroniGate:
             return GateReceipt(self.name, rep.admitted, True, rep.blocking_reasons, rep.to_dict())
         if ctx.offload_summary is not None:
             admitted = bool(ctx.offload_summary.get("admitted", False))
-            reasons = () if admitted else ("offloading_not_admitted",)
+            raw_reason = str(ctx.offload_summary.get("reason") or "").strip()
+            reasons = () if admitted else ((raw_reason,) if raw_reason else ("offloading_not_admitted",))
             return GateReceipt(self.name, admitted, True, reasons, dict(ctx.offload_summary))
         if required:
             return GateReceipt(self.name, False, True, ("missing_offload_evaluation",))
@@ -179,7 +180,7 @@ class PersistedRolloutManager:
         model_family: str,
         *,
         candidate_sha: str,
-        stable_sha: str,
+        stable_sha: str | None = None,
     ) -> PersistedRolloutManager:
         state = load_workspace_state(workspace)
         raw = (state.get("rollouts") or {}).get(model_family)
@@ -192,7 +193,8 @@ class PersistedRolloutManager:
             stage = str(raw.get("stage") or "shadow")
             if stage in ("shadow", "canary_5", "canary_20", "promoted", "rolled_back"):
                 mgr.stage = stage
-                mgr.active_sha = str(raw.get("active_sha") or stable_sha)
+                raw_active = raw.get("active_sha")
+                mgr.active_sha = str(raw_active) if raw_active else stable_sha
         return cls(workspace, model_family, mgr)
 
     def save(self) -> dict[str, Any]:
@@ -241,9 +243,9 @@ class PromotionGateChain:
         )
         all_passed = not blocking
         cand = ctx.candidate_version or ""
-        stable = ctx.stable_version or cand
+        stable: str | None = ctx.stable_version or None
         stage = "shadow"
-        active: str | None = stable or None
+        active: str | None = stable
         if cand:
             rollout = PersistedRolloutManager.load(
                 ctx.workspace,

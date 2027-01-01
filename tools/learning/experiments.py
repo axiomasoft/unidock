@@ -108,19 +108,27 @@ def _run_direct_dataset_experiment(
     state["catalog"] = versions_to_catalog(catalog, existing_raw=state.get("catalog"))
     save_workspace_state(workspace, state)
 
+    raw_rollout = (state.get("rollouts") or {}).get(plugin.spec.family_id)
+    raw_stable = raw_rollout.get("active_sha") if isinstance(raw_rollout, dict) else None
+    existing_stable = str(raw_stable) if raw_stable else None
+
     promo = gate_chain.evaluate(
         PromotionContext(
             model_family=plugin.spec.family_id,
             workspace=workspace,
             candidate_version=tuned_ver.version,
-            stable_version=tuned_ver.version,
+            stable_version=existing_stable,
             spec=spec,
             env_dir=Path(spec.env_dir) if spec.env_dir else None,
             require_python_pins=(spec.env_dir is not None),
             gate_flags=spec.gates,
-            offload_summary={"admitted": True, "mode": "direct_dataset"},
+            offload_summary={
+                "admitted": False,
+                "mode": "direct_dataset_unevaluated",
+                "reason": "unevaluated_direct_dataset",
+            },
         ),
-        advance_rollout=bool(spec.gates.get("advance_rollout", False)),
+        advance_rollout=False,
     )
     return {
         "action": "run-spec",
@@ -215,7 +223,7 @@ def run_experiment(
             model_family=plugin.spec.family_id,
             workspace=workspace,
             candidate_version=train_rep["tuned_version"]["version"],
-            stable_version=(train_rep["base_version"] or train_rep["tuned_version"])["version"],
+            stable_version=train_rep["base_version"]["version"] if train_rep["base_version"] is not None else None,
             spec=spec,
             env_dir=env_p,
             require_python_pins=(env_p is not None),

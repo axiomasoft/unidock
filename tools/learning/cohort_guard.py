@@ -134,7 +134,8 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
         or `human_verified is False` (or manifest declares `silver_assisted`)
       - `"human-gold-reviewed"`: real rows explicitly verified by human (`verifier_kind == "human"`
         or `human_verified is True` or `status == "gold_verified"`)
-      - `"reviewed-shadow"`: dual-party reviewed amendment records (author != reviewer + proof)
+      - `"reviewed-shadow"`: explicitly reviewed records (`verifier_kind` in `{dual, reviewed}`
+        or `status` in `{reviewed, reviewed_shadow}`)
     """
     cohorts = [str(c).strip().lower() for c in (manifest.get("cohorts") or ()) if str(c).strip()]
     rows = list(manifest.get("rows") or ())
@@ -165,6 +166,9 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
         if vkind == "model" or status == "silver" or hver is False:
             return "model-silver-shadow"
         is_explicit_human = (vkind == "human") or (hver is True) or (status == "gold_verified")
+        is_explicit_reviewed = (vkind in ("human", "dual", "reviewed")) or (status in ("reviewed", "reviewed_shadow"))
+        if not is_explicit_human and not is_explicit_reviewed:
+            raise ValueError("unverified_training_row")
         if not is_explicit_human:
             all_explicit_human = False
 
