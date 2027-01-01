@@ -48,6 +48,7 @@
 | [matrices/](matrices/README.md) | Сводные таблицы |
 | [diagrams/](diagrams/README.md) | Схемы текущего и предлагаемого устройства |
 | [decisions/](decisions/README.md) | Предложенные решения `ADR` |
+| [agent/](agent/PROMPT.md) | Задание для агента-исполнителя и [рецепты воспроизведения](agent/REPRODUCTION.md) |
 
 ## Приоритеты и уверенность
 
