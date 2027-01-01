@@ -245,10 +245,7 @@ pub async fn drain_one_with(
                     _ if attempt < reader_attempts => continue,
                     _ => "reader_failed",
                 };
-                let closed = pg::queue::interrupted_count(db, &rev, reason).await?;
-                if closed == 0 {
-                    backoff.persist(db, &rev, reason, worker, now).await?;
-                }
+                backoff.persist(db, &rev, reason, worker, now).await?;
                 return Err(e.context(Error::Incomplete));
             }
         }

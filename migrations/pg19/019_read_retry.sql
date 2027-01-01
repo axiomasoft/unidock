@@ -27,6 +27,17 @@ BEGIN
     IF NOT EXISTS (SELECT FROM fs.pending_read WHERE rev = p_rev) THEN
         RETURN false;
     END IF;
+    -- An exhausted reader with a live build already spent its in-process
+    -- budget. Close it immediately, including when replaying a lost reply.
+    IF terminal <> 'document_db_error' THEN
+        FOR target IN
+            SELECT snap FROM fs.lib_snapshot
+            WHERE rev = p_rev AND state = 'building' ORDER BY snap FOR UPDATE
+        LOOP
+            PERFORM fs.demand(fs.abort_building_snapshot(e, target, terminal), 'close');
+        END LOOP;
+        IF FOUND THEN RETURN false; END IF;
+    END IF;
     INSERT INTO fs.wrk_read_retry AS r (rev, attempts, reason, fault_id, due_at)
     VALUES (p_rev, 1, p_reason, p_id, clock_timestamp() + interval '5 seconds')
     ON CONFLICT (rev) DO UPDATE SET

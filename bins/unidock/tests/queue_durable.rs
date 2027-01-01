@@ -210,3 +210,51 @@ async fn disconnect_during_recording_replays_only_the_document_fault() -> Result
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn reader_failure_is_replayed_after_a_database_outage() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    lab.accept(false).await?;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    let pid: i32 = query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let mut backoff = QueueBackoff::default();
+    let err = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        Instant::now(),
+        async |_, _| {
+            query("SELECT pg_terminate_backend($1, 2000)")
+                .bind(pid)
+                .execute(&mut admin)
+                .await?;
+            anyhow::bail!("unknown")
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("reader_failed persist="));
+    lab.reconnect().await?;
+    assert!(
+        !drain_one_with(
+            &mut lab.db,
+            &mut backoff,
+            &lab.worker,
+            1,
+            Instant::now(),
+            async |_, _| panic!("retry before due")
+        )
+        .await?
+    );
+    assert_eq!(
+        lab.count(
+            "SELECT count(*) FROM fs.wrk_read_retry WHERE attempts=1 AND reason='reader_failed'"
+        )
+        .await?,
+        1
+    );
+    Ok(())
+}
