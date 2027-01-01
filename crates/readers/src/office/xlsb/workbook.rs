@@ -134,6 +134,7 @@ pub(super) fn parse_workbook(pkg: &Package, sst: &mut SstArena<'_>) -> Result<Wo
                 let (rel_id_opt, next) = read_xl_nullable_wide_string(rec.body, 8)?;
                 let rel_id = rel_id_opt.unwrap_or_default();
                 let (name, _) = read_xl_wide_string(rec.body, next)?;
+                ensure!(!name.contains('\0'), Error::Ambiguous);
                 let path = rels
                     .get(&rel_id)
                     .cloned()

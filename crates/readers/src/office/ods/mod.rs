@@ -49,7 +49,7 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
 
     walk(
         content_xml,
-        |_, tok, _| {
+        |_, tok, pos| {
             match tok {
                 Token::Start("table", a) if cur_sheet.is_none() => {
                     let name = attr_local(&a, "name").unwrap_or("Sheet").to_owned();
@@ -106,10 +106,14 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                             || styles.hidden_rows.get(style_name).copied().unwrap_or(false);
                 }
                 Token::Start("table-cell", a) if in_row => {
-                    cur_cell = Some(PendingCell::from_attrs(&a, false)?);
+                    let mut cell = PendingCell::from_attrs(&a, false)?;
+                    cell.raw_span = (pos, pos);
+                    cur_cell = Some(cell);
                 }
                 Token::Start("covered-table-cell", a) if in_row => {
-                    cur_cell = Some(PendingCell::from_attrs(&a, true)?);
+                    let mut cell = PendingCell::from_attrs(&a, true)?;
+                    cell.raw_span = (pos, pos);
+                    cur_cell = Some(cell);
                 }
                 Token::Start("p", _) => {
                     if let Some(c) = cur_cell.as_mut() {
@@ -131,7 +135,8 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                     }
                 }
                 Token::End("table-cell" | "covered-table-cell") if in_row => {
-                    if let Some(c) = cur_cell.take() {
+                    if let Some(mut c) = cur_cell.take() {
+                        c.raw_span.1 = pos;
                         cur_row_cells.push(c);
                     }
                 }
@@ -159,6 +164,7 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                         }
                         active_merges.retain(|m| m.1 >= cur_row_idx);
                         let mut cells_map = serde_json::Map::new();
+                        let mut raw_map = serde_json::Map::new();
                         let mut strings_map = serde_json::Map::new();
                         let mut factors_map = serde_json::Map::new();
                         let mut merges_started = Vec::new();
@@ -229,6 +235,12 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                                 {
                                     factors_map.insert(addr.clone(), json!(factor));
                                 }
+                                let raw_bytes = content_xml
+                                    .get(pc.raw_span.0..pc.raw_span.1)
+                                    .context(Error::Ambiguous)?;
+                                let raw_slice = std::str::from_utf8(raw_bytes)?;
+                                ensure!(!raw_slice.is_empty(), Error::Ambiguous);
+                                raw_map.insert(addr.clone(), json!(raw_slice));
                                 cells_map.insert(addr, cell_json);
                                 sheet_cells_emitted += 1;
                                 if sheet_cells_emitted > MAX_SHEET_CELLS {
@@ -243,6 +255,7 @@ fn parse_content_sheets(pkg: &Package, prefix: &str) -> Result<Vec<OdsSheet>> {
                                 "row": cur_row_idx,
                                 "hidden": cur_row_hidden,
                                 "cells": cells_map,
+                                "raw": raw_map,
                                 "strings": strings_map,
                                 "merges": merges_started,
                             });

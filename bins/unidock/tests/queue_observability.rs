@@ -420,15 +420,32 @@ async fn aud0001_revoke_during_build_defers_stuck_and_seals_three_texts() -> Res
 async fn aud0001_nul_xlsb_and_22p05_defer_and_seal_three_texts() -> Result<()> {
     use std::collections::BTreeMap;
     use std::time::Instant;
-    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with, sqlstate_tag, sqlx_error};
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with};
 
     let mut lab = Lab::new(false).await?;
     let mut docs = BTreeMap::new();
 
+    // After TASK-0004/TASK-0005, XLSB with a NUL byte in a sheet name is rejected at ingest.
     let xlsb = nul_sheet_xlsb()?;
-    let (bad_cmd, bad_acc) =
-        accept_payload(&lab, "doc-nul", "obj-nul", serde_json::json!([]), &xlsb).await?;
-    docs.insert(bad_acc.rev.clone(), (bad_cmd, bad_acc.clone()));
+    let mut bad_cmd = command(false);
+    bad_cmd.delivery_key = "doc-nul".into();
+    bad_cmd.external.object_key = "obj-nul".into();
+    bad_cmd.bytes = xlsb.len() as u64;
+    bad_cmd.sha = unidock_model::hash(&xlsb);
+    let reject = lab
+        .exchange(
+            packet(&bad_cmd, false),
+            Some(xlsb),
+            unidock_pg::Cut::None,
+            false,
+        )
+        .await?;
+    assert_eq!(reject["status"], "error");
+    assert_eq!(reject["error"], "ambiguous");
+    let revs: i64 = query_scalar("SELECT count(*)::bigint FROM lib_revision")
+        .fetch_one(&mut lab.db)
+        .await?;
+    assert_eq!(revs, 0);
 
     let mut text_revs = Vec::new();
     for (idx, body) in [
@@ -456,24 +473,6 @@ async fn aud0001_nul_xlsb_and_22p05_defer_and_seal_three_texts() -> Result<()> {
     let worker = lab.worker.clone();
     let files = lab.files.clone();
     let gate = lab.gate.clone();
-
-    let first = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
-        let (c, r) = docs.get(rev).expect("doc");
-        unidock_cli::Runtime {
-            db,
-            files: &files,
-            worker: &worker,
-            policy: &gate,
-        }
-        .build(c, r, false)
-        .await?;
-        Ok(())
-    })
-    .await;
-    let err = first.expect_err("nul sheet xlsb must fail with 22P05");
-    let sql_err = sqlx_error(&err).expect("sqlx error");
-    assert_eq!(sqlstate_tag(sql_err), "22P05");
-    assert!(backoff.is_deferred(&bad_acc.rev, now));
 
     for _ in 0..3 {
         let progressed = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {

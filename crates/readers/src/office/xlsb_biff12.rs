@@ -41,6 +41,7 @@ pub(crate) const BRT_BIG_NAME: u16 = 0x0271;
 pub(crate) struct RawRecord<'a> {
     pub id: u16,
     pub offset: usize,
+    pub end: usize,
     pub len: usize,
     pub body: &'a [u8],
 }
@@ -94,6 +95,7 @@ impl<'a> Biff12Reader<'a> {
         Ok(Some(RawRecord {
             id,
             offset,
+            end,
             len: size,
             body,
         }))
