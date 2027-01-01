@@ -19,6 +19,20 @@ pub async fn next_attempt(
         .await?)
 }
 
+/// Count only the current build's indexed (snap, part, n) keys. A later
+/// operator-requested rebuild must never grant progress to an old attempt.
+pub async fn committed_blocks(db: &mut PgConnection, rev: &str, generation: i64) -> Result<i64> {
+    Ok(query_scalar(
+        "SELECT count(*) FROM lib_snapshot s JOIN lib_block b USING (snap)
+         WHERE s.rev = $1 AND s.state = 'building'
+           AND (SELECT count(*) FROM wrk_rebuild WHERE rev=$1) = $2",
+    )
+    .bind(rev)
+    .bind(generation)
+    .fetch_one(db)
+    .await?)
+}
+
 /// True if still pending. The fifth failure and the audited abort are atomic.
 pub async fn defer_read(
     db: &mut PgConnection,

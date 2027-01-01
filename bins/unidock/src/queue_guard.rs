@@ -12,14 +12,8 @@ use unidock_pg as pg;
 const DEFAULT_MAX_ENTRIES: usize = 1024;
 const BACKOFF_SCHEDULE_S: [u64; 4] = [5, 15, 60, 300];
 
-#[derive(Debug)]
-struct PendingFault {
-    rev: String,
-    generation: i64,
-    reason: String,
-    id: String,
-    reader: serde_json::Value,
-}
+mod progress;
+use progress::{AttemptStart, Outcome, PendingFault};
 
 #[derive(Debug)]
 pub struct QueueBackoff {
@@ -45,20 +39,11 @@ impl QueueBackoff {
 
     // Only one build runs at a time. Never start another before recording its
     // predecessor's failure, even if the previous COMMIT reply was lost.
-    async fn flush(&mut self, db: &mut PgConnection, now: Instant) -> Result<()> {
+    async fn flush(&mut self, db: &mut PgConnection, now: Instant) -> Result<bool> {
         let Some(fault) = &self.pending else {
-            return Ok(());
+            return Ok(false);
         };
-        let deferred = pg::queue::defer_read(
-            db,
-            &fault.rev,
-            &fault.reason,
-            &fault.reader,
-            &fault.id,
-            fault.generation,
-        )
-        .await
-        .map_err(|err| {
+        let outcome = fault.record(db).await.map_err(|err| {
             let tag = sqlx_error(&err)
                 .map(sqlstate_tag)
                 .unwrap_or(Cow::Borrowed("unknown"));
@@ -71,26 +56,29 @@ impl QueueBackoff {
         })?;
         let rev = fault.rev.clone();
         self.pending = None;
-        if deferred {
-            self.record_deferred(rev, now);
-        } else {
-            self.clear(&rev);
+        match outcome {
+            Outcome::Deferred => self.record_deferred(rev, now),
+            Outcome::Closed => self.clear(&rev),
+            Outcome::Progress => {
+                self.schedule(rev, Instant::now(), 0);
+                return Ok(true);
+            }
         }
-        Ok(())
+        Ok(false)
     }
 
     async fn persist(
         &mut self,
         db: &mut PgConnection,
         rev: &str,
-        generation: i64,
         reason: &str,
         worker: &unidock_io::Worker,
         now: Instant,
-    ) -> Result<()> {
+        start: AttemptStart,
+    ) -> Result<bool> {
         self.pending = Some(PendingFault {
+            start,
             rev: rev.into(),
-            generation,
             reason: reason.into(),
             id: unidock_io::nonce()?,
             reader: crate::reader_spec(worker)?,
@@ -118,6 +106,11 @@ impl QueueBackoff {
     }
 
     pub fn record_deferred(&mut self, rev: String, now: Instant) {
+        let prev = self.entries.get(&rev).map_or(0, |(count, _)| *count);
+        self.schedule(rev, now, prev.saturating_add(1));
+    }
+
+    fn schedule(&mut self, rev: String, now: Instant, next: u32) {
         if !self.entries.contains_key(&rev)
             && self.entries.len() >= self.max_entries
             && let Some(oldest_key) = self
@@ -128,8 +121,6 @@ impl QueueBackoff {
         {
             self.entries.remove(&oldest_key);
         }
-        let prev = self.entries.get(&rev).map_or(0, |(count, _)| *count);
-        let next = prev.saturating_add(1);
         let idx = (next.saturating_sub(1) as usize).min(BACKOFF_SCHEDULE_S.len() - 1);
         let delay = Duration::from_secs(BACKOFF_SCHEDULE_S[idx]);
         self.entries.insert(rev, (next, now + delay));
@@ -183,6 +174,26 @@ pub fn sqlstate_tag(err: &sqlx::Error) -> Cow<'_, str> {
     }
 }
 
+fn shared_failure(cause: Option<Error>) -> bool {
+    matches!(
+        cause,
+        Some(
+            Error::Policy
+                | Error::Worker
+                | Error::Journal
+                | Error::Database
+                | Error::Writer
+                | Error::CapacityExhausted
+                | Error::Configuration
+                | Error::Migrations
+                | Error::Offline
+                | Error::Originals
+                | Error::Binding
+                | Error::UnknownCommit
+        )
+    )
+}
+
 /// Processes at most one pending revision using `run_build`.
 /// Shared between the service drain loop and PostgreSQL integration tests.
 pub async fn drain_one_with(
@@ -193,11 +204,14 @@ pub async fn drain_one_with(
     now: Instant,
     mut run_build: impl AsyncFnMut(&mut PgConnection, &str) -> Result<()>,
 ) -> Result<bool> {
-    backoff.flush(db, now).await?;
+    if backoff.flush(db, now).await? {
+        return Ok(true);
+    }
     let skips = backoff.active_skips(now);
     let Some((rev, generation)) = pg::queue::next_attempt(db, &skips).await? else {
         return Ok(false);
     };
+    let start = AttemptStart::capture(db, &rev, generation).await?;
     for attempt in 1..=reader_attempts {
         pg::queue::recover(db).await?;
         match run_build(db, &rev).await {
@@ -206,7 +220,8 @@ pub async fn drain_one_with(
                 break;
             }
             Err(e) => {
-                if Error::from_anyhow(&e) == Some(Error::Denied) {
+                let cause = Error::from_anyhow(&e);
+                if cause == Some(Error::Denied) {
                     if pg::revocation::abort_revoked(db, &rev).await? {
                         backoff.clear(&rev);
                     } else {
@@ -216,10 +231,12 @@ pub async fn drain_one_with(
                 }
                 if let Some(sql_err) = sqlx_error(&e) {
                     let document_fault = !is_shared_db_error(sql_err);
-                    if document_fault {
-                        backoff
-                            .persist(db, &rev, generation, &sqlstate_tag(sql_err), worker, now)
-                            .await?;
+                    if document_fault
+                        && backoff
+                            .persist(db, &rev, &sqlstate_tag(sql_err), worker, now, start)
+                            .await?
+                    {
+                        return Ok(true);
                     }
                     eprintln!(
                         "queue db_error rev={rev} sqlstate={} document_fault={document_fault}",
@@ -227,36 +244,31 @@ pub async fn drain_one_with(
                     );
                     return Err(e);
                 }
-                let cause = Error::from_anyhow(&e);
-                if matches!(
-                    cause,
-                    Some(
-                        Error::Policy
-                            | Error::Worker
-                            | Error::Journal
-                            | Error::Database
-                            | Error::Writer
-                            | Error::Overloaded
-                            | Error::CapacityExhausted
-                            | Error::Configuration
-                            | Error::Migrations
-                            | Error::Offline
-                            | Error::Originals
-                            | Error::Binding
-                            | Error::UnknownCommit
-                    )
-                ) {
+                if cause == Some(Error::Overloaded) {
+                    if start.advanced(db, &rev).await? {
+                        backoff.schedule(rev, Instant::now(), 0);
+                        return Ok(true);
+                    }
+                    backoff.record_deferred(rev, Instant::now());
+                    return Err(e);
+                }
+                if shared_failure(cause) {
                     return Err(e);
                 }
                 let reason = match cause {
                     Some(Error::CursorConflict) => "CursorConflict",
                     Some(Error::Corrupt) => "Corrupt",
-                    _ if attempt < reader_attempts => continue,
+                    _ if attempt < reader_attempts && !start.advanced(db, &rev).await? => {
+                        continue;
+                    }
                     _ => "reader_failed",
                 };
-                backoff
-                    .persist(db, &rev, generation, reason, worker, now)
-                    .await?;
+                if backoff
+                    .persist(db, &rev, reason, worker, now, start)
+                    .await?
+                {
+                    return Ok(true);
+                }
                 return Err(e.context(Error::Incomplete));
             }
         }
