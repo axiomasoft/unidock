@@ -33,6 +33,21 @@ impl ScanReport {
             .unwrap_or_default()
     }
 
+    /// False means shutdown interrupted a pass. Keep the complete report intact.
+    pub async fn run(
+        &mut self,
+        db: &mut sqlx::PgConnection,
+        root: &Path,
+        path: &Path,
+        cancelled: impl FnMut() -> bool,
+    ) -> anyhow::Result<bool> {
+        let Some(pass) = super::scan(db, root, false, cancelled).await? else {
+            return Ok(false);
+        };
+        self.record(path, Some(pass));
+        Ok(true)
+    }
+
     pub fn record(&mut self, path: &Path, scan: Option<Scan>) {
         self.last_attempt_ok = Some(scan.is_some());
         if let Some(scan) = scan {

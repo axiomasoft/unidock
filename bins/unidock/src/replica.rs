@@ -123,7 +123,12 @@ pub struct Scan {
 
 /// A held replica inserted behind the cursor is covered by the next pass.
 /// Do not hold a transaction, PDP permit or journal lock across filesystem I/O.
-pub async fn scan(db: &mut PgConnection, root: &Path, full: bool) -> Result<Scan> {
+async fn scan(
+    db: &mut PgConnection,
+    root: &Path,
+    full: bool,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<Option<Scan>> {
     let space = volume(db, root).await?;
     let end: Option<(String, String, String)> = sqlx::query_as(
         "SELECT store::text, object_id::text, ver::text FROM fs.lib_replica
@@ -132,11 +137,14 @@ pub async fn scan(db: &mut PgConnection, root: &Path, full: bool) -> Result<Scan
     .fetch_optional(&mut *db)
     .await?;
     let Some(end) = end else {
-        return Ok(Scan::default());
+        return Ok(Some(Scan::default()));
     };
     let mut cursor = (String::new(), String::new(), String::new());
     let mut result = Scan::default();
     loop {
+        if cancelled() {
+            return Ok(None);
+        }
         let batch: Vec<(String, String, String, i64, Vec<u8>)> = sqlx::query_as(
             "SELECT r.store::text,r.object_id::text,r.ver::text,b.bytes,r.sha::bytea
              FROM fs.lib_replica r JOIN fs.lib_blob b USING(sha)
@@ -166,11 +174,14 @@ pub async fn scan(db: &mut PgConnection, root: &Path, full: bool) -> Result<Scan
         }
     }
     check_space(&root.join("space"), &space)?;
-    Ok(result)
+    Ok(Some(result))
 }
 
 pub async fn verify(db: &mut PgConnection, root: &Path, full: bool) -> Result<()> {
-    ensure!(scan(db, root, full).await?.missing == 0, Error::Originals);
+    let complete = scan(db, root, full, || false)
+        .await?
+        .context(Error::Originals)?;
+    ensure!(complete.missing == 0, Error::Originals);
     if full {
         let intact: bool =
             query_scalar("SELECT NOT EXISTS(SELECT FROM fs.lib_replica WHERE state='lost')")

@@ -100,3 +100,55 @@ async fn scan_age_is_unknown_until_a_complete_pass_and_retained_on_failure() -> 
     assert_eq!(latest["last_attempt_ok"], false);
     Ok(())
 }
+
+#[tokio::test]
+async fn shutdown_between_pages_does_not_publish_a_partial_scan() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    lab.accept(false).await?;
+    let root = &lab.files.root;
+    fs::write(root.join("space"), &lab.space)?;
+    let name: String = query_scalar("SELECT object_id::text FROM fs.lib_replica")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    query(
+        "INSERT INTO fs.lib_replica SELECT store, 'zz-' || lpad(i::text,3,'0'), ver, sha, kind,
+             verified_at, retain_to, state FROM fs.lib_replica CROSS JOIN generate_series(1,512) i",
+    )
+    .execute(&mut admin)
+    .await?;
+    for i in 1..512 {
+        fs::hard_link(root.join(&name), root.join(format!("zz-{i:03}")))?;
+    }
+
+    let path = lab.tmp.path().join(replica::SCAN_FILE);
+    let mut report = replica::ScanReport::default();
+    report.record(
+        &path,
+        Some(replica::Scan {
+            checked: 1,
+            missing: 0,
+        }),
+    );
+    let previous = fs::read(&path)?;
+    let mut pages = 0;
+    let completed = report
+        .run(&mut lab.db, root, &path, || {
+            pages += 1;
+            pages > 1
+        })
+        .await?;
+    assert!(!completed);
+    assert_eq!(pages, 2);
+    assert_eq!(fs::read(&path)?, previous);
+    assert_eq!(report.metrics()["checked"], 1);
+    let lost = "SELECT count(*) FROM fs.lib_replica WHERE state='lost'";
+    assert_eq!(
+        query_scalar::<_, i64>(lost).fetch_one(&mut lab.db).await?,
+        0
+    );
+    assert!(report.run(&mut lab.db, root, &path, || false).await?);
+    assert_eq!(report.metrics()["checked"], 513);
+    assert_eq!(report.metrics()["missing"], 1);
+    Ok(())
+}

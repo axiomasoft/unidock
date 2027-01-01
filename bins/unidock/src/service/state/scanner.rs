@@ -29,12 +29,19 @@ impl Scanner {
                         // lock before crossing the archive. Every lost transition
                         // independently rechecks the volume under its row lock.
                         check_gate(&mut db).await?;
-                        replica::scan(&mut db, &paths.originals_dir, false).await
+                        last.run(&mut db, &paths.originals_dir, &report, || {
+                            !matches!(signal.try_recv(), Err(mpsc::TryRecvError::Empty))
+                        })
+                        .await
                     });
-                    if let Err(ref e) = result {
-                        eprintln!("originals scan failed reason={}", reason(e));
+                    match result {
+                        Ok(false) => break,
+                        Ok(true) => {}
+                        Err(e) => {
+                            eprintln!("originals scan failed reason={}", reason(&e));
+                            last.record(&report, None);
+                        }
                     }
-                    last.record(&report, result.ok());
                     if !matches!(
                         signal.recv_timeout(SCAN_INTERVAL),
                         Err(RecvTimeoutError::Timeout)
