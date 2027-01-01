@@ -93,10 +93,11 @@ impl Plan {
         }
         let tags = tags(&mut tx, &p.source, &heads).await?;
         let generation: i64 = query_scalar(
-            "INSERT INTO srch_generation(recipe,cut,state) VALUES($1,$2,'building') RETURNING gen",
+            "INSERT INTO srch_generation(recipe,cut,state,built_by) VALUES($1,$2,'building',$3) RETURNING gen",
         )
         .bind(sha(RECIPE))
         .bind(cut)
+        .bind(&p.source)
         .fetch_one(&mut *tx)
         .await?;
         // Never load another source's payload. Retain its eligible references.
@@ -162,7 +163,7 @@ impl Plan {
         Ok(query_scalar(
             "INSERT INTO srch_index_member SELECT $1,m.snap,m.entries,m.incomplete,m.proof,m.entry_gen
              FROM srch_index_member m JOIN srch_generation g ON g.gen=m.entry_gen
-             WHERE m.gen=$2 AND m.snap=$3 AND g.recipe=$4 AND g.state IN ('published','retired')
+             WHERE m.gen=$2 AND m.snap=$3 AND g.recipe=$4 AND g.storage_totals IS NOT NULL AND g.state IN ('published','retired')
              RETURNING proof::bytea")
             .bind(generation).bind(self.previous).bind(snap).bind(sha(RECIPE))
             .fetch_optional(db).await?)

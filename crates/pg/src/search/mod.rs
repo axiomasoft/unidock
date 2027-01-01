@@ -12,6 +12,7 @@ mod index;
 mod page;
 mod projection;
 mod publication;
+mod rollback;
 mod scan;
 pub use index::{Lookup, Mode};
 pub use publication::stage;

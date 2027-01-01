@@ -2,20 +2,13 @@
 mod support;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
 use support::{Lab, command, packet};
 use unidock_cli::Runtime;
-use unidock_io::{Worker, policy_client::Policy};
 use unidock_model::{Accepted, Error, hash};
 use unidock_pg::{self as pg, Cut, search::Lookup};
 
-#[path = "../src/service/library.rs"]
+#[path = "../src/service/library/index.rs"]
 mod operator;
-
-// Only the unrelated rebuild command may request a worker from the service.
-fn worker() -> Result<Worker> {
-    anyhow::bail!("index rollback must not launch a document reader")
-}
 
 async fn add(lab: &mut Lab, id: usize) -> Result<()> {
     let mut c = command(id == 1);
