@@ -29,7 +29,12 @@ def model_fingerprint(bundle: VerifiedModelBundle | None) -> str:
         return ""
     if not bundle.loaded_versions or not bundle.artifact_shas:
         raise ValueError("empty_ocr_model_profile")
-    data = {"versions": bundle.loaded_versions, "artifacts": bundle.artifact_shas}
+    # Staging a successor moves the promoted version from -tuned to -stable.
+    # Its manifest and the artifacts actually used for inference remain the same.
+    versions = sorted(
+        {(entry["engine"], entry["task"], entry["version"].lower()) for entry in bundle.loaded_versions.values()}
+    )
+    data = {"versions": versions, "artifacts": bundle.artifact_shas}
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 

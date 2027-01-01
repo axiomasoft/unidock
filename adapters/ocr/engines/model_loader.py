@@ -121,12 +121,15 @@ def _collect_revoked_tokens(state: Mapping[str, Any]) -> tuple[set[str], set[tup
         for item in raw:
             if isinstance(item, str):
                 tokens.add(item)
+                head, sep, version = item.rpartition("/")
+                if _SHA256_HEX_RE.fullmatch(version.lower()):
+                    tokens.add(head + sep + version.lower())
             elif isinstance(item, Mapping):
                 eng = str(item.get("engine") or "")
                 tsk = str(item.get("task") or "")
                 ver = str(item.get("version") or "")
                 if eng and tsk and ver:
-                    triples.add((eng, tsk, ver))
+                    triples.add((eng, tsk, ver.lower()))
     return tokens, triples
 
 
@@ -139,7 +142,7 @@ def _is_entry_revoked(
     tokens, triples = _collect_revoked_tokens(state)
     eng = str(entry.get("engine") or "")
     tsk = str(entry.get("task") or "")
-    ver = str(entry.get("version") or "")
+    ver = str(entry.get("version") or "").lower()
     if catalog_key in tokens or ver in tokens or f"{eng}/{tsk}/{ver}" in tokens:
         return True
     if (eng, tsk, ver) in triples:
@@ -191,6 +194,14 @@ def _select_catalog_keys(
     rollouts = state.get("rollouts", {})
     if not isinstance(rollouts, Mapping):
         raise ModelLoadError("invalid_rollouts")
+    families: dict[str, set[str]] = {}
+    for family, cfg in rollouts.items():
+        if not isinstance(cfg, Mapping):
+            return ()  # Corrupt state cannot authorize any automatic selection.
+        for attribute in ("candidate_sha", "stable_sha", "active_sha"):
+            if cfg.get(attribute):
+                version = _validate_sha_hex(cfg[attribute], label=attribute)
+                families.setdefault(version, set()).add(family)
     groups: dict[tuple[str, str], list[str]] = {}
     for key, entry in sorted(catalog.items()):
         if not isinstance(entry, Mapping):
@@ -205,6 +216,9 @@ def _select_catalog_keys(
             k.rsplit("-", 1)[0] for k in entries if k.endswith(("-tuned", "-shadow", "-stable", "-cand", "-base"))
         }
         names = managed or {n for n in rollouts if n == task or any(k == n or k.startswith(f"{n}-") for k in entries)}
+        # Version identity also covers legacy aliases unrelated to the task name.
+        for key in entries:
+            names.update(families.get(str(catalog[key].get("version")).lower(), set()))
         if not names:
             selected.extend(entries)
             continue
