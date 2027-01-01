@@ -222,3 +222,92 @@ async fn old_scope_preserves_head_and_resets_transaction_guard() -> Result<()> {
     assert!(lab.cell(false, &old).await.is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn collection_rejects_filtered_views_old_snapshots_and_direct_deletes() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let (_, snap, mut admin) = failed(&mut lab).await?;
+    query("UPDATE fs.lib_gate SET retention_policy='compact_superseded'")
+        .execute(&mut admin)
+        .await?;
+    for scope in [
+        "SET LOCAL unidock.tenant='lab'",
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+    ] {
+        let mut tx = lab.db.begin().await?;
+        query(scope).execute(&mut *tx).await?;
+        assert!(gc::compact_failed(&mut tx, &apply()).await.is_err());
+        tx.rollback().await?;
+    }
+    let mut tx = lab.db.begin().await?;
+    query("SET LOCAL unidock.allow_snapshot_gc='on'")
+        .execute(&mut *tx)
+        .await?;
+    assert!(
+        query("DELETE FROM lib_block WHERE snap=$1")
+            .bind(&snap)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+    );
+    tx.rollback().await?;
+    assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 1);
+    let planned = gc::compact_failed(&mut lab.db, &SnapshotGcPolicy::default()).await?;
+    assert_eq!(planned.total_blocks, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn collection_never_aborts_an_expired_build() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let rev = lab.accept(false).await?;
+    let snap = stage(&mut lab, &command(false), &rev, Boundary::Put).await?;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("UPDATE fs.lib_snapshot SET retention_policy='compact_superseded',lifecycle_updated_at=clock_timestamp()-interval '31 days'")
+        .execute(&mut admin)
+        .await?;
+    assert!(
+        gc::compact_failed(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    assert!(
+        gc::compact_superseded(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 1);
+    assert!(abort_building_snapshot(&mut lab.db, 1, &snap, "operator_abort").await?);
+    assert!(
+        gc::compact_failed(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_failure_path_does_not_inherit_the_age_of_a_build() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let rev = lab.accept(false).await?;
+    let snap = stage(&mut lab, &command(false), &rev, Boundary::Put).await?;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("UPDATE fs.lib_snapshot SET lifecycle_updated_at=clock_timestamp()-interval '31 days'")
+        .execute(&mut admin)
+        .await?;
+    // The prepared abort_snapshot and interrupt.sql do not set a lifecycle timestamp.
+    query("UPDATE lib_snapshot SET state='failed', reason='reader' WHERE snap=$1")
+        .bind(&snap)
+        .execute(&mut lab.db)
+        .await?;
+    assert_eq!(
+        lab.count(
+            "SELECT count(*) FROM lib_snapshot WHERE state='failed' AND lifecycle_updated_at < clock_timestamp()-interval '30 days'"
+        ).await?,
+        0
+    );
+    Ok(())
+}
