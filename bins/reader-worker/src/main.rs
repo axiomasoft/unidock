@@ -32,7 +32,7 @@ fn main() -> Result<()> {
     let mut mapped = allocate_scratch(EXPANDED)?;
     let mut sst_mapped = allocate_scratch(EXPANDED)?;
     let reader = Office::with_sst(&mut mapped, &mut sst_mapped);
-    sandbox::isolate()?;
+    let landlock = sandbox::isolate()?;
     unidock_readers::node_test()?;
     let formats: &[&str] = if cfg!(feature = "office") {
         ALL
@@ -55,6 +55,14 @@ fn main() -> Result<()> {
     ensure!(init == h, "hello");
     write(&mut w, &h)?;
     let cmd = read(&mut r)?;
+    if cmd == json!({"op":"isolation"}) {
+        let abi = match landlock {
+            sandbox::LandlockStatus::Applied { abi } => Some(abi),
+            sandbox::LandlockStatus::Unsupported => None,
+        };
+        write(&mut w, &json!({"landlock_abi": abi}))?;
+        return Ok(());
+    }
     if cmd == json!({"op":"stop"}) {
         return Ok(());
     }

@@ -1,5 +1,4 @@
 //! Host/queue pressure sampling and LoadShedder snapshot persistence for `observability/1`.
-use anyhow::Result;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, query_scalar};
 use std::{fs, io::Write, path::Path};
@@ -24,39 +23,112 @@ pub fn fs_usage_pair(path: &Path) -> Option<(u64, u64)> {
     Some((used, total))
 }
 
-pub fn cgroup_memory_pair() -> Option<(u64, u64)> {
-    let current = fs::read_to_string("/sys/fs/cgroup/memory.current")
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    let raw_max = fs::read_to_string("/sys/fs/cgroup/memory.max").ok()?;
-    let max_trimmed = raw_max.trim();
-    if max_trimmed == "max" {
-        return None;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Memory {
+    Limited { working: u64, limit: u64 },
+    Unlimited,
+    Unknown,
+}
+
+impl Memory {
+    fn parse(current: &str, max: &str, stat: &str) -> Self {
+        if max.trim() == "max" {
+            return Self::Unlimited;
+        }
+        let inactive = stat.lines().find_map(|line| {
+            let mut fields = line.split_whitespace();
+            (fields.next()? == "inactive_file").then_some(())?;
+            fields.next()?.parse::<u64>().ok()
+        });
+        match (
+            current.trim().parse::<u64>(),
+            max.trim().parse::<u64>(),
+            inactive,
+        ) {
+            (Ok(used), Ok(limit), Some(cache)) if limit > 0 => Self::Limited {
+                working: used.saturating_sub(cache),
+                limit,
+            },
+            _ => Self::Unknown,
+        }
     }
-    let limit = max_trimmed.parse::<u64>().ok()?;
-    Some((current, limit))
+
+    fn read(root: &Path) -> Self {
+        let read = |file: &str| fs::read_to_string(root.join(file)).unwrap_or_default();
+        Self::parse(
+            &read("memory.current"),
+            &read("memory.max"),
+            &read("memory.stat"),
+        )
+    }
 }
 
-pub async fn sample_pressure(db: &mut PgConnection) -> Result<Pressure> {
-    let pending: i64 = query_scalar("SELECT count(*)::bigint FROM pending_read")
+pub struct Sample {
+    pending: u64,
+    disk: Option<(u64, u64)>,
+    memory: Memory,
+}
+
+impl Sample {
+    pub fn live(pending: u64) -> Self {
+        Self {
+            pending,
+            disk: fs_usage_pair(Path::new("/originals")).filter(|(_, total)| *total > 0),
+            memory: Memory::read(Path::new("/sys/fs/cgroup")),
+        }
+    }
+
+    pub fn admission(&self) -> Pressure {
+        // A missing measurement must not be interpreted as free capacity.
+        let saturated = (1, 1);
+        let (used, total) = self.disk.unwrap_or(saturated);
+        let (working, limit) = match self.memory {
+            Memory::Limited { working, limit } => (working, limit),
+            Memory::Unlimited => (0, 0),
+            Memory::Unknown => saturated,
+        };
+        Pressure::from_counts(
+            self.pending,
+            QUEUE_PRESSURE_LIMIT,
+            used,
+            total,
+            working,
+            limit,
+        )
+    }
+
+    pub fn report(&self) -> Value {
+        let memory = match self.memory {
+            Memory::Limited { working, limit } => {
+                json!({"status":"limited","working_bytes":working,"limit_bytes":limit})
+            }
+            Memory::Unlimited => json!({"status":"unlimited"}),
+            Memory::Unknown => json!({"status":"unknown"}),
+        };
+        let disk = match self.disk {
+            Some((used, total)) => {
+                json!({"status":"measured","used_bytes":used,"total_bytes":total})
+            }
+            None => json!({"status":"unknown"}),
+        };
+        json!({"disk":disk, "memory":memory})
+    }
+}
+
+pub async fn sample_pressure(db: &mut PgConnection) -> Pressure {
+    let pending = query_scalar("SELECT count(*)::bigint FROM pending_read")
         .fetch_one(db)
-        .await?;
-    Ok(pressure_for_pending(pending.max(0) as u64))
+        .await;
+    queue_pressure(pending)
 }
 
-pub fn pressure_for_pending(pending: u64) -> Pressure {
-    let (disk_used, disk_total) = fs_usage_pair(Path::new("/originals")).unwrap_or((0, 0));
-    let (mem_used, mem_limit) = cgroup_memory_pair().unwrap_or((0, 0));
-    Pressure::from_counts(
-        pending,
-        QUEUE_PRESSURE_LIMIT,
-        disk_used,
-        disk_total,
-        mem_used,
-        mem_limit,
-    )
+fn queue_pressure(pending: sqlx::Result<i64>) -> Pressure {
+    if let Some(count) = pending.ok().and_then(|n| u64::try_from(n).ok()) {
+        return Sample::live(count).admission();
+    }
+    // Drain ignores queue length, so saturate resource pressure too. P0 remains live.
+    eprintln!("pressure unavailable reason=pending_read");
+    Pressure::new(1.0, 1.0, 1.0)
 }
 
 pub fn persist_shedder(path: &Path, snap: &ShedderSnapshot) {
@@ -137,5 +209,71 @@ mod tests {
         }
         assert!(load_shedder(&path).is_some());
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+
+    #[test]
+    fn failed_pending_query_preserves_only_control_plane() {
+        use unidock_core::hardening::{LoadShedder, Priority};
+        let pressure = queue_pressure(Err(sqlx::Error::PoolTimedOut));
+        let mut shedder = LoadShedder::new();
+        assert!(shedder.admit(Priority::P0, pressure).is_ok());
+        assert!(shedder.admit(Priority::P1, pressure).is_err());
+        assert!(shedder.admit_drain(Priority::P2, pressure).is_err());
+        assert!(shedder.admit(Priority::P3, pressure).is_err());
+    }
+
+    #[test]
+    fn memory_counts_active_pages_without_inactive_cache() {
+        let reading = Memory::parse("900\n", "1000\n", "file 850\ninactive_file 800\n");
+        assert_eq!(
+            reading,
+            Memory::Limited {
+                working: 100,
+                limit: 1000
+            }
+        );
+        let sample = Sample {
+            pending: 128,
+            disk: Some((1, 100)),
+            memory: reading,
+        };
+        let pressure = sample.admission();
+        assert_eq!(pressure.queue_ratio, 1.0);
+        assert!(pressure.resource_ratio() < 0.8);
+        assert_eq!(sample.report()["memory"]["working_bytes"], 100);
+    }
+
+    #[test]
+    fn missing_metrics_do_not_disable_resource_limits() {
+        for reading in [
+            Memory::parse("900", "1000", "file 100"),
+            Memory::parse("900", "0", "inactive_file 800"),
+            Memory::parse("bad", "1000", "inactive_file 800"),
+            Memory::parse("900", "1000", "inactive_file bad"),
+        ] {
+            assert_eq!(reading, Memory::Unknown);
+            let sample = Sample {
+                pending: 0,
+                disk: None,
+                memory: reading,
+            };
+            assert_eq!(sample.admission().resource_ratio(), 1.0);
+            assert_eq!(sample.report()["memory"]["status"], "unknown");
+            assert_eq!(sample.report()["disk"]["status"], "unknown");
+        }
+        let memory = Memory::parse("900", "max", "inactive_file 800");
+        assert_eq!(memory, Memory::Unlimited);
+        let sample = Sample {
+            pending: 0,
+            disk: Some((0, 10)),
+            memory,
+        };
+        assert_eq!(sample.report()["memory"]["status"], "unlimited");
+        assert_eq!(sample.admission().resource_ratio(), 0.0);
     }
 }

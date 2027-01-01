@@ -328,8 +328,10 @@ pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<
         out["originals_df_used_bytes"] = Value::Null;
         out["df_minus_du_bytes"] = Value::Null;
     }
-    let live_pressure =
-        pressure::pressure_for_pending(out["pending_count"].as_u64().unwrap_or_default());
+    let sample = pressure::Sample::live(out["pending_count"].as_u64().context(Error::Database)?);
+    let live_pressure = sample.admission();
+    out["resource_sample"] = sample.report();
+    out["reader_isolation"] = worker_at(&paths)?.isolation()?;
     let mut snap = pressure::load_shedder(Path::new(pressure::SHEDDER_STATE_PATH))
         .unwrap_or_else(|| unidock_core::hardening::LoadShedder::new().snapshot(live_pressure));
     snap.pressure = live_pressure;
