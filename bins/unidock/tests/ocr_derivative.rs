@@ -125,6 +125,7 @@ struct Engine {
     calls: Cell<usize>,
     last: RefCell<Vec<u8>>,
     revoke: Option<Policy>,
+    native: bool,
 }
 
 impl OcrTransport for Engine {
@@ -155,6 +156,11 @@ impl OcrTransport for Engine {
                 json!({"kind":"word","profile":"ocr","text":format!("answer-{call}-{i}"),
                                "pdf_mpt":[[0,0],[1,0],[1,1],[0,1]]}),
             );
+        }
+        if self.native {
+            records.push(json!({"kind":"native","layer":"hidden","text":"private","number":1}));
+            records.push(json!({"kind":"native","layer":"ambiguous","text":"private","number":2}));
+            records.push(json!({"kind":"native","layer":"visible","text":"private","number":3}));
         }
         let mut response = serde_json::to_vec(&json!({"request":req,"records":records}))?;
         if call == 2 {
@@ -227,6 +233,7 @@ async fn retry_only_incomplete_pages_and_read_committed_reply_after_restart() ->
     )
     .await?;
     assert_eq!(found["items"][0], second["items"][2]);
+    assert_eq!(found["matched_layers"], json!({"131":"ocr"}));
     assert_eq!(found["method"], method);
     assert_eq!(found["address"], *address);
     assert!(
@@ -321,5 +328,47 @@ async fn earlier_method_remains_addressable_and_interrupted_attempt_is_fenced() 
     assert_eq!(found["items"][0]["observation"]["text"], "previous");
     assert_eq!(fresh["items"], json!([]));
     assert_eq!(fresh["method"], current);
+    Ok(())
+}
+
+#[tokio::test]
+async fn hidden_native_remains_in_raw_read_and_publication_requires_authorized_writers()
+-> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let snap = seal(&mut lab).await?;
+    let engine = Engine {
+        calls: Cell::new(2),
+        native: true,
+        ..Default::default()
+    };
+    let status = execute(&mut lab, &engine, &["run", &snap, "1"]).await?;
+    let method = status["method"].as_str().unwrap();
+    let raw = execute(&mut lab, &engine, &["read", &snap, "1", method, "132"]).await?;
+    assert_eq!(raw["items"].as_array().unwrap().len(), 3);
+    assert_eq!(raw["items"][0]["observation"]["layer"], "hidden");
+    let found = execute(
+        &mut lab,
+        &engine,
+        &["search", &snap, "1", method, "private"],
+    )
+    .await?;
+    assert_eq!(found["items"], json!([]));
+    assert_eq!(found["matched_layers"], json!({}));
+    for sql in [
+        "UPDATE lib_ocr_page SET reply=NULL",
+        "DELETE FROM lib_ocr_page",
+        "SELECT fs.lock_ocr_page(1,snap,ref) FROM lib_ocr_page",
+        "SELECT fs.begin_ocr_page(2,snap,ref,method) FROM lib_ocr_page",
+        "SELECT fs.begin_ocr_page(1,snap,'part1-row2',method) FROM lib_ocr_page",
+    ] {
+        assert!(sqlx::query(sql).execute(&mut lab.db).await.is_err());
+    }
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_ocr_page WHERE state='done' AND proof=sha256(reply)")
+            .await?,
+        1
+    );
+    lab.revoke().await?;
+    assert_eq!(lab.count("SELECT count(*) FROM lib_ocr_page").await?, 0);
     Ok(())
 }
