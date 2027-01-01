@@ -6,6 +6,8 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
+from tests.component_status import check_component_status
+
 ROOT = Path(__file__).resolve().parents[1]
 BACKLOG = ROOT / "backlog"
 DOCS = ROOT / "docs"
@@ -285,6 +287,7 @@ def check_hygiene():
         for apid, apcfg in (tc_data.get("agents") or {}).items():
             require(apcfg.get("enabled") is False, f"deploy/tools.example.json agent {apid} must be disabled")
     check_apps()
+    check_component_status(ROOT)
     rs_files, rs_unsafe = check_rust_ratchets()
     print(
         f"hygiene: OK, baseline: {n_base}, migrations: {n_mig}, schemas: {n_sch} (core: {len(CORE_SCHEMAS)}), "
