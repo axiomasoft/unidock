@@ -1,5 +1,9 @@
 #[cfg(feature = "ocr-trial")]
 mod ocr;
+#[path = "service/pressure.rs"]
+pub mod pressure;
+#[path = "service/progress.rs"]
+pub mod progress;
 pub mod queue_guard;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;

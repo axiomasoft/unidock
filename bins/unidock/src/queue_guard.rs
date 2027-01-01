@@ -32,12 +32,19 @@ impl QueueBackoff {
         }
     }
 
-    pub fn active_skips(&self, now: Instant) -> Vec<String> {
+    fn active_revisions(&self, now: Instant) -> impl Iterator<Item = &String> {
         self.entries
             .iter()
-            .filter(|(_, (_, until))| *until > now)
-            .map(|(rev, _)| rev.clone())
-            .collect()
+            .filter(move |(_, (_, until))| *until > now)
+            .map(|(rev, _)| rev)
+    }
+
+    pub fn active_skips(&self, now: Instant) -> Vec<String> {
+        self.active_revisions(now).cloned().collect()
+    }
+
+    pub fn active_count(&self, now: Instant) -> usize {
+        self.active_revisions(now).count()
     }
 
     pub fn is_deferred(&self, rev: &str, now: Instant) -> bool {
@@ -214,11 +221,13 @@ mod tests {
 
         backoff.record_deferred("r1".into(), t0);
         assert_eq!(backoff.active_skips(t0), vec!["r1".to_owned()]);
+        assert_eq!(backoff.active_count(t0), 1);
         assert_eq!(
             backoff.active_skips(t0 + Duration::from_secs(4)),
             vec!["r1".to_owned()]
         );
         assert!(backoff.active_skips(t0 + Duration::from_secs(5)).is_empty());
+        assert_eq!(backoff.active_count(t0 + Duration::from_secs(5)), 0);
 
         backoff.record_deferred("r2".into(), t0);
         backoff.record_deferred("r2".into(), t0);

@@ -43,19 +43,27 @@ pub async fn sample_pressure(db: &mut PgConnection) -> Result<Pressure> {
     let pending: i64 = query_scalar("SELECT count(*)::bigint FROM pending_read")
         .fetch_one(db)
         .await?;
+    Ok(pressure_for_pending(pending.max(0) as u64))
+}
+
+pub fn pressure_for_pending(pending: u64) -> Pressure {
     let (disk_used, disk_total) = fs_usage_pair(Path::new("/originals")).unwrap_or((0, 0));
     let (mem_used, mem_limit) = cgroup_memory_pair().unwrap_or((0, 0));
-    Ok(Pressure::from_counts(
-        pending.max(0) as u64,
+    Pressure::from_counts(
+        pending,
         QUEUE_PRESSURE_LIMIT,
         disk_used,
         disk_total,
         mem_used,
         mem_limit,
-    ))
+    )
 }
 
 pub fn persist_shedder(path: &Path, snap: &ShedderSnapshot) {
+    write_json_atomic(path, snap);
+}
+
+pub(super) fn write_json_atomic(path: &Path, snap: &impl serde::Serialize) {
     use std::os::unix::fs::OpenOptionsExt;
     use std::sync::atomic::{AtomicU64, Ordering};
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -71,7 +79,7 @@ pub fn persist_shedder(path: &Path, snap: &ShedderSnapshot) {
         ".{}.tmp.{}.{seq}",
         path.file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("shedder"),
+            .unwrap_or("snapshot"),
         std::process::id()
     ));
     let write_res = (|| -> std::io::Result<()> {

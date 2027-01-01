@@ -324,14 +324,17 @@ pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<
         out["originals_df_used_bytes"] = Value::Null;
         out["df_minus_du_bytes"] = Value::Null;
     }
-    let live_pressure = pressure::sample_pressure(db)
-        .await
-        .unwrap_or_else(|_| unidock_core::hardening::Pressure::zero());
+    let live_pressure =
+        pressure::pressure_for_pending(out["pending_count"].as_u64().unwrap_or_default());
     let mut snap = pressure::load_shedder(Path::new(pressure::SHEDDER_STATE_PATH))
         .unwrap_or_else(|| unidock_core::hardening::LoadShedder::new().snapshot(live_pressure));
     snap.pressure = live_pressure;
     snap.max_pressure = live_pressure.max_ratio();
     pressure::attach_shedder_metrics(&mut out, &snap);
+    let state =
+        progress::load_progress(Path::new(progress::PROGRESS_STATE_PATH)).unwrap_or_default();
+    out["consecutive_queue_failures"] = json!(state.consecutive_queue_failures);
+    out["deferred_revisions"] = json!(state.deferred_revisions);
     Ok(out)
 }
 

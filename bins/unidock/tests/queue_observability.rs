@@ -1,8 +1,10 @@
 mod support;
 
 use anyhow::Result;
+use serde_json::{Value, json};
 use sqlx::{query, query_scalar};
 use support::*;
+use unidock_cli::progress::{ProgressPolicy, QueueProgressState, evaluate_progress};
 use unidock_core::hardening::{LoadShedder, Pressure, Priority};
 use unidock_model::{Error, sha};
 use unidock_pg::queue::{observability, reap_expired};
@@ -638,6 +640,176 @@ async fn pending_read_count(db: &mut sqlx::PgConnection) -> Result<u64> {
         .fetch_one(db)
         .await?;
     Ok(pending.max(0) as u64)
+}
+
+fn check_progress(obs: &Value, state: &QueueProgressState, reasons: &[&str]) -> Value {
+    let report = evaluate_progress(obs, Some(state), ProgressPolicy::default());
+    assert_eq!(report["schema"], "progress/1");
+    assert_eq!(report["ok"], reasons.is_empty());
+    assert_eq!(report["stalled_reasons"], json!(reasons));
+    report
+}
+
+async fn check_stale_building(lab: &mut Lab, snap: &str) -> Result<()> {
+    use sqlx::Connection;
+
+    // A rebuild can stall while the previous seal is still readable. The ident
+    // domain also permits non-UUID keys, which must not break observability.
+    let mut tx = lab.db.begin().await?;
+    query(
+        "INSERT INTO fs.lib_snapshot(snap,rev,reader,build_key,state,inventory)
+         SELECT v.id, s.rev, s.reader, v.key, 'building', 'unknown'
+         FROM fs.lib_snapshot s CROSS JOIN (VALUES
+            (uuidv7(interval '-6 minutes')::text, sha256('stale')),
+            ('legacy', sha256('legacy'))
+         ) AS v(id, key) WHERE s.snap = $1",
+    )
+    .bind(snap)
+    .execute(&mut *tx)
+    .await?;
+    let obs = observability(&mut tx).await?;
+    let out = check_progress(&obs, &QueueProgressState::default(), &["stale_building"]);
+    assert_eq!(out["stale_building_count"], 1);
+    assert_eq!(out["pending_count"], 0);
+    let seal: Value = query_scalar(
+        "SELECT to_jsonb(ts) FROM fs.wrk_event WHERE snap = $1 AND kind = 'snapshot.sealed'",
+    )
+    .bind(snap)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(out["last_sealed_at"], seal);
+    tx.rollback().await?;
+    Ok(())
+}
+
+async fn insert_earlier_receipt(
+    lab: &Lab,
+    mut cmd: unidock_model::HostCommand,
+    rev: &str,
+) -> Result<()> {
+    // Acquisitions are immutable. Add a second valid receipt for the same revision.
+    cmd.delivery_key = "older".into();
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    query(
+        "INSERT INTO fs.lib_acquisition(source,delivery_key,request_sha,rev,retain_to,received_at,source_proof)
+         SELECT source,$2,$3,rev,retain_to,clock_timestamp() - interval '6 minutes',source_proof
+         FROM fs.lib_acquisition WHERE rev = $1",
+    )
+    .bind(rev)
+    .bind(&cmd.delivery_key)
+    .bind(cmd.fingerprint())
+    .execute(&mut admin)
+    .await?;
+    Ok(())
+}
+
+fn check_empty_progress(obs: &Value) {
+    assert_eq!(obs["schema"], "observability/1");
+    for key in [
+        "expired_leases",
+        "n_dead_tup",
+        "max_backend_xmin_age",
+        "goodput_jobs",
+        "goodput_snapshots",
+        "attempts_total",
+        "consumer_lag_max",
+    ] {
+        assert!(obs[key].is_i64(), "{key}");
+    }
+    assert!(obs["consumer_lag_by_consumer"].is_array());
+    let clean = check_progress(obs, &QueueProgressState::default(), &[]);
+    assert_eq!(clean["pending_count"], 0);
+    for key in [
+        "oldest_pending_age_s",
+        "last_sealed_at",
+        "seconds_since_last_seal",
+    ] {
+        assert_eq!(obs.get(key), Some(&Value::Null), "{key}");
+    }
+}
+
+#[tokio::test]
+async fn aud0007_progress_reports_all_stall_scenarios() -> Result<()> {
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with};
+
+    let mut lab = Lab::new(false).await?;
+    let mut state = QueueProgressState::default();
+    check_empty_progress(&observability(&mut lab.db).await?);
+    let base = lab.build(false, false).await?;
+    check_stale_building(&mut lab, &base.snap).await?;
+    let (cmd, acc) = accept_payload(&lab, "pending", "next", json!([]), b"pending\n").await?;
+    let mut backoff = QueueBackoff::default();
+    for _ in 0..3 {
+        let result = drain_one_with(
+            &mut lab.db,
+            &mut backoff,
+            1,
+            Instant::now(),
+            async |_, _| Err(sqlx::Error::PoolTimedOut.into()),
+        )
+        .await;
+        assert!(result.is_err());
+        state.record(&result, backoff.active_count(Instant::now()));
+    }
+    let obs = observability(&mut lab.db).await?;
+    let failed = check_progress(&obs, &state, &["consecutive_failures"]);
+    assert_eq!(failed["consecutive_queue_failures"], 3);
+    assert_eq!(failed["deferred_revisions"], 0);
+    lab.reconnect().await?;
+    assert_eq!(lab.cell(false, &base).await?["cache"]["lexeme"], "600");
+
+    insert_earlier_receipt(&lab, cmd, &acc.rev).await?;
+    let obs = observability(&mut lab.db).await?;
+    let old = check_progress(
+        &obs,
+        &state,
+        &["consecutive_failures", "pending_age_exceeded"],
+    );
+    assert_eq!(old["pending_count"], 1);
+    assert!(old["oldest_pending_age_s"].as_f64().unwrap() >= 300.0);
+
+    let result = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        1,
+        Instant::now(),
+        async |db, rev| {
+            let (_, cmd, receipt) = unidock_pg::binding(db, rev).await?;
+            unidock_cli::Runtime {
+                db,
+                files: &lab.files,
+                worker: &lab.worker,
+                policy: &lab.gate,
+            }
+            .build(&cmd, &receipt, false)
+            .await?;
+            Ok(())
+        },
+    )
+    .await;
+    state.record(&result, backoff.active_count(Instant::now()));
+    assert!(result?);
+    let obs = observability(&mut lab.db).await?;
+    let recovered = check_progress(&obs, &state, &[]);
+    assert_eq!(recovered["consecutive_queue_failures"], 0);
+    assert_eq!(recovered["pending_count"], 0);
+    assert!(recovered["last_sealed_at"].is_string());
+    assert!(recovered["seconds_since_last_seal"].as_f64().unwrap() >= 0.0);
+    assert_eq!(obs["goodput_snapshots"], 2);
+
+    query("UPDATE fs.lib_replica SET state = 'lost' WHERE sha = (SELECT sha FROM fs.lib_revision WHERE rev = $1)")
+        .bind(&acc.rev)
+        .execute(&mut lab.db)
+        .await?;
+    let obs = observability(&mut lab.db).await?;
+    let lost = check_progress(&obs, &state, &["lost_replicas"]);
+    assert_eq!(lost["lost_replicas"], 1);
+    assert_eq!(
+        unidock_pg::queue::metrics(&mut lab.db).await?["ready"],
+        true
+    );
+    Ok(())
 }
 
 #[tokio::test]

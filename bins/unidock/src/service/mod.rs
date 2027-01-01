@@ -15,7 +15,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-use unidock_cli::Runtime;
+use unidock_cli::{Runtime, pressure, progress};
 use unidock_core::hardening::{Pressure, Priority, SharedShedder};
 use unidock_core::{OriginalStore, PolicyGate};
 use unidock_io::{Files, Worker, host, policy_client::Policy, record};
@@ -25,7 +25,6 @@ mod batch;
 mod gc;
 pub mod library;
 mod peer;
-mod pressure;
 mod queue_guard;
 mod revocation;
 mod settings;
@@ -185,7 +184,7 @@ async fn process_one(
     // P0 lease reaping always runs and preserves D07 (not_sent only).
     let _ = shedder.admit(Priority::P0, p);
     if let Err(e) = pg::queue::reap_expired(&mut db, &digest(&json!("reap"))).await {
-        eprintln!("reap_expired skipped error={e}");
+        eprintln!("reap_expired skipped reason={}", reason(&e));
     }
     let skips = backoff.active_skips(Instant::now());
     if pg::queue::next_skipping(&mut db, &skips).await?.is_none() {
@@ -219,8 +218,12 @@ fn drain(
         .enable_all()
         .build()?;
     let mut backoff = queue_guard::QueueBackoff::default();
+    let mut state = progress::QueueProgressState::default();
     while !stopping() {
-        match rt.block_on(process_one(&settings, &shedder, &mut backoff)) {
+        let result = rt.block_on(process_one(&settings, &shedder, &mut backoff));
+        state.record(&result, backoff.active_count(Instant::now()));
+        progress::persist_progress(Path::new(progress::PROGRESS_STATE_PATH), &state);
+        match result {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => eprintln!("queue refused reason={}", reason(&e)),
@@ -389,6 +392,7 @@ pub async fn run(op: &str) -> Result<Value> {
                     metrics(&mut db, &space).await
                 }
                 "metrics" => observability_report(&mut db, &space).await,
+                "progress" => progress::report(&mut db, &space).await,
                 "storage" => pg::storage::usage(&mut db).await,
                 "storage-bloat" => gc::run_storage_bloat(&mut db).await,
                 "gc-snapshots" => gc::run_gc_snapshots(&mut db, &args).await,
