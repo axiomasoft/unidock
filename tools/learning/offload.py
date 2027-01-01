@@ -222,6 +222,9 @@ def holm_bonferroni_gate(
     missing = [c for c in PROTECTED_ERROR_CLASSES if c not in by_name]
     if missing:
         reasons.append(f"missing_protected_classes:{','.join(missing)}")
+    if len(samples) != len(by_name):
+        reasons.append("duplicate_offload_class")
+    if reasons:
         return HolmBonferroniReport(False, False, fwer_alpha, min_n_eff, (), tuple(reasons))
 
     computed: list[tuple[ClassEvalSample, float, float]] = []
@@ -282,9 +285,9 @@ class OffloadRolloutManager:
 
     def __init__(self, *, candidate_sha: str, stable_sha: str | None = None) -> None:
         self.candidate_sha = candidate_sha
-        self.stable_sha: str | None = stable_sha
+        self.stable_sha = stable_sha if stable_sha and stable_sha != candidate_sha else None
         self.stage = "shadow"
-        self.active_sha: str | None = stable_sha
+        self.active_sha = self.stable_sha
 
     def canary_percent(self) -> int:
         return {"shadow": 0, "canary_5": 5, "canary_20": 20, "promoted": 100, "rolled_back": 0}[self.stage]
@@ -299,7 +302,14 @@ class OffloadRolloutManager:
         return self.candidate_sha if canary_bucket(family_id) < pct else self.stable_sha
 
     def advance(self, gate_report: HolmBonferroniReport) -> str:
-        if not gate_report.shadow_exit_allowed or not gate_report.admitted:
+        if (
+            not gate_report.shadow_exit_allowed
+            or not gate_report.admitted
+            or gate_report.blocking_reasons
+            or len(gate_report.class_results) != len(PROTECTED_ERROR_CLASSES)
+            or {c.class_name for c in gate_report.class_results} != set(PROTECTED_ERROR_CLASSES)
+            or any(c.regression_rejected or c.n_eff < gate_report.min_n_eff for c in gate_report.class_results)
+        ):
             return self.stage
         transitions = {"shadow": "canary_5", "canary_5": "canary_20", "canary_20": "promoted"}
         if self.stage in transitions:

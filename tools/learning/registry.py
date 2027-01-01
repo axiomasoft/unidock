@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
-from collections.abc import Iterable, Mapping
+import os
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -57,6 +60,19 @@ __all__ = [
 ]
 
 
+@contextmanager
+def workspace_writer(workspace: Path | str) -> Iterator[None]:
+    """Serialize read-modify-replace across writers on the directory, not the replaced inode."""
+    path = Path(workspace)
+    path.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 class Registry:
     def __init__(
         self,
@@ -104,6 +120,16 @@ class Registry:
         rollbacks: Mapping[str, Version] | None = None,
         catalog_epoch: int | None = None,
     ) -> None:
+        with workspace_writer(self.state_path.parent):
+            self._write_revocations(catalog, tuple(disabled_keys), rollbacks, catalog_epoch)
+
+    def _write_revocations(
+        self,
+        catalog: Mapping[str, Version] | None,
+        disabled_keys: tuple[str, ...],
+        rollbacks: Mapping[str, Version] | None,
+        catalog_epoch: int | None,
+    ) -> None:
         if self.state_path.is_file() and not self.state_path.is_symlink():
             state = json.loads(self.state_path.read_text(encoding="utf-8"))
         else:
@@ -116,6 +142,7 @@ class Registry:
                 "revoked_versions": [],
                 "rollouts": {},
             }
+        before = (state.get("disabled_versions"), state.get("revoked_versions"))
         disabled_triples = {(v.engine, v.task, v.version): v.to_dict() for v in self.disabled}
         for existing in state.get("disabled_versions") or ():
             if (
@@ -155,8 +182,8 @@ class Registry:
                     updated["rolled_back_to"] = rb_map[name].version
                 cat_raw[name] = updated
         state["catalog"] = cat_raw
-        if catalog_epoch is not None:
-            state["catalog_epoch"] = int(catalog_epoch)
+        changed = before != (state["disabled_versions"], state["revoked_versions"])
+        state["catalog_epoch"] = max(int(state.get("catalog_epoch", 1)) + int(changed), catalog_epoch or 1)
         atomic_write_json(self.state_path, state)
 
     def register(
