@@ -30,7 +30,7 @@ def overlap(a, b):
 
 def agreement(left, right):
     # Each word on either side can contribute only once.
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for a, b in zip(left, right, strict=True):
         check(a["anchor"] == b["anchor"], "different anchors")
         available = {i: (w["text"], box(w)) for i, w in enumerate(b["words"])}
@@ -41,7 +41,7 @@ def agreement(left, right):
                 score, i = max(
                     ((overlap(box(w), q), i) for i, (s, q) in available.items() if s == text), default=(0, None)
                 )
-                if score >= 0.5:
+                if i is not None and score >= 0.5:
                     counts[kind] += 1
                     del available[i]
     return counts
@@ -126,7 +126,8 @@ def collect(first, second, standalone, base, rest, *, standalone_code=None):
     check(manifest == repeat and len(rows) == len(source), "PDF set")
     fixtures = json.loads(files["evaluator/estimates/manifest.json"])["fixtures"]
     gold = {f["code"]: f["gold_path"] for f in fixtures}
-    details, groups = {}, {}
+    details: dict[str, dict[str, dict]] = {}
+    groups: dict[str, dict[str, list[dict]]] = {}
     for row, again in zip(rows, replay, strict=True):
         check(
             again == dict(row, seconds=again["seconds"], replay=True)
@@ -214,6 +215,7 @@ def main(first, second, standalone, base, rest, out, standalone_code=None):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    paths = list(map(Path, args[:6]))
-    code = args[6] if len(args) > 6 else None
-    main(*paths, standalone_code=code)
+    if len(args) not in (6, 7):
+        raise SystemExit("expected FIRST SECOND STANDALONE BASE REST OUT [CODE]")
+    first, second, standalone, base, rest, out = map(Path, args[:6])
+    main(first, second, standalone, base, rest, out, standalone_code=args[6] if len(args) == 7 else None)

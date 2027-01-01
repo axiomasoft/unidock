@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import re
 from typing import Any
 
 from adapters.common.numeric import parse_decimal_strict
@@ -88,7 +88,9 @@ def _append_merged_cell_text(target: dict[str, Any], extra: str) -> None:
     target["text"] = f"{base}\n{extra}".strip() if base else extra
 
 
-def _record_cell_tag(cell: _RawDocxCell, tag: str, attrs: Mapping[str, Any], text: str, para_key: str, hidden: bool) -> None:
+def _record_cell_tag(
+    cell: _RawDocxCell, tag: str, attrs: Mapping[str, Any], text: str, para_key: str, hidden: bool
+) -> None:
     if tag == "t" and text:
         cell.push_text(para_key, text, hidden=hidden)
     elif tag == "tab":
@@ -182,7 +184,9 @@ def _collect_docx_elements(
             continue
         tag = str(rec.get("tag") or "")
         text = str(rec.get("text") or "")
-        attrs = rec.get("attributes") if isinstance(rec.get("attributes"), Mapping) else {}
+        attrs = rec.get("attributes")
+        if not isinstance(attrs, Mapping):
+            attrs = {}
         hidden = bool(rec.get("hidden"))
         tm = _DOCX_TBL_CELL_RE.match(path)
         if tm:

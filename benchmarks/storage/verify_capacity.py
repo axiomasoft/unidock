@@ -173,7 +173,7 @@ def text_case(path, n, size):
 
 
 def measure(n, local):
-    samples = defaultdict(list)
+    samples: defaultdict[str, list[int]] = defaultdict(list)
     lsn = sql("SELECT pg_current_wal_insert_lsn()")
     receipts = []
     for i in range(SAMPLES):

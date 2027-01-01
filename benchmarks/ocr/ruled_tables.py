@@ -46,8 +46,8 @@ def summarize(page, old, baseline):
         old_cells=old["cells"],
         angles_agree=int(page["correction_cw"] == page["independent_cw"]),
     )
-    used = set()
-    seen = {mode: set() for mode in page["words"]}
+    used: set[tuple[int, int]] = set()
+    seen: dict[str, set[int]] = {mode: set() for mode in page["words"]}
     for c in cells:
         top, bottom = c["rows"]
         first, end = c["columns"]
@@ -65,6 +65,7 @@ def summarize(page, old, baseline):
             counts["retry_" + attempt["status"]] += 1
         for mode, reading in c["readings"].items():
             for idx in reading["words"]:
+                check(type(idx) is int and 0 <= idx < len(page["words"][mode]), "word index")
                 check(idx not in seen[mode], "duplicate assignment")
                 seen[mode].add(idx)
                 if mode == "deskew":
@@ -84,6 +85,7 @@ def summarize(page, old, baseline):
                 counts["number_agreement_gained"] += 1
     for mode, words in page["words"].items():
         unused = page["unused"].get(mode, [])
+        check(all(type(i) is int for i in unused), "unused word index")
         check(sorted([*seen[mode], *unused]) == list(range(len(words))), "word coverage")
         counts[mode + "_assigned"] = len(seen[mode])
         counts[mode + "_words"] = len(words)
@@ -93,7 +95,8 @@ def summarize(page, old, baseline):
     check(old["words"] == counts["deskew_words"] and old["page"] == n, "same inputs")
     previous = {i for c in baseline["cells"] for i in c["words"]}
     check(
-        len(previous) == counts["old_assigned"]
+        all(type(i) is int and 0 <= i < len(baseline["words"]) for i in previous)
+        and len(previous) == counts["old_assigned"]
         and baseline["anchor"] == page["anchor"]
         and baseline["words"] == [{k: v for k, v in w.items() if k != "image_px"} for w in page["words"]["deskew"]],
         "same deskew words",
@@ -103,7 +106,9 @@ def summarize(page, old, baseline):
     counts["lost"] = len(lost)
     counts["lost_alphanumeric"] = sum(any(ch.isalnum() for ch in baseline["words"][i]["text"]) for i in lost)
     for test in page["products"]:
-        if page["column_index_row"] is not None and cells[test["cells"][0]]["rows"][0] > page["column_index_row"]:
+        indices = test["cells"]
+        check(indices and all(type(i) is int and 0 <= i < len(cells) for i in indices), "product cell index")
+        if page["column_index_row"] is not None and cells[indices[0]]["rows"][0] > page["column_index_row"]:
             counts["product_" + test["status"]] += 1
     return counts
 
@@ -115,7 +120,8 @@ def audit(folder, angles, old_folder, baseline_path=None):
     base_file = Path(baseline_path) if baseline_path is not None else Path("target/reports/tables.json")
     baseline = read(base_file)["pages"]
     check(len(run["pages"]) == len(votes["pages"]) == len(baseline), "page count mismatch")
-    pages, totals = [], Counter()
+    pages = []
+    totals: Counter[str] = Counter()
     prior = None
     for n, (old, vote) in enumerate(zip(baseline, votes["pages"], strict=False), 1):
         content = folder / f"{n}.json"
