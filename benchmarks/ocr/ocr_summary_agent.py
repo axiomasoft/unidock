@@ -16,7 +16,7 @@ from PIL import Image
 from adapters.ocr.cascade.evidence import crop_evidence_png
 from adapters.ocr.engines import worker
 from adapters.ocr.engines.tools_config import ToolsConfig
-from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy
+from adapters.providers import AgentFacade, MediaArtifact, SelectionPolicy, USD8Wallet
 from benchmarks.corpus.core import ROOT
 from benchmarks.ocr.ocr_fields import correct, normalize_control
 from benchmarks.ocr.ocr_summary_report import _classify_error
@@ -94,7 +94,11 @@ def build_agent_facade_for_benchmark(
         )
         for pid, prof in bundle.profiles.items()
     }
-    return AgentFacade(replace(bundle, profiles=updated), pdf_rasterizer=worker.rasterize)
+    return AgentFacade(
+        replace(bundle, profiles=updated),
+        wallet=USD8Wallet(cfg.synthesis.budget_usd8 or 0),
+        pdf_rasterizer=worker.rasterize,
+    )
 
 
 def call_agent_transcribe(

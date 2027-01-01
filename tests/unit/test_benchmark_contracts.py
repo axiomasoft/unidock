@@ -1,13 +1,17 @@
 """Synthetic regressions for offline corpus accounting. No document or network access."""
 
+import json
 import unittest
 from collections import Counter
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+from PIL import Image
+
+from adapters.providers import AgentResponse, USD8Wallet
 from benchmarks.corpus.snapshot_sheet_builder import _collect_records, normalize_float_lexeme
 from benchmarks.ocr import ocr_summary_agent as escalation
 from benchmarks.ocr import ruled_tables
@@ -46,6 +50,52 @@ class BenchmarkContracts(unittest.TestCase):
             )
         self.assertFalse(facade.config.agent_grant)
         self.assertEqual(facade.config.profiles[profile.profile_id], profile)
+
+    @staticmethod
+    def _paid_facade(budget: int | None):
+        config = json.loads(escalation.DEFAULT_TOOLS_CONFIG.read_text())
+        config["agents"]["agy-helium"]["enabled"] = True
+        config["agent_grant"] = True
+        if budget is None:
+            del config["synthesis"]["budget_usd8"]
+        else:
+            config["synthesis"]["budget_usd8"] = budget
+        with Scratch() as root:
+            path = Path(root) / "tools.json"
+            path.write_text(json.dumps(config))
+            return escalation.build_agent_facade_for_benchmark(tools_config_path=path, profile_id="agy-helium")
+
+    @staticmethod
+    def _cell():
+        png = BytesIO()
+        Image.new("RGB", (32, 32)).save(png, format="PNG")
+        return escalation.MediaArtifact.from_image_bytes(png.getvalue(), size=(32, 32), address={"c": "A1"})
+
+    def test_paid_agent_requires_explicit_nonzero_budget_before_dispatch(self):
+        for budget in (0, None):
+            with self.subTest(budget=budget):
+                facade = self._paid_facade(budget)
+                driver = Mock()
+                driver.check_availability.return_value.available = True
+                with patch.object(facade.drivers, "get", return_value=driver):
+                    result = facade.execute("cell_transcribe", self._cell(), targets=("value",))
+                self.assertEqual(result.status, "BUDGET_EXCEEDED")
+                driver.execute.assert_not_called()
+
+    def test_timeout_keeps_the_paid_reservation_across_cells(self):
+        # The primary pool has exactly one medium-tier call (80% of 16,250).
+        facade = self._paid_facade(16_250)
+        driver = Mock()
+        driver.check_availability.return_value.available = True
+        driver.execute.return_value = AgentResponse(status="TIMEOUT")
+        with patch.object(facade.drivers, "get", return_value=driver):
+            first = facade.execute("cell_transcribe", self._cell(), targets=("value",))
+            second = facade.execute("cell_transcribe", self._cell(), targets=("value",))
+        self.assertEqual(first.status, "TIMEOUT")
+        self.assertEqual(second.status, "BUDGET_EXCEEDED")
+        driver.execute.assert_called_once()
+        assert isinstance(facade.wallet, USD8Wallet)
+        self.assertEqual(facade.wallet.held_usd8("primary"), 13_000)
 
     def test_negative_requested_calls_do_not_select_all_but_one_record(self):
         with self.assertRaises(ValueError):
