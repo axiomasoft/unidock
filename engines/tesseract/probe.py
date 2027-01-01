@@ -11,6 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
+from adapters.ocr.service.model_runtime import ocr_method
 from adapters.ocr.service.socket_server import LOCK
 from adapters.wire import encode, require
 
@@ -30,7 +31,8 @@ def page() -> bytes:
 
 def probe() -> None:
     data = page()
-    method = hashlib.sha256(LOCK.read_bytes()).digest()
+    base = hashlib.sha256(LOCK.read_bytes()).hexdigest()
+    method = bytes.fromhex(ocr_method(base, os.environ.get("FS_OCR_MODEL_SHA", "")))
     request = {
         "v": 1,
         "method": method.hex(),

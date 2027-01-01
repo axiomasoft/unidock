@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Mapping
 from contextlib import suppress
@@ -19,6 +21,34 @@ from adapters.ocr.engines.model_loader import (
 from adapters.ocr.engines.registry import EngineRegistry, EngineRequest
 
 DEFAULT_CALIBRATION_THRESHOLD = 0.85
+
+
+def model_fingerprint(bundle: VerifiedModelBundle | None) -> str:
+    """Bind the selected registry versions and exact artifact bytes, independent of mount and epoch."""
+    if bundle is None:
+        return ""
+    if not bundle.loaded_versions or not bundle.artifact_shas:
+        raise ValueError("empty_ocr_model_profile")
+    data = {"versions": bundle.loaded_versions, "artifacts": bundle.artifact_shas}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def pinned_models(
+    source: VerifiedModelBundle | ReloadableModelBundle | None,
+    expected: str,
+) -> VerifiedModelBundle | None:
+    bundle = source.get() if isinstance(source, ReloadableModelBundle) else source
+    if model_fingerprint(bundle) != expected:
+        raise ValueError("ocr_model_profile_changed")
+    return bundle
+
+
+def ocr_method(base: str, fingerprint: str) -> str:
+    if not fingerprint:
+        return base
+    if len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint):
+        raise ValueError("invalid_ocr_model_profile")
+    return hashlib.sha256(f"ocr-page-v1:{base}:{fingerprint}".encode()).hexdigest()
 
 
 def resolve_model_bundle(

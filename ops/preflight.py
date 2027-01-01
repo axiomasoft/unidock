@@ -136,16 +136,20 @@ def _check_models(
         else:
             return {"name": "local_models", "ok": True, "detail": "skipped_no_workspace"}
     from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadError, ModelLoadPolicy
+    from adapters.ocr.service.model_runtime import model_fingerprint
 
     try:
         policy = ModelLoadPolicy(
             allow_synthetic_shadow=allow_synthetic_shadow,
             allow_model_silver_shadow=allow_model_silver_shadow,
             resolve_rollout_active=True,
+            require_non_empty_catalog=True,
         )
         bundle = ModelBundleLoader(registry_root, policy=policy).load_bundle()
     except ModelLoadError as exc:
         return {"name": "local_models", "ok": False, "detail": str(exc)}
+    if not bundle.artifact_shas:
+        return {"name": "local_models", "ok": False, "detail": "missing_ocr_artifacts"}
     detail_parts = [f"epoch={bundle.catalog_epoch}", f"artifacts={len(bundle.artifact_shas)}"]
     if bundle.critic_v2 is not None:
         from PIL import Image
@@ -157,7 +161,12 @@ def _check_models(
         if not math.isfinite(pred.p_err) or not math.isfinite(pred.confidence) or elapsed_ms >= 50.0:
             return {"name": "local_models", "ok": False, "detail": f"critic_smoke_failed:{elapsed_ms:.2f}ms"}
         detail_parts.append(f"critic_ms={elapsed_ms:.2f}")
-    return {"name": "local_models", "ok": True, "detail": ",".join(detail_parts)}
+    return {
+        "name": "local_models",
+        "ok": True,
+        "detail": ",".join(detail_parts),
+        "model_sha": model_fingerprint(bundle),
+    }
 
 
 def _check_socket(socket_path: str | None) -> dict[str, Any] | None:

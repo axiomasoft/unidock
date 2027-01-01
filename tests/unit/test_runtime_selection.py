@@ -44,3 +44,27 @@ class RuntimeSelectionTests(TestCase):
 
     def test_static_models_remain_selectable_without_rollout(self):
         self.assertEqual(_selected(None, {"preinstalled": _entry(BASE)}), ("preinstalled",))
+
+    def test_profile_tracks_verified_versions_and_artifacts_but_not_paths(self):
+        from pathlib import Path
+
+        from adapters.ocr.engines.model_loader import VerifiedModelBundle
+        from adapters.ocr.service.model_runtime import model_fingerprint, ocr_method, pinned_models
+
+        first = VerifiedModelBundle(Path("a"), 1, {"m": _entry(BASE)}, {"weights": BASE})
+        same = VerifiedModelBundle(Path("b"), 2, {"m": _entry(BASE)}, {"weights": BASE})
+        second = VerifiedModelBundle(Path("b"), 2, {"m": _entry(TUNED)}, {"weights": BASE})
+        different = VerifiedModelBundle(Path("a"), 1, {"m": _entry(BASE)}, {"weights": TUNED})
+        self.assertEqual(model_fingerprint(first), model_fingerprint(same))
+        self.assertNotEqual(model_fingerprint(first), model_fingerprint(second))
+        self.assertNotEqual(model_fingerprint(first), model_fingerprint(different))
+        fingerprint = model_fingerprint(first)
+        self.assertIs(pinned_models(same, fingerprint), same)
+        for actual, expected in ((None, fingerprint), (first, ""), (second, fingerprint), (different, fingerprint)):
+            with self.assertRaisesRegex(ValueError, "ocr_model_profile_changed"):
+                pinned_models(actual, expected)
+        self.assertEqual(ocr_method(TUNED, ""), TUNED)
+        self.assertEqual(ocr_method(TUNED, BASE), "b75f13ea9c5eaab47a11fea76e46af09cdb4ed5abcc6c070db8e24408934f59a")
+        for bad in (" ", "x" * 64, BASE.upper(), BASE[:32]):
+            with self.assertRaises(ValueError):
+                ocr_method(TUNED, bad)
