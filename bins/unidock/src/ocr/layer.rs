@@ -92,17 +92,6 @@ impl Trial<'_> {
     }
 }
 
-fn matches_text(row: &Value, needle: &str) -> bool {
-    let obs = &row["observation"];
-    let matches = |v: &Value| v["text"].as_str().is_some_and(|s| s.contains(needle));
-    matches(obs)
-        || ["readings", "secondary_readings"].iter().any(|key| {
-            obs[key]
-                .as_object()
-                .is_some_and(|map| map.values().any(matches))
-        })
-}
-
 /// Cursor is the first unexamined one-based row of an immutable page.
 fn project(
     out: &mut Value,
@@ -115,11 +104,13 @@ fn project(
     let (rows, outcome) = validate::decode_with_outcome(buf, &request(page, method)?)?;
     ensure!(out["reason"] == outcome.reason(), Error::Corrupt);
     ensure!((1..=rows.len()).contains(&start), Error::BadSchema);
+    let layers = needle.map(|term| search::hit_layers(&rows, term));
     let mut size = 0;
     let mut items = Vec::new();
     out["next"] = Value::Null;
-    for row in rows.into_iter().skip(start - 1) {
-        if needle.is_some_and(|n| !matches_text(&row, n)) {
+    let mut matched = serde_json::Map::new();
+    for (index, row) in rows.into_iter().enumerate().skip(start - 1) {
+        if layers.as_ref().is_some_and(|hits| hits[index].is_none()) {
             continue;
         }
         size += json_encoded_len(&row)?;
@@ -127,7 +118,13 @@ fn project(
             out["next"] = row["row"].clone();
             break;
         }
+        if let Some(layer) = layers.as_ref().and_then(|hits| hits[index]) {
+            matched.insert(row["row"].to_string(), json!(layer));
+        }
         items.push(row);
+    }
+    if layers.is_some() {
+        out["matched_layers"] = Value::Object(matched);
     }
     out["items"] = Value::Array(items);
     Ok(())

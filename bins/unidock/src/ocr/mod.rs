@@ -2,6 +2,7 @@
 
 mod layer;
 mod response;
+mod search;
 mod validate;
 mod wire;
 
