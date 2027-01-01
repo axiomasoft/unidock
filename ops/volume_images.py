@@ -227,15 +227,22 @@ def verify_image_archives(
         raise ValueError("backup manifest missing images list")
     expected_ids = [_validate_image_id(item) for item in raw_images]
 
-    raw_archives = manifest.get("image_archives")
-    if not isinstance(raw_archives, list) or not raw_archives:
+    raw_archives = manifest.get("image_archives", [])
+    if not isinstance(raw_archives, list):
+        raise ValueError("manifest v2 image_archives must be a list")
+    if not raw_archives:
         raise ValueError("manifest v2 missing image_archives")
 
     seen_paths: set[str] = set()
     verified = [
         _parse_archive_entry(backup_dir, item, seen_paths=seen_paths, digest_fn=digest_fn) for item in raw_archives
     ]
-    if [item.image_id for item in verified] != expected_ids:
+    archive_ids = [item.image_id for item in verified]
+    if len(set(archive_ids)) != len(verified):
+        raise ValueError("duplicate image_id in image_archives")
+    if len({item.image_ref for item in verified}) != len(verified):
+        raise ValueError("duplicate image_ref in image_archives")
+    if archive_ids != expected_ids:
         raise ValueError("manifest v2 image_archives do not match images list")
     return verified
 
@@ -257,6 +264,7 @@ def ensure_images_for_restore(
     docker_fn: DockerFn,
     digest_fn: DigestFn,
     inspect_images_fn: InspectImagesFn,
+    expected_refs: Sequence[str],
     verified_archives: Sequence[VerifiedImageArchive] | None = None,
 ) -> None:
     """Ensure exact saved Docker images exist locally (v1 check-only, v2 verify+load)."""
@@ -271,6 +279,12 @@ def ensure_images_for_restore(
         if verified_archives is not None
         else verify_image_archives(backup_dir, manifest, digest_fn=digest_fn)
     )
+    refs = [item.image_ref for item in archives]
+    if refs != list(expected_refs):
+        raise ValueError(
+            f"backup image_ref list does not match this installation: expected {list(expected_refs)}, "
+            f"got {refs}. Check FS_IMAGE_TAG."
+        )
     for item in archives:
         local_id = _inspect_local_image_id(item.image_ref, docker_fn=docker_fn)
         if local_id == item.image_id:

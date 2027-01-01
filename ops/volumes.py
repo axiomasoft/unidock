@@ -234,6 +234,8 @@ def restore(
 ) -> None:
     fresh(project, overlays=overlays, env_file=env_file)
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("backup manifest must be an object")
     version = manifest_version(manifest)
     verified_archives: list[VerifiedImageArchive] | None = None
     if version == MANIFEST_VERSION_V2:
@@ -251,6 +253,7 @@ def restore(
             docker_fn=docker,
             digest_fn=digest,
             inspect_images_fn=images,
+            expected_refs=IMAGES,
             verified_archives=verified_archives,
         )
     if not standalone:

@@ -149,6 +149,56 @@ class CleanNodeVolumesTests(unittest.TestCase):
                 self.assertEqual(entry["size_bytes"], archive.stat().st_size)
                 self.assertEqual(entry["sha256"], volumes.digest(archive))
 
+    def test_save_rejects_tag_change_after_image_export(self) -> None:
+        ids = [APP_ID, DB_ID]
+        with (
+            Scratch() as tmp,
+            patch.object(volumes, "compose"),
+            patch.object(volumes, "images", side_effect=[ids, [APP_ID, APP_ID]]),
+            patch.object(volumes, "docker", side_effect=[subprocess.CompletedProcess([], 0, i.encode()) for i in ids]),
+            patch.object(volumes, "save_images") as export,
+            self.assertRaisesRegex(ValueError, "image tag changed"),
+        ):
+            volumes.save("src-race", Path(tmp) / "backup")
+        export.assert_called_once()
+
+    def _assert_manifest_rejected(self, bk: Path, manifest: object, error: str) -> None:
+        (bk / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with (
+            patch.object(volumes, "fresh"),
+            patch.object(volumes, "docker") as docker,
+            self.assertRaisesRegex(ValueError, error),
+        ):
+            volumes.restore("clean-invalid", bk, standalone=True)
+        docker.assert_not_called()
+
+    def test_restore_rejects_invalid_archive_metadata_before_docker_load(self) -> None:
+        other_ref = "unidock/database:other" if volumes.IMAGE_TAG != "other" else "unidock/database:current"
+        with Scratch() as tmp:
+            bk = _make_v2_backup(Path(tmp))
+            original = (bk / "manifest.json").read_text(encoding="utf-8")
+            for field, value, error in (
+                ("size_bytes", 0, "image archive size mismatch"),
+                ("image_id", "sha256:" + "3" * 64, "do not match images list"),
+                ("image_ref", other_ref, "image_ref.*FS_IMAGE_TAG"),
+                ("image_id", APP_ID, "duplicate image_id"),
+                ("image_ref", APP_REF, "duplicate image_ref"),
+            ):
+                with self.subTest(field=field, value=value):
+                    manifest = json.loads(original)
+                    manifest["image_archives"][1][field] = value
+                    self._assert_manifest_rejected(bk, manifest, error)
+
+    def test_restore_requires_manifest_object_and_v2_archive_list(self) -> None:
+        with Scratch() as tmp:
+            bk = _make_v2_backup(Path(tmp))
+            manifest = json.loads((bk / "manifest.json").read_text(encoding="utf-8"))
+            del manifest["image_archives"]
+            self._assert_manifest_rejected(bk, manifest, "missing image_archives")
+            manifest["image_archives"] = {}
+            self._assert_manifest_rejected(bk, manifest, "image_archives must be a list")
+            self._assert_manifest_rejected(bk, [], "backup manifest must be an object")
+
     def test_save_no_images_writes_v1_manifest(self) -> None:
         def fake_compose(_project, *args, **kwargs):
             return subprocess.CompletedProcess([], 0, stdout=b"cid1\n", stderr=b"")
