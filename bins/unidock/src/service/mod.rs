@@ -367,6 +367,7 @@ pub async fn run(op: &str) -> Result<Value> {
             Ok(json!(true))
         }
         "init" | "register" => init(settings, op == "register").await,
+        "restore-replica" => restore_replica(settings, &args).await,
         "verify-store" => {
             let mut db = settings.connection("coordinator").await?;
             check(&mut db).await?;
