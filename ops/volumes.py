@@ -13,6 +13,16 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from ops.volume_images import (
+    MANIFEST_VERSION_V1,
+    MANIFEST_VERSION_V2,
+    VerifiedImageArchive,
+    ensure_images_for_restore,
+    manifest_version,
+    save_images,
+    verify_image_archives,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {"data": "999:999", "journal": "33:33", "originals": "33:33", "authority": "34:33"}
 WITNESS_KEYS = {
@@ -170,6 +180,7 @@ def save(
     *,
     overlays: Sequence[Path | str] = (),
     env_file: Path | str | None = None,
+    include_images: bool = True,
 ) -> None:
     path.mkdir(mode=0o700)
     compose(project, "exec", "-T", "app", "/unidock", "ready", overlays=overlays, env_file=env_file)
@@ -182,6 +193,11 @@ def save(
         )
         if docker("inspect", "-f", "{{.Image}}", cid, capture_output=True).stdout.decode().strip() != image:
             raise ValueError("image tag changed")
+    image_archives: list[dict[str, object]] | None = None
+    if include_images:
+        image_archives = save_images(path, IMAGES, ids, docker_fn=docker, digest_fn=digest)
+        if images() != ids:
+            raise ValueError("image tag changed")
     try:
         compose(project, "stop", "app", "policy", "db", overlays=overlays, env_file=env_file)
         sums = {}
@@ -191,13 +207,16 @@ def save(
                 utility(project, name, "tar", "-C", "/store", "-cf", "-", ".", stdout=stream)
             sums[name] = digest(archive)
         witness = _volume_witness(project)
-        manifest = {
+        manifest: dict[str, object] = {
+            "version": MANIFEST_VERSION_V2 if include_images else MANIFEST_VERSION_V1,
             "source": project,
             "images": ids,
             "sums": sums,
             "witness": witness,
             "witness_sha256": _canonical_sha256(witness),
         }
+        if image_archives is not None:
+            manifest["image_archives"] = image_archives
         (path / "manifest.json").write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
     finally:
         compose(project, "up", "-d", "--wait", "--wait-timeout", "50", overlays=overlays, env_file=env_file)
@@ -215,11 +234,28 @@ def restore(
 ) -> None:
     fresh(project, overlays=overlays, env_file=env_file)
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
-    if images() != manifest["images"]:
+    if not isinstance(manifest, dict):
+        raise ValueError("backup manifest must be an object")
+    version = manifest_version(manifest)
+    verified_archives: list[VerifiedImageArchive] | None = None
+    if version == MANIFEST_VERSION_V2:
+        # Verify all archive paths, symlinks, sizes, and SHA-256 before any docker load.
+        verified_archives = verify_image_archives(path, manifest, digest_fn=digest)
+    elif images() != manifest["images"]:
         raise ValueError("restore requires the saved images")
     for name in OWNERS:
         if digest(path / (name + ".tar")) != manifest["sums"][name]:
             raise ValueError("backup checksum")
+    if version == MANIFEST_VERSION_V2:
+        ensure_images_for_restore(
+            path,
+            manifest,
+            docker_fn=docker,
+            digest_fn=digest,
+            inspect_images_fn=images,
+            expected_refs=IMAGES,
+            verified_archives=verified_archives,
+        )
     if not standalone:
         # Require the independent authority from the original installation.
         source = manifest["source"]
@@ -274,12 +310,25 @@ if __name__ == "__main__":
         action="store_true",
         help="Explicitly allow standalone restore without external/manifest witness verification.",
     )
+    parser.add_argument(
+        "--no-images",
+        action="store_true",
+        help="Write a legacy v1 manifest without saving Docker image archives (save only).",
+    )
     args = parser.parse_args()
     if args.action == "save":
         if args.standalone or args.witness_file is not None or args.allow_missing_witness:
             parser.error("--standalone/--witness-file/--allow-missing-witness are valid only with restore")
-        save(args.project, args.directory, overlays=args.overlay, env_file=args.env_file)
+        save(
+            args.project,
+            args.directory,
+            overlays=args.overlay,
+            env_file=args.env_file,
+            include_images=not args.no_images,
+        )
     else:
+        if args.no_images:
+            parser.error("--no-images is valid only with save")
         restore(
             args.project,
             args.directory,

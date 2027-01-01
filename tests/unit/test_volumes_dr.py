@@ -76,7 +76,7 @@ class VolumesAndColdDrTests(unittest.TestCase):
                     ],
                 ),
             ):
-                volumes.save("src1", backup, overlays=["ov.yaml"], env_file="x.env")
+                volumes.save("src1", backup, overlays=["ov.yaml"], env_file="x.env", include_images=False)
 
             manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["source"], "src1")
