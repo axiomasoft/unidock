@@ -17,7 +17,7 @@ cargo -V
 cargo fmt --all --check
 cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
 tests/check-readers.sh
-cargo test --offline --locked -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
+cargo test --offline --locked -p unidock-process -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
 cargo test --offline --locked -p unidock-cli --bin unidock
 cargo build --locked --offline --workspace
 python3 -B -m tools.security.sandbox_cga --require-binary
@@ -35,13 +35,16 @@ for pkg in unidock-reader-worker unidock-pdf-render-worker; do
 done
 FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
+# The injected 32s database delay needs only one pass.
+tests/cluster.sh cargo test --locked --offline -p unidock-cli --features lab --test reader_deadline -- --test-threads=1
 for pass in 1 2; do
     echo "P04 pass $pass"
     summary="target/p04-$pass.txt"
     # Retain only aggregate counters and successful test names, including on failure.
     tests/cluster.sh cargo test --locked --offline -p unidock-cli \
         --features lab --test contract --test host_ingest --test corpus --test restart \
-        --test access --test billing --test delivery --test epoch_lifecycle --test restore_replica -- --nocapture --test-threads=1 |
+        --test access --test billing --test delivery --test epoch_lifecycle --test restore_replica \
+        --test rebuild --test queue_durable --test queue_observability -- --nocapture --test-threads=1 |
         awk -v report="$summary" 'BEGIN {printf "" > report}
             {print; fflush()}
             /^test [a-z_]+ \.\.\. (ok|P04 )/ {print > report; fflush(report)}'
