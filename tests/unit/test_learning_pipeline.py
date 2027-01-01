@@ -246,7 +246,8 @@ class LearningPipelineTests(unittest.TestCase):
             self.assertEqual(rep["evaluate"]["offloading"]["offload_reduction_pp"], 100.0)
             self.assertEqual(rep["evaluate"]["offloading"]["tuned_wrong_address"], 0)
             self.assertEqual(rep["rollback"]["grant"], grant_key)
-            self.assertEqual(rep["rollback"]["catalog_epoch"], 2)
+            # Initial epoch, then candidate registration, then revocation.
+            self.assertEqual(rep["rollback"]["catalog_epoch"], 3)
             self.assertTrue(rep["rollback"]["resolve_blocked"])
             self.assertEqual(rep["rollback"]["rollback_version"], rep["train"]["base_version"])
 
