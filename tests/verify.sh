@@ -17,7 +17,7 @@ cargo -V
 cargo fmt --all --check
 cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
 tests/check-readers.sh
-cargo test --offline --locked -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
+cargo test --offline --locked -p unidock-process -p unidock-model -p unidock-core -p unidock-doc-geom -p unidock-verifier-core -p unidock-pdf-render-worker
 cargo test --offline --locked -p unidock-cli --bin unidock
 cargo build --locked --offline --workspace
 python3 -B -m tools.security.sandbox_cga --require-binary
@@ -35,6 +35,8 @@ for pkg in unidock-reader-worker unidock-pdf-render-worker; do
 done
 FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
+# The injected 32s database delay needs only one pass.
+tests/cluster.sh cargo test --locked --offline -p unidock-cli --features lab --test reader_deadline -- --test-threads=1
 for pass in 1 2; do
     echo "P04 pass $pass"
     summary="target/p04-$pass.txt"
