@@ -172,7 +172,8 @@ async fn rollback(
     let allowed: bool = query_scalar(
         "SELECT EXISTS(SELECT FROM lib_snapshot s JOIN lib_head h USING(rev)
         WHERE s.snap=$1 AND s.state='superseded' AND s.superseded_by=$2 AND h.snap=$2
-        AND readable(s.snap) AND path_ok(s.rev))",
+        AND readable(s.snap) AND path_ok(s.rev)
+        AND NOT EXISTS (SELECT FROM lib_snapshot b WHERE b.rev=s.rev AND b.state='building'))",
     )
     .bind(old)
     .bind(new)

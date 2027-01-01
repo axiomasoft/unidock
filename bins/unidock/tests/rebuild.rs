@@ -62,6 +62,15 @@ async fn sealed_head_survives_interruption_replay_and_rollback() -> Result<()> {
     );
     assert!(queue::next(&mut lab.db).await?.is_none());
     let rollback = ["rollback", &new.snap, &old.snap];
+    let preview = request(&mut lab, &args).await?;
+    let mut again = args.to_vec();
+    again.extend(["--apply", preview["ticket"].as_str().unwrap()]);
+    request(&mut lab, &again).await?;
+    assert!(request(&mut lab, &rollback).await.is_err());
+    let active: String = query_scalar("SELECT snap::text FROM lib_snapshot WHERE state='building'")
+        .fetch_one(&mut lab.db)
+        .await?;
+    blocks::abort_building_snapshot(&mut lab.db, 1, &active, "operator_abort").await?;
     request(&mut lab, &rollback).await?;
     assert_eq!(head(&mut lab).await?, old.snap);
     assert_eq!(lab.cell(false, &new).await?["cache"]["lexeme"], "600");
@@ -183,5 +192,74 @@ async fn target_reader_is_pinned_and_invalidated_previews_do_not_mutate() -> Res
             .await?,
         1
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_fault_after_disconnect_cannot_abort_a_replacement() -> Result<()> {
+    use std::time::Instant;
+    use unidock_cli::queue_guard::{QueueBackoff, drain_one_with};
+    let mut lab = Lab::new(false).await?;
+    let c = command(false);
+    let r = lab.accept(false).await?;
+    let spec = reader_spec(&lab.worker)?;
+    let (snap, _) =
+        blocks::start(&mut lab.db, &c, &r, &lab.gate.require(&c, "build")?, &spec).await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let pid: i32 = query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let mut backoff = QueueBackoff::default();
+    let err = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        Instant::now(),
+        async |_, _| {
+            sqlx::query("SELECT pg_terminate_backend($1, 2000)")
+                .bind(pid)
+                .execute(&mut admin)
+                .await?;
+            anyhow::bail!("unknown")
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("reader_failed persist="));
+    lab.reconnect().await?;
+    blocks::abort_building_snapshot(&mut lab.db, 1, &snap, "operator_abort").await?;
+    let preview = request(&mut lab, &["failed", "rev", &r.rev, "1"]).await?;
+    request(
+        &mut lab,
+        &[
+            "failed",
+            "rev",
+            &r.rev,
+            "1",
+            "--apply",
+            preview["ticket"].as_str().unwrap(),
+        ],
+    )
+    .await?;
+    let seen = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        Instant::now(),
+        async |_, rev| {
+            assert_eq!(rev, r.rev);
+            Ok(())
+        },
+    )
+    .await?;
+    assert!(seen);
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_snapshot WHERE state='building'")
+            .await?,
+        1
+    );
+    assert_eq!(lab.count("SELECT count(*) FROM wrk_read_retry").await?, 0);
     Ok(())
 }
