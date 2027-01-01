@@ -1,4 +1,4 @@
-SELECT q.rev::text
+SELECT q.rev::text, (SELECT count(*) FROM wrk_rebuild AS b WHERE b.rev = q.rev)
 FROM pending_read AS q
 WHERE NOT (q.rev::text = ANY($1::text[]))
 AND NOT EXISTS (

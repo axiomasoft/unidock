@@ -5,7 +5,15 @@ pub async fn next(db: &mut PgConnection) -> Result<Option<String>> {
 }
 
 pub async fn next_skipping(db: &mut PgConnection, skip_revs: &[String]) -> Result<Option<String>> {
-    Ok(query_scalar(include_str!("../../sql/next.sql"))
+    Ok(next_attempt(db, skip_revs).await?.map(|(rev, _)| rev))
+}
+
+/// Snapshot the selected revision and its request generation together.
+pub async fn next_attempt(
+    db: &mut PgConnection,
+    skip_revs: &[String],
+) -> Result<Option<(String, i64)>> {
+    Ok(sqlx::query_as(include_str!("../../sql/next.sql"))
         .bind(skip_revs)
         .fetch_optional(db)
         .await?)
@@ -18,14 +26,27 @@ pub async fn defer_read(
     reason: &str,
     reader: &Value,
     fault_id: &str,
+    generation: i64,
 ) -> Result<bool> {
-    Ok(query_scalar("SELECT fs.defer_read($1,$2,$3,$4)")
+    let mut tx = db.begin().await?;
+    crate::gate::lock_global_exclusive(&mut tx).await?;
+    let current: i64 = query_scalar("SELECT count(*) FROM wrk_rebuild WHERE rev=$1")
+        .bind(rev)
+        .fetch_one(&mut *tx)
+        .await?;
+    if current != generation {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    let pending = query_scalar("SELECT fs.defer_read($1,$2,$3,$4)")
         .bind(rev)
         .bind(reason)
         .bind(digest(reader))
         .bind(fault_id)
-        .fetch_one(db)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(pending)
 }
 
 // The exclusive writer holds /journal. The previous child has exited or lost
