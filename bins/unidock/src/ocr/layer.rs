@@ -107,7 +107,7 @@ fn project(
     let (rows, outcome) = validate::decode_with_outcome(buf, &request(page, method)?)?;
     ensure!(out["reason"] == outcome.reason(), Error::Corrupt);
     ensure!((1..=rows.len()).contains(&start), Error::BadSchema);
-    let layers = needle.map(|term| search::hit_layers(&rows, term));
+    let layers = needle.map(|term| search::hit_layers(&rows, term, &page.item["value"]));
     let mut size = 0;
     let mut items = Vec::new();
     out["next"] = Value::Null;

@@ -10,17 +10,11 @@ pub(super) fn hidden_layer<'a>(
     cfg: &OcConfig,
     gaps: &mut Vec<String>,
 ) -> Result<bool> {
-    let Some(raw) = raw.filter(|v| matches!(resolve_maybe(xref, v), Some((_, Object::Dict(_)))))
-    else {
+    let Some(raw) = raw else {
         push_gap(gaps, "oc_property_unresolved");
         return Ok(true);
     };
-    let mut errors = Vec::new();
-    let hidden = oc::is_oc_hidden_obj(xref, raw, cfg, &mut errors)?;
-    for marker in &errors {
-        push_gap(gaps, marker);
-    }
-    Ok(hidden || !errors.is_empty())
+    oc::is_oc_hidden_obj(xref, raw, cfg, gaps)
 }
 
 #[allow(clippy::too_many_arguments)]
