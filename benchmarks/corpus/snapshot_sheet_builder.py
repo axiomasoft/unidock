@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from decimal import Decimal
 import re
+from collections.abc import Callable, Mapping
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from adapters.common.numeric import parse_decimal_strict
+from adapters.common.numeric import format_decimal_plain, parse_decimal_strict
 from adapters.common.sheet_zones import (
     DEFAULT_SHEET_ZONE_POLICY,
     SheetCellRecord,
@@ -19,35 +19,45 @@ _SHEET_A4_W_MPT = 842000
 _SHEET_A4_H_MPT = 595000
 _CELL_REF_RE = re.compile(r"^([A-Z]+)([0-9]+)$")
 _RANGE_RE = re.compile(r"^([A-Z]+[0-9]+):([A-Z]+[0-9]+)$")
-_FLOAT_ARTIFACT_RE = re.compile(r"(?:0{5,}|9{5,})\d?$|[eE][+-]?\d+$")
+_FLOAT_ARTIFACT_RE = re.compile(r"(?:0{5,}|9{5,})\d?$")
+# Match the length accepted by the shared strict parser. Never expand an
+# arbitrary exponent from a document into an unbounded plain string.
+_MAX_NUMERIC_CHARS = 80
+
+
+def _sheet_number(lexeme: str) -> Decimal | None:
+    s = lexeme.strip()
+    if "e" not in s.lower():
+        return parse_decimal_strict(lexeme, reject_ambiguous_three_digit=False)
+    if len(s) > _MAX_NUMERIC_CHARS or "_" in s:
+        return None
+    try:
+        value = Decimal(s)
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() else None
 
 
 def normalize_float_lexeme(lexeme: str) -> str:
-    """Normalize raw IEEE-754 float artifacts while preserving exact Decimal values."""
-    s = lexeme.strip()
-    if not s or not _FLOAT_ARTIFACT_RE.search(s):
-        return lexeme
-    try:
-        fv = float(s)
-    except ValueError:
-        return lexeme
-    import math
-    from decimal import InvalidOperation
+    return _display_number(lexeme, _sheet_number(lexeme))
 
-    if not math.isfinite(fv):
+
+def _display_number(lexeme: str, value: Decimal | None) -> str:
+    """Keep the spreadsheet display convention separate from the exact cache value."""
+    s = lexeme.strip()
+    mantissa, exponent, _ = s.lower().partition("e")
+    display_artifact = "." in mantissa and _FLOAT_ARTIFACT_RE.search(mantissa)
+    if not (exponent or display_artifact):
         return lexeme
-    cand_s = f"{fv:.12g}"
-    try:
-        dec = Decimal(cand_s)
-    except InvalidOperation:
+    if value is None or abs(value.adjusted()) >= _MAX_NUMERIC_CHARS:
         return lexeme
-    if not dec.is_finite():
-        return lexeme
-    rel_err = abs(float(dec) - fv) / max(1.0, abs(fv))
-    if rel_err > 1e-12:
-        return lexeme
-    out = format(dec, "f")
-    if "e" not in s.lower() and len(out) >= len(s):
+    display = value
+    if display_artifact:
+        rounded = Decimal(format(value, ".12g"))
+        if abs(rounded - value) <= max(Decimal(1), abs(value)) * Decimal("1e-12"):
+            display = rounded
+    out = format_decimal_plain(display, strip_trailing_zeros=True)
+    if len(out) > _MAX_NUMERIC_CHARS or (not exponent and len(out) >= len(s)):
         return lexeme
     return out
 
@@ -98,19 +108,17 @@ def _build_cell_record(
     rec_hidden: bool,
 ) -> SheetCellRecord | None:
     r, c = rc
-    cache = cell.get("cache") if isinstance(cell.get("cache"), Mapping) else {}
+    cache = cell.get("cache")
+    if not isinstance(cache, Mapping):
+        cache = {}
     raw_state = str(cache.get("state") or "absent")
     cell_type = str(cell.get("type") or "")
     raw_lexeme = "" if cache.get("lexeme") is None else str(cache.get("lexeme"))
     cell_ref = str(cell.get("cell") or ref)
-    if ref in rec_strings and rec_strings[ref] is not None:
-        lexeme = str(rec_strings[ref])
-    elif cell_ref in rec_strings and rec_strings[cell_ref] is not None:
-        lexeme = str(rec_strings[cell_ref])
-    elif cell_type == "n" and raw_lexeme:
-        lexeme = normalize_float_lexeme(raw_lexeme)
-    else:
-        lexeme = raw_lexeme
+    resolved = rec_strings.get(ref)
+    if resolved is None:
+        resolved = rec_strings.get(cell_ref)
+    lexeme = raw_lexeme if resolved is None else str(resolved)
     formula = cell.get("formula") if isinstance(cell.get("formula"), Mapping) else None
     is_merge_origin = rc in merge_spans
     val_dec: Decimal | None = None
@@ -118,15 +126,24 @@ def _build_cell_record(
     if raw_state in ("error", "gap") or cell_type == "e":
         vstate, text, is_critical, is_error = "gap", lexeme, False, True
     elif raw_state == "absent" and formula is not None:
-        vstate, text, is_critical, is_error = "gap", (f"={formula['source']}" if formula.get("source") else ""), False, True
+        vstate, text, is_critical, is_error = (
+            "gap",
+            (f"={formula['source']}" if formula.get("source") else ""),
+            False,
+            True,
+        )
     elif raw_state in ("empty", "empty_string") or not lexeme.strip():
         if not is_merge_origin and formula is None:
             return None
         vstate, text, is_critical = "empty", "", False
     else:
-        val_dec = parse_decimal_strict(lexeme, reject_ambiguous_three_digit=False)
+        if cell_type == "n" and resolved is None:
+            val_dec = _sheet_number(lexeme)
+            text = _display_number(lexeme, val_dec)
+        else:
+            val_dec = parse_decimal_strict(lexeme, reject_ambiguous_three_digit=False)
+            text = lexeme
         vstate = "zero" if (val_dec is not None and val_dec == 0) else "present"
-        text = lexeme
         is_critical = (cell_type in ("n", "d") or val_dec is not None) and bool(lexeme.strip())
     entry: dict[str, Any] = {"row": r, "col": c, "text": text, "value_state": vstate, "address_ref": f"{part_id}!{ref}"}
     if is_merge_origin:
@@ -137,9 +154,13 @@ def _build_cell_record(
             entry["colspan"] = cs
     if is_critical:
         entry["critical"] = True
-    vis_obj = cell.get("visibility") if isinstance(cell.get("visibility"), Mapping) else {}
+    vis_obj = cell.get("visibility")
+    if not isinstance(vis_obj, Mapping):
+        vis_obj = {}
     return SheetCellRecord(
-        row=r, col=c, entry=entry,
+        row=r,
+        col=c,
+        entry=entry,
         row_hidden=bool(vis_obj.get("row")) or rec_hidden,
         col_hidden=bool(vis_obj.get("col")),
         is_numeric=val_dec is not None,
@@ -182,7 +203,9 @@ def _collect_records(
                 xml_blocks.append(rec)
             continue
         rec_hidden = bool(rec.get("hidden"))
-        rec_strings = rec.get("strings") if isinstance(rec.get("strings"), dict) else {}
+        rec_strings = rec.get("strings")
+        if not isinstance(rec_strings, dict):
+            rec_strings = {}
         for ref, cell in rec_cells.items():
             if not isinstance(cell, dict):
                 continue
@@ -217,12 +240,22 @@ def build_sheet_blocks_zoned(
     sheet_hidden = str(locator.get("visibility") or "visible").lower() in ("hidden", "veryhidden")
     if sheet_hidden:
         cells = sorted((rec.entry for rec in cell_records), key=lambda item: (item["row"], item["col"]))
-        return [{
-            "block_id": f"{part_id}:table", "role": "table",
-            "bbox": [0, 0, _SHEET_A4_W_MPT, _SHEET_A4_H_MPT], "text": sheet_name,
-            "visibility": "hidden", "criticality": "critical", "address_ref": part_id,
-            "table": {"rows": max(c["row"] for c in cells) + 1, "cols": max(c["col"] for c in cells) + 1, "cells": cells},
-        }]
+        return [
+            {
+                "block_id": f"{part_id}:table",
+                "role": "table",
+                "bbox": [0, 0, _SHEET_A4_W_MPT, _SHEET_A4_H_MPT],
+                "text": sheet_name,
+                "visibility": "hidden",
+                "criticality": "critical",
+                "address_ref": part_id,
+                "table": {
+                    "rows": max(c["row"] for c in cells) + 1,
+                    "cols": max(c["col"] for c in cells) + 1,
+                    "cells": cells,
+                },
+            }
+        ]
     part = partition_sheet_cells(
         cell_records,
         print_area=locator.get("print_area"),
@@ -244,13 +277,28 @@ def build_sheet_blocks_zoned(
         tbl["source_rows"] = part.source_rows
     if part.source_cols > v_cols:
         tbl["source_cols"] = part.source_cols
-    blocks: list[dict[str, Any]] = [{
-        "block_id": f"{part_id}:table", "role": "table",
-        "bbox": [0, 0, _SHEET_A4_W_MPT, _SHEET_A4_H_MPT], "text": sheet_name,
-        "visibility": "visible", "criticality": "critical", "address_ref": part_id, "table": tbl,
-    }]
+    blocks: list[dict[str, Any]] = [
+        {
+            "block_id": f"{part_id}:table",
+            "role": "table",
+            "bbox": [0, 0, _SHEET_A4_W_MPT, _SHEET_A4_H_MPT],
+            "text": sheet_name,
+            "visibility": "visible",
+            "criticality": "critical",
+            "address_ref": part_id,
+            "table": tbl,
+        }
+    ]
     if part.hidden_nonzero_cells:
-        blocks.append(_build_aux_table_block(part_id, "hidden_nonzero", f"{sheet_name} (скрытые строки с числами)", part.hidden_nonzero_cells))
+        blocks.append(
+            _build_aux_table_block(
+                part_id, "hidden_nonzero", f"{sheet_name} (скрытые строки с числами)", part.hidden_nonzero_cells
+            )
+        )
     if part.outside_print_cells:
-        blocks.append(_build_aux_table_block(part_id, "outside_print_area", f"{sheet_name} (вне области печати)", part.outside_print_cells))
+        blocks.append(
+            _build_aux_table_block(
+                part_id, "outside_print_area", f"{sheet_name} (вне области печати)", part.outside_print_cells
+            )
+        )
     return blocks

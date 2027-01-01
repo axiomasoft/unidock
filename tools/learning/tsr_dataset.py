@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.common.bbox import token_cut_ratio
+from adapters.common.reference_review import individual_gold
 from adapters.ocr.detection.channels.cv_lines import EDGE_FEATURE_NAMES, extract_cv_lines, extract_edge_features
 from tools.eval.snapshots import load_archive, reserved_families, save_snapshot, validate_snapshot, write_sha256sums
 from tools.learning.cohort_guard import guard_validation_disjoint
@@ -180,7 +181,9 @@ def extract_page_tsr_edges(
             if label is None:
                 continue
             p_cv = float(vp_row[c]) if c < len(vp_row) else 0.0
-            nbrs = [float(ev.v_probs[k][c]) for k in (r - 1, r + 1) if 0 <= k < len(ev.v_probs) and c < len(ev.v_probs[k])]
+            nbrs = [
+                float(ev.v_probs[k][c]) for k in (r - 1, r + 1) if 0 <= k < len(ev.v_probs) and c < len(ev.v_probs[k])
+            ]
             nbr = (sum(nbrs) / len(nbrs)) if nbrs else 0.0
             rows.append(
                 _build_edge_row(
@@ -293,6 +296,22 @@ def write_tsr_edge_dataset(
     return manifest
 
 
+def _training_evidence(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep the per-file decision without copying reviewers or notes into each edge."""
+    if snapshot["status"] == "silver":
+        return {"status": "silver", "verifier_kind": "model", "human_verified": False}
+    if not individual_gold(snapshot):
+        raise ValueError("unverified_training_row:individual_review_required")
+    prov = snapshot["provenance"]
+    return {
+        "status": snapshot["status"],
+        "review_scope": prov["review_scope"],
+        "verifier_kind": "human",
+        "human_verified": prov["human_verified"],
+        "reviewer": sha256_bytes(prov["reviewer"].encode("utf-8")),
+    }
+
+
 def extract_tsr_edge_dataset_from_snapshots(
     train_snapshots_dir: Path,
     unpacked_dir: Path,
@@ -312,9 +331,7 @@ def extract_tsr_edge_dataset_from_snapshots(
         allow_model_verified_silver=allow_model_verified_silver,
     )
     files_by_sha = {
-        sha256_file(p): p
-        for p in sorted(Path(unpacked_dir).rglob("*.pdf"))
-        if p.is_file() and not p.is_symlink()
+        sha256_file(p): p for p in sorted(Path(unpacked_dir).rglob("*.pdf")) if p.is_file() and not p.is_symlink()
     }
     edge_rows: list[dict[str, Any]] = []
     pages_used = 0
@@ -331,8 +348,10 @@ def extract_tsr_edge_dataset_from_snapshots(
             if max_pages is not None and pages_used >= max_pages:
                 break
             im = worker.rasterize(src, int(pg["page"]), 200)
+            evidence = _training_evidence(snap)
             edge_rows.extend(
-                extract_page_tsr_edges(
+                {**row, **evidence}
+                for row in extract_page_tsr_edges(
                     im,
                     tbls,
                     width_mpt=float(pg.get("width_mpt") or 595000.0),

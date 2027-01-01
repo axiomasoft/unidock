@@ -20,6 +20,7 @@ from tools.learning.offload import (
     holm_bonferroni_gate,
 )
 from tools.learning.readiness import evaluate_canary_non_forgetting, evaluate_readiness
+from tools.learning.registry import Version, workspace_writer
 
 __all__ = [
     "CanaryNonForgettingGate",
@@ -32,6 +33,7 @@ __all__ = [
     "ReadinessGate",
     "ReproGate",
     "default_promotion_chain",
+    "stage_candidate",
 ]
 
 
@@ -93,7 +95,7 @@ class ReproGate:
             if ctx.repro_report is not None
             else repro.verify_reproducibility(env_dir=ctx.env_dir, require_python_pins=ctx.require_python_pins)
         )
-        ok = bool(rep.get("ok", False))
+        ok = rep.get("ok") is True
         reasons = () if ok else ("reproducibility_check_failed",)
         return GateReceipt(self.name, ok, True, reasons, rep)
 
@@ -148,6 +150,9 @@ class OffloadHolmBonferroniGate:
 
     def evaluate(self, ctx: PromotionContext) -> GateReceipt:
         required = bool(ctx.gate_flags.get("require_offload", True))
+        if ctx.offload_summary is not None and ctx.offload_summary.get("admitted") is not True:
+            reason = str(ctx.offload_summary.get("reason") or "").strip() or "offloading_not_admitted"
+            return GateReceipt(self.name, False, True, (reason,), dict(ctx.offload_summary))
         if ctx.offload_samples is not None:
             rep = holm_bonferroni_gate(
                 ctx.offload_samples,
@@ -156,22 +161,93 @@ class OffloadHolmBonferroniGate:
             )
             return GateReceipt(self.name, rep.admitted, True, rep.blocking_reasons, rep.to_dict())
         if ctx.offload_summary is not None:
-            admitted = bool(ctx.offload_summary.get("admitted", False))
-            raw_reason = str(ctx.offload_summary.get("reason") or "").strip()
-            reasons = () if admitted else ((raw_reason,) if raw_reason else ("offloading_not_admitted",))
-            return GateReceipt(self.name, admitted, True, reasons, dict(ctx.offload_summary))
+            return GateReceipt(self.name, True, True, (), dict(ctx.offload_summary))
         if required:
             return GateReceipt(self.name, False, True, ("missing_offload_evaluation",))
         return GateReceipt(self.name, True, False, (), {"skipped": True})
 
 
-class PersistedRolloutManager:
-    """`OffloadRolloutManager` persisted into `workspace/state.json['rollouts'][model_family]`."""
+def _restore(raw: Any) -> OffloadRolloutManager | None:
+    """Reject inconsistent records, including legacy shadow candidates used as their own baseline."""
+    if not isinstance(raw, Mapping):
+        return None
+    candidate, stable, stage = raw.get("candidate_sha"), raw.get("stable_sha"), raw.get("stage")
+    if not isinstance(candidate, str) or not candidate or stable == candidate:
+        return None
+    if stable is not None and (not isinstance(stable, str) or not stable):
+        return None
+    if stage not in ("shadow", "canary_5", "canary_20", "promoted", "rolled_back"):
+        return None
+    expected = candidate if stage == "promoted" else stable
+    if "active_sha" not in raw or raw["active_sha"] != expected:
+        return None
+    mgr = OffloadRolloutManager(candidate_sha=candidate, stable_sha=stable)
+    mgr.stage = stage
+    mgr.active_sha = expected
+    return mgr
 
-    def __init__(self, workspace: Path | str, model_family: str, manager: OffloadRolloutManager) -> None:
+
+def _entry(mgr: OffloadRolloutManager) -> dict[str, Any]:
+    return {
+        "candidate_sha": mgr.candidate_sha,
+        "stable_sha": mgr.stable_sha,
+        "stage": mgr.stage,
+        "canary_percent": mgr.canary_percent(),
+        "active_sha": mgr.active_sha,
+    }
+
+
+def _save(workspace: Path | str, state: dict[str, Any]) -> None:
+    state["catalog_epoch"] += 1
+    save_workspace_state(workspace, state)
+
+
+def stage_candidate(workspace: Path, family: str, candidate: Version, *, base: Version | None = None) -> None:
+    """Publish a catalog entry and its inactive rollout in the same atomic replacement."""
+    with workspace_writer(workspace):
+        state = load_workspace_state(workspace)
+        catalog = state["catalog"]
+        prior = _restore(state["rollouts"].get(family))
+        active = prior.active_sha if prior else None
+        if prior and prior.candidate_sha == candidate.version:
+            active = prior.stable_sha
+        previous = next(
+            (
+                entry
+                for entry in catalog.values()
+                if active
+                and entry.get("version") == active
+                and (entry.get("engine"), entry.get("task")) == (candidate.engine, candidate.task)
+            ),
+            None,
+        )
+        if previous is not None:
+            catalog[f"{family}-stable"] = previous
+        if base is not None:
+            catalog[f"{family}-base"] = base.to_dict()
+        catalog[f"{family}-tuned"] = candidate.to_dict()
+        staged = OffloadRolloutManager(candidate_sha=candidate.version, stable_sha=active if previous else None)
+        if (
+            prior
+            and prior.candidate_sha == candidate.version
+            and prior.stable_sha == staged.stable_sha
+            and prior.stage != "promoted"
+        ):
+            staged = prior
+        state["rollouts"][family] = _entry(staged)
+        _save(workspace, state)
+
+
+class PersistedRolloutManager:
+    """Persist rollout transitions only for the candidate that was evaluated."""
+
+    def __init__(
+        self, workspace: Path | str, model_family: str, manager: OffloadRolloutManager, previous: Any = None
+    ) -> None:
         self.workspace = Path(workspace)
         self.model_family = model_family
         self.manager = manager
+        self._previous = previous
 
     @classmethod
     def load(
@@ -183,34 +259,30 @@ class PersistedRolloutManager:
         stable_sha: str | None = None,
     ) -> PersistedRolloutManager:
         state = load_workspace_state(workspace)
-        raw = (state.get("rollouts") or {}).get(model_family)
-        mgr = OffloadRolloutManager(candidate_sha=candidate_sha, stable_sha=stable_sha)
-        if (
-            isinstance(raw, Mapping)
-            and raw.get("candidate_sha") == candidate_sha
-            and raw.get("stable_sha") == stable_sha
-        ):
-            stage = str(raw.get("stage") or "shadow")
-            if stage in ("shadow", "canary_5", "canary_20", "promoted", "rolled_back"):
-                mgr.stage = stage
-                raw_active = raw.get("active_sha")
-                mgr.active_sha = str(raw_active) if raw_active else stable_sha
-        return cls(workspace, model_family, mgr)
+        raw = state["rollouts"].get(model_family)
+        staged = state["catalog"].get(f"{model_family}-tuned")
+        if staged is not None and staged.get("version") != candidate_sha:
+            raise ValueError("stale_rollout_candidate")
+        prior = _restore(raw)
+        if prior and prior.candidate_sha == candidate_sha:
+            mgr = prior
+        else:
+            if isinstance(raw, Mapping) and stable_sha == raw.get("candidate_sha"):
+                stable_sha = prior.active_sha if prior and prior.stage == "promoted" else None
+            mgr = OffloadRolloutManager(candidate_sha=candidate_sha, stable_sha=stable_sha)
+        return cls(workspace, model_family, mgr, raw)
 
     def save(self) -> dict[str, Any]:
-        state = load_workspace_state(self.workspace)
-        rollouts = dict(state.get("rollouts") or {})
-        entry = {
-            "candidate_sha": self.manager.candidate_sha,
-            "stable_sha": self.manager.stable_sha,
-            "stage": self.manager.stage,
-            "canary_percent": self.manager.canary_percent(),
-            "active_sha": self.manager.active_sha,
-        }
-        rollouts[self.model_family] = entry
-        state["rollouts"] = rollouts
-        save_workspace_state(self.workspace, state)
-        return entry
+        with workspace_writer(self.workspace):
+            state = load_workspace_state(self.workspace)
+            if state["rollouts"].get(self.model_family) != self._previous:
+                raise ValueError("stale_rollout_state")
+            entry = _entry(self.manager)
+            if entry != self._previous:
+                state["rollouts"][self.model_family] = entry
+                _save(self.workspace, state)
+                self._previous = entry.copy()
+            return entry
 
     def advance(self, gate_report: HolmBonferroniReport) -> dict[str, Any]:
         self.manager.advance(gate_report)
@@ -241,6 +313,15 @@ class PromotionGateChain:
             if rec.blocking and not rec.passed
             for reason in (rec.reasons or (f"{rec.gate_name}_failed",))
         )
+        report = None
+        if advance_rollout and not blocking:
+            # Aggregates diagnose cascade quality but do not establish class-level non-regression.
+            if ctx.offload_samples is None:
+                reason = "missing_offload_evaluation" if ctx.offload_summary is None else "missing_protected_classes"
+                blocking = (reason,)
+            else:
+                report = holm_bonferroni_gate(ctx.offload_samples, fwer_alpha=ctx.fwer_alpha, min_n_eff=ctx.min_n_eff)
+                blocking = report.blocking_reasons
         all_passed = not blocking
         cand = ctx.candidate_version or ""
         stable: str | None = ctx.stable_version or None
@@ -253,13 +334,10 @@ class PromotionGateChain:
                 candidate_sha=cand,
                 stable_sha=stable,
             )
-            if advance_rollout and all_passed:
-                hb_report = (
-                    holm_bonferroni_gate(ctx.offload_samples, fwer_alpha=ctx.fwer_alpha, min_n_eff=ctx.min_n_eff)
-                    if ctx.offload_samples is not None
-                    else HolmBonferroniReport(True, True, ctx.fwer_alpha, ctx.min_n_eff, (), ())
-                )
-                rollout.advance(hb_report)
+            if report is not None and all_passed:
+                rollout.advance(report)
+            elif blocking and rollout.manager.stage in ("canary_5", "canary_20", "promoted"):
+                rollout.verify_or_rollback(cand, regression_detected=True)
             else:
                 rollout.save()
             stage = rollout.manager.stage

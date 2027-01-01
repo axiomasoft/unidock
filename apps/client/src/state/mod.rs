@@ -3,6 +3,7 @@
 pub mod events;
 pub mod filters;
 pub mod preview;
+mod review;
 pub mod viewport;
 pub mod worker;
 
@@ -11,8 +12,8 @@ use std::path::PathBuf;
 use cpui::Bitmap;
 
 use crate::api::{
-    AmendmentRequest, AuditSummary, BenchmarkMatrixView, ProvidersView, ReviewDocument,
-    ReviewListItem, SnapshotBlock, SnapshotPage, StatusRequest, TableCell, TrainingStatusView,
+    AuditSummary, BenchmarkMatrixView, ProvidersView, ReviewDocument, ReviewListItem,
+    SnapshotBlock, SnapshotPage, TableCell, TrainingStatusView,
 };
 use crate::settings::StudioSettings;
 pub use filters::{
@@ -222,6 +223,10 @@ impl AppState {
     }
 
     pub fn open_doc(&mut self, doc_id: String, worker: &BackgroundWorker) {
+        if self.block_dirty_transition() {
+            return;
+        }
+        self.active_doc = None;
         self.review_screen = ReviewScreen::Detail;
         self.selected_doc_id = Some(doc_id.clone());
         self.page_no = 1;
@@ -239,60 +244,10 @@ impl AppState {
     }
 
     pub fn back_to_list(&mut self) {
+        if self.block_dirty_transition() {
+            return;
+        }
         self.review_screen = ReviewScreen::List;
-    }
-
-    pub fn request_status(
-        &mut self,
-        doc_id: String,
-        mut req: StatusRequest,
-        worker: &BackgroundWorker,
-    ) {
-        if self.has_reviewer() {
-            req.reviewer = self.reviewer.trim().to_string();
-            worker.send(WorkerCmd::SetStatus { doc_id, req });
-        } else {
-            self.reviewer_draft = self.reviewer.clone();
-            self.pending_reviewer_action = Some(PendingReviewerAction::SetStatus { doc_id, req });
-            self.open_reviewer_dialog = true;
-        }
-    }
-
-    pub fn request_amendments(
-        &mut self,
-        doc_id: String,
-        mut req: AmendmentRequest,
-        worker: &BackgroundWorker,
-    ) {
-        if self.has_reviewer() {
-            req.reviewer = self.reviewer.trim().to_string();
-            worker.send(WorkerCmd::SaveAmendments { doc_id, req });
-        } else {
-            self.reviewer_draft = self.reviewer.clone();
-            self.pending_reviewer_action =
-                Some(PendingReviewerAction::SaveAmendments { doc_id, req });
-            self.open_reviewer_dialog = true;
-        }
-    }
-
-    pub fn dispatch_pending_reviewer_action(&mut self, worker: &BackgroundWorker) {
-        let Some(action) = self.pending_reviewer_action.take() else {
-            return;
-        };
-        let rev = self.reviewer.trim().to_string();
-        if rev.is_empty() {
-            return;
-        }
-        match action {
-            PendingReviewerAction::SetStatus { doc_id, mut req } => {
-                req.reviewer = rev;
-                worker.send(WorkerCmd::SetStatus { doc_id, req });
-            }
-            PendingReviewerAction::SaveAmendments { doc_id, mut req } => {
-                req.reviewer = rev;
-                worker.send(WorkerCmd::SaveAmendments { doc_id, req });
-            }
-        }
     }
 
     pub fn select_adjacent_doc(&mut self, delta: isize, worker: &BackgroundWorker) {
@@ -352,6 +307,9 @@ impl AppState {
         }
         let next = (self.page_no as isize + delta).clamp(1, total as isize) as usize;
         if next == self.page_no {
+            return;
+        }
+        if self.block_dirty_transition() {
             return;
         }
         self.page_no = next;
@@ -441,6 +399,9 @@ impl AppState {
     }
 
     pub fn select_block(&mut self, blk: &SnapshotBlock) {
+        if self.block_dirty_transition() {
+            return;
+        }
         self.viewport.selected_block_id = Some(blk.block_id.clone());
         self.viewport.bump();
         self.block_edit = Some(BlockEditBuffer {
@@ -464,8 +425,12 @@ impl AppState {
     }
 
     pub fn select_cell(&mut self, block_id: &str, cell: &TableCell) {
+        if self.block_dirty_transition() {
+            return;
+        }
         self.viewport.selected_block_id = Some(block_id.to_string());
         self.viewport.bump();
+        self.block_edit = None;
         self.cell_edit = Some(CellEditBuffer {
             block_id: block_id.to_string(),
             row: cell.row,

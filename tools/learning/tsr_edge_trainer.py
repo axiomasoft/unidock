@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.ocr.detection.channels.cv_lines import EDGE_FEATURE_NAMES
-from tools.learning.cohort_guard import ALLOWED_TRAINING_COHORTS, guard_training_rows
+from tools.learning.cohort_guard import ALLOWED_TRAINING_COHORTS, classify_dataset_admission, guard_training_rows
 from tools.learning.io_utils import sigmoid as _sigmoid
 
 ALLOWED_COHORTS = ALLOWED_TRAINING_COHORTS
@@ -203,22 +203,45 @@ def calibrate_fusion_weights(
     }
 
 
-def run_cli_from_dataset(dataset_dir: Path, out_dir: Path) -> dict[str, Any]:
-    """Load `manifest.json` from `dataset_dir`, validate SHA-256 & cohorts, train, write outputs."""
-    manifest_path = dataset_dir / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    samples_rel = manifest.get("samples_file", "samples.json")
-    samples_path = dataset_dir / samples_rel
+def _training_samples(
+    dataset_dir: Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Derive admission and both training inputs from the same verified payload."""
+    manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
+    if "rows" in manifest:
+        raise ValueError("tsr_manifest_rows")
+    samples_path = dataset_dir / manifest.get("samples_file", "samples.json")
+    if not samples_path.resolve().is_relative_to(dataset_dir.resolve()) or samples_path.is_symlink():
+        raise ValueError("invalid_samples_path")
     raw = samples_path.read_bytes()
-    expected_sha = manifest.get("samples_sha256")
-    if expected_sha and hashlib.sha256(raw).hexdigest() != expected_sha:
+    if hashlib.sha256(raw).hexdigest() != manifest.get("samples_sha256"):
         raise ValueError("samples_sha256_mismatch")
-    payload = json.loads(raw.decode("utf-8"))
-    edge_samples = payload["edges"] if isinstance(payload, dict) else payload
+    payload = json.loads(raw)
+    edges = payload["edges"] if isinstance(payload, dict) else payload
+    fusion = payload.get("fusion") if isinstance(payload, dict) else None
+    if not isinstance(edges, list) or not edges or (fusion is not None and not isinstance(fusion, list)):
+        raise ValueError("invalid_tsr_samples")
+    rows = [*edges, *(fusion or ())]
+    _check_cohorts(rows)
+    if "cohort" in manifest and any(row["cohort"] != manifest["cohort"] for row in rows):
+        raise ValueError("training_cohort_mismatch")
+    admission = classify_dataset_admission({**manifest, "rows": rows})
+    for row in rows:
+        if str(row["cohort"]).strip().lower() == "development" and row.get("status") not in ("silver", "gold_verified"):
+            raise ValueError("unverified_training_row:missing_snapshot_status")
+    training_edges = [row for row in edges if row.get("split", "train") == "train"]
+    training_fusion = [row for row in fusion or () if row.get("split", "train") == "train"]
+    if not training_edges or (fusion and not training_fusion):
+        raise ValueError("empty_train")
+    return manifest, training_edges, training_fusion, admission
+
+
+def run_cli_from_dataset(dataset_dir: Path, out_dir: Path) -> dict[str, Any]:
+    """Validate the actual edge and fusion samples before fitting either model."""
+    manifest, edge_samples, fusion_rows, admission = _training_samples(dataset_dir)
     clf = train_edge_classifier(
         edge_samples, epochs=int(manifest.get("epochs", 120)), seed=int(manifest.get("seed", DEFAULT_SEED))
     )
-    fusion_rows = payload.get("fusion") if isinstance(payload, dict) else None
     fusion = (
         calibrate_fusion_weights(fusion_rows)
         if fusion_rows
@@ -242,6 +265,7 @@ def run_cli_from_dataset(dataset_dir: Path, out_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     model_doc = {
         "schema": "tsr-edge-model/1",
+        "admission": admission,
         "classifier": clf,
         "fusion": fusion,
     }
@@ -266,11 +290,8 @@ def train_tsr_weights_in_bwrap(
     out_path = Path(out_dir).resolve()
     if not ds_path.is_dir():
         raise FileNotFoundError(f"missing dataset_dir: {ds_path}")
-    # Pre-validate cohort isolation on the host side before spawning the sandbox.
-    manifest = json.loads((ds_path / "manifest.json").read_text(encoding="utf-8"))
-    payload = json.loads((ds_path / manifest.get("samples_file", "samples.json")).read_text(encoding="utf-8"))
-    edge_samples = payload["edges"] if isinstance(payload, dict) else payload
-    _check_cohorts(edge_samples)
+    # Repeat validation inside the sandbox on the bytes actually used for training.
+    _training_samples(ds_path)
 
     from tools.learning import isolate
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -105,7 +108,7 @@ class SnapshotReviewScopeTests(unittest.TestCase):
         docs = [
             {"code": r["snapshot_id"], "format": "pdf", "sha": r["source_sha"], "family": r["family_id"]} for r in rows
         ]
-        pages = {r["snapshot_id"]: ({}, r["pages"]) for r in rows}
+        pages: dict[str, tuple[dict, list]] = {r["snapshot_id"]: ({}, r["pages"]) for r in rows}
         with (
             patch.object(matrix, "load_archive", return_value=rows),
             patch.object(matrix, "build_matrix_plan", return_value=[]),
@@ -182,3 +185,58 @@ class SnapshotReviewScopeTests(unittest.TestCase):
             report = json.loads(output.getvalue().splitlines()[-1])
             self.assertEqual(report["counts"]["batch"], 1)
             self.assertEqual(report["recheck"]["batch"], ["fixture"])
+
+    def test_cli_signoff_checks_snapshot_and_original_identity(self) -> None:
+        meta = {"code": "fixture", "group": "test", "family": "fixture", "sha": "a" * 64}
+        with (
+            Scratch() as tmp,
+            patch.object(synthesize, "scan", return_value=({}, None)),
+            patch.object(synthesize, "documents", return_value=[meta]),
+            redirect_stdout(io.StringIO()),
+        ):
+            root = Path(tmp)
+            path = snapshots.save_snapshot(root, _silver("fixture"), compressed=True, subdir="test")
+            args = ["approve", "fixture", "--reviewer", "tester", "--review-scope", "individual", "--out", tmp]
+            before = path.read_bytes()
+            self.assertEqual(synthesize.main(args), 1)
+            self.assertEqual(synthesize.main([*args, "--snapshot-sha", "0" * 64]), 1)
+            checked = [*args, "--snapshot-sha", hashlib.sha256(before).hexdigest()]
+            meta["sha"] = "b" * 64
+            self.assertEqual(synthesize.main(checked), 1)
+            self.assertEqual(path.read_bytes(), before)
+            meta["sha"] = "a" * 64
+
+            def locked_save(*args, **kwargs):
+                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+                return snapshots.save_snapshot(*args, **kwargs)
+
+            with patch.object(synthesize, "save_snapshot", side_effect=locked_save):
+                self.assertEqual(synthesize.main(checked), 0)
+            self.assertEqual(snapshots.load_snapshot(path)["status"], "gold_verified")
+            self.assertEqual(synthesize.main(checked), 1)
+            self.assertEqual(snapshots.verify_sha256sums(root, recursive=True), 1)
+
+    def test_rebuild_refuses_to_overwrite_a_concurrent_review(self) -> None:
+        meta = {"code": "fixture", "group": "test", "family": "fixture", "sha": "a" * 64, "format": "txt"}
+        with (
+            Scratch() as tmp,
+            patch.object(synthesize, "prepare", return_value=Path(tmp)),
+            patch.object(synthesize, "_load_docs", return_value=[meta]),
+            redirect_stdout(io.StringIO()),
+        ):
+            root = Path(tmp)
+            path = snapshots.save_snapshot(root, _silver("fixture"), compressed=True, subdir="test")
+
+            def build(*unused):
+                snapshots.save_snapshot(root, _approved("fixture", "individual"), compressed=True, subdir="test")
+                return meta, _silver("fixture")
+
+            with patch.object(synthesize, "_build_one", side_effect=build):
+                self.assertEqual(synthesize.main(["build", "--out", tmp, "--force-overwrite-gold"]), 1)
+            self.assertEqual(snapshots.load_snapshot(path)["status"], "gold_verified")
+            self.assertEqual(snapshots.verify_sha256sums(root, recursive=True), 1)

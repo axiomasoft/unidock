@@ -245,11 +245,18 @@ impl AppState {
                         res.count
                     );
                     self.set_info(msg);
-                    self.doc_loading = true;
-                    worker.send(WorkerCmd::LoadDoc { doc_id });
+                    if self.selected_doc_id.as_deref() == Some(&doc_id) {
+                        self.doc_loading = true;
+                        worker.send(WorkerCmd::LoadDoc { doc_id });
+                    }
                     worker.send(WorkerCmd::LoadList);
                 }
-                Err(e) => self.set_error(format!("Ошибка сохранения правки: {e}")),
+                Err(e) => {
+                    if self.selected_doc_id.as_deref() == Some(&doc_id) {
+                        self.doc_loading = false;
+                    }
+                    self.set_error(format!("Ошибка сохранения правки: {e}"));
+                }
             },
             WorkerEvent::StatusUpdated { doc_id, result } => match result {
                 Ok(res) => {
@@ -263,12 +270,19 @@ impl AppState {
                         res.reviewer
                     );
                     self.set_info(msg);
-                    self.doc_loading = true;
-                    worker.send(WorkerCmd::LoadDoc { doc_id });
+                    if self.selected_doc_id.as_deref() == Some(&doc_id) {
+                        self.doc_loading = true;
+                        worker.send(WorkerCmd::LoadDoc { doc_id });
+                    }
                     worker.send(WorkerCmd::LoadList);
                     worker.send(WorkerCmd::LoadTraining);
                 }
-                Err(e) => self.set_error(format!("Ошибка смены статуса: {e}")),
+                Err(e) => {
+                    if self.selected_doc_id.as_deref() == Some(&doc_id) {
+                        self.doc_loading = false;
+                    }
+                    self.set_error(format!("Ошибка смены статуса: {e}"));
+                }
             },
             WorkerEvent::AuditLoaded(res) => match res {
                 Ok(summary) => {
