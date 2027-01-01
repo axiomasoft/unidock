@@ -184,8 +184,9 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
         raise ValueError("cohort_leak")
     default_cohort = next(iter(cohorts)) if len(cohorts) == 1 else None
     rows = list(manifest.get("rows") or ())
-    tiers = {_row_admission(row, default_cohort) for row in rows}
-    tiers.discard("synthetic-shadow")
+    labels = [_row_admission(row, default_cohort) for row in rows]
+    tiers = set(labels) - {"synthetic-shadow"}
+    fit = {label for row, label in zip(rows, labels, strict=True) if row.get("split", "train") == "train"}
     observed = guard_training_rows(
         rows,
         allowed_cohorts=cohorts or ALLOWED_MANIFEST_TRAINING_COHORTS,
@@ -207,6 +208,9 @@ def classify_dataset_admission(manifest: Mapping[str, Any]) -> str:
         raise ValueError("invalid_review_summary")
     if "model-silver-shadow" in tiers or assisted or model_count > 0:
         return "model-silver-shadow"
+    # Holdout evidence can restrict use, but cannot confer human approval on the fit.
+    if not fit - {"synthetic-shadow"}:
+        return "synthetic-shadow"
     if "reviewed-shadow" in tiers:
         return "reviewed-shadow"
     return "human-gold-reviewed"

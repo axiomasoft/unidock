@@ -110,3 +110,17 @@ class TsrAdmissionTests(TestCase):
         for digest in (None, "", "0" * 64):
             with self.subTest(digest=digest), self.assertRaisesRegex(ValueError, "samples_sha256_mismatch"):
                 _train([_edge()], samples_sha256=digest)
+
+    def test_validation_cannot_promote_a_synthetic_fit(self) -> None:
+        checked = _edge(
+            cohort="development",
+            family_id="dev",
+            human_verified=True,
+            status="gold_verified",
+            reviewer="test",
+            review_scope="individual",
+            split="validation",
+        )
+        self.assertEqual(_train([_edge(), checked])["admission"], "synthetic-shadow")
+        with self.assertRaisesRegex(ValueError, "disallowed_training_row_status"):
+            _train([_edge(), dict(checked, status="revoked")])
