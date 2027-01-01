@@ -160,6 +160,35 @@ def _record(stats: list[dict], entry: dict) -> None:
         del stats[:-MAX_RECENT_REQUESTS]
 
 
+def _read_operators(sock, stream, request, deadline):
+    if "operator_bytes" not in request and "operator_sha" not in request:
+        return
+    size = request.pop("operator_bytes", None)
+    proof = request.pop("operator_sha", None)
+    worker.require(
+        request.get("wire_version") == 2
+        and "operators" not in request
+        and type(size) is int
+        and 0 < size <= FRAME
+        and isinstance(proof, str),
+        "operator_frame",
+    )
+    payload = bytearray()
+    while len(payload) < size:
+        remaining = deadline - time.monotonic()
+        worker.require(remaining > 0, "operator_timeout")
+        sock.settimeout(min(remaining, 4.0))
+        chunk = stream.read1(size - len(payload))
+        worker.require(bool(chunk), "truncated_operators")
+        payload.extend(chunk)
+    worker.require(
+        time.monotonic() <= deadline and len(payload) == size and worker.sha(bytes(payload)) == proof, "operator_digest"
+    )
+    ops = json.loads(payload, object_pairs_hook=worker.unique)
+    worker.require(isinstance(ops, dict), "operator_summary")
+    request["operators"] = ops
+
+
 def handle(
     sock,
     method,
@@ -197,6 +226,9 @@ def handle(
             and all(isinstance(pair, list) for pair in request["images"]),
             "method",
         )
+        wire_version = request.get("wire_version", 2)
+        worker.require(type(wire_version) is int and wire_version in (1, 2), "wire_version")
+        _read_operators(sock, stream, request, deadline)
         with worker.capture_stats() as req_stats, Scratch() as tmp:
             path = Path(tmp) / "source.pdf"
             worker.stream_pdf_to_path(
@@ -210,6 +242,7 @@ def handle(
                 observe_page(
                     path,
                     request,
+                    wire_version=wire_version,
                     registry=registry,
                     model_bundle=model_bundle,
                     registry_root=registry_root,
