@@ -12,7 +12,7 @@
 | `python3 -B -m ops.demo` | Локальная демонстрация: запуск стенда, отправка `MIX-XLSX-001` и проверка F3 |
 | `python3 -Bu -m ops.batch --directory /abs/path` | Пакетное чтение разрешённого каталога через D18 |
 | `python3 -Bu -m benchmarks.corpus batch` | Пакетное чтение встроенного корпуса (71 вход) |
-| `python3 -B -m ops.volumes save\|restore PROJECT BACKUP [--overlay PATH]... [--env-file PATH] [--standalone] [--witness-file PATH]` | Холодное резервное копирование (с записью `witness` + `witness_sha256`) и восстановление четырёх томов (включая автономный `--standalone` без живого `source`) |
+| `python3 -B -m ops.volumes save\|restore PROJECT BACKUP [--overlay PATH]... [--env-file PATH] [--no-images] [--standalone] [--witness-file PATH]` | Холодное резервное копирование (manifest v2: четыре тома, `witness` + `witness_sha256` и архивы образов `images/*.tar` для чистого узла; `--no-images` для legacy v1) и восстановление с проверкой SHA-256/`image_id` (включая `--standalone`) |
 | `python3 -B -m ops.dr_check [--project PROJECT] [--overlay PATH]... [--env-file PATH] [--cold-restore BACKUP] [--witness-file PATH]` | DR-чеклист PostgreSQL 19 (`checksum_failures`, `pg_amcheck`, `verify-store`, `ready`, `observability/1`) и автономная проверка холодного восстановления |
 | `python3 -B -m ops.seed --socket /path/to/pg [--with-extension PATH]` | Идемпотентное применение базовых сидов (`migrations/seeds/`) и опциональных `extensions/*/seed.sql` |
 | `./engines/learning/setup_cpu_env.sh` | Идемпотентная установка изолированного CPU ML/TSR-окружения в `target/learning/env` (вне Git: `torch==2.6.0+cpu`, `openvino`, `onnxruntime`, `highspy`, `lightgbm`, `numpy`, `scipy`, `augraphy`, `albumentations`, `jsonschema`; затем `check-env`) |
