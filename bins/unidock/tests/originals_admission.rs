@@ -171,12 +171,45 @@ fn loops_on(plan: &serde_json::Value, relation: &str) -> i64 {
 async fn empty_queue_does_not_visit_completed_acquisitions() -> Result<()> {
     let mut lab = Lab::new(false).await?;
     lab.build(false, false).await?;
-    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 0);
-    let plan: serde_json::Value =
-        query_scalar("EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*)::bigint FROM pending_read")
-            .fetch_one(&mut lab.db)
+    assert_idle_queue(&mut lab).await
+}
+
+async fn assert_idle_queue(lab: &mut Lab) -> Result<()> {
+    let mut scans = Vec::new();
+    for source in ["", "lab", "unrelated"] {
+        query("SELECT set_config('unidock.tenant',$1,false)")
+            .bind(source)
+            .execute(&mut lab.db)
             .await?;
-    assert_eq!(loops_on(&plan[0]["Plan"], "lib_acquisition"), 0);
+        assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 0);
+        let plan: serde_json::Value = query_scalar(
+            "EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*)::bigint FROM pending_read",
+        )
+        .fetch_one(&mut lab.db)
+        .await?;
+        scans.push(loops_on(&plan[0]["Plan"], "lib_acquisition"));
+    }
+    query("RESET unidock.tenant").execute(&mut lab.db).await?;
+    assert_eq!(scans, [0, 0, 0], "global, visible tenant, unrelated tenant");
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    assert_eq!(
+        query_scalar::<_, i64>("SELECT count(*) FROM fs.wrk_first_read")
+            .fetch_one(&mut admin)
+            .await?,
+        0
+    );
+    Ok(())
+}
+
+async fn mirror_receipt(db: &mut sqlx::PgConnection, rev: &str) -> Result<()> {
+    let inserted = query(
+        "INSERT INTO lib_acquisition SELECT 'other','mirror',request_sha,rev,retain_to,
+        received_at-interval '1 day',source_proof FROM lib_acquisition WHERE rev=$1",
+    )
+    .bind(rev)
+    .execute(db)
+    .await?;
+    assert_eq!(inserted.rows_affected(), 1);
     Ok(())
 }
 
@@ -185,13 +218,7 @@ async fn queue_filters_by_source_and_rechecks_revocations() -> Result<()> {
     let mut lab = Lab::new(false).await?;
     let first = lab.accept(false).await?;
     let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
-    query(
-        "INSERT INTO lib_acquisition SELECT 'other','mirror',request_sha,rev,retain_to,
-        received_at-interval '1 day',source_proof FROM lib_acquisition WHERE rev=$1",
-    )
-    .bind(&first.rev)
-    .execute(&mut admin)
-    .await?;
+    mirror_receipt(&mut admin, &first.rev).await?;
     assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 1);
     for source in ["unrelated", "other", "lab"] {
         query("SELECT set_config('unidock.tenant',$1,false)")
@@ -213,5 +240,155 @@ async fn queue_filters_by_source_and_rechecks_revocations() -> Result<()> {
     assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 1);
     lab.revoke().await?;
     assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn queue_late_receipt_for_a_sealed_revision_never_requeues_it() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let old = lab.build(false, false).await?;
+    let mut other = command(false);
+    other.delivery_key = "alternate".into();
+    let result = lab.deliver(&other, unidock_pg::Cut::None, false).await?;
+    assert_eq!(result["data"]["rev"], old.rev);
+    assert_eq!(lab.count("SELECT count(*) FROM lib_acquisition").await?, 2);
+    assert!(unidock_pg::queue::next(&mut lab.db).await?.is_none());
+    assert_idle_queue(&mut lab).await
+}
+
+#[tokio::test]
+async fn queue_rebuild_requires_a_visible_source_and_keeps_its_own_time() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let old = lab.build(false, false).await?;
+    let spec = unidock_cli::reader_spec(&lab.worker)?;
+    let mut args = vec![
+        "sealed".to_owned(),
+        "rev".into(),
+        old.rev.clone(),
+        "1".into(),
+    ];
+    let plan = unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
+    args.extend(["--apply".into(), plan["ticket"].as_str().unwrap().into()]);
+    let applied = unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
+    assert_eq!(applied["queued"], 1);
+    for source in ["unrelated", "lab"] {
+        query("SELECT set_config('unidock.tenant',$1,false)")
+            .bind(source)
+            .execute(&mut lab.db)
+            .await?;
+        let n = lab.count("SELECT count(*) FROM pending_read").await?;
+        assert_eq!(n, i64::from(source == "lab"));
+        assert_eq!(
+            unidock_pg::queue::next(&mut lab.db).await?.as_ref(),
+            (source == "lab").then_some(&old.rev)
+        );
+    }
+    assert_eq!(
+        lab.count(
+            "SELECT count(*) FROM pending_read p JOIN lib_snapshot s ON
+            (p.rev,p.received_at)=(s.rev,s.created_at) WHERE s.state='building'"
+        )
+        .await?,
+        1
+    );
+    query("RESET unidock.tenant").execute(&mut lab.db).await?;
+    assert_ne!(lab.build(false, false).await?.snap, old.snap);
+    assert_idle_queue(&mut lab).await
+}
+
+#[tokio::test]
+async fn queue_concurrent_receipt_cannot_leave_a_failed_revision_pending() -> Result<()> {
+    use sqlx::Connection;
+    use unidock_core::PolicyGate;
+
+    let mut lab = Lab::new(false).await?;
+    let accepted = lab.accept(false).await?;
+    let c = command(false);
+    let (snap, _) = unidock_pg::blocks::start(
+        &mut lab.db,
+        &c,
+        &accepted,
+        &lab.gate.require(&c, "build")?,
+        &unidock_cli::reader_spec(&lab.worker)?,
+    )
+    .await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let pid: i32 = query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut admin)
+        .await?;
+    let mut tx = lab.db.begin().await?;
+    query("UPDATE lib_snapshot SET state='failed', reason='reader' WHERE snap=$1")
+        .bind(&snap)
+        .execute(&mut *tx)
+        .await?;
+    // The second receipt sees a building snapshot until the other transaction commits.
+    let insert = mirror_receipt(&mut admin, &accepted.rev);
+    tokio::pin!(insert);
+    let completed = tokio::select! {
+        result = &mut insert => { result?; true },
+        result = wait_for_lock(&mut tx, pid) => { result?; false },
+    };
+    tx.commit().await?;
+    if !completed {
+        insert.await?;
+    }
+    assert_eq!(lab.count("SELECT count(*) FROM lib_acquisition").await?, 2);
+    assert_idle_queue(&mut lab).await
+}
+
+async fn wait_for_lock(db: &mut sqlx::PgConnection, pid: i32) -> Result<()> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !query_scalar::<_, bool>("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))")
+        .bind(pid)
+        .fetch_one(&mut *db)
+        .await?
+    {
+        anyhow::ensure!(std::time::Instant::now() < until, "lock not observed");
+        tokio::task::yield_now().await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn queue_first_read_markers_are_scoped_read_only_and_transactional() -> Result<()> {
+    use sqlx::Connection;
+
+    let mut lab = Lab::new(false).await?;
+    let first = lab.accept(false).await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let mut ingress = unidock_pg::connect(&lab.socket, &lab.fs, "ingress").await?;
+    let markers = "SELECT count(*) FROM fs.wrk_first_read";
+    assert_eq!(lab.count(markers).await?, 1);
+    assert!(query(markers).execute(&mut ingress).await.is_err());
+    for operation in ["INSERT", "UPDATE", "DELETE", "TRUNCATE"] {
+        let granted: bool = query_scalar("SELECT has_table_privilege('fs.wrk_first_read',$1)")
+            .bind(operation)
+            .fetch_one(&mut lab.db)
+            .await?;
+        assert!(!granted);
+    }
+    query("SET unidock.tenant='other'")
+        .execute(&mut lab.db)
+        .await?;
+    assert_eq!(lab.count(markers).await?, 0);
+    let mut tx = admin.begin().await?;
+    mirror_receipt(&mut tx, &first.rev).await?;
+    assert_eq!(lab.count(markers).await?, 0);
+    tx.commit().await?;
+    assert_eq!(lab.count(markers).await?, 1);
+    query("RESET unidock.tenant").execute(&mut lab.db).await?;
+    assert_eq!(lab.count(markers).await?, 1);
+    lab.build(false, false).await?;
+    assert_eq!(lab.count(markers).await?, 0);
+    lab.accept(true).await?;
+    assert_eq!(lab.count(markers).await?, 1);
+    lab.revoke().await?;
+    assert_eq!(lab.count(markers).await?, 0);
+    assert_eq!(
+        query_scalar::<_, i64>(markers)
+            .fetch_one(&mut admin)
+            .await?,
+        0
+    );
     Ok(())
 }
