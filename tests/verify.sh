@@ -37,6 +37,9 @@ FS_READER_SHA=$(sha256sum target/debug/reader-worker | cut -d' ' -f1)
 export FS_READER_SHA
 # The injected 32s database delay needs only one pass.
 tests/cluster.sh cargo test --locked --offline -p unidock-cli --features lab --test reader_deadline -- --test-threads=1
+# One timed writer and a bounded archive. Full 100k sizing is a separate operator drill.
+FS_ARCHIVE_SIZE=5000 tests/cluster.sh cargo test --locked --offline -p unidock-cli \
+    --features lab --test index_load -- --ignored --nocapture --test-threads=1
 for pass in 1 2; do
     echo "P04 pass $pass"
     summary="target/p04-$pass.txt"
@@ -44,6 +47,7 @@ for pass in 1 2; do
     tests/cluster.sh cargo test --locked --offline -p unidock-cli \
         --features lab --test contract --test host_ingest --test corpus --test restart \
         --test access --test billing --test delivery --test epoch_lifecycle --test restore_replica \
+        --test index_cut --test ranked_pages --test index_rollback \
         --test rebuild --test queue_durable --test queue_observability -- --nocapture --test-threads=1 |
         awk -v report="$summary" 'BEGIN {printf "" > report}
             {print; fflush()}

@@ -9,9 +9,13 @@ use unidock_model::Error;
 
 mod hybrid;
 mod index;
+mod page;
 mod projection;
+mod publication;
+mod rollback;
 mod scan;
-pub use index::{Lookup, Mode, stage};
+pub use index::{Lookup, Mode};
+pub use publication::stage;
 pub use scan::Question;
 pub use unidock_core::numbers::{ExtractedNumber, extract_numbers};
 
@@ -21,14 +25,12 @@ pub struct Library<'a> {
 }
 
 struct Scope {
-    cut: i64,
     generation: Option<i64>,
     fingerprint: Vec<u8>,
     space: String,
     revisions: Vec<String>,
-    // All approved heads, including empty snapshots. Only the newest
-    // indexed version of each current document may participate in lookup.
-    heads: Vec<String>,
+    // Already filtered by the same scope as this query, including empty snapshots.
+    unindexed: Vec<String>,
     current: BTreeMap<String, Value>,
     unknown: bool,
 }
@@ -36,10 +38,34 @@ struct Scope {
 type ApprovedCommands = std::collections::BTreeSet<Vec<u8>>;
 
 impl Library<'_> {
+    fn authorize_command(&self, c: &HostCommand) -> Result<Vec<u8>> {
+        let p = self.permit;
+        p.check()?;
+        c.validate_bounded(MAX_ORIGINAL)?;
+        let grant = self.policy.require(c, "search")?;
+        ensure!(
+            grant.epoch == p.epoch
+                && grant.watermark == p.watermark
+                && grant.source == p.source
+                && grant.denied_anchors == p.denied_anchors,
+            Error::Denied
+        );
+        grant.check()?;
+
+        Ok(c.fingerprint_for(&p.source))
+    }
     // The shared library permit serializes policy changes. Materialize
     // approved command digests before taking any catalog or scan locks.
     // The actual inventory and tag filter are read again under the guard.
     async fn authorize_search(&self, db: &mut PgConnection) -> Result<ApprovedCommands> {
+        self.authorize_revisions(db, |_| true).await
+    }
+
+    async fn authorize_revisions(
+        &self,
+        db: &mut PgConnection,
+        selected: impl Fn(&str) -> bool,
+    ) -> Result<ApprovedCommands> {
         let p = self.permit;
         p.check()?;
         let rows = query(include_str!("../../sql/scope.sql"))
@@ -50,22 +76,11 @@ impl Library<'_> {
             .await?;
         let mut allowed = ApprovedCommands::new();
         for row in rows {
-            if !row.try_get::<bool, _>("approved")? {
+            if !row.try_get::<bool, _>("approved")? || !selected(row.try_get("rev")?) {
                 continue;
             }
             let c: HostCommand = serde_json::from_value(row.try_get("command")?)?;
-            c.validate_bounded(MAX_ORIGINAL)?;
-            let grant = self.policy.require(&c, "search")?;
-            ensure!(
-                grant.epoch == p.epoch
-                    && grant.watermark == p.watermark
-                    && grant.source == p.source
-                    && grant.denied_anchors == p.denied_anchors,
-                Error::Denied
-            );
-            grant.check()?;
-
-            allowed.insert(c.fingerprint_for(&p.source));
+            allowed.insert(self.authorize_command(&c)?);
         }
         p.check()?;
         Ok(allowed)
@@ -99,6 +114,7 @@ impl Library<'_> {
             .await?;
         let mut revisions = Vec::new();
         let mut heads = Vec::new();
+        let mut unindexed = Vec::new();
         let mut current = BTreeMap::new();
         let mut latest = BTreeMap::new();
         let mut unknown = !p.denied_anchors.is_empty();
@@ -138,6 +154,9 @@ impl Library<'_> {
                 heads.push(snap.clone());
             }
             if !row.try_get::<bool, _>("indexed")? {
+                if tagged {
+                    unindexed.push(snap);
+                }
                 continue;
             }
             // Choose before filtering by term or tag.
@@ -167,12 +186,11 @@ impl Library<'_> {
         ]));
         p.check()?;
         Ok(Scope {
-            cut,
             generation,
             fingerprint,
             space,
             revisions,
-            heads,
+            unindexed,
             current,
             unknown,
         })

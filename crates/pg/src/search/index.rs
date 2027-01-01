@@ -1,5 +1,5 @@
 use super::*;
-use projection::{MAX_QUERY, Task};
+use projection::MAX_QUERY;
 use unidock_model::Error;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -32,172 +32,7 @@ pub struct Lookup {
     pub include_chunks: bool,
 }
 
-// No caller-supplied generation number or checksum is accepted for publication.
-pub struct Staged {
-    generation: i64,
-    scope: Vec<u8>,
-    proof: Vec<u8>,
-}
-
-// A partial build is never selected. Release the authority lock and PG
-// guard between batches, then compare the cut before reusing the text tail.
-pub async fn stage(db: &mut PgConnection, policy: &dyn PolicyGate) -> Result<Staged> {
-    let (scope, generation) = {
-        let permit = policy.library()?;
-        ensure!(permit.denied_anchors.is_empty(), Error::Denied);
-        let library = Library {
-            permit: &permit,
-            policy,
-        };
-        let approved = library.authorize_search(db).await?;
-        let mut tx = db.begin().await?;
-        let scope = library.scope(&mut tx, &approved, None).await?;
-        let generation: i64 = query_scalar(
-            "INSERT INTO srch_generation(recipe,cut,state) VALUES($1,$2,'building') RETURNING gen",
-        )
-        .bind(sha("simple/1:literal-256:utf8:cell-or-text"))
-        .bind(scope.cut)
-        .fetch_one(&mut *tx)
-        .await?;
-        // Carry only references for other bindings, never their payloads.
-        query(
-            "INSERT INTO srch_index_member SELECT $1,m.snap,m.entries,m.incomplete,m.proof,m.entry_gen
-            FROM srch_index_member m JOIN lib_head h USING(snap) JOIN host_refs x USING(rev)
-            WHERE m.gen=$2 AND x.source<>$3 AND path_ok(x.rev) AND readable(h.snap)",
-        )
-        .bind(generation)
-        .bind(scope.generation)
-        .bind(&permit.source)
-        .execute(&mut *tx)
-        .await?;
-        permit.check()?;
-        tx.commit().await?;
-        (scope, generation)
-    };
-    let mut proofs = Vec::new();
-    for snap in &scope.heads {
-        let mut index = 0i64;
-        let mut out = projection::Projection::default();
-        loop {
-            let permit = policy.library()?;
-            let expected: String = query_scalar("SELECT rev::text FROM lib_snapshot WHERE snap=$1")
-                .bind(snap)
-                .fetch_one(&mut *db)
-                .await?;
-            let (source, c, _) = binding(db, &expected).await?;
-            let p = policy.require(&c, "search")?;
-            ensure!(
-                p.source == source
-                    && p.source == permit.source
-                    && p.epoch == permit.epoch
-                    && p.watermark == permit.watermark
-                    && p.denied_anchors.is_empty()
-                    && permit.denied_anchors.is_empty(),
-                Error::Denied
-            );
-            let mut tx = db.begin().await?;
-            query("SELECT guard($1)")
-                .bind(permit.epoch)
-                .execute(&mut *tx)
-                .await?;
-            let (rev,manifest,partial):(String,String,bool)=sqlx::query_as(
-                "SELECT s.rev::text,encode(s.manifest,'hex'),s.inventory<>'complete' FROM lib_snapshot s
-                 JOIN lib_head USING(snap,rev) CROSS JOIN lib_gate g WHERE s.snap=$1 AND g.catalog_epoch=$2
-                 AND g.active_index IS NOT DISTINCT FROM $3 AND g.watermark=$4 AND g.space::text=$5
-                 AND readable(s.snap) AND path_ok(s.rev)")
-                .bind(snap).bind(scope.cut).bind(scope.generation).bind(&permit.watermark).bind(&scope.space)
-                .fetch_optional(&mut *tx).await?.context(Error::Stale)?;
-            ensure!(rev == expected, Error::Stale);
-            p.check()?;
-            let parts:Vec<(String,String)>=sqlx::query_as(
-                "SELECT part::text,state FROM lib_part WHERE snap=$1 AND ordinal>=$2 ORDER BY ordinal LIMIT 128")
-                .bind(snap).bind(index).fetch_all(&mut *tx).await?;
-            let mut finished = parts.len() < 128;
-            // Keep each staged batch well inside the 4s policy Permit lease and 5s statement timeout.
-            let mut budget = 32;
-            for (part, state) in parts {
-                if budget <= 0 {
-                    finished = false;
-                    break;
-                }
-                let before = out.blocks;
-                if !out
-                    .advance(&mut tx, &scope, &p, snap, &part, Task::Index(generation))
-                    .await?
-                {
-                    finished = false;
-                    break;
-                }
-                budget -= (out.blocks - before).max(1);
-                out.end_part();
-                out.set_incomplete(state == "gap");
-                index += 1;
-            }
-            if finished {
-                let incomplete = out.incomplete() || partial;
-                let proof = digest(&json!([
-                    snap,
-                    manifest,
-                    out.count(),
-                    incomplete,
-                    generation
-                ]));
-                query("INSERT INTO srch_index_member VALUES($1,$2,$3,$4,$5,$1)")
-                    .bind(generation)
-                    .bind(snap)
-                    .bind(out.count())
-                    .bind(incomplete)
-                    .bind(&proof)
-                    .execute(&mut *tx)
-                    .await?;
-                proofs.push(proof);
-            }
-            p.check()?;
-            permit.check()?;
-            tx.commit().await?;
-            if finished {
-                break;
-            }
-        }
-    }
-    Ok(Staged {
-        generation,
-        scope: scope.fingerprint,
-        proof: digest(&json!([generation, scope.generation, scope.cut, proofs])),
-    })
-}
-
 impl Library<'_> {
-    pub async fn publish(&self, db: &mut PgConnection, staged: Staged) -> Result<i64> {
-        let approved = self.authorize_search(db).await?;
-        let mut tx = db.begin().await?;
-        crate::gate::lock_global_exclusive(&mut tx).await?;
-        query("SELECT epoch FROM lib_gate")
-            .execute(&mut *tx)
-            .await?;
-        let scope = self.scope(&mut tx, &approved, None).await?;
-        ensure!(scope.fingerprint == staged.scope, Error::Stale);
-        query("SELECT gen FROM srch_generation WHERE gen=$1 AND state='building' FOR UPDATE")
-            .bind(staged.generation)
-            .fetch_one(&mut *tx)
-            .await?;
-        let valid:bool=query_scalar("WITH expected AS (SELECT snap,entries FROM srch_index_member WHERE gen=$1 AND entry_gen=gen),
-            actual AS (SELECT snap,count(*) AS n FROM srch_entry WHERE gen=$1 GROUP BY snap)
-            SELECT (SELECT count(*) FROM expected)=$2 AND NOT EXISTS(
-             SELECT FROM expected FULL JOIN actual USING(snap) WHERE entries IS DISTINCT FROM coalesce(n,0))")
-            .bind(staged.generation).bind(scope.heads.len() as i64).fetch_one(&mut *tx).await?;
-        ensure!(valid, Error::Corrupt);
-        query("SELECT switch_index($1,$2,$3)")
-            .bind(self.permit.epoch)
-            .bind(staged.generation)
-            .bind(staged.proof)
-            .execute(&mut *tx)
-            .await?;
-        self.permit.check()?;
-        tx.commit().await?;
-        Ok(staged.generation)
-    }
-
     pub async fn lookup(
         &self,
         db: &mut PgConnection,
@@ -212,29 +47,23 @@ impl Library<'_> {
                 && q.tag.iter().flatten().all(|v| id(v)),
             Error::BadSchema
         );
-        let approved = self.authorize_search(db).await?;
-        let mut tx = db.begin().await?;
-        let scope = self.scope(&mut tx, &approved, q.tag.as_ref()).await?;
         let fp = digest(&json!(["lookup/1", q]));
-        let mut last = (String::new(), String::new(), -1i32);
-        if let Some(token) = cursor {
-            last=sqlx::query_as("SELECT snap::text,ref::text,fragment FROM srch_cursor
-                WHERE token=$1::text::uuid AND scope_sha=$2 AND query_sha=$3 AND expires>clock_timestamp()")
-                .bind(token).bind(&scope.fingerprint).bind(&fp).fetch_optional(&mut *tx).await?.context(Error::Stale)?;
-        }
+        let page = self.page(db, q, cursor, &fp).await?;
+        let approved = if page.is_none() {
+            self.authorize_search(db).await?
+        } else {
+            ApprovedCommands::new()
+        };
+        let mut tx = db.begin().await?;
+        let scope = if let Some(page) = page {
+            page.recheck(&mut tx, self.permit).await?
+        } else {
+            self.scope(&mut tx, &approved, q.tag.as_ref()).await?
+        };
+        let mut last = page::after(&mut tx, cursor, &scope.fingerprint, &fp).await?;
         let snaps: Vec<_> = scope.current.keys().collect();
         let (rows, use_rank) = if matches!(q.mode, Mode::Literal | Mode::FullText) && !q.ranked {
-            let sql = match q.mode {
-                Mode::Literal => {
-                    "position(convert_to($2,'UTF8') in substring(convert_to(body,'UTF8') FROM greatest(1,(mapping->>'prefix')::int-octet_length($2::text)+2)))>0"
-                }
-                Mode::FullText => {
-                    "to_tsvector('simple',mapping->>'normalized') @@ phraseto_tsquery('simple',$2) AND
-                 (NOT (to_tsvector('simple',mapping->>'before') @@ phraseto_tsquery('simple',$2))
-                 OR to_tsvector('simple',mapping->>'after') @@ phraseto_tsquery('simple',$2))"
-                }
-                _ => unreachable!(),
-            };
+            let sql = page::predicate(q.mode);
             let statement = include_str!("../../sql/lookup.sql").replace("/*match*/", sql);
             let rows = query(&statement)
                 .bind(scope.generation)
@@ -321,8 +150,8 @@ impl Library<'_> {
                  ),
                  qctx AS (
                     SELECT websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) AS ru_q
-                 )
-                 SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,
+                 ), scored AS MATERIALIZED (
+                 SELECT t.gen,t.snap,t.ref,t.fragment,
                  (coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, t.body), qctx.ru_q),0)::float8
                   + coalesce(fs.word_similarity($16, fs.trgm_key(t.body)),0)::float8 * 0.5
                   + CASE WHEN $12::text IS NOT NULL AND EXISTS(
@@ -332,14 +161,22 @@ impl Library<'_> {
                  JOIN scope_snaps ss ON ss.gen=t.gen AND ss.snap=t.snap
                  JOIN lib_anchor a ON a.snap=t.snap AND a.ref=t.ref
                  CROSS JOIN qctx
-                 WHERE (t.snap,t.ref,t.fragment)>($4::text COLLATE \"C\",$5::text COLLATE \"C\",$6)
-                  AND ({match_sql})
+                 WHERE ({match_sql})
                   AND readable(t.snap,t.ref)
                   AND (cardinality($8::text[])=0 OR NOT EXISTS(
                    SELECT FROM jsonb_array_elements(t.mapping->'ranges') v
                    WHERE v->'address'->>'ref'=ANY($8::text[]) OR EXISTS(
                     SELECT FROM unnest($8::text[]) denied WHERE starts_with(denied,(v->'address'->>'ref')||'-s'))))
-                 ORDER BY rank DESC, t.snap, t.ref, t.fragment LIMIT $7"
+                 ), page AS (
+                    SELECT * FROM scored
+                    WHERE $6::int<0 OR (-rank,snap,ref,fragment)>(
+                        SELECT -rank,snap,ref,fragment FROM scored
+                        WHERE (snap,ref,fragment)=($4::text,$5::text,$6))
+                    ORDER BY rank DESC,snap,ref,fragment LIMIT $7
+                 )
+                 SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,p.rank
+                 FROM page p JOIN srch_entry t USING(gen,snap,ref,fragment)
+                 ORDER BY p.rank DESC,t.snap,t.ref,t.fragment"
             );
             let rows = query(&sql)
                 .bind(scope.generation)
@@ -362,6 +199,12 @@ impl Library<'_> {
                 .await?;
             (rows, true)
         };
+        let truncated = q.mode == Mode::Hybrid
+            && rows
+                .first()
+                .map(|r| r.try_get::<bool, _>("truncated"))
+                .transpose()?
+                .unwrap_or(false);
         let more = rows.len() > q.limit as usize;
         let mut hits = Vec::new();
         for r in rows.iter().take(q.limit as usize) {
@@ -375,7 +218,7 @@ impl Library<'_> {
             }
             hits.push(item);
         }
-        let chunk_hits = if q.include_chunks {
+        let chunk_hits = if q.include_chunks && self.permit.denied_anchors.is_empty() {
             let chunk_thr = q.trigram_threshold.unwrap_or(0.25).clamp(0.05, 1.0);
             let chunk_guc = (chunk_thr - 1e-5).max(0.0);
             let (_, chunk_trgm_q): (String, String) = sqlx::query_as(
@@ -388,8 +231,9 @@ impl Library<'_> {
             let crows = query(
                 "SELECT snap::text,part::text,chunk_no,anchor_from::text,anchor_to::text,body,source::text,
                  coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, body), websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)),0)::float8 AS rank
-                 FROM srch_part_chunk
-                 WHERE gen=$1 AND snap=ANY($3::text[])
+                 FROM srch_part_chunk c
+                 WHERE (c.gen,c.snap) IN (SELECT m.entry_gen,m.snap FROM srch_index_member m
+                     WHERE m.gen=$1 AND m.snap=ANY($3::text[])) AND c.source=$7 AND readable(c.snap)
                    AND (to_tsvector('fs.ru_unaccent'::regconfig, body) @@ websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2)
                         OR ($6 OPERATOR(fs.<%) fs.trgm_key(body) AND fs.word_similarity($6, fs.trgm_key(body)) >= $4))
                  ORDER BY rank DESC, snap, part, chunk_no LIMIT $5",
@@ -400,6 +244,7 @@ impl Library<'_> {
             .bind(chunk_thr)
             .bind(q.limit)
             .bind(&chunk_trgm_q)
+            .bind(&self.permit.source)
             .fetch_all(&mut *tx)
             .await?;
             crows
@@ -440,8 +285,9 @@ impl Library<'_> {
         } else {
             None
         };
+        let lag = scope.index_lag(&mut tx).await?;
         let mut answer = json!({"found":hits.len(),"hits":hits,"cursor":token,"generation":scope.generation,
-            "unknown_remainder":scope.unknown,"redacted":false,"more":more});
+            "unknown_remainder":scope.unknown || !scope.unindexed.is_empty() || truncated, "index_lag":lag,"redacted":false,"more":more});
         if q.include_chunks {
             answer["chunks"] = Value::Array(chunk_hits);
         }
@@ -449,5 +295,29 @@ impl Library<'_> {
         tx.commit().await?;
         self.permit.check()?;
         Ok(answer)
+    }
+}
+
+impl Scope {
+    async fn index_lag(&self, db: &mut PgConnection) -> Result<Value> {
+        if self.unindexed.is_empty() {
+            let cut: Option<i64> = query_scalar("SELECT cut FROM srch_generation WHERE gen=$1")
+                .bind(self.generation)
+                .fetch_optional(db)
+                .await?;
+            return Ok(json!({"cut":cut,"heads":0,"oldest_ms":0}));
+        }
+        let (cut, heads, age): (Option<i64>, i64, Option<i64>) = sqlx::query_as(
+            "WITH times AS (
+                 SELECT m.snap,max(e.ts) AS promoted FROM unnest($2::text[]) m(snap)
+                 JOIN lib_snapshot s ON s.snap=m.snap
+                 LEFT JOIN wrk_event e ON e.rev=s.rev AND e.snap=m.snap AND e.kind='head.promoted' GROUP BY m.snap
+             )
+             SELECT (SELECT cut FROM srch_generation WHERE gen=$1),count(*),
+                    CASE WHEN count(*)=0 THEN 0 WHEN count(promoted)=count(*) THEN
+                    greatest(0,floor(extract(epoch FROM statement_timestamp()-min(promoted))*1000)::bigint) END
+             FROM times")
+            .bind(self.generation).bind(&self.unindexed).fetch_one(db).await?;
+        Ok(json!({"cut":cut,"heads":heads,"oldest_ms":age}))
     }
 }
