@@ -1,0 +1,140 @@
+//! Failed payloads have a separate, explicit grace window. The failure itself
+//! remains visible to the operator and eligible for a rebuild.
+use super::*;
+use unidock_pg::gc::{self, SnapshotGcPolicy};
+
+#[tokio::test]
+async fn null_dry_run_is_never_an_apply() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let result = query("SELECT * FROM compact_superseded_snapshots(interval '1 day',1,NULL)")
+        .fetch_all(&mut lab.db)
+        .await;
+    assert!(result.is_err());
+    let result = query("SELECT * FROM compact_failed_snapshots(interval '0 days',1,false)")
+        .fetch_all(&mut lab.db)
+        .await;
+    assert!(result.is_err());
+    Ok(())
+}
+
+async fn failed(lab: &mut Lab) -> Result<(Accepted, String, PgConnection)> {
+    let r = lab.accept(false).await?;
+    let snap = stage(lab, &command(false), &r, Boundary::Put).await?;
+    assert!(abort_building_snapshot(&mut lab.db, 1, &snap, "operator_abort").await?);
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("UPDATE fs.lib_snapshot SET lifecycle_updated_at=clock_timestamp()-interval '31 days'")
+        .execute(&mut admin)
+        .await?;
+    Ok((r, snap, admin))
+}
+
+fn apply() -> SnapshotGcPolicy {
+    SnapshotGcPolicy {
+        dry_run: false,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn failed_payload_requires_explicit_grace_and_consent() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let (r, snap, mut admin) = failed(&mut lab).await?;
+    let count = lab.count("SELECT count(*) FROM wrk_event").await?;
+    assert!(
+        gc::compact_failed(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    query("UPDATE fs.lib_snapshot SET retention_policy='compact_superseded'")
+        .execute(&mut admin)
+        .await?;
+    let later = SnapshotGcPolicy {
+        older_than_days: 32,
+        ..apply()
+    };
+    assert!(
+        gc::compact_failed(&mut lab.db, &later)
+            .await?
+            .items
+            .is_empty()
+    );
+    assert!(
+        gc::compact_superseded(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    let planned = gc::compact_failed(&mut lab.db, &SnapshotGcPolicy::default()).await?;
+    assert!(planned.dry_run);
+    assert_eq!(planned.total_blocks, 1);
+    assert_eq!(planned.items[0].snap, snap);
+    assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 1);
+    let result = gc::compact_failed(&mut lab.db, &apply()).await?;
+    assert_eq!(result.total_blocks, 1);
+    assert_eq!(result.total_bytes_reclaimed, planned.total_bytes_reclaimed);
+    assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 0);
+    assert_eq!(lab.count("SELECT count(*) FROM wrk_event").await?, count);
+    assert_eq!(
+        lab.count(
+            "SELECT count(*) FROM lib_snapshot WHERE state='failed' AND reason='operator_abort'"
+        )
+        .await?,
+        1
+    );
+    assert_eq!(
+        gc::bloat_summary(&mut lab.db).await?.total_bytes_reclaimed,
+        result.total_bytes_reclaimed
+    );
+    assert!(
+        gc::compact_failed(&mut lab.db, &apply())
+            .await?
+            .items
+            .is_empty()
+    );
+    let spec = reader_spec(&lab.worker)?;
+    let mut args = vec!["failed".to_owned(), "rev".into(), r.rev, "1".into()];
+    let ticket = unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
+    args.extend(["--apply".into(), ticket["ticket"].as_str().unwrap().into()]);
+    unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
+    let address = lab.build(false, false).await?;
+    assert_ne!(address.snap, snap);
+    assert_eq!(lab.cell(false, &address).await?["cache"]["lexeme"], "600");
+    Ok(())
+}
+
+#[tokio::test]
+async fn resync_wins_before_collection_and_unacked_payload_remains() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let (_, _, mut admin) = failed(&mut lab).await?;
+    query("UPDATE fs.lib_gate SET retention_policy='compact_superseded'")
+        .execute(&mut admin)
+        .await?;
+    query("SELECT subscribe(1,'pending',1,ARRAY['block.stored','revision.revoked'])")
+        .execute(&mut lab.db)
+        .await?;
+    let mut collector = connect(&lab.socket, &lab.fs, "coordinator").await?;
+    let pid: i32 = query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut collector)
+        .await?;
+    let mut tx = lab.db.begin().await?;
+    query("SELECT * FROM resync(1,'pending',NULL,100)")
+        .fetch_one(&mut *tx)
+        .await?;
+    let policy = apply();
+    let collect = gc::compact_failed(&mut collector, &policy);
+    tokio::pin!(collect);
+    tokio::select! {
+        r=&mut collect => anyhow::bail!("GC crossed concurrent resync: {:?}",r?.snapshots_matched),
+        blocked=wait_for_blocked(&mut tx,pid)=>blocked?,
+    }
+    tx.commit().await?;
+    assert!(collect.await?.items.is_empty());
+    assert_eq!(
+        lab.count("SELECT count(*) FROM wrk_delivery WHERE ack IS NULL AND consumer='pending'")
+            .await?,
+        1
+    );
+    assert_eq!(lab.count("SELECT count(*) FROM lib_block").await?, 1);
+    Ok(())
+}
