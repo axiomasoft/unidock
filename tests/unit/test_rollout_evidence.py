@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -16,8 +17,8 @@ from tools.learning import pipeline
 from tools.learning.amendments import catalog_to_versions, load_workspace_state, save_workspace_state
 from tools.learning.contracts import TrainingSpec
 from tools.learning.gates import PersistedRolloutManager, PromotionContext, default_promotion_chain
-from tools.learning.offload import PROTECTED_ERROR_CLASSES, ClassEvalSample, HolmBonferroniReport
-from tools.learning.registry import Registry
+from tools.learning.offload import PROTECTED_ERROR_CLASSES, ClassEvalSample, HolmBonferroniReport, holm_bonferroni_gate
+from tools.learning.registry import Registry, Version
 
 
 def _direct_spec(path: Path, name: str, family: str = "calibration") -> TrainingSpec:
@@ -229,3 +230,95 @@ class RolloutEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "stale_rollout_candidate"):
                 default_promotion_chain().evaluate(_checked(ws, a["version"]), advance_rollout=True)
             self.assertEqual(load_workspace_state(ws)["rollouts"]["calibration"]["candidate_sha"], b["version"])
+
+    def test_revocation_targets_version_without_republishing_stale_catalog(self):
+        for changed in ("a-tuned", "b-tuned"):
+            with self.subTest(changed=changed), Scratch() as tmp:
+                ws = Path(tmp)
+                stale = {"a-tuned": Version("engine", "a", "1" * 64), "b-tuned": Version("engine", "b", "2" * 64)}
+                state = load_workspace_state(ws)
+                state["catalog"] = {name: v.to_dict() for name, v in stale.items()}
+                save_workspace_state(ws, state)
+                reg = Registry(ws / "models", None, {})
+                reg.disabled.add(stale["a-tuned"])
+                # Different writer replaces one catalog key and preserves the old A as a stable alias.
+                state["catalog"]["a-stable"] = stale["a-tuned"].to_dict()
+                current = Version("engine", stale[changed].task, "3" * 64)
+                state["catalog"][changed] = current.to_dict()
+                state["rollouts"][current.task] = {"candidate_sha": current.version}
+                state["catalog_epoch"] += 1
+                save_workspace_state(ws, state)
+                reg._persist_revocations(
+                    catalog=stale, disabled_keys=("a-tuned",), rollbacks={"a-tuned": stale["b-tuned"]}
+                )
+                saved = load_workspace_state(ws)
+                self.assertEqual(saved["catalog"][changed], current.to_dict())
+                self.assertEqual(saved["rollouts"], state["rollouts"])
+                self.assertTrue(saved["catalog"]["a-stable"]["revoked"])
+                self.assertIn(stale["a-tuned"].to_dict(), saved["disabled_versions"])
+                self.assertNotIn("a-tuned", saved["revoked_versions"])
+                self.assertGreater(saved["catalog_epoch"], state["catalog_epoch"])
+
+    def test_invalid_marginals_never_enable_rollout(self):
+        for counts in [(0, 0, 0), (0, -1, 250), (1000, 0, 250), (0, 0, 249), (False, 0, 250), (0, 0.0, 250)]:
+            with self.subTest(counts=counts), Scratch() as tmp:
+                ws = Path(tmp)
+                samples = [
+                    ClassEvalSample(cls, *counts, {str(i): 1 for i in range(250)}) for cls in PROTECTED_ERROR_CLASSES
+                ]
+                decision = default_promotion_chain().evaluate(
+                    replace(_checked(ws, "a" * 64), offload_samples=samples), advance_rollout=True
+                )
+                self.assertEqual(decision.stage, "shadow")
+                self.assertTrue(decision.blocking_reasons)
+                self.assertIsNone(decision.active_version)
+
+    def test_valid_family_counts_and_paired_contingency_table_required(self):
+        with Scratch() as tmp:
+            samples = list(_checked(Path(tmp), "a" * 64).offload_samples or ())
+            first = samples[0]
+            for bad in (
+                replace(first, family_counts={**first.family_counts, "family_0": True}),
+                replace(first, family_counts={**first.family_counts, "family_0": 1.0}),
+                replace(first, family_counts={**first.family_counts, "": 1}, n_raw=251),
+                replace(first, b_only_errors=2),
+                replace(first, t_only_errors=0),
+                replace(first, b_only_errors=1, t_only_errors=0),
+                replace(first, b_only_errors=-1, t_only_errors=0),
+                replace(first, b_only_errors=2, t_only_errors=False),
+                replace(first, b_only_errors=3, t_only_errors=1),
+                replace(first, baseline_errors=240, tuned_errors=240, b_only_errors=20, t_only_errors=20),
+            ):
+                with self.subTest(case=bad.b_only_errors):
+                    checked = holm_bonferroni_gate([bad, *samples[1:]])
+                    self.assertFalse(checked.admitted)
+                    self.assertFalse(checked.shadow_exit_allowed)
+                    self.assertTrue(checked.blocking_reasons)
+
+    def test_gate_thresholds_cannot_be_weakened(self):
+        with Scratch() as tmp:
+            samples = _checked(Path(tmp), "a" * 64).offload_samples
+            for key, values in (
+                ("fwer_alpha", [math.nan, math.inf, 0, -1, 0.1]),
+                ("min_n_eff", [math.nan, -math.inf, 199, True]),
+                ("max_wrong_address", [1, math.nan]),
+                ("m_max_per_family", [True, math.nan]),
+            ):
+                for value in values:
+                    with self.subTest(key=key, value=value):
+                        report = holm_bonferroni_gate(samples, **{key: value})
+                        self.assertFalse(report.admitted)
+                        self.assertTrue(report.blocking_reasons)
+                        json.dumps(report.to_dict(), allow_nan=False)
+            self.assertTrue(holm_bonferroni_gate(samples, fwer_alpha=0.01, min_n_eff=250).admitted)
+
+    def test_repeated_families_affect_precision_not_empirical_error_rates(self):
+        with Scratch() as tmp:
+            samples = list(_checked(Path(tmp), "a" * 64).offload_samples or ())
+            families = {str(i): 4 for i in range(250)}
+            samples[0] = ClassEvalSample("comma", 250, 300, 1000, families)
+            report = holm_bonferroni_gate(samples)
+            self.assertTrue(report.admitted)
+            result = report.class_results[0]
+            self.assertEqual(result.n_eff, 250)
+            self.assertAlmostEqual(result.raw_p_value, 0.10529263627714824, places=12)
