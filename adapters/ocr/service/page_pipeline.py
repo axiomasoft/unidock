@@ -19,6 +19,7 @@ from adapters.ocr.geometry.affine import chain, corners, decimals, inverse, pt, 
 from adapters.ocr.geometry.align import align
 from adapters.ocr.geometry.dag import GAP_TRANSFORM_INVALID
 from adapters.ocr.geometry.skew import GAP_ORIENTATION_AMBIGUOUS
+from adapters.ocr.service.image_placements import attach_raster
 from adapters.ocr.service.local_table import fits, points, table
 from adapters.ocr.service.model_runtime import resolve_model_bundle, score_page_with_local_models
 from adapters.ocr.service.page_prep import (
@@ -136,6 +137,9 @@ def _append_primary_metadata(
             ordinal=hit["ordinal"],
             size=[hit["info"]["width"], hit["info"]["height"]],
         )
+        if "structural" in hit:
+            rows.append({**item, **hit["structural"]})
+            continue
         try:
             steps = transform(preview[0], 72, None, hit)["placement"]
             forward = chain(*(tuple(map(float, s["forward"])) for s in steps))
@@ -351,6 +355,7 @@ def observe_page(
     if isinstance(preview[0], dict):
         if "operators" in request:
             preview[0]["operators"] = request["operators"]
+            attach_raster(preview[0], request, gaps)
         if "volume_consensus_cw" in request:
             preview[0]["volume_consensus_cw"] = request["volume_consensus_cw"]
         if retain_rectified_rgb:
