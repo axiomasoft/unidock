@@ -124,21 +124,27 @@ async fn hybrid_does_not_rank_or_limit_on_hidden_matches() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn hybrid_channel_limit_preserves_unknown_remainder() -> Result<()> {
+async fn check_channel(matches: usize, truncated: bool) -> Result<()> {
     let mut lab = Lab::new(false).await?;
-    add(&mut lab, "rows", &"xneedle\n".repeat(101)).await?;
+    add(&mut lab, "rows", &"xneedle\n".repeat(matches)).await?;
     let staged = stage(&mut lab.db, &lab.gate).await?;
     library!(lab).publish(&mut lab.db, staged).await?;
     let q: Lookup = serde_json::from_value(json!({"mode":"hybrid","term":"needle","limit":50}))?;
     let first = library!(lab).lookup(&mut lab.db, &q, None).await?;
     assert_eq!(first["found"], 50);
     assert_eq!(first["more"], true);
+    assert_eq!(first["unknown_remainder"], truncated);
     let next = library!(lab)
         .lookup(&mut lab.db, &q, first["cursor"].as_str())
         .await?;
     assert_eq!(next["found"], 50);
     assert_eq!(next["more"], false);
-    assert_eq!(next["unknown_remainder"], true);
+    assert_eq!(next["unknown_remainder"], truncated);
     Ok(())
+}
+
+#[tokio::test]
+async fn hybrid_channel_limit_preserves_unknown_remainder() -> Result<()> {
+    check_channel(100, false).await?;
+    check_channel(101, true).await
 }

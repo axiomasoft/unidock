@@ -199,6 +199,12 @@ impl Library<'_> {
                 .await?;
             (rows, true)
         };
+        let truncated = q.mode == Mode::Hybrid
+            && rows
+                .first()
+                .map(|r| r.try_get::<bool, _>("truncated"))
+                .transpose()?
+                .unwrap_or(false);
         let more = rows.len() > q.limit as usize;
         let mut hits = Vec::new();
         for r in rows.iter().take(q.limit as usize) {
@@ -281,7 +287,7 @@ impl Library<'_> {
         };
         let lag = scope.index_lag(&mut tx).await?;
         let mut answer = json!({"found":hits.len(),"hits":hits,"cursor":token,"generation":scope.generation,
-            "unknown_remainder":scope.unknown || !scope.unindexed.is_empty(), "index_lag":lag,"redacted":false,"more":more});
+            "unknown_remainder":scope.unknown || !scope.unindexed.is_empty() || truncated, "index_lag":lag,"redacted":false,"more":more});
         if q.include_chunks {
             answer["chunks"] = Value::Array(chunk_hits);
         }
