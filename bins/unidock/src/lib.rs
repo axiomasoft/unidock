@@ -1,5 +1,5 @@
 #[cfg(feature = "ocr-trial")]
-mod ocr;
+pub mod ocr;
 #[path = "service/pressure.rs"]
 pub mod pressure;
 #[path = "service/progress.rs"]
@@ -8,8 +8,6 @@ pub mod queue_guard;
 pub mod replica;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-#[cfg(feature = "ocr-trial")]
-use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use unidock_core::build::{
     BlockCompressor, PartLease, ReaderDriver, ReaderStream, RecordValidator, SnapshotStore,
@@ -21,14 +19,7 @@ use unidock_model::*;
 use unidock_pg::{Cut, blocks::*};
 
 pub fn reader_spec(worker: &Worker) -> Result<Value> {
-    let descriptor = worker.ready()?;
-    #[cfg(feature = "ocr-trial")]
-    let descriptor = {
-        let mut profile = descriptor;
-        profile["ocr_layer_v1"] = json!(hash(ocr::METHOD));
-        profile
-    };
-    Ok(descriptor)
+    worker.ready()
 }
 
 struct WorkerStream(Session);
@@ -248,7 +239,7 @@ impl Runtime<'_> {
         loop {
             let mut attempt = None;
             let err = match self
-                .build_once(c, r, partial, codec, ocr_policy, &spec, &mut attempt)
+                .build_once(c, r, partial, codec, &spec, &mut attempt)
                 .await
             {
                 Ok(snap) => return Ok(snap),
@@ -298,14 +289,12 @@ impl Runtime<'_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn build_once(
         &mut self,
         c: &HostCommand,
         r: &Accepted,
         partial: bool,
         codec: BlockCodec,
-        ocr_policy: OcrBuildPolicy,
         spec: &Value,
         attempt: &mut Option<(String, i64)>,
     ) -> Result<String> {
@@ -317,8 +306,6 @@ impl Runtime<'_> {
             active_lease: None,
             attempt,
         };
-        #[cfg(feature = "ocr-trial")]
-        let mut planned_layers = Vec::new();
         let output = build_snapshot(
             &mut store,
             &driver,
@@ -330,49 +317,9 @@ impl Runtime<'_> {
             r,
             spec,
             codec,
-            |_catalog, _locators| {
-                #[cfg(feature = "ocr-trial")]
-                {
-                    let max_pages = ocr::max_ocr_pages_with_policy(ocr_policy)?;
-                    planned_layers = ocr::layers_with_limit(_catalog, _locators, max_pages);
-                    Ok(planned_layers.clone())
-                }
-                #[cfg(not(feature = "ocr-trial"))]
-                {
-                    let _ = ocr_policy;
-                    Ok(Vec::new())
-                }
-            },
+            |_, _| Ok(Vec::new()),
         )
         .await?;
-
-        #[cfg(feature = "ocr-trial")]
-        let end = if planned_layers.is_empty() {
-            output.end
-        } else {
-            ensure!(
-                output.collected_pages.len() == planned_layers.len(),
-                "pages"
-            );
-            self.derive(
-                c,
-                &output.snap,
-                output.epoch,
-                &output.bytes,
-                &planned_layers,
-                &output.collected_pages,
-                codec,
-            )
-            .await?;
-            json!({
-                "structural_end": output.end,
-                "count": output.locators.len() + planned_layers.len(),
-                "inventory": output.catalog["inventory"],
-                "derived": planned_layers,
-                "remaining_pages": output.locators.len() - planned_layers.len()
-            })
-        };
-        #[cfg(not(feature = "ocr-trial"))]
         let end = output.end;
 
         let p = self.policy.require(c, "seal")?;

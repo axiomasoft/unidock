@@ -22,6 +22,7 @@ from pathlib import Path
 from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadPolicy, ReloadableModelBundle
 from adapters.ocr.engines.registry import EngineRegistry, default_registry
 from adapters.ocr.service.local_table import MAX_RESPONSE_BYTES
+from adapters.ocr.service.model_runtime import ocr_method, pinned_models
 from adapters.ocr.service.page_pipeline import observe_page
 from adapters.ocr.service.page_prep import ROOT, worker
 from ops.scratch import Scratch
@@ -160,6 +161,35 @@ def _record(stats: list[dict], entry: dict) -> None:
         del stats[:-MAX_RECENT_REQUESTS]
 
 
+def _read_operators(sock, stream, request, deadline):
+    if "operator_bytes" not in request and "operator_sha" not in request:
+        return
+    size = request.pop("operator_bytes", None)
+    proof = request.pop("operator_sha", None)
+    worker.require(
+        request.get("wire_version") == 2
+        and "operators" not in request
+        and type(size) is int
+        and 0 < size <= FRAME
+        and isinstance(proof, str),
+        "operator_frame",
+    )
+    payload = bytearray()
+    while len(payload) < size:
+        remaining = deadline - time.monotonic()
+        worker.require(remaining > 0, "operator_timeout")
+        sock.settimeout(min(remaining, 4.0))
+        chunk = stream.read1(size - len(payload))
+        worker.require(bool(chunk), "truncated_operators")
+        payload.extend(chunk)
+    worker.require(
+        time.monotonic() <= deadline and len(payload) == size and worker.sha(bytes(payload)) == proof, "operator_digest"
+    )
+    ops = json.loads(payload, object_pairs_hook=worker.unique)
+    worker.require(isinstance(ops, dict), "operator_summary")
+    request["operators"] = ops
+
+
 def handle(
     sock,
     method,
@@ -197,6 +227,9 @@ def handle(
             and all(isinstance(pair, list) for pair in request["images"]),
             "method",
         )
+        wire_version = request.get("wire_version", 2)
+        worker.require(type(wire_version) is int and wire_version in (1, 2), "wire_version")
+        _read_operators(sock, stream, request, deadline)
         with worker.capture_stats() as req_stats, Scratch() as tmp:
             path = Path(tmp) / "source.pdf"
             worker.stream_pdf_to_path(
@@ -210,6 +243,7 @@ def handle(
                 observe_page(
                     path,
                     request,
+                    wire_version=wire_version,
                     registry=registry,
                     model_bundle=model_bundle,
                     registry_root=registry_root,
@@ -252,7 +286,8 @@ def serve(
     backlog: int = DEFAULT_SOCKET_BACKLOG,
     cleanup_stale_socket: bool = True,
 ):
-    method = verify()
+    fingerprint = os.environ.get("FS_OCR_MODEL_SHA", "")
+    method = ocr_method(verify(), fingerprint)
     accepted_uids = allowed_peer_uids(allowed_uids)
     eff_deadline = request_deadline_s_from_env() if request_deadline_s is None else float(request_deadline_s)
     eff_bundle = _init_model_bundle(
@@ -260,6 +295,7 @@ def serve(
         registry_root=registry_root,
         model_load_policy=model_load_policy,
     )
+    pinned_models(eff_bundle, fingerprint)
     shared_registry = registry if registry is not None else default_registry(eslav_enabled=True)
     sock_path = Path(path)
     prepare_socket_path(sock_path, cleanup_stale_socket=cleanup_stale_socket)
@@ -293,7 +329,7 @@ def serve(
                             stats,
                             request_deadline_s=eff_deadline,
                             registry=shared_registry,
-                            model_bundle=eff_bundle,
+                            model_bundle=pinned_models(eff_bundle, fingerprint),
                         )
                     except (OSError, ValueError, subprocess.SubprocessError) as error:
                         stats.append(dict(error=type(error).__name__))
@@ -362,6 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_synthetic_shadow=bool(args.allow_synthetic_shadow),
             allow_model_silver_shadow=bool(args.allow_model_silver_shadow),
             resolve_rollout_active=True,
+            require_non_empty_catalog=True,
         )
         if args.registry_root
         else None

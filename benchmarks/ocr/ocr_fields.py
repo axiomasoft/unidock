@@ -134,6 +134,7 @@ def score(gold, predictions, controls=(), *, geometry=None):
     pairs = []
     for entry in controls:
         index, role, page, box, kind = normalize_control(entry)
+        check(type(index) is int and 0 <= index < len(gold), "control index out of bounds")
         if role not in predictions:
             continue
         n, reading = predictions[role]
@@ -161,9 +162,9 @@ def pages(folder, row, method):
     records = list(batch.pages(folder, row))
     with (folder / row["details"]).open("rb") as stream:
         items = [i for line in stream for i in json.loads(line)["items"]]
-    groups = defaultdict(list)
+    groups: defaultdict[int, list[dict]] = defaultdict(list)
     structure = {}
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for (part, v), item in zip(records, items, strict=True):
         n = v["page"]
         if part == f"part{n}":
@@ -207,6 +208,8 @@ def pages(folder, row, method):
                     check(mode not in obs["readings"], "failed retry")
                     continue
                 a, b, c, d, e, f = map(float, attempt["crop_to_deskew"])
+                if table.layout is None:
+                    raise ValueError("missing table layout for retry")
                 g, h, i, j, k, ty = map(float, table.layout["inverse"])
                 for word in obs["readings"][mode]["words"]:
                     w = table.items[word]["value"]["observation"]
@@ -240,7 +243,7 @@ def evaluate(folder, *, controls_path: Path | None = None, policy=None):
     paths = {f["code"]: f["gold_path"] for f in fixtures}
     method = sha(Path("engines/ocr/method.lock").read_bytes())
     manifest, rows = batch.read_run(folder)
-    results = {m: [] for m in MODES}
+    results: dict[str, list[dict]] = {m: [] for m in MODES}
     evidence = {}
     for row in rows:
         code = source.pop(row["sha"])

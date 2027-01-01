@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from collections import Counter
+import hashlib
 from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
-import hashlib
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
-from adapters.ocr.engines import worker
-from adapters.ocr.service import local
 from adapters.ocr.assembly.page_blocks import (
     assemble_pdf_page_blocks,
     classify_cell_decimal,
@@ -20,8 +17,12 @@ from adapters.ocr.assembly.page_blocks import (
 )
 from adapters.ocr.assembly.photo_gate import is_non_document_photo as _is_non_document_photo
 from adapters.ocr.assembly.volume_consensus import compute_volume_consensus, should_reobserve_page
+from adapters.ocr.engines import worker
+from adapters.ocr.service import local
 from adapters.ocr.service.page_pipeline import (
     build_pdf_requests as _build_pdf_requests,
+)
+from adapters.ocr.service.page_pipeline import (
     crop_dims_mpt as _crop_dims_mpt,
 )
 from benchmarks.corpus.snapshot_visual_provider import (
@@ -168,6 +169,7 @@ def synthesize_visual_local(
         raise ValueError(f"source_sha_mismatch:{code}")
 
     local.verify()
+    discrepancies: list[dict[str, Any]]
     if fmt == "jpg":
         pages, discrepancies = [_local_jpg_page(source_path)], []
     else:

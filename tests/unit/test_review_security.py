@@ -14,6 +14,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -128,6 +129,7 @@ class ReviewStudioSecurityTests(unittest.TestCase):
 
             token = "secret-token-xyz-999"  # noqa: S105  # fake test token
             srv = create_review_server(store, control=control, host="127.0.0.1", port=0, auth_token=token)
+            assert isinstance(srv, ThreadingHTTPServer)
             port = srv.server_port
             th = threading.Thread(target=srv.serve_forever, daemon=True)
             th.start()
@@ -263,6 +265,7 @@ class ReviewStudioSecurityTests(unittest.TestCase):
                     f"DOC-{i}",
                     [{"page": 1, "block_id": "p1:b1", "field": "text", "value": f"Edited-{i}"}],
                     reviewer=f"rev-{i}",
+                    revision=store.get_document(f"DOC-{i}")["revision"],
                 )
 
             with ThreadPoolExecutor(max_workers=4) as pool:
@@ -296,7 +299,7 @@ class ReviewStudioSecurityTests(unittest.TestCase):
         self.assertIn("LAZY_OK", res.stdout)
 
         # Streamed host.read validates response ONCE across UnixSocketTransport + HostClient.
-        page_data = {
+        page_data: dict[str, object] = {
             "state": "page",
             "space": "sp1",
             "snap": "sn1",

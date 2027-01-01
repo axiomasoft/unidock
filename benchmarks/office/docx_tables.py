@@ -47,7 +47,7 @@ def measure(folder: Path, spec: dict | None = None):
             "export",
         )
         with path.open("rb") as stream:
-            by_part = {}
+            by_part: dict[str, list[dict]] = {}
             for line in stream:
                 for it in json.loads(line)["items"]:
                     p = it["address"]["part"]

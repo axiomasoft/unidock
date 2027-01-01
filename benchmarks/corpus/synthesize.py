@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.common.reference_review import effective_status
+from adapters.common.review_revision import RevisionConflict, archive_writer, read_revision
 from benchmarks.corpus.audit_pack import write_visual_dump_entry, write_visual_manifest
 from benchmarks.corpus.core import ARCHIVE, ROOT, documents, prepare, scan
 from benchmarks.corpus.snapshot_native import (
@@ -29,10 +30,10 @@ from tools.eval.snapshots import (
     ReviewScope,
     approve_snapshot,
     load_archive,
-    load_snapshot,
     review_report,
     save_snapshot,
     validate_family_splits,
+    validate_snapshot,
     write_sha256sums,
 )
 
@@ -86,11 +87,20 @@ def cmd_build(args: argparse.Namespace) -> int:
     total_bytes = 0
     errors: list[str] = []
     workers = max(1, int(args.workers))
+    revisions: dict[str, str | None] = {}
 
     def _record(idx: int, doc: dict[str, Any], snap: dict[str, Any]) -> None:
         nonlocal total_bytes
-        saved = save_snapshot(out_dir, snap, compressed=True, subdir=str(doc["group"]), update_manifest=False)
-        sz = saved.stat().st_size
+        group, code = str(doc["group"]), doc["code"]
+        path = out_dir / group / f"{code}.snapshot.json.gz"
+        with archive_writer(out_dir):
+            current = read_revision(path)[1] if path.exists() else None
+            if current != revisions[code]:
+                raise RevisionConflict("review_revision_changed")
+            if snap["snapshot_id"] != code or snap["source_sha"] != doc["sha"]:
+                raise RevisionConflict("review_source_changed")
+            saved = save_snapshot(out_dir, snap, compressed=True, subdir=group)
+            sz = saved.stat().st_size
         total_bytes += sz
         status_counts[effective_status(snap)] += 1
         print(
@@ -102,9 +112,15 @@ def cmd_build(args: argparse.Namespace) -> int:
     filtered_docs: list[dict[str, Any]] = []
     for idx, doc in enumerate(docs, 1):
         existing_path = out_dir / str(doc["group"]) / f"{doc['code']}.snapshot.json.gz"
-        if not args.force_overwrite_gold and existing_path.is_file():
-            existing = load_snapshot(existing_path)
-            if existing.get("status") == "gold_verified" and (existing.get("provenance") or {}).get("human_verified") is True:
+        revisions[doc["code"]] = None
+        if existing_path.is_file():
+            existing, revisions[doc["code"]] = read_revision(existing_path)
+            validate_snapshot(existing)
+            if (
+                not args.force_overwrite_gold
+                and existing.get("status") == "gold_verified"
+                and (existing.get("provenance") or {}).get("human_verified") is True
+            ):
                 status_counts[effective_status(existing)] += 1
                 print(
                     f"[{idx}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} "
@@ -137,7 +153,8 @@ def cmd_build(args: argparse.Namespace) -> int:
                     errors.append(f"{doc['code']}: {type(exc).__name__}: {exc}")
                     print(f"[{done}/{len(docs)}] {doc['code']:24s} {doc['format'].lower():5s} ERROR: {type(exc).__name__}: {exc}", flush=True)
 
-    manifest = write_sha256sums(out_dir, recursive=True)
+    with archive_writer(out_dir):
+        manifest = write_sha256sums(out_dir, recursive=True)
     print(f"Summary: saved={len(docs) - len(errors)}/{len(docs)} total_gz={total_bytes} B statuses={dict(status_counts)} manifest={manifest}")
     if errors:
         print("Errors:")
@@ -155,15 +172,23 @@ def cmd_approve(args: argparse.Namespace) -> int:
         return 1
     group = str(meta["group"])
     snap_path = args.out / group / f"{args.code}.snapshot.json.gz"
-    snap = load_snapshot(snap_path)
-    approved = approve_snapshot(
-        snap,
-        reviewer=args.reviewer,
-        review_scope=args.review_scope,
-        notes=args.notes or "",
-        allow_with_discrepancies=args.allow_with_discrepancies,
-    )
-    save_snapshot(args.out, approved, compressed=True, subdir=group, update_manifest=True)
+    with archive_writer(args.out):
+        snap, revision = read_revision(snap_path)
+        if snap["source_sha"] != meta["sha"] or snap["family_id"] != meta["family"] or snap["cohort"] != "validation":
+            print("Snapshot provenance does not match the archive index.")
+            return 1
+        check_sha = args.review_scope == ReviewScope.INDIVIDUAL or args.snapshot_sha is not None
+        if check_sha and args.snapshot_sha != revision[1:-1]:
+            print("Supply --snapshot-sha for the exact compressed snapshot you reviewed.")
+            return 1
+        approved = approve_snapshot(
+            snap,
+            reviewer=args.reviewer,
+            review_scope=args.review_scope,
+            notes=args.notes or "",
+            allow_with_discrepancies=args.allow_with_discrepancies,
+        )
+        save_snapshot(args.out, approved, compressed=True, subdir=group, update_manifest=True)
     print(f"Recorded {args.review_scope} review of {args.code} -> {approved['status']}")
     return 0
 
@@ -391,6 +416,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_approve.add_argument("code")
     p_approve.add_argument("--out", type=Path, default=SNAPSHOTS_DIR)
     p_approve.add_argument("--reviewer", required=True)
+    p_approve.add_argument("--snapshot-sha", help="SHA-256 of the reviewed .snapshot.json.gz, required for individual review")
     p_approve.add_argument("--review-scope", choices=list(ReviewScope), default=ReviewScope.UNSPECIFIED)
     p_approve.add_argument("--notes", default="")
     p_approve.add_argument("--allow-with-discrepancies", action="store_true")

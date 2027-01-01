@@ -58,6 +58,9 @@ anyhow.workspace = true
 tokio.workspace = true
 hex.workspace = true
 jsonschema.workspace = true
+# std UnixStream::connect can block on a full listener backlog. The trial
+# needs a safe nonblocking connect before the policy-protected PDF write.
+socket2 = { version = "0.6.7", optional = true }
 
 [dev-dependencies]
 zstd = "0.13"
@@ -69,7 +72,7 @@ unidock-process.workspace = true
 unidock-pg = { workspace = true, features = ["lab"] }
 
 [features]
-ocr-trial = []
+ocr-trial = ["dep:socket2", "serde_json/raw_value"]
 fault-injection = []
 failpoints = ["unidock-core/failpoints"]
 lab = ["unidock-pg/lab"]

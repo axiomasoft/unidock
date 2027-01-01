@@ -39,9 +39,14 @@ impl ApiClient {
         &self,
         path: &str,
         payload: &B,
+        revision: Option<&str>,
     ) -> Result<T, String> {
         let body = serde_json::to_vec(payload).map_err(|e| format!("encode {path}: {e}"))?;
-        let resp = http_request(&self.endpoint, "POST", path, Some(&body))?;
+        let resp =
+            http::http_request_if_match(&self.endpoint, "POST", path, Some(&body), revision)?;
+        if resp.status == 412 {
+            return Err("Снимок изменился. Откройте его заново и проверьте изменения.".into());
+        }
         if !resp.is_success() {
             return Err(resp.error_message());
         }
@@ -54,7 +59,17 @@ impl ApiClient {
 
     pub fn get_document(&self, doc_id: &str) -> Result<ReviewDocument, String> {
         let path = format!("/v1/review/documents/{}", encode_path_segment(doc_id));
-        self.get_json(&path)
+        let resp = http_request(&self.endpoint, "GET", &path, None)?;
+        if !resp.is_success() {
+            return Err(resp.error_message());
+        }
+        let mut doc: ReviewDocument =
+            serde_json::from_slice(&resp.body).map_err(|e| format!("decode {path}: {e}"))?;
+        if doc.doc_id != doc_id || doc.snapshot.snapshot_id != doc_id {
+            return Err("Неверный идентификатор документа.".into());
+        }
+        doc.revision = resp.etag.unwrap_or_default();
+        Ok(doc)
     }
 
     pub fn get_preview_overlays(&self, doc_id: &str) -> Result<PreviewOverlays, String> {
@@ -131,7 +146,7 @@ impl ApiClient {
             "/v1/review/documents/{}/amendments",
             encode_path_segment(doc_id)
         );
-        self.post_json(&path, req)
+        self.post_json(&path, req, Some(&req.revision))
     }
 
     pub fn set_status(&self, doc_id: &str, req: &StatusRequest) -> Result<StatusResponse, String> {
@@ -139,7 +154,7 @@ impl ApiClient {
             "/v1/review/documents/{}/status",
             encode_path_segment(doc_id)
         );
-        self.post_json(&path, req)
+        self.post_json(&path, req, Some(&req.revision))
     }
 
     pub fn get_audit(&self) -> Result<AuditSummary, String> {
@@ -159,11 +174,11 @@ impl ApiClient {
             "/v1/control/providers/profiles/{}",
             encode_path_segment(profile_id)
         );
-        self.post_json(&path, req)
+        self.post_json(&path, req, None)
     }
 
     pub fn update_settings(&self, req: &SettingsUpdateRequest) -> Result<ProvidersView, String> {
-        self.post_json("/v1/control/providers/settings", req)
+        self.post_json("/v1/control/providers/settings", req, None)
     }
 
     pub fn get_benchmark_matrix(&self) -> Result<BenchmarkMatrixView, String> {
@@ -174,7 +189,7 @@ impl ApiClient {
         &self,
         req: &BenchmarkRunRequest,
     ) -> Result<BenchmarkMatrixView, String> {
-        self.post_json("/v1/control/benchmarks/matrix/run", req)
+        self.post_json("/v1/control/benchmarks/matrix/run", req, None)
     }
 
     pub fn get_training_status(&self) -> Result<TrainingStatusView, String> {
@@ -229,5 +244,71 @@ mod tests {
         assert_eq!(list.documents[0].status, "silver");
         handle.join().unwrap();
         let _ = std::fs::remove_file(&sock);
+    }
+
+    #[test]
+    fn status_uses_the_revision_received_with_the_document() {
+        use std::io::{BufRead, BufReader};
+        let sock =
+            std::path::PathBuf::from(format!("target/test-revision-{}.sock", std::process::id()));
+        let _ = std::fs::create_dir_all("target");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let handle = thread::spawn(move || {
+            let tag = format!("\"{}\"", "a".repeat(64));
+            for get in [true, false] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut lines = Vec::new();
+                let mut len = 0;
+                loop {
+                    let mut line = String::new();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(raw) = line.strip_prefix("Content-Length: ") {
+                        len = raw.trim().parse().unwrap();
+                    }
+                    lines.push(line);
+                }
+                let mut body = vec![0; len];
+                reader.read_exact(&mut body).unwrap();
+                if get {
+                    let doc = r#"{"schema":"review-document/1","doc_id":"A","format":"txt","has_original":false,"is_visual":false,
+                        "snapshot":{"schema":"reference-snapshot/1","snapshot_id":"A","source_sha":"","family_id":"f","cohort":"validation","status":"silver","provenance":{"generator":"test"},"pages":[]}}"#;
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nETag: {tag}\r\nContent-Length: {}\r\n\r\n{doc}",
+                        doc.len()
+                    )
+                    .unwrap();
+                } else {
+                    assert!(lines.contains(&format!("If-Match: {tag}\r\n")));
+                    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    assert!(json.get("revision").is_none());
+                    stream
+                        .write_all(b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\n\r\n")
+                        .unwrap();
+                }
+            }
+        });
+        let client = ApiClient::new(ApiEndpoint::unix_socket(sock.clone()).unwrap());
+        let doc = client.get_document("A").unwrap();
+        let request = StatusRequest {
+            revision: doc.revision,
+            status: "gold_verified".into(),
+            reviewer: "expert".into(),
+            review_scope: Some("individual".into()),
+            notes: None,
+            allow_with_discrepancies: None,
+        };
+        assert!(
+            client
+                .set_status("A", &request)
+                .unwrap_err()
+                .contains("Снимок изменился")
+        );
+        handle.join().unwrap();
+        std::fs::remove_file(sock).unwrap();
     }
 }

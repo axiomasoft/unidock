@@ -18,17 +18,16 @@ from .amendments import (
     load_amendment_bundle,
     load_workspace_state,
     save_workspace_state,
-    versions_to_catalog,
 )
 from .evaluate import cmd_evaluate, evaluate_predictions
 from .experiments import run_experiment
-from .gates import PromotionContext, PromotionGateChain, default_promotion_chain
+from .gates import PromotionContext, PromotionGateChain, default_promotion_chain, stage_candidate
 from .gold_dataset import (
     evaluate_gold_training_readiness,
     load_approved_gold_for_eval,
     load_approved_gold_for_training,
 )
-from .registry import Registry, Version
+from .registry import Registry, Version, workspace_writer
 from .trainers.protocol import ModelFamilyPlugin
 from .trainers.registry import TrainerRegistry, default_trainer_registry
 from .unlearning import ExactUnlearningExecutor
@@ -96,7 +95,6 @@ def _resolve_base_version(
         if not base_file.is_file():
             raise ValueError("missing base model file")
         base_ver = _register_base_model(reg, plugin, base_file)
-        catalog[f"{plugin.spec.family_id}-base"] = base_ver
         return base_ver
     if plugin.spec.family_id in ("critic_v2", "l1_lora"):
         raise ValueError("missing base model file")
@@ -163,9 +161,10 @@ def cmd_export(
     auth, _j, resolve_crop, _meta = load_amendment_bundle(bundle_dir, **kwargs)
     ds_dir, skipped = auth.export(workspace / "datasets", purpose, eff_processor, resolve_crop)
     manifest = auth.open(ds_dir)
-    state = load_workspace_state(workspace)
-    state["datasets"][ds_dir.name] = str(ds_dir)
-    save_workspace_state(workspace, state)
+    with workspace_writer(workspace):
+        state = load_workspace_state(workspace)
+        state["datasets"][ds_dir.name] = str(ds_dir)
+        save_workspace_state(workspace, state)
     return {
         "action": "export",
         "dataset": ds_dir.name,
@@ -246,9 +245,7 @@ def cmd_train(
         key_id=key_id,
     )
     meta, _ = reg.resolve(tuned_ver)
-    catalog[f"{spec.family_id}-tuned"] = tuned_ver
-    state["catalog"] = versions_to_catalog(catalog, existing_raw=state.get("catalog"))
-    save_workspace_state(workspace, state)
+    stage_candidate(workspace, spec.family_id, tuned_ver, base=base_ver)
     return {
         "action": "train",
         "branch": spec.family_id,
@@ -294,9 +291,11 @@ def cmd_revoke_and_rollback(
     except ValueError:
         resolve_blocked = True
     rollback_ver = reg.rollback(target, catalog)
-    persisted = load_workspace_state(workspace)
-    persisted["catalog_epoch"] = report.catalog_epoch
-    save_workspace_state(workspace, persisted)
+    with workspace_writer(workspace):
+        persisted = load_workspace_state(workspace)
+        if persisted["catalog_epoch"] < report.catalog_epoch:
+            persisted["catalog_epoch"] = report.catalog_epoch
+            save_workspace_state(workspace, persisted)
     return {
         "action": "revoke",
         "grant": grant,
@@ -382,7 +381,7 @@ def cmd_cycle(
             model_family=plugin.spec.family_id,
             workspace=workspace,
             candidate_version=train_rep["tuned_version"]["version"],
-            stable_version=train_rep["base_version"]["version"] if train_rep["base_version"] is not None else None,
+            stable_version=None,
             env_dir=env_dir,
             require_python_pins=(env_dir is not None),
             repro_report=env_rep,

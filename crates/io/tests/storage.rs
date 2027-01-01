@@ -63,3 +63,44 @@ fn stage_cleans_up_corrupt_file_on_sha_mismatch() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn original_requires_regular_file_even_for_empty_content() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Files {
+        root: dir.path().to_owned(),
+        counter: None,
+        reads: Arc::default(),
+    };
+    let cmd: HostCommand =
+        serde_json::from_value(serde_json::json!({"v":1,"delivery_key":"empty",
+        "external":{"kind":"document","object_key":"0042","version_key":"99","occurrence":"direct"},
+        "version_no":1,"origin":[],"acl":"acl","bytes":0,"sha":hash("")}))?;
+    std::fs::write(dir.path().join("regular"), [])?;
+    assert!(store.open_bounded("regular", &cmd, 1)?.is_empty());
+    std::os::unix::fs::symlink("regular", dir.path().join("link"))?;
+    assert!(store.open_bounded("link", &cmd, 1).is_err());
+    let fifo = dir.path().join("fifo");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()?
+            .success()
+    );
+    let (send, receive) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let _ = send.send(store.open_bounded("fifo", &cmd, 1));
+    });
+    let outcome = receive.recv_timeout(std::time::Duration::from_secs(3));
+    if outcome.is_err() {
+        // Release a regressed blocking reader without hanging the rest of the suite.
+        drop(std::fs::File::options().read(true).write(true).open(fifo)?);
+    }
+    reader.join().unwrap();
+    let err = outcome.expect("waiting for a FIFO writer").unwrap_err();
+    assert_eq!(
+        unidock_model::Error::from_anyhow(&err),
+        Some(unidock_model::Error::Corrupt)
+    );
+    Ok(())
+}

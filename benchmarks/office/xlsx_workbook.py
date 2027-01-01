@@ -46,7 +46,8 @@ def parse_profile(spec):
 
 
 def calculate(folder, row, profile):
-    counts, candidates = Counter(), []
+    counts: Counter[str] = Counter()
+    candidates = []
     path = folder / row["details"]
     check(
         re.fullmatch("[0-9a-f]{64}", row["id"])
@@ -109,7 +110,7 @@ def score(candidates, profile, code, files, counts):
                 continue
             field = fields.get(key)
             state = "missing" if not field else "value" if field["value"] == str(truth) else "wrong"
-            if state == "wrong" and key in ("quantity", "unit_price_curr", "total_price_curr"):
+            if field is not None and state == "wrong" and key in ("quantity", "unit_price_curr", "total_price_curr"):
                 delta = abs(numeric(field["value"].strip().replace(",", ".")) - numeric(str(truth)))
                 counts["field_delta_below_1e_10"] += delta < Fraction(1, 10**10)
             counts[state] += 1
@@ -128,7 +129,8 @@ def measure(folder, reference, profiles):
     sources = {d["code"]: d for d in documents(index) if d["format"] == "xlsx"}
     check(profiles.keys() <= sources.keys(), "unknown profile")
     parsed = {code: parse_profile(spec) for code, spec in profiles.items()}
-    results, totals, evaluated = {}, Counter(), []
+    results, evaluated = {}, []
+    totals: Counter[str] = Counter()
     for row in rows:
         code = row["code"]
         if code not in sources:

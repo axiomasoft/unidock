@@ -126,7 +126,7 @@ pub fn draw_spreadsheet_original_pane(
                 let active = idx == state.orig_preview.active_sheet;
                 let mut btn = ui.button(&sheet.name).small();
                 btn = if active { btn.primary() } else { btn.outline() };
-                if btn.clicked() && !active {
+                if btn.clicked() && !active && !state.block_dirty_transition() {
                     state.orig_preview.active_sheet = idx;
                     state.orig_preview.sheet_scroll_y = 0.0;
                     state.orig_preview.sheet_col_page = 0;

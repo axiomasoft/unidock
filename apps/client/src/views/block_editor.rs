@@ -2,14 +2,14 @@
 
 use cpui::Ui;
 
-use crate::api::{AmendmentEdit, AmendmentRequest};
+use crate::api::{AmendmentEdit, AmendmentRequest, ReviewDocument};
 use crate::state::{AppState, BackgroundWorker};
 
 pub fn draw_editors(
     ui: &mut Ui<'_>,
     state: &mut AppState,
     worker: &BackgroundWorker,
-    doc_id: &str,
+    doc: &ReviewDocument,
 ) {
     let page = state.page_no;
 
@@ -56,6 +56,7 @@ pub fn draw_editors(
             });
             if ui.button("Сохранить правку").small().primary().clicked() {
                 save_req = Some(AmendmentRequest {
+                    revision: doc.revision.clone(),
                     reviewer: String::new(),
                     edits: vec![
                         mk_cell_edit(
@@ -79,7 +80,7 @@ pub fn draw_editors(
             }
         });
         if let Some(req) = save_req {
-            state.request_amendments(doc_id.to_string(), req, worker);
+            state.request_amendments(doc.doc_id.clone(), req, worker);
         }
         if close {
             state.cell_edit = None;
@@ -116,6 +117,7 @@ pub fn draw_editors(
                     .placeholder("состояние");
                 if ui.button("Сохранить правку").small().primary().clicked() {
                     save_req = Some(AmendmentRequest {
+                        revision: doc.revision.clone(),
                         reviewer: String::new(),
                         edits: vec![
                             mk_block_edit(page, &buf.block_id, "text", Some(buf.text.clone())),
@@ -138,7 +140,7 @@ pub fn draw_editors(
             });
         });
         if let Some(req) = save_req {
-            state.request_amendments(doc_id.to_string(), req, worker);
+            state.request_amendments(doc.doc_id.clone(), req, worker);
         }
         if close {
             state.block_edit = None;

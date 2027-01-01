@@ -139,8 +139,8 @@ def expand(raw, seen, members=None):
     return dict(state=state, entries=entries)
 
 
-def output(*args):
-    return compose(PROJECT, *args, capture_output=True, timeout=100, text=True).stdout.strip()
+def output(*args, timeout=100):
+    return compose(PROJECT, *args, capture_output=True, timeout=timeout, text=True).stdout.strip()
 
 
 def sql(statement):
@@ -149,8 +149,8 @@ def sql(statement):
                   "BEGIN READ ONLY; SET search_path=fs,pg_catalog;" + statement)
 
 
-def app(*args):
-    return json.loads(output("exec", "-T", "app", "/unidock", *args))
+def app(*args, timeout=100):
+    return json.loads(output("exec", "-T", "app", "/unidock", *args, timeout=timeout))
 
 
 def send(row, raw):
