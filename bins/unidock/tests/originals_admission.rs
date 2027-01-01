@@ -392,3 +392,28 @@ async fn queue_first_read_markers_are_scoped_read_only_and_transactional() -> Re
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn queue_rejects_receipts_using_a_stale_transaction_snapshot() -> Result<()> {
+    use sqlx::Connection;
+
+    let mut lab = Lab::new(false).await?;
+    let first = lab.accept(false).await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let mut tx = admin.begin().await?;
+    query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    query("SELECT * FROM pending_read")
+        .execute(&mut *tx)
+        .await?;
+    lab.build(false, false).await?;
+    let err = mirror_receipt(&mut tx, &first.rev).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("first read requires read committed")
+    );
+    tx.rollback().await?;
+    assert_eq!(lab.count("SELECT count(*) FROM lib_acquisition").await?, 1);
+    assert_idle_queue(&mut lab).await
+}
