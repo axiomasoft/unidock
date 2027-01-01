@@ -152,3 +152,66 @@ async fn shutdown_between_pages_does_not_publish_a_partial_scan() -> Result<()> 
     assert_eq!(report.metrics()["missing"], 1);
     Ok(())
 }
+
+fn loops_on(plan: &serde_json::Value, relation: &str) -> i64 {
+    let own = if plan["Relation Name"] == relation {
+        plan["Actual Loops"].as_i64().unwrap_or_default()
+    } else {
+        0
+    };
+    own + plan["Plans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|child| loops_on(child, relation))
+        .sum::<i64>()
+}
+
+#[tokio::test]
+async fn empty_queue_does_not_visit_completed_acquisitions() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    lab.build(false, false).await?;
+    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 0);
+    let plan: serde_json::Value =
+        query_scalar("EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*)::bigint FROM pending_read")
+            .fetch_one(&mut lab.db)
+            .await?;
+    assert_eq!(loops_on(&plan[0]["Plan"], "lib_acquisition"), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn queue_filters_by_source_and_rechecks_revocations() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let first = lab.accept(false).await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    query(
+        "INSERT INTO lib_acquisition SELECT 'other','mirror',request_sha,rev,retain_to,
+        received_at-interval '1 day',source_proof FROM lib_acquisition WHERE rev=$1",
+    )
+    .bind(&first.rev)
+    .execute(&mut admin)
+    .await?;
+    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 1);
+    for source in ["unrelated", "other", "lab"] {
+        query("SELECT set_config('unidock.tenant',$1,false)")
+            .bind(source)
+            .execute(&mut lab.db)
+            .await?;
+        let n = lab
+            .count(
+                "SELECT count(*) FROM pending_read p JOIN lib_acquisition a ON
+                    (p.rev,p.received_at)=(a.rev,a.received_at)",
+            )
+            .await?;
+        assert_eq!(n, i64::from(source != "unrelated"));
+    }
+    lab.build(false, false).await?;
+    query("RESET unidock.tenant").execute(&mut lab.db).await?;
+    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 0);
+    lab.accept(true).await?;
+    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 1);
+    lab.revoke().await?;
+    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 0);
+    Ok(())
+}
