@@ -7,6 +7,7 @@ from typing import Any
 
 from adapters.extensions.base import DomainBlock, DomainDocument, NumericObservation
 from adapters.extensions.snapshot_ocr import build_ocr_part_blocks, is_ocr_observation_items
+from adapters.extensions.snapshot_rtf import build_rtf_blocks, is_rtf_table_row_item
 from adapters.extensions.snapshot_segments import reassemble_part_items
 from adapters.extensions.structural import parse_decimal_exact
 
@@ -446,10 +447,25 @@ def snapshot_to_domain_document(
         if resolved_items:
             if is_ocr_observation_items(resolved_items):
                 produced.extend(build_ocr_part_blocks(part, resolved_items, page))
-            elif any(isinstance((it.get("value") or {}).get("cells"), Mapping) for it in resolved_items):
+            elif any(
+                isinstance((it.get("value") or {}).get("cells"), Mapping) and bool((it.get("value") or {}).get("cells"))
+                for it in resolved_items
+            ):
                 produced.extend(_build_spreadsheet_blocks(part, resolved_items, page, include_hidden=include_hidden))
             elif meta.get("format") == "docx":
                 produced.extend(_build_docx_blocks(part, resolved_items, page))
+            elif meta.get("format") == "rtf" and any(
+                is_rtf_table_row_item(it.get("value") or {}) for it in resolved_items
+            ):
+                produced.extend(
+                    build_rtf_blocks(
+                        part,
+                        resolved_items,
+                        page,
+                        part_metadata=_part_metadata,
+                        build_record_blocks=_build_record_blocks,
+                    )
+                )
             else:
                 produced.extend(_build_record_blocks(part, resolved_items, page))
         blocks.extend(seg_gaps)

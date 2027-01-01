@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import unittest
+from decimal import Decimal
 
 from adapters.common.sheet_zones import (
     SheetCellRecord,
@@ -30,7 +30,12 @@ def _rec(
     return SheetCellRecord(
         row=row,
         col=col,
-        entry={"row": row, "col": col, "text": text, "value_state": "gap" if is_error else ("zero" if dec == 0 else "present")},
+        entry={
+            "row": row,
+            "col": col,
+            "text": text,
+            "value_state": "gap" if is_error else ("zero" if dec == 0 else "present"),
+        },
         row_hidden=row_hidden,
         col_hidden=col_hidden,
         is_numeric=is_num,
@@ -44,10 +49,21 @@ def _rec(
 class TestSheetZones(unittest.TestCase):
     def test_parse_print_area_bounds_single_and_multi_range(self) -> None:
         self.assertEqual(parse_print_area_bounds("'Sheet 1'!$A$1:$K$740"), (0, 0, 739, 10))
+        self.assertEqual(parse_print_area_bounds("'It''s, Sheet'!$A$1:$D$20"), (0, 0, 19, 3))
+        self.assertEqual(parse_print_area_bounds("Sheet1!A1:B2"), (0, 0, 1, 1))
+        self.assertEqual(parse_print_area_bounds("$A$1"), (0, 0, 0, 0))
         self.assertEqual(parse_print_area_bounds("$B$2:$D$10,$C$5:$F$20"), (1, 1, 19, 5))
         self.assertIsNone(parse_print_area_bounds(""))
         self.assertIsNone(parse_print_area_bounds(None))
         self.assertIsNone(parse_print_area_bounds("INVALID"))
+        self.assertIsNone(parse_print_area_bounds("''!A1:B2"))
+        self.assertIsNone(parse_print_area_bounds("!A1:B2"))
+        self.assertIsNone(parse_print_area_bounds("'Bad'Name'!A1:B2"))
+        self.assertIsNone(parse_print_area_bounds("C5:A1"))
+        self.assertIsNone(parse_print_area_bounds("A5:A1"))
+        self.assertIsNone(parse_print_area_bounds("A0:B2"))
+        self.assertIsNone(parse_print_area_bounds("ABCD1:E2"))
+        self.assertIsNone(parse_print_area_bounds("A12345678"))
 
     def test_extract_declared_hidden_cols(self) -> None:
         records = [
@@ -128,36 +144,75 @@ class TestSheetZones(unittest.TestCase):
                 "hidden": False,
                 "columns": [{"min": "3", "max": "3", "hidden": "1"}],
                 "cells": {
-                    "A1": {"cell": "A1", "type": "s", "cache": {"state": "present", "lexeme": "Title"}, "visibility": {"row": False, "col": False}},
-                    "C1": {"cell": "C1", "type": "n", "cache": {"state": "present", "lexeme": "99"}, "visibility": {"row": False, "col": True}},
+                    "A1": {
+                        "cell": "A1",
+                        "type": "s",
+                        "cache": {"state": "present", "lexeme": "Title"},
+                        "visibility": {"row": False, "col": False},
+                    },
+                    "C1": {
+                        "cell": "C1",
+                        "type": "n",
+                        "cache": {"state": "present", "lexeme": "99"},
+                        "visibility": {"row": False, "col": True},
+                    },
                 },
             },
             {
                 "row": 2,
                 "hidden": True,
                 "cells": {
-                    "A2": {"cell": "A2", "type": "n", "cache": {"state": "present", "lexeme": "0"}, "visibility": {"row": True, "col": False}},
-                    "B2": {"cell": "B2", "type": "e", "cache": {"state": "error", "lexeme": "#N/A"}, "visibility": {"row": True, "col": False}},
+                    "A2": {
+                        "cell": "A2",
+                        "type": "n",
+                        "cache": {"state": "present", "lexeme": "0"},
+                        "visibility": {"row": True, "col": False},
+                    },
+                    "B2": {
+                        "cell": "B2",
+                        "type": "e",
+                        "cache": {"state": "error", "lexeme": "#N/A"},
+                        "visibility": {"row": True, "col": False},
+                    },
                 },
             },
             {
                 "row": 3,
                 "hidden": True,
                 "cells": {
-                    "A3": {"cell": "A3", "type": "s", "cache": {"state": "present", "lexeme": "Sub"}, "visibility": {"row": True, "col": False}},
-                    "B3": {"cell": "B3", "type": "n", "cache": {"state": "present", "lexeme": "42.5"}, "visibility": {"row": True, "col": False}},
+                    "A3": {
+                        "cell": "A3",
+                        "type": "s",
+                        "cache": {"state": "present", "lexeme": "Sub"},
+                        "visibility": {"row": True, "col": False},
+                    },
+                    "B3": {
+                        "cell": "B3",
+                        "type": "n",
+                        "cache": {"state": "present", "lexeme": "42.5"},
+                        "visibility": {"row": True, "col": False},
+                    },
                 },
             },
             {
                 "row": 60,
                 "hidden": False,
                 "cells": {
-                    "B60": {"cell": "B60", "type": "n", "cache": {"state": "present", "lexeme": "7"}, "visibility": {"row": False, "col": False}},
+                    "B60": {
+                        "cell": "B60",
+                        "type": "n",
+                        "cache": {"state": "present", "lexeme": "7"},
+                        "visibility": {"row": False, "col": False},
+                    },
                 },
             },
         ]
-        blocks = build_sheet_blocks("sheet1", raw_records, {"name": "S1", "visibility": "visible", "print_area": "'S1'!$A$1:$B$10"})
-        self.assertEqual([b["block_id"] for b in blocks], ["sheet1:table", "sheet1:hidden_nonzero", "sheet1:outside_print_area"])
+        blocks = build_sheet_blocks(
+            "sheet1", raw_records, {"name": "S1", "visibility": "visible", "print_area": "'S1'!$A$1:$B$10"}
+        )
+        self.assertEqual(
+            [b["block_id"] for b in blocks], ["sheet1:table", "sheet1:hidden_nonzero", "sheet1:outside_print_area"]
+        )
         issues = audit_native_completeness(
             "xlsx",
             [{"part": "sheet1", "locator": {"kind": "worksheet", "name": "S1"}}],

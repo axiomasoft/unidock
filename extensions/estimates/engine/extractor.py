@@ -67,6 +67,25 @@ from extensions.estimates.training.weights import (
 )
 
 _EXT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _is_column_numbering_row(row: Mapping[int, str]) -> bool:
+    """Detect GOST/MDS column-numbering banner rows (e.g., 1 | 2 | 3 | 4 | 5)."""
+    vals: list[int] = []
+    for text in (row[c].strip() for c in sorted(row)):
+        if not text:
+            continue
+        if not text.isascii() or not text.isdigit():
+            return False
+        n = int(text)
+        if not (1 <= n <= 40):
+            return False
+        vals.append(n)
+    if len(vals) < 3:
+        return False
+    return all(vals[i] < vals[i + 1] for i in range(len(vals) - 1)) and vals[0] <= 2
+
+
 _ESTIMATES_DESCRIPTOR = DomainModuleDescriptor(
     family="estimates_domain",
     version="1",
@@ -148,6 +167,8 @@ class EstimateExtension(BaseDomainModule):
         total_raw = mapped_vals.get("total", "")
         total_dec = parse_decimal_exact(total_raw)
         if not label and total_dec is None and not mapped_vals.get("total_base") and not extra_cols:
+            return
+        if _is_column_numbering_row(row):
             return
 
         src_loc = f"page:{logical_page}:block:{block.block_id}:row:{r}"

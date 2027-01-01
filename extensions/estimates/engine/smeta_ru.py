@@ -64,7 +64,8 @@ def _match_smeta_role(header: str, policy: SmetaRuSheetPolicy) -> str | None:
                 continue
             if low == tok:
                 return role
-            if tok in low and len(tok) > best_score:
+            # Punctuation-only tokens label a column only when the entire cell matches.
+            if tok in low and len(tok) > best_score and any(char.isalnum() for char in tok):
                 best_role = role
                 best_score = len(tok)
     return best_role
@@ -85,7 +86,10 @@ def _find_header_row(
             if role is not None and role not in used:
                 mapped[col] = role
                 used.add(role)
-        if len(mapped) >= 2 and ("name" in used or "code" in used) and len(mapped) > len(best_map):
+        # Hidden metadata rows can mention codes and rates without containing an item table.
+        if not used.intersection(_NUMERIC_ROLES) and not used.intersection({"pos", "parent_pos"}):
+            continue
+        if ("name" in used or "code" in used) and len(mapped) > len(best_map):
             best_map, best_row, best_texts = mapped, r_idx, dict(row)
     return best_map, best_row, best_texts
 
@@ -241,7 +245,7 @@ def _extract_primary_sheet(
     unit_aliases: Mapping[str, Sequence[str]] | None,
     ordinal: int,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    rows = table_rows(block.table or {})
+    rows = table_rows(block.table or {}, include_hidden=True)
     header_map, header_row, header_texts = _find_header_row(rows, policy)
     if not header_map or header_row is None:
         return None, [
@@ -320,7 +324,7 @@ def _extract_resource_sheet(
     weights: Mapping[str, Any],
     unit_aliases: Mapping[str, Sequence[str]] | None,
 ) -> tuple[list[tuple[str | None, dict[str, Any]]], list[dict[str, Any]]]:
-    rows = table_rows(block.table or {})
+    rows = table_rows(block.table or {}, include_hidden=True)
     header_map, header_row, _ = _find_header_row(rows, policy)
     if not header_map or header_row is None:
         return [], [

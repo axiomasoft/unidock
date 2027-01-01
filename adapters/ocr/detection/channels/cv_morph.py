@@ -237,7 +237,9 @@ def _segment_prob_along_axis(
         int_raw_ratio = int((int_band == 0).any(axis=0).sum()) / max(1, span - 2 * pad_end)
     elif span >= 12:
         pad_end = min(3, span // 5)
-        int_hits = sum(1 for x in range(lo + pad_end, hi - pad_end) if any(raw_ink[y * w + x] == 0 for y in range(y0, y1)))
+        int_hits = sum(
+            1 for x in range(lo + pad_end, hi - pad_end) if any(raw_ink[y * w + x] == 0 for y in range(y0, y1))
+        )
         int_raw_ratio = int_hits / max(1, span - 2 * pad_end)
     else:
         int_raw_ratio = raw_ratio

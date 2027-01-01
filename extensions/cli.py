@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
-
 from adapters.extensions import DomainDocument, snapshot_to_domain_document, verify_seed_sql
 from adapters.wire import encode
+
 from extensions.estimates import (
     EstimateExtension,
     compact_v3_from_attached_v2,
@@ -73,10 +73,9 @@ def _verify_one(name: str) -> dict[str, Any]:
 
 
 def _read_payload(input_path: str | None) -> dict[str, Any]:
-    if input_path is None or input_path == "-":
-        raw = sys.stdin.read()
-    else:
-        raw = Path(input_path).read_text(encoding="utf-8")
+    raw = (
+        sys.stdin.read() if (input_path is None or input_path == "-") else Path(input_path).read_text(encoding="utf-8")
+    )
     parsed = json.loads(raw)
     if not isinstance(parsed, dict):
         raise ValueError("input_must_be_json_object")
@@ -90,7 +89,8 @@ def _payload_to_document(payload: Mapping[str, Any]) -> DomainDocument:
     if isinstance(root.get("blocks"), list) and "doc_id" in root:
         return DomainDocument.from_mapping(root)
     if isinstance(root.get("parts"), list) and isinstance(root.get("items"), list):
-        summary = root.get("summary") if isinstance(root.get("summary"), Mapping) else {}
+        raw_summary = root.get("summary")
+        summary: Mapping[str, Any] = raw_summary if isinstance(raw_summary, Mapping) else {}
         doc_id = str(root.get("doc_id") or summary.get("rev") or "doc")
         return snapshot_to_domain_document(
             doc_id,

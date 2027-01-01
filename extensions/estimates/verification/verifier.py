@@ -152,7 +152,7 @@ def _run_math_graph_audit(
             diagnostics.append(
                 VerificationDiagnostic(
                     code=anom.code,
-                    level=0,
+                    level=1,
                     severity="warning",
                     message=anom.detail,
                     non_reaskable=True,

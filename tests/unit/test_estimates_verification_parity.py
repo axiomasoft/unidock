@@ -6,6 +6,7 @@ import unittest
 from decimal import Decimal
 
 from extensions.estimates import (
+    build_position_manifest,
     calculate_usn_input_vat_compensation,
     default_verification_registry,
     verify_estimate,
@@ -108,6 +109,25 @@ class EstimatesVerificationParityTests(unittest.TestCase):
         self.assertIn("zpm_exceeds_em", codes)
         self.assertIn("item_direct_costs_mismatch", codes)
         self.assertIn("item_cost_breakdown_mismatch", codes)
+
+    def test_unverified_sequence_does_not_expand_prices_into_repair_requests(self) -> None:
+        items = [
+            {"row_index": 0, "source_position_number": "1"},
+            {"row_index": 1, "source_position_number": "24000.50"},
+        ]
+        estimate = {"items": items, "rows_expected": len(items)}
+        manifest = build_position_manifest(estimate)
+        self.assertEqual(manifest.mode, "unknown")
+        self.assertIn("position_sequence_unverified", manifest.gaps)
+        self.assertFalse(manifest.missing_positions)
+        self.assertFalse(manifest.plan_backfill_windows())
+        diags, missing = verify_position_sequence(items)
+        self.assertFalse(missing)
+        self.assertEqual([d.code for d in diags], ["position_sequence_unverified"])
+        self.assertTrue(diags[0].non_reaskable)
+        result = verify_estimate(estimate)
+        self.assertNotEqual(result["validation_status"], "valid")
+        self.assertFalse(any(t.get("missing_position_numbers") for t in result["repair_targets"]))
 
     def test_position_number_gaps_and_duplicates(self) -> None:
         items = [

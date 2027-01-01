@@ -445,7 +445,6 @@ class TestNativeSnapshotBuilders(unittest.TestCase):
         self.assertEqual(by_type["sheet_completeness_mismatch"]["actual_rows"], 2)
         self.assertEqual(by_type["missing_worksheet"]["part"], "sheet2")
 
-
     def test_native_builders_flag_dangling_fragment_bad_end_and_block_truncation(self) -> None:
         # 1. Dangling >1 MiB fragment without last=true must raise discrepancy + gap block.
         frag_res = {
@@ -491,6 +490,7 @@ class TestNativeSnapshotBuilders(unittest.TestCase):
         import stat
         import sys
         from pathlib import Path
+
         from benchmarks.corpus.snapshot_native import read_native_document
         from ops.scratch import Scratch
 
@@ -560,6 +560,7 @@ wr(out, {"op": "End", "count": count, "proof": "a" * 64})
     def test_visual_provider_cache_rejects_bad_sha_and_malformed_payload(self) -> None:
         import json
         from pathlib import Path
+
         from benchmarks.corpus.snapshot_visual_provider import _load_valid_cache_entry
         from ops.scratch import Scratch
 

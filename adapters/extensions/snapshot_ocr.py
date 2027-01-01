@@ -125,9 +125,7 @@ def _collect_stream_blocks(
     vis = str(meta["visibility"])
     if stream.above_text.strip():
         first_addr = (
-            dict(stream.rows[0][1][min(stream.rows[0][1])].address)
-            if stream.rows and stream.rows[0][1]
-            else None
+            dict(stream.rows[0][1][min(stream.rows[0][1])].address) if stream.rows and stream.rows[0][1] else None
         )
         blocks.append(
             DomainBlock(

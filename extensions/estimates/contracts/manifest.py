@@ -32,6 +32,22 @@ def _parse_int_pos(raw: Any) -> int | None:
     return val if val >= 1 else None
 
 
+def infer_missing_positions(positions: set[int], row_count: int) -> list[str] | None:
+    """Infer a dense sequence only if the inferred gaps fit within the observed inventory.
+
+    Sparse identifiers and misaligned price columns give no evidence of a dense sequence.
+    Never allocate a range based solely on a cell value.
+    """
+    if not positions:
+        return []
+    last = max(positions)
+    if last - len(positions) > row_count:
+        return None
+    if len(positions) == 1:
+        return []
+    return [str(n) for n in range(1, last + 1) if n not in positions]
+
+
 @dataclass(frozen=True)
 class ManifestWindow:
     window_id: str
@@ -89,7 +105,7 @@ class PositionManifest:
 
     def plan_backfill_windows(self) -> tuple[ManifestWindow, ...]:
         """Return only windows that have missing positions (for targeted backfill)."""
-        return tuple(w for w in self.windows if w.missing_positions)
+        return tuple(w for w in self.windows if w.required and w.missing_positions)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -130,38 +146,39 @@ def _chunk_windows(
 ) -> list[ManifestWindow]:
     if not items and not missing:
         return []
-    win_size = max(1, int(window_size))
+    win_size = min(40, max(1, int(window_size)))
     windows: list[ManifestWindow] = []
-    if not items:
-        return [
-            ManifestWindow(
-                window_id="win_1",
-                start_row=0,
-                end_row=0,
-                pages=(),
-                expected_positions=tuple(missing),
-                missing_positions=tuple(missing),
-                required=mandatory,
-            )
-        ]
-    missing_ints = {p for p in (_parse_int_pos(m) for m in missing) if p is not None}
-    for start in range(0, len(items), win_size):
-        chunk = items[start : start + win_size]
-        r_start = int(chunk[0].get("row_index", start))
-        r_end = int(chunk[-1].get("row_index", start + len(chunk) - 1))
-        pages = tuple(sorted({int(it["page"]) for it in chunk if isinstance(it.get("page"), int)}))
-        expected = tuple(str(it.get("source_position_number") or it.get("row_index")) for it in chunk)
-        pos_ints = [p for p in (_parse_int_pos(it.get("source_position_number")) for it in chunk) if p is not None]
-        lo = min(pos_ints) if pos_ints else 0
-        hi = max(pos_ints) if pos_ints else -1
-        win_missing = tuple(str(m) for m in sorted(missing_ints) if lo <= m <= hi) if pos_ints else ()
+    # Missing positions consume slots too. Anchor them to the adjacent source rows,
+    # including a gap that falls exactly between two windows.
+    pending = iter(sorted(missing, key=int))
+    gap = next(pending, None)
+    slots: list[tuple[str, bool, int, int, int | None]] = []
+    previous = None
+    for index, item in enumerate(items):
+        row = int(item.get("row_index", index))
+        page = item.get("page")
+        page = page if isinstance(page, int) else None
+        raw = item.get("source_position_number")
+        pos = _parse_int_pos(raw)
+        while gap is not None and pos is not None and int(gap) <= pos:
+            slots.append((gap, True, previous if previous is not None else row, row, page))
+            gap = next(pending, None)
+        slots.append((str(raw or row), False, row, row, page))
+        previous = row
+    while gap is not None:
+        slots.append((gap, True, previous or 0, previous or 0, None))
+        gap = next(pending, None)
+
+    for start in range(0, len(slots), win_size):
+        chunk = slots[start : start + win_size]
+        win_missing = tuple(s[0] for s in chunk if s[1])
         windows.append(
             ManifestWindow(
                 window_id=f"win_{len(windows) + 1}",
-                start_row=r_start,
-                end_row=r_end,
-                pages=pages,
-                expected_positions=expected,
+                start_row=chunk[0][2],
+                end_row=chunk[-1][3],
+                pages=tuple(sorted({s[4] for s in chunk if s[4] is not None})),
+                expected_positions=tuple(s[0] for s in chunk),
                 missing_positions=win_missing,
                 required=mandatory and bool(win_missing),
             )
@@ -172,7 +189,7 @@ def _chunk_windows(
 def build_position_manifest(
     estimate: Mapping[str, Any],
     *,
-    window_size: int = 50,
+    window_size: int = 40,
     source_kind: str | None = None,
 ) -> PositionManifest:
     """Build a typed `PositionManifest` strictly distinguishing exact, estimated, and unknown."""
@@ -190,24 +207,24 @@ def build_position_manifest(
         for it in items
         if it.get("source_position_number") is not None and str(it["source_position_number"]).strip()
     )
-    int_positions = sorted({p for p in (_parse_int_pos(p) for p in pos_numbers) if p is not None})
-    missing_list: list[str] = []
-    if len(int_positions) >= 2:
-        expected_seq = set(range(1, max(int_positions) + 1))
-        missing_list = [str(n) for n in sorted(expected_seq - set(int_positions))]
-
-    if has_blocking_gap and rows_expected is None and src_kind not in _EXACT_SOURCE_FORMATS:
+    int_positions = {p for p in (_parse_int_pos(p) for p in pos_numbers) if p is not None}
+    missing_list = infer_missing_positions(int_positions, len(items))
+    if missing_list is None:
+        gap_reasons += ("position_sequence_unverified",)
+        missing_list = []
         mode = "unknown"
         expected_count: int | None = None
-    elif not items and rows_expected is None:
+    elif (has_blocking_gap and rows_expected is None and src_kind not in _EXACT_SOURCE_FORMATS) or (
+        not items and rows_expected is None
+    ):
         mode = "unknown"
         expected_count = None
     elif src_kind in _EXACT_SOURCE_FORMATS or (isinstance(rows_expected, int) and not has_blocking_gap):
         mode = "exact"
         expected_count = rows_expected if isinstance(rows_expected, int) else (len(items) + len(missing_list))
-    elif int_positions and len(pos_numbers) == len(items) and not has_blocking_gap:
+    elif len(int_positions) == len(items) and items and not has_blocking_gap:
         mode = "exact"
-        expected_count = max(int_positions)
+        expected_count = len(items) + len(missing_list)
     else:
         mode = "estimated"
         expected_count = max(len(items), max(int_positions) if int_positions else 0) or None
