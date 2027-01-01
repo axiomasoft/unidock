@@ -27,12 +27,12 @@ from adapters.host.review.office_overlays import (
 )
 from adapters.host.review.office_render import is_office_renderable, render_office_page_png
 from adapters.host.review.projector import snapshot_to_amendments
+from adapters.host.review.revision import archive_writer, read_revision, require_revision
 from ops.scratch import Scratch
 
 _ROOT = Path(__file__).resolve().parents[3]
 _REF_SCHEMA_PATH = _ROOT / "schemas/eval/v1/reference-snapshot.json"
 _REF_VALIDATOR = jsonschema.Draft202012Validator(json.loads(_REF_SCHEMA_PATH.read_bytes()))
-_MAX_GZ_BYTES = 128 * 1024 * 1024
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -77,16 +77,6 @@ def _extract_doc_title(snap: Mapping[str, Any]) -> str:
             if title:
                 return title
     return str(snap.get("family_id") or "")
-
-
-def _load_gz_json(path: Path) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file():
-        raise FileNotFoundError("missing_snapshot")
-    with gzip.GzipFile(fileobj=io.BytesIO(path.read_bytes())) as stream:
-        raw = stream.read(_MAX_GZ_BYTES + 1)
-    if len(raw) > _MAX_GZ_BYTES:
-        raise ValueError("oversize_snapshot")
-    return json.loads(raw.decode("utf-8"))
 
 
 def _atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o644) -> None:
@@ -198,7 +188,7 @@ class SnapshotArchiveReviewStore:
             for p in sorted(self.snapshots_dir.rglob("*.snapshot.json.gz"), key=lambda x: x.name):
                 if p.is_symlink() or not p.resolve().is_relative_to(self.snapshots_dir):
                     continue
-                snap = _load_gz_json(p)
+                snap, _ = read_revision(p)
                 doc_id = str(snap["snapshot_id"])
                 rel = p.relative_to(self.snapshots_dir)
                 group = rel.parts[0] if len(rel.parts) > 1 else ""
@@ -250,7 +240,7 @@ class SnapshotArchiveReviewStore:
             for p in sorted(self.snapshots_dir.rglob("*.snapshot.json.gz"), key=lambda x: x.name):
                 if p.is_symlink() or not p.resolve().is_relative_to(self.snapshots_dir):
                     continue
-                snap = _load_gz_json(p)
+                snap, _ = read_revision(p)
                 prov = snap.get("provenance") or {}
                 out.append(
                     {
@@ -268,7 +258,7 @@ class SnapshotArchiveReviewStore:
         with self._lock:
             safe = _safe_doc_id(doc_id)
             snap_path, group = self._find_snapshot_path(safe)
-            snap = _load_gz_json(snap_path)
+            snap, revision = read_revision(snap_path)
             snap["status"] = effective_status(snap)
             snap["provenance"]["human_verified"] = individual_gold(snap)
             meta = self._meta_by_id.get(safe) or {}
@@ -280,6 +270,7 @@ class SnapshotArchiveReviewStore:
                 orig_path_str = None
             return {
                 "schema": "review-document/1",
+                "revision": revision,
                 "doc_id": safe,
                 "group": group,
                 "format": doc_fmt,
@@ -350,7 +341,7 @@ class SnapshotArchiveReviewStore:
         with self._lock:
             safe = _safe_doc_id(doc_id)
             snap_path, group = self._find_snapshot_path(safe)
-            snap = _load_gz_json(snap_path)
+            snap, _ = read_revision(snap_path)
             meta = self._meta_by_id.get(safe) or {}
             doc_fmt = str(meta.get("format") or (snap.get("provenance") or {}).get("model") or "")
             if doc_fmt.lower() in ("pdf", "jpg", "jpeg", "png"):
@@ -366,14 +357,17 @@ class SnapshotArchiveReviewStore:
                 return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
         return {"schema": "review-preview-overlays/1", "doc_id": safe, "total_pages": 0, "pages": []}
 
-    def apply_amendments(self, doc_id: str, edits: Sequence[Mapping[str, Any]], *, reviewer: str) -> dict[str, Any]:
+    def apply_amendments(
+        self, doc_id: str, edits: Sequence[Mapping[str, Any]], *, reviewer: str, revision: str | None = None
+    ) -> dict[str, Any]:
         rev = (reviewer or "").strip()
         if not rev:
             raise ValueError("reviewer_required")
-        with self._lock:
+        with self._lock, archive_writer(self.snapshots_dir):
             safe = _safe_doc_id(doc_id)
             snap_path, _ = self._find_snapshot_path(safe)
-            before = _load_gz_json(snap_path)
+            before, current = read_revision(snap_path)
+            require_revision(revision, current)
             after = json.loads(json.dumps(before, ensure_ascii=False))
             pages_by_no = {int(pg["page"]): pg for pg in after.get("pages") or ()}
 
@@ -435,26 +429,30 @@ class SnapshotArchiveReviewStore:
         notes: str = "",
         review_scope: str = ReviewScope.UNSPECIFIED,
         allow_with_discrepancies: bool = False,
+        revision: str | None = None,
     ) -> dict[str, Any]:
         if status not in ("silver", "gold_verified", "disputed"):
             raise ValueError(f"invalid_status:{status}")
         rev = (reviewer or "").strip()
         if not rev:
             raise ValueError("reviewer_required")
-        with self._lock:
+        with self._lock, archive_writer(self.snapshots_dir):
             safe = _safe_doc_id(doc_id)
             snap_path, _ = self._find_snapshot_path(safe)
-            snap = _load_gz_json(snap_path)
+            snap, current = read_revision(snap_path)
             prov = dict(snap.get("provenance") or {})
             discs = list(prov.get("discrepancies") or ())
             clear_review(prov)
             if status == "gold_verified":
                 if review_scope != ReviewScope.INDIVIDUAL:
                     raise ValueError("individual_review_required")
+                require_revision(revision, current)
                 if discs and not allow_with_discrepancies:
                     raise ValueError(f"cannot_approve_with_discrepancies:{len(discs)}")
                 prov["review_scope"] = ReviewScope.INDIVIDUAL.value
                 prov["human_verified"] = True
+            elif revision is not None:
+                require_revision(revision, current)
             prov["reviewer"] = rev
             prov["reviewed_at"] = datetime.now(UTC).isoformat()
             if notes.strip():

@@ -8,6 +8,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import jsonschema
@@ -150,6 +151,7 @@ class ReviewApiTests(unittest.TestCase):
             self.assertEqual(filter_approved_gold([_sample_snap("DOC-1", "gold_verified")]), [])
 
             srv = create_review_server(store, host="127.0.0.1", port=0)
+            assert isinstance(srv, ThreadingHTTPServer)
             port = srv.server_port
             th = threading.Thread(target=srv.serve_forever, daemon=True)
             th.start()
@@ -171,6 +173,7 @@ class ReviewApiTests(unittest.TestCase):
                 # Get
                 with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:  # noqa: S310
                     doc = json.loads(r.read().decode("utf-8"))
+                    tag = r.headers["ETag"]
                 self.assertTrue(doc["has_original"])
                 self.assertEqual(doc["original_path"], listing["documents"][0]["original_path"])
 
@@ -197,18 +200,20 @@ class ReviewApiTests(unittest.TestCase):
                             ],
                         }
                     ).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", "If-Match": tag},
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310  # loopback test URL
                     ares = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(ares["count"], 2)
 
+                with urllib.request.urlopen(f"{base}/v1/review/documents/DOC-1", timeout=5) as r:  # noqa: S310
+                    tag = r.headers["ETag"]
                 # Approve without reviewer fails 400
                 bad_req = urllib.request.Request(  # noqa: S310  # loopback test URL
                     f"{base}/v1/review/documents/DOC-1/status",
                     data=json.dumps({"status": "gold_verified", "reviewer": "  "}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", "If-Match": tag},
                     method="POST",
                 )
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -222,7 +227,7 @@ class ReviewApiTests(unittest.TestCase):
                     req = urllib.request.Request(  # noqa: S310
                         f"{base}/v1/review/documents/DOC-1/status",
                         data=json.dumps(payload).encode(),
-                        headers={"Content-Type": "application/json"},
+                        headers={"Content-Type": "application/json", "If-Match": tag},
                         method="POST",
                     )
                     with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -236,7 +241,7 @@ class ReviewApiTests(unittest.TestCase):
                     data=json.dumps(
                         {"status": "gold_verified", "reviewer": "ivan", "review_scope": "individual"}
                     ).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", "If-Match": tag},
                     method="POST",
                 )
                 with urllib.request.urlopen(ok_req, timeout=5) as r:  # noqa: S310  # loopback test URL
@@ -247,7 +252,10 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertEqual(store.list_documents()["approved"], 1)
                 self.assertEqual(len(filter_approved_gold([store.get_document("DOC-1")["snapshot"]])), 1)
                 store.apply_amendments(
-                    "DOC-1", [{"page": 1, "block_id": "p1:b1", "field": "text", "value": "Changed"}], reviewer="ivan"
+                    "DOC-1",
+                    [{"page": 1, "block_id": "p1:b1", "field": "text", "value": "Changed"}],
+                    reviewer="ivan",
+                    revision=store.get_document("DOC-1")["revision"],
                 )
                 self.assertEqual(store.list_documents()["approved"], 0)
                 self.assertEqual(filter_approved_gold([store.get_document("DOC-1")["snapshot"]]), [])
@@ -258,8 +266,11 @@ class ReviewApiTests(unittest.TestCase):
                     {"type": "reader_gap", "part": "sheet1", "reason": "biff_drawing_or_note"}
                 ]
                 save_snapshot(snaps_dir, disc_snap, compressed=True, subdir="common", update_manifest=True)
+                revision = store.get_document("DOC-DISC")["revision"]
                 with self.assertRaisesRegex(ValueError, "cannot_approve_with_discrepancies"):
-                    store.set_status("DOC-DISC", "gold_verified", reviewer="ivan", review_scope="individual")
+                    store.set_status(
+                        "DOC-DISC", "gold_verified", reviewer="ivan", review_scope="individual", revision=revision
+                    )
                 res_disc = store.set_status(
                     "DOC-DISC",
                     "gold_verified",
@@ -267,6 +278,7 @@ class ReviewApiTests(unittest.TestCase):
                     review_scope="individual",
                     notes="",
                     allow_with_discrepancies=True,
+                    revision=revision,
                 )
                 self.assertEqual(res_disc["status"], "gold_verified")
                 self.assertTrue(res_disc["human_verified"])
@@ -293,6 +305,7 @@ class ReviewApiTests(unittest.TestCase):
 
             store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir, index_path=index_path)
             srv = create_review_server(store, host="127.0.0.1", port=0)
+            assert isinstance(srv, ThreadingHTTPServer)
             port = srv.server_port
             th = threading.Thread(target=srv.serve_forever, daemon=True)
             th.start()
@@ -483,6 +496,7 @@ class ReviewApiTests(unittest.TestCase):
             store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir, index_path=index_path)
             token = secrets.token_hex(8)
             srv = create_review_server(store, host="127.0.0.1", port=0, auth_token=token)
+            assert isinstance(srv, ThreadingHTTPServer)
             th = threading.Thread(target=srv.serve_forever, daemon=True)
             th.start()
             try:

@@ -40,6 +40,8 @@ pub struct ReviewListItem {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReviewDocument {
+    #[serde(skip)]
+    pub revision: String,
     pub schema: String,
     pub doc_id: String,
     #[serde(default)]
@@ -228,6 +230,8 @@ pub struct AmendmentEdit {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AmendmentRequest {
+    #[serde(skip)]
+    pub revision: String,
     pub reviewer: String,
     pub edits: Vec<AmendmentEdit>,
 }
@@ -241,6 +245,8 @@ pub struct AmendmentResponse {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StatusRequest {
+    #[serde(skip)]
+    pub revision: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_scope: Option<String>,
