@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:host-capabilities:1",
+  "description": "Reader capabilities request or successful reply after host-ingest/1 hello. Failures use host-response/1.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "op", "id", "payload"],
+      "properties": {
+        "v": {"const": 1},
+        "op": {"const": "host.capabilities"},
+        "id": {"$ref": "#/$defs/id"},
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schema"],
+          "properties": {"schema": {"$ref": "#/$defs/digest"}}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "epoch", "status", "data", "error", "retry"],
+      "properties": {
+        "v": {"const": 1},
+        "id": {"$ref": "#/$defs/id"},
+        "epoch": {"type": "integer", "minimum": 1},
+        "status": {"const": "ok"},
+        "data": {"$ref": "#/$defs/capabilities"},
+        "error": {"type": "null"},
+        "retry": {"const": "none"}
+      }
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,160}$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "limit": {"type": "integer", "minimum": 1},
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reader_sha", "formats", "pdf", "limits"],
+      "properties": {
+        "reader_sha": {"$ref": "#/$defs/digest"},
+        "formats": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        "pdf": {"enum": ["disabled", "structure_only"]},
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["read_bytes", "expanded", "entries", "rss", "cpu_ms", "wall_ms"],
+          "properties": {
+            "read_bytes": {"$ref": "#/$defs/limit"},
+            "expanded": {"$ref": "#/$defs/limit"},
+            "entries": {"$ref": "#/$defs/limit"},
+            "rss": {"$ref": "#/$defs/limit"},
+            "cpu_ms": {"$ref": "#/$defs/limit"},
+            "wall_ms": {"$ref": "#/$defs/limit"}
+          }
+        }
+      },
+      "if": {"properties": {"formats": {"contains": {"const": "pdf"}}}},
+      "then": {"properties": {"pdf": {"const": "structure_only"}}},
+      "else": {"properties": {"pdf": {"const": "disabled"}}}
+    }
+  }
+}

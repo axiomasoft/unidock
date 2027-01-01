@@ -9,6 +9,7 @@ from typing import Any
 
 from adapters.wire import encode
 
+from .capabilities import validate_capabilities
 from .consumers import ResultConsumer
 from .content import PartCounts
 from .docker import HostTransport
@@ -56,6 +57,16 @@ class HostClient:
         self.default_poll_attempts = max(1, default_poll_attempts)
         self.default_poll_interval_s = max(0.0, default_poll_interval_s)
         self.default_pending_timeout_s = default_pending_timeout_s
+
+    def capabilities(self) -> dict[str, Any]:
+        """Discover the active reader without a manifest, upload or speculative fallback."""
+        fetch = getattr(self.transport, "capabilities", None)
+        if not callable(fetch):
+            raise HostClientError("capabilities_not_supported", code="unsupported")
+        reply = fetch()
+        if not isinstance(reply, ValidatedReply) or reply.schema_kind != "capabilities":
+            reply = validate_capabilities(reply)
+        return reply["data"]
 
     def _validate_ingest_reply(self, reply: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(reply, ValidatedReply) and reply.schema_kind == "response":
