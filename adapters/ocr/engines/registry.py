@@ -1,6 +1,7 @@
 """Pluggable OCR/VLM/agent engine registry with explicit GPU/CPU capability checks."""
 
 import math
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -123,7 +124,7 @@ class TesseractEngine:
         start = time.monotonic_ns()
         try:
             words = worker.tesseract(request.image, request.dpi, lang=request.lang)
-        except Exception as exc:
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
                 self.spec.engine_id,
@@ -176,7 +177,7 @@ class PaddleEngine:
         start = time.monotonic_ns()
         try:
             words, _diag = worker.paddle(request.image, runner=self._runner)
-        except Exception as exc:
+        except (OSError, ValueError, RuntimeError, ImportError) as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             msg = str(exc)
             if msg in (
@@ -232,7 +233,6 @@ class EslavLineRecognizer:
             return self._sessions
         with self._lock:
             if not self._init_attempted:
-                self._init_attempted = True
                 try:
                     from adapters.ocr.engines.paddle_onnx import PaddleOnnxSessions, discover_paddle_weights
 
@@ -241,8 +241,9 @@ class EslavLineRecognizer:
                         sess = PaddleOnnxSessions(layout)
                         sess._get_rec("eslav_pp_ocrv5_mobile_rec")
                         self._sessions = sess
-                except Exception:
+                except (OSError, ValueError, RuntimeError, ImportError):
                     self._sessions = None
+                self._init_attempted = True
             return self._sessions
 
     def recognize_line(self, image, *, script_policy=None) -> dict | None:
@@ -255,7 +256,7 @@ class EslavLineRecognizer:
             return sess.recognize_crop_multiline(
                 image, model_id="eslav_pp_ocrv5_mobile_rec", script_policy=script_policy
             )
-        except Exception:
+        except (OSError, ValueError, RuntimeError):
             return None
 
     def recognize_numeric(self, image, *, script_policy=None) -> dict | None:
@@ -267,7 +268,7 @@ class EslavLineRecognizer:
             return None
         try:
             return sess.recognize_crop_multiline(image, model_id="pp_ocrv6_rec_cyrillic", script_policy=script_policy)
-        except Exception:
+        except (OSError, ValueError, RuntimeError):
             return None
 
     def run(self, request: EngineRequest) -> EngineResult:
@@ -385,7 +386,7 @@ class MultiTaskCriticV2Engine:
             score = max(0.0, min(1.0, score))
             gaps = tuple(raw.get("gaps", ())) if isinstance(raw, dict) else ()
             obs = (dict(raw),) if isinstance(raw, dict) else ({"score": score},)
-        except Exception as exc:
+        except (OSError, ValueError, RuntimeError, ImportError) as exc:
             elapsed = (time.monotonic_ns() - start) // 1_000_000
             return EngineResult(
                 self.spec.engine_id,
