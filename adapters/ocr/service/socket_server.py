@@ -160,7 +160,7 @@ def _record(stats: list[dict], entry: dict) -> None:
         del stats[:-MAX_RECENT_REQUESTS]
 
 
-def _read_operators(stream, request, deadline):
+def _read_operators(sock, stream, request, deadline):
     if "operator_bytes" not in request and "operator_sha" not in request:
         return
     size = request.pop("operator_bytes", None)
@@ -173,9 +173,16 @@ def _read_operators(stream, request, deadline):
         and isinstance(proof, str),
         "operator_frame",
     )
-    payload = stream.read(size)
+    payload = bytearray()
+    while len(payload) < size:
+        remaining = deadline - time.monotonic()
+        worker.require(remaining > 0, "operator_timeout")
+        sock.settimeout(min(remaining, 4.0))
+        chunk = stream.read1(size - len(payload))
+        worker.require(bool(chunk), "truncated_operators")
+        payload.extend(chunk)
     worker.require(
-        time.monotonic() <= deadline and len(payload) == size and worker.sha(payload) == proof, "operator_digest"
+        time.monotonic() <= deadline and len(payload) == size and worker.sha(bytes(payload)) == proof, "operator_digest"
     )
     ops = json.loads(payload, object_pairs_hook=worker.unique)
     worker.require(isinstance(ops, dict), "operator_summary")
@@ -221,7 +228,7 @@ def handle(
         )
         wire_version = request.get("wire_version", 2)
         worker.require(type(wire_version) is int and wire_version in (1, 2), "wire_version")
-        _read_operators(stream, request, deadline)
+        _read_operators(sock, stream, request, deadline)
         with worker.capture_stats() as req_stats, Scratch() as tmp:
             path = Path(tmp) / "source.pdf"
             worker.stream_pdf_to_path(

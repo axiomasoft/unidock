@@ -32,7 +32,8 @@ def _run_pages(export: Path, rows: list[dict], limit: int):
                 check(item["value"]["page"] == count and item["address"]["snap"] == row["snap"], "structural page")
                 if count > limit:
                     continue
-                status = app("library", "local", "ocr", "run", row["snap"], str(count))
+                # Allow the coordinator to enforce its own bounded page deadline first.
+                status = app("library", "local", "ocr", "run", row["snap"], str(count), timeout=330)
                 check(
                     status["state"] == "done"
                     and status["address"] == item["address"]

@@ -37,7 +37,7 @@ class TrialLayerTest(unittest.TestCase):
                 pages.append(json.dumps({"part": {"reason": "pdf_structure_only"}, "items": [item]}))
             (folder / "export").write_text("\n".join(pages))
             self.assertEqual(list(trial._run_pages(folder, [row], 1)), [self.status])
-            invoke.assert_called_once_with("library", "local", "ocr", "run", "s1", "1")
+            invoke.assert_called_once_with("library", "local", "ocr", "run", "s1", "1", timeout=330)
             invoke.return_value = dict(self.status, state="unavailable")
             with self.assertRaisesRegex(ValueError, "OCR publication"):
                 list(trial._run_pages(folder, [row], 1))
