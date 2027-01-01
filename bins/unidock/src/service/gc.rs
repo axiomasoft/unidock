@@ -7,7 +7,8 @@ use unidock_model::Error;
 use unidock_pg::gc::{self, SnapshotGcPolicy};
 
 /// Parse `unidock gc-snapshots` flags. Defaults fail-closed to `dry_run = true`.
-pub fn parse_args(args: &[String]) -> Result<SnapshotGcPolicy> {
+fn parse_args(args: &[String]) -> Result<(SnapshotGcPolicy, bool)> {
+    let mut failed = None;
     let mut policy = SnapshotGcPolicy::default();
     let mut saw_dry_run = false;
     let mut saw_apply = false;
@@ -24,9 +25,12 @@ pub fn parse_args(args: &[String]) -> Result<SnapshotGcPolicy> {
                 policy.dry_run = false;
                 i += 1;
             }
-            "--older-than-days" => {
+            "--older-than-days" | "--failed-older-than-days" => {
+                let single = args[i] == "--failed-older-than-days";
+                ensure!(failed.replace(single).is_none(), Error::BadSchema);
                 let raw = args.get(i + 1).context(Error::BadSchema)?;
                 policy.older_than_days = raw.parse::<u32>().context(Error::BadSchema)?;
+                ensure!(!single || policy.older_than_days > 0, Error::BadSchema);
                 i += 2;
             }
             "--limit" => {
@@ -39,12 +43,16 @@ pub fn parse_args(args: &[String]) -> Result<SnapshotGcPolicy> {
     }
     ensure!(!(saw_dry_run && saw_apply), Error::BadSchema);
     policy.validate()?;
-    Ok(policy)
+    Ok((policy, failed.unwrap_or(false)))
 }
 
 pub async fn run_gc_snapshots(db: &mut PgConnection, args: &[String]) -> Result<Value> {
-    let policy = parse_args(args)?;
-    let report = gc::compact_superseded(db, &policy).await?;
+    let (policy, failed) = parse_args(args)?;
+    let report = if failed {
+        gc::compact_failed(db, &policy).await?
+    } else {
+        gc::compact_superseded(db, &policy).await?
+    };
     Ok(serde_json::to_value(report)?)
 }
 
@@ -63,15 +71,15 @@ mod tests {
 
     #[test]
     fn defaults_to_dry_run_mode() {
-        let p = parse_args(&[]).expect("default parse");
-        assert!(p.dry_run);
+        let (p, failed) = parse_args(&[]).expect("default parse");
+        assert!(!failed && p.dry_run);
         assert_eq!(p.older_than_days, 30);
         assert_eq!(p.limit, 100);
     }
 
     #[test]
     fn supports_explicit_apply_and_bounds() {
-        let p = parse_args(&args(&[
+        let (p, failed) = parse_args(&args(&[
             "--apply",
             "--older-than-days",
             "14",
@@ -79,9 +87,26 @@ mod tests {
             "25",
         ]))
         .expect("apply parse");
-        assert!(!p.dry_run);
+        assert!(!failed && !p.dry_run);
         assert_eq!(p.older_than_days, 14);
         assert_eq!(p.limit, 25);
+    }
+
+    #[test]
+    fn failed_is_a_separate_explicit_scope() {
+        let (p, failed) = parse_args(&args(&["--failed-older-than-days", "60"])).unwrap();
+        assert!(failed && p.dry_run);
+        assert_eq!(p.older_than_days, 60);
+        assert!(parse_args(&args(&["--failed-older-than-days", "0", "--apply"])).is_err());
+        assert!(
+            parse_args(&args(&[
+                "--failed-older-than-days",
+                "1",
+                "--older-than-days",
+                "2"
+            ]))
+            .is_err()
+        );
     }
 
     #[test]

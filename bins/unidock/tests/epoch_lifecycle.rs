@@ -1,4 +1,6 @@
 //! AUD-0002. Exercise both interrupted builds and a running coordinator.
+#[path = "epoch_lifecycle/snapshot_gc.rs"]
+mod snapshot_gc;
 mod support;
 
 use anyhow::{Context, Result, ensure};
