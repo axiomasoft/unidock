@@ -12,7 +12,6 @@ from benchmarks.corpus import check, prepare
 from benchmarks.corpus.run import PROJECT, app, memory, output, sql
 from ops.scratch import Scratch
 from ops.volumes import compose, fresh
-from tests.verify.verify_batch import rows
 
 
 def check_offline_page(address, number, turn):
@@ -66,7 +65,7 @@ def exercise(root, filename, size, fmt):
     try:
         output("up", "-d", "--wait")
         results = []
-        first = {}
+        first: dict[str, object] = {}
         for turn in range(2):
             if turn:
                 output("stop", "app")
@@ -87,8 +86,10 @@ def exercise(root, filename, size, fmt):
                 text=True,
                 timeout=180,
             )
-            check(proc.returncode == 2, "batch exit")
-            (row,) = rows(Path(proc.stdout.splitlines()[0]))
+            check(proc.returncode == 2 and bool(proc.stdout), f"batch exit {proc.returncode}")
+            run = Path(proc.stdout.splitlines()[0])
+            # This installation contains exactly one file, hence one JSON record.
+            row = json.loads((run / "results.jsonl").read_bytes())
             if fmt == "gsfx":
                 check(
                     row["stage"] == "read"
@@ -110,7 +111,7 @@ def exercise(root, filename, size, fmt):
                     and row["replay"] == bool(turn),
                     "scan",
                 )
-                path = Path(proc.stdout.splitlines()[0]) / row["details"]
+                path = run / row["details"]
                 offline = os.getenv("FS_OCR_TRIAL") == "1"
                 check(len(row["parts"]) == 13, "structural inventory")
                 with path.open() as stream:
@@ -130,7 +131,9 @@ def exercise(root, filename, size, fmt):
                             check_offline_page(item["address"], n, turn)
                         if n in (1, 13):
                             check(
-                                read(LOCAL, row["receipt"], {"address": item["address"]})["item"] == item, "point read"
+                                read(LOCAL, row["receipt"], {"address": item["address"]}, project=PROJECT)["item"]
+                                == item,
+                                "point read",
                             )
             if turn:
                 check(row == dict(first, seconds=row["seconds"], replay=accepted), "restart")
