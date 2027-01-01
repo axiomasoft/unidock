@@ -50,8 +50,17 @@ fn request(page: &Page, method: &str) -> Result<Value> {
         .collect();
     let mut request = json!({"v":1,"method":method,"sha":page.command.sha,"bytes":page.command.bytes,
         "page":v["page"],"object":v["object"],"rotate":v["rotate"],"chunked":true,"images":images});
-    if let Some(ops) = v.get("operators") {
-        request["operators"] = ops.clone();
+    for key in ["operators", "operator_gap", "jbig2_lossy_substitution_risk"] {
+        if let Some(value) = v.get(key) {
+            request[key] = value.clone();
+        }
+    }
+    // Never forward unbounded annotation payloads to the recognition service.
+    if ["image_gap", "annotation_gap", "annotations"]
+        .iter()
+        .any(|key| v.get(key).is_some())
+    {
+        request["page_metadata_incomplete"] = json!(true);
     }
     Ok(request)
 }

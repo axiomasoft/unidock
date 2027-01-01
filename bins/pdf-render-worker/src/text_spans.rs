@@ -1,6 +1,8 @@
 //! Pure-Rust PDF word-span coordinate extractor built on `hayro-interpret::Device`.
 #![forbid(unsafe_code)]
 
+use crate::MAX_SPANS_PER_PAGE;
+use crate::native_visibility::{Background, visible_paint};
 use anyhow::{Context, Result, ensure};
 use hayro::{
     hayro_interpret::{
@@ -8,29 +10,43 @@ use hayro::{
         InterpreterCache, InterpreterSettings, Paint, PathDrawMode, TransformExt, font::Glyph,
         hayro_cmap::BfString, interpret_page,
     },
-    hayro_syntax::Pdf,
+    hayro_syntax::{
+        Pdf,
+        page::{Page, Rotation},
+    },
     vello_cpu::kurbo::{Affine, BezPath, Point, Rect, Shape},
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+pub(crate) const MAX_NATIVE_TEXT_BYTES: usize = 512 * 1024;
 const MAX_PAGES: usize = 200;
 const MAX_GLYPHS_PER_PAGE: usize = 65_536;
-const MAX_SPANS_PER_PAGE: usize = 8_192;
 
 #[derive(Debug, Clone)]
 struct RawGlyph {
     text: String,
     rect: Rect,
+    origin: Point,
 }
 
 struct TextSpanCollector {
     glyphs: Vec<RawGlyph>,
+    orderable: bool,
+    bytes: usize,
+    clips: usize,
+    background: Background,
 }
 
 impl TextSpanCollector {
     fn new() -> Self {
-        Self { glyphs: Vec::new() }
+        Self {
+            glyphs: Vec::new(),
+            orderable: true,
+            bytes: 0,
+            clips: 0,
+            background: Background::default(),
+        }
     }
 }
 
@@ -41,53 +57,101 @@ fn glyph_text(glyph: &Glyph<'_>) -> Option<String> {
     }
 }
 
-fn glyph_rect(glyph: &Glyph<'_>, total: Affine) -> Rect {
+fn glyph_rect(glyph: &Glyph<'_>, total: Affine) -> (Rect, bool) {
     if let Glyph::Outline(og) = glyph {
         let r = (total * og.outline()).bounding_box();
         if r.width() > 0.01 && r.height() > 0.01 {
-            return r;
+            return (r, true);
         }
     }
     let p0 = total * Point::new(0.0, -150.0);
     let p1 = total * Point::new(400.0, 750.0);
-    Rect::from_points(p0, p1)
+    (Rect::from_points(p0, p1), false)
 }
 
 impl<'a> Device<'a> for TextSpanCollector {
-    fn set_soft_mask(&mut self, _: Option<hayro::hayro_interpret::SoftMask<'a>>) {}
-    fn set_blend_mode(&mut self, _: BlendMode) {}
-    fn draw_path(&mut self, _: &BezPath, _: Affine, _: &Paint<'a>, _: &PathDrawMode) {}
-    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn set_soft_mask(&mut self, mask: Option<hayro::hayro_interpret::SoftMask<'a>>) {
+        self.orderable &= mask.is_none();
+    }
+    fn set_blend_mode(&mut self, mode: BlendMode) {
+        self.orderable &= mode == BlendMode::Normal;
+    }
+    fn draw_path(&mut self, path: &BezPath, transform: Affine, _: &Paint<'a>, mode: &PathDrawMode) {
+        // Later painting can obscure previously drawn text.
+        self.orderable =
+            self.orderable && self.glyphs.is_empty() && self.background.path(path, transform, mode);
+    }
+    fn push_clip_path(&mut self, _: &ClipPath) {
+        self.clips += 1;
+    }
     fn push_transparency_group(
         &mut self,
-        _: f32,
-        _: Option<hayro::hayro_interpret::SoftMask<'a>>,
-        _: BlendMode,
+        opacity: f32,
+        mask: Option<hayro::hayro_interpret::SoftMask<'a>>,
+        mode: BlendMode,
     ) {
+        self.orderable &= opacity == 1.0 && mask.is_none() && mode == BlendMode::Normal;
     }
     fn draw_glyph(
         &mut self,
         glyph: &Glyph<'a>,
         transform: Affine,
         glyph_transform: Affine,
-        _: &Paint<'a>,
+        paint: &Paint<'a>,
         draw_mode: &GlyphDrawMode,
     ) {
-        if matches!(draw_mode, GlyphDrawMode::Invisible) || self.glyphs.len() >= MAX_GLYPHS_PER_PAGE
-        {
+        if matches!(draw_mode, GlyphDrawMode::Invisible) {
+            return;
+        }
+        if self.glyphs.len() >= MAX_GLYPHS_PER_PAGE {
+            self.orderable = false;
             return;
         }
         let Some(text) = glyph_text(glyph) else {
+            self.orderable = false;
             return;
         };
-        if text.is_empty() {
+        self.bytes = self.bytes.saturating_add(text.len());
+        if text.is_empty() || self.bytes > MAX_NATIVE_TEXT_BYTES {
+            self.orderable = false;
             return;
         }
-        let rect = glyph_rect(glyph, transform * glyph_transform);
-        self.glyphs.push(RawGlyph { text, rect });
+        let total = transform * glyph_transform;
+        let [a, b, c, d, x, y] = total.as_coeffs();
+        let (rect, outlined) = glyph_rect(glyph, total);
+        // Page coordinates have their origin at the top left. Only horizontal,
+        // upright text has a positive x scale and a negative y scale.
+        self.orderable &= a > 0.0
+            && b == 0.0
+            && c == 0.0
+            && d < 0.0
+            && total.is_finite()
+            && rect.is_finite()
+            && self.clips == 0
+            && matches!(draw_mode, GlyphDrawMode::Fill)
+            && (outlined || text.trim().is_empty())
+            && visible_paint(paint);
+        self.glyphs.push(RawGlyph {
+            text,
+            rect,
+            origin: Point::new(x, y),
+        });
     }
-    fn draw_image(&mut self, _: Image<'a, '_>, _: Affine) {}
-    fn pop_clip_path(&mut self) {}
+    fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
+        let rect = Rect::new(
+            0.0,
+            0.0,
+            f64::from(image.width()),
+            f64::from(image.height()),
+        );
+        self.orderable = self.orderable
+            && self.glyphs.is_empty()
+            && transform.is_finite()
+            && self.background.add(transform.transform_rect_bbox(rect));
+    }
+    fn pop_clip_path(&mut self) {
+        self.clips = self.clips.saturating_sub(1);
+    }
     fn pop_transparency_group(&mut self) {}
 }
 
@@ -175,6 +239,132 @@ fn group_into_word_spans(glyphs: &[RawGlyph], width_mpt: f64, height_mpt: f64) -
     spans
 }
 
+fn collect_glyphs<'a>(
+    page: &Page<'a>,
+    cache: &InterpreterCache<'a>,
+    settings: &InterpreterSettings,
+) -> TextSpanCollector {
+    let (w_pt, h_pt) = page.render_dimensions();
+    let mut ctx = InterpContext::new(
+        page.initial_transform(true).to_kurbo(),
+        Rect::new(0.0, 0.0, w_pt as f64, h_pt as f64),
+        cache,
+        page.xref(),
+        settings.clone(),
+    );
+    let mut collector = TextSpanCollector::new();
+    interpret_page(page, &mut ctx, &mut collector);
+    collector
+}
+
+struct NativeLine<'a> {
+    text: &'a str,
+    bounds: Rect,
+}
+
+impl<'a> NativeLine<'a> {
+    // Match an entire source string to rendered glyphs, in paint order.
+    // Never use a partial or approximate correspondence.
+    fn consume(text: &'a str, glyphs: &mut std::slice::Iter<'_, RawGlyph>) -> Option<Self> {
+        let first = glyphs.next()?;
+        let mut tail = text.strip_prefix(&first.text)?;
+        let mut bounds = first.rect;
+        let mut last_x = first.origin.x;
+        // Space boxes are synthetic and can be wider than their advance.
+        let mut ink_right = if first.text.trim().is_empty() {
+            f64::NEG_INFINITY
+        } else {
+            first.rect.x1
+        };
+        while !tail.is_empty() {
+            let next = glyphs.next()?;
+            if next.origin.y != first.origin.y || next.origin.x <= last_x {
+                return None;
+            }
+            if !next.text.trim().is_empty() {
+                if next.rect.x0 < ink_right {
+                    return None;
+                }
+                ink_right = next.rect.x1;
+            }
+            last_x = next.origin.x;
+            tail = tail.strip_prefix(&next.text)?;
+            bounds = bounds.union(next.rect);
+        }
+        Some(Self { text, bounds })
+    }
+}
+
+/// A missing order produces no visible candidate, leaving raster fallback
+/// available. Hidden strings and audit counters are independent of this decision.
+pub(crate) fn reading_order(
+    page: &Page<'_>,
+    parts: &[String],
+    raster: &crate::native_visibility::Raster<'_>,
+) -> Option<String> {
+    if parts.is_empty()
+        || parts.len() > MAX_GLYPHS_PER_PAGE
+        || !matches!(page.rotation(), Rotation::None)
+    {
+        return None;
+    }
+    let collected = collect_glyphs(
+        page,
+        &InterpreterCache::new(),
+        &InterpreterSettings::default(),
+    );
+    if !collected.orderable {
+        return None;
+    }
+    let envelope = collected
+        .glyphs
+        .iter()
+        .map(|g| g.rect)
+        .reduce(|a, b| a.union(b))?;
+    if !collected.background.clear_of(envelope) {
+        return None;
+    }
+    let mut glyphs = collected.glyphs.iter();
+    let (width, height) = page.render_dimensions();
+    let mut left = 0.0_f64;
+    let mut right = f64::from(width);
+    let mut lines = Vec::with_capacity(parts.len());
+    for text in parts {
+        let line = NativeLine::consume(text, &mut glyphs)?;
+        let r = line.bounds;
+        if r.x0 < 0.0 || r.y0 < 0.0 || r.x1 > f64::from(width) || r.y1 > f64::from(height) {
+            return None;
+        }
+        left = left.max(r.x0);
+        right = right.min(r.x1);
+        lines.push(line);
+    }
+    // A single column has a shared x interval and disjoint vertical bands.
+    if glyphs.next().is_some() || left >= right {
+        return None;
+    }
+    lines.sort_unstable_by(|a, b| a.bounds.y0.total_cmp(&b.bounds.y0));
+    if lines.windows(2).any(|p| p[0].bounds.y1 > p[1].bounds.y0) {
+        return None;
+    }
+    // Only scan after verifying disjoint glyphs and lines, so the total
+    // area inspected is bounded by the raster even for a hostile stream.
+    if collected
+        .glyphs
+        .iter()
+        .any(|g| !g.text.trim().is_empty() && !raster.visible(g.rect))
+    {
+        return None;
+    }
+    Some(
+        lines
+            .iter()
+            .map(|line| line.text)
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
 pub fn extract_text_spans(pdf_bytes: Vec<u8>, target_page: Option<usize>) -> Result<Value> {
     let pdf =
         Pdf::new(Arc::new(pdf_bytes)).map_err(|e| anyhow::anyhow!("pdf_parse_failed:{e:?}"))?;
@@ -196,16 +386,7 @@ pub fn extract_text_spans(pdf_bytes: Vec<u8>, target_page: Option<usize>) -> Res
         let (w_pt, h_pt) = page.render_dimensions();
         let w_mpt = (w_pt as f64 * 1000.0).max(1.0);
         let h_mpt = (h_pt as f64 * 1000.0).max(1.0);
-        let initial_transform = page.initial_transform(true).to_kurbo();
-        let mut ctx = InterpContext::new(
-            initial_transform,
-            Rect::new(0.0, 0.0, w_pt as f64, h_pt as f64),
-            &cache,
-            page.xref(),
-            settings.clone(),
-        );
-        let mut collector = TextSpanCollector::new();
-        interpret_page(page, &mut ctx, &mut collector);
+        let collector = collect_glyphs(page, &cache, &settings);
         let spans = group_into_word_spans(&collector.glyphs, w_mpt, h_mpt);
         out_pages.push(json!({
             "page": idx + 1,
