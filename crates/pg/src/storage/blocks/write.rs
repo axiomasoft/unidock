@@ -57,6 +57,7 @@ pub async fn start(
     } else {
         query_scalar("INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory)
          SELECT uuidv7()::text,$1,spec,$3,'building','unknown' FROM lib_handler WHERE spec=$2 AND status='enabled' AND kind='reader'
+         AND NOT EXISTS (SELECT FROM wrk_rebuild WHERE rev=$1)
          ON CONFLICT(build_key) DO UPDATE SET state='building' WHERE lib_snapshot.state='building'
          AND lib_snapshot.reader=excluded.reader AND lib_snapshot.rev=excluded.rev RETURNING snap::text")
          .bind(&r.rev).bind(digest(spec)).bind(digest(&json!([r.rev,c.sha,spec]))).fetch_one(&mut *tx).await?

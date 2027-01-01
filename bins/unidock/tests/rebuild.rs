@@ -297,3 +297,40 @@ async fn exhausted_document_budget_does_not_poison_a_fresh_request() -> Result<(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn stale_start_cannot_reopen_an_aborted_rebuild() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let c = command(false);
+    let r = lab.accept(false).await?;
+    let spec = reader_spec(&lab.worker)?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    sqlx::query("INSERT INTO fs.wrk_read_retry VALUES ($1,4,'22P05','prior',clock_timestamp())")
+        .bind(&r.rev)
+        .execute(&mut admin)
+        .await?;
+    assert!(!queue::defer_read(&mut lab.db, &r.rev, "22P05", &spec, "last", 0).await?);
+    let args = ["failed", "rev", r.rev.as_str(), "1"];
+    let preview = request(&mut lab, &args).await?;
+    let mut apply = args.to_vec();
+    apply.extend(["--apply", preview["ticket"].as_str().unwrap()]);
+    request(&mut lab, &apply).await?;
+    assert_eq!(queue::next(&mut lab.db).await?.as_ref(), Some(&r.rev));
+    let snap: String = query_scalar("SELECT snap::text FROM wrk_rebuild")
+        .fetch_one(&mut lab.db)
+        .await?;
+    blocks::abort_building_snapshot(&mut lab.db, 1, &snap, "operator_abort").await?;
+    let permit = lab.gate.require(&c, "build")?;
+    assert!(
+        blocks::start(&mut lab.db, &c, &r, &permit, &spec)
+            .await
+            .is_err()
+    );
+    assert_eq!(lab.count("SELECT count(*) FROM lib_head").await?, 0);
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_snapshot WHERE state='building'")
+            .await?,
+        0
+    );
+    Ok(())
+}
