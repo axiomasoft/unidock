@@ -374,6 +374,7 @@ pub async fn run(op: &str) -> Result<Value> {
             Ok(json!(true))
         }
         "reconcile" => reconcile(settings).await,
+        "abort-snapshot" => revocation::abort_snapshot(settings, &args).await,
         _ => {
             live(&paths.ipc_dir, &paths.ipc_socket)?;
             let mut db = settings.connection("coordinator").await?;

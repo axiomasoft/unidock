@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 #[cfg(feature = "ocr-trial")]
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection};
 use unidock_core::build::{
     BlockCompressor, PartLease, ReaderDriver, ReaderStream, RecordValidator, SnapshotStore,
     build_snapshot,
@@ -74,6 +74,7 @@ impl ReaderDriver for WorkerDriver<'_> {
 struct PgStore<'a> {
     db: &'a mut PgConnection,
     active_lease: Option<Lease>,
+    attempt: &'a mut Option<(String, i64)>,
 }
 
 impl SnapshotStore for PgStore<'_> {
@@ -84,7 +85,9 @@ impl SnapshotStore for PgStore<'_> {
         permit: &unidock_core::Permit,
         spec: &Value,
     ) -> Result<(String, String)> {
-        start(self.db, c, r, permit, spec).await
+        let (snap, token) = start(self.db, c, r, permit, spec).await?;
+        *self.attempt = Some((snap.clone(), permit.epoch));
+        Ok((snap, token))
     }
     async fn mark_replica_lost(&mut self, token: &str) -> Result<()> {
         sqlx::query("UPDATE lib_replica SET state='lost' WHERE object_id=$1 AND state='held'")
@@ -94,6 +97,11 @@ impl SnapshotStore for PgStore<'_> {
         Ok(())
     }
     async fn plan(&mut self, snap: &str, locators: &[Value], epoch: i64) -> Result<()> {
+        // A new plan permit cannot extend a build permit from an older epoch.
+        ensure!(
+            self.attempt.as_ref().is_some_and(|(_, e)| *e == epoch),
+            Error::Denied
+        );
         plan(self.db, snap, locators, epoch).await
     }
     async fn claim(&mut self, epoch: i64, job_key: &str) -> Result<PartLease> {
@@ -239,11 +247,76 @@ impl Runtime<'_> {
             c.validate_bounded(max_bytes)?;
         }
         let spec = reader_spec(self.worker)?;
+        loop {
+            let mut attempt = None;
+            let err = match self
+                .build_once(c, r, partial, codec, ocr_policy, &spec, &mut attempt)
+                .await
+            {
+                Ok(snap) => return Ok(snap),
+                Err(err) => err,
+            };
+            let missing = matches!(
+                queue_guard::sqlx_error(&err),
+                Some(sqlx::Error::RowNotFound)
+            );
+            let stale = matches!(queue_guard::sqlx_error(&err), Some(sqlx::Error::Database(e))
+                if e.code().as_deref() == Some("P0001") && e.message() == "stale policy");
+            if !missing && !stale && Error::from_anyhow(&err) != Some(Error::Denied) {
+                return Err(err);
+            }
+            if unidock_pg::revocation::abort_revoked(self.db, &r.rev).await? {
+                anyhow::bail!(Error::Denied);
+            }
+            let Some((snap, epoch)) = attempt else {
+                return Err(err);
+            };
+            // The reader has exited. The next claim must fence its old lease.
+            // Retry only after a real epoch advance or a job transfer.
+            let permit = match self.policy.require(c, "build") {
+                Ok(p) => p,
+                Err(e) => {
+                    if Error::from_anyhow(&e) == Some(Error::Denied) {
+                        unidock_pg::revocation::abort_revoked(self.db, &r.rev).await?;
+                    }
+                    return Err(e);
+                }
+            };
+            if permit.epoch < epoch || (!missing && permit.epoch == epoch) {
+                return Err(err);
+            }
+            let mut tx = self.db.begin().await?;
+            unidock_pg::gate::lock_global_exclusive(&mut tx).await?;
+            ensure!(
+                unidock_pg::resolve(&mut tx, c, &r.rev, &permit).await? == r.doc,
+                Error::Denied
+            );
+            let moved = transfer_snapshot_epoch(&mut tx, permit.epoch, &snap).await?;
+            if moved == 0 && permit.epoch == epoch {
+                return Err(err);
+            }
+            permit.check()?;
+            tx.commit().await?;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn build_once(
+        &mut self,
+        c: &HostCommand,
+        r: &Accepted,
+        partial: bool,
+        codec: BlockCodec,
+        ocr_policy: OcrBuildPolicy,
+        spec: &Value,
+        attempt: &mut Option<(String, i64)>,
+    ) -> Result<String> {
         let validator = CellValidator(cell_validator());
         let driver = WorkerDriver(self.worker);
         let mut store = PgStore {
             db: self.db,
             active_lease: None,
+            attempt,
         };
         #[cfg(feature = "ocr-trial")]
         let mut planned_layers = Vec::new();
@@ -256,7 +329,7 @@ impl Runtime<'_> {
             &validator,
             c,
             r,
-            &spec,
+            spec,
             codec,
             |_catalog, _locators| {
                 #[cfg(feature = "ocr-trial")]
@@ -304,8 +377,18 @@ impl Runtime<'_> {
         let end = output.end;
 
         let p = self.policy.require(c, "seal")?;
-        ensure!(p.epoch == output.epoch, Error::Denied);
-        seal(self.db, &output.snap, &r.rev, output.epoch, &end, partial).await?;
+        if p.epoch != output.epoch {
+            ensure!(p.epoch > output.epoch, Error::Denied);
+            let build = self.policy.require(c, "build")?;
+            ensure!(
+                build.epoch == p.epoch
+                    && build.watermark == p.watermark
+                    && unidock_pg::resolve(self.db, c, &r.rev, &build).await? == r.doc,
+                Error::Denied
+            );
+        }
+        p.check()?;
+        seal(self.db, &output.snap, &r.rev, p.epoch, &end, partial).await?;
         Ok(output.snap)
     }
 }

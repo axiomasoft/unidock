@@ -1,14 +1,20 @@
 // -*- mode: Bluespec; -*-
 // Formal specification for unidock core safety (8 invariants) and liveness (2 properties).
-// Synchronized with migrations/pg19/001..016 via tools/security/check_spec_sync.py.
+// Synchronized with migrations/pg19/001..017 via tools/security/check_spec_sync.py.
 
 module core_safety {
-  pure val SPEC_MIGRATION_VERSION: int = 16
+  pure val SPEC_MIGRATION_VERSION: int = 17
 
   type JobState = str
   type AttemptState = str
   type ReplicaState = str
 
+  // One in-progress snapshot with a representative run-less job per revision.
+  // Analysis jobs and their billable attempts are modelled separately below.
+  type Build = { state: str, job: str, jobEpoch: int, sealEpoch: int, revokeEpoch: int }
+  pure val initialBuild: Build =
+    { state: "building", job: "ready", jobEpoch: 1, sealEpoch: 0, revokeEpoch: 0 }
+  var builds: str -> Build
   var epoch: int
   var ready: bool
   var jobState: str -> JobState
@@ -37,9 +43,10 @@ module core_safety {
   val Snaps = Set("s1", "s2", "s_next")
   val Nodes = Set("n1", "n2")
   val Blobs = Set("b1")
-  val Events = Set("e1", "e2")
+  val Events = Set("e1", "e2", "e3")
 
   action init = all {
+    builds' = Map("r1" -> initialBuild, "r2" -> initialBuild),
     epoch' = 1,
     ready' = true,
     jobState' = Map("j1" -> "ready", "j2" -> "ready"),
@@ -70,6 +77,7 @@ module core_safety {
     jobState' = jobState.set(j, "leased"),
     jobFence' = jobFence.set(j, jobFence.get(j) + 1),
     maxObservedFence' = maxObservedFence.set(j, jobFence.get(j) + 1),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     attemptState' = attemptState,
@@ -97,6 +105,7 @@ module core_safety {
     attemptState.get(j) == "not_sent",
     attemptState' = attemptState.set(j, "reserved"),
     attemptFence' = attemptFence.set(j, jobFence.get(j)),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -127,6 +136,7 @@ module core_safety {
     attemptState' = attemptState.set(j, "armed"),
     jobState' = jobState.set(j, "reconcile"),
     externalCharges' = externalCharges.set(j, externalCharges.get(j) + 1),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobFence' = jobFence,
@@ -154,6 +164,7 @@ module core_safety {
     attemptState.get(j) == "reserved" or attemptState.get(j) == "not_sent",
     jobState' = jobState.set(j, "ready"),
     attemptState' = attemptState.set(j, "not_sent"),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobFence' = jobFence,
@@ -179,6 +190,7 @@ module core_safety {
   action Observe(j: str): bool = all {
     attemptState.get(j) == "armed",
     attemptState' = attemptState.set(j, "received"),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -207,6 +219,7 @@ module core_safety {
     ready,
     not(revokedRevs.contains(r)),
     readEpochs' = readEpochs.union(Set({ rev: r, readEpoch: epoch })),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -233,6 +246,7 @@ module core_safety {
   // Revoking revision r bumps gate epoch and stamps all observed reads of r with revokeEpoch.
   action Revoke(r: str, ev: str): bool = all {
     not(revokedRevs.contains(r)),
+    builds' = builds.set(r, { ...builds.get(r), revokeEpoch: epoch + 1 }),
     epoch' = epoch + 1,
     revokedRevs' = revokedRevs.union(Set(r)),
     readEvents' = readEvents.union(
@@ -264,10 +278,12 @@ module core_safety {
   action Promote(r: str, nextSnap: str, ev: str): bool = all {
     ready,
     not(revokedRevs.contains(r)),
+    not(prunedSnaps.contains(nextSnap)),
     heads' = heads.set(r, nextSnap),
     headHistory' = headHistory.append({ rev: r, fromSnap: heads.get(r), toSnap: nextSnap, promotedEvent: true }),
     outbox' = outbox.union(Set(ev)),
     snapOutbox' = snapOutbox.union(Set({ ev: ev, snap: heads.get(r) })),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -291,6 +307,7 @@ module core_safety {
   action Hold(b: str): bool = all {
     replicas.get(b) == "held",
     holds' = holds.set(b, holds.get(b) + 1),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -317,6 +334,7 @@ module core_safety {
   action ReleaseHold(b: str): bool = all {
     holds.get(b) > 0,
     holds' = holds.set(b, holds.get(b) - 1),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -344,6 +362,7 @@ module core_safety {
     holds.get(b) == 0,
     replicas.get(b) == "held",
     replicas' = replicas.set(b, "retiring"),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -371,6 +390,7 @@ module core_safety {
     outbox.contains(ev),
     delivered' = delivered.union(Set(ev)),
     acked' = acked.union(Set(ev)),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -398,6 +418,7 @@ module core_safety {
     ready,
     findings.forall(f => not(f.partialInfluence and f.snap == snap)),
     exposedOutputs' = exposedOutputs.union(Set({ snap: snap, node: node })),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -424,6 +445,7 @@ module core_safety {
   action ReportIssue(snap: str, node: str): bool = all {
     findings' = findings.union(Set({ snap: snap, node: node, partialInfluence: true })),
     exposedOutputs' = exposedOutputs.filter(o => o.snap != snap),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -453,6 +475,7 @@ module core_safety {
     findings.forall(f => f.snap != s),
     snapOutbox.forall(se => se.snap != s or acked.contains(se.ev)),
     prunedSnaps' = prunedSnaps.union(Set(s)),
+    builds' = builds,
     epoch' = epoch,
     ready' = ready,
     jobState' = jobState,
@@ -476,6 +499,73 @@ module core_safety {
     snapOutbox' = snapOutbox,
   }
 
+  // 017 serializes these transitions with Revoke on the same global gate.
+  action updateBuild(r: str, nextBuild: Build, emitted: Set[str]): bool = all {
+    ready,
+    builds.get(r).state == "building",
+    builds' = builds.set(r, nextBuild),
+    outbox' = outbox.union(emitted),
+    epoch' = epoch,
+    ready' = ready,
+    jobState' = jobState,
+    jobFence' = jobFence,
+    attemptState' = attemptState,
+    attemptFence' = attemptFence,
+    externalCharges' = externalCharges,
+    revokedRevs' = revokedRevs,
+    readEpochs' = readEpochs,
+    readEvents' = readEvents,
+    heads' = heads,
+    headHistory' = headHistory,
+    delivered' = delivered,
+    acked' = acked,
+    findings' = findings,
+    exposedOutputs' = exposedOutputs,
+    holds' = holds,
+    replicas' = replicas,
+    maxObservedFence' = maxObservedFence,
+    prunedSnaps' = prunedSnaps,
+    snapOutbox' = snapOutbox,
+  }
+
+  action abortRevokedSnapshot(r: str, ev: str): bool = {
+    val b = builds.get(r)
+    all {
+      revokedRevs.contains(r),
+      updateBuild(r, { ...b, state: "failed", job: if (b.job == "done") "done" else "failed" }, Set(ev)),
+    }
+  }
+
+  action transferSnapshotEpoch(r: str): bool = {
+    val b = builds.get(r)
+    all {
+      not(revokedRevs.contains(r)),
+      b.jobEpoch < epoch,
+      b.job != "done",
+      updateBuild(r, { ...b, job: "ready", jobEpoch: epoch }, Set()),
+    }
+  }
+
+  action advanceReadJob(r: str): bool = {
+    val b = builds.get(r)
+    all {
+      not(revokedRevs.contains(r)),
+      b.jobEpoch == epoch,
+      b.job == "ready" or b.job == "leased",
+      updateBuild(r, { ...b, job: if (b.job == "ready") "leased" else "done" }, Set()),
+    }
+  }
+
+  // A fresh seal permit can witness parts completed in an earlier epoch.
+  action sealSnapshot(r: str, ev: str): bool = {
+    val b = builds.get(r)
+    all {
+      not(revokedRevs.contains(r)),
+      b.job == "done",
+      updateBuild(r, { ...b, state: "sealed", sealEpoch: epoch }, Set(ev)),
+    }
+  }
+
   action step = any {
     {
       nondet j = Jobs.oneOf()
@@ -484,7 +574,10 @@ module core_safety {
     {
       nondet r = Revs.oneOf()
       nondet ev = Events.oneOf()
-      any { Read(r), Revoke(r, ev), Promote(r, "s_next", ev) }
+      any {
+        Read(r), Revoke(r, ev), Promote(r, "s_next", ev),
+        advanceReadJob(r), transferSnapshotEpoch(r), abortRevokedSnapshot(r, ev), sealSnapshot(r, ev)
+      }
     },
     {
       nondet b = Blobs.oneOf()
@@ -510,7 +603,11 @@ module core_safety {
     )
 
   val NoReadAfterRevokeEpoch: bool =
-    readEvents.forall(ev => ev.readEpoch < ev.revokeEpoch)
+    readEvents.forall(ev => ev.readEpoch < ev.revokeEpoch) and
+    revokedRevs.forall(r =>
+      builds.get(r).jobEpoch < builds.get(r).revokeEpoch and
+      builds.get(r).sealEpoch < builds.get(r).revokeEpoch
+    )
 
   val NoSilentHeadSwap: bool =
     headHistory.indices().forall(i => headHistory[i].promotedEvent)
@@ -536,6 +633,29 @@ module core_safety {
       Revs.forall(r => heads.get(r) != s) and
       snapOutbox.forall(se => se.snap != s or acked.contains(se.ev))
     )
+
+  run revokeDuringLeaseTest = init
+    .then(advanceReadJob("r1"))
+    .then(advanceReadJob("r2"))
+    .then(Revoke("r1", "e1"))
+    .then(abortRevokedSnapshot("r1", "e2"))
+    .then(transferSnapshotEpoch("r2"))
+    .expect(builds.get("r1").state == "failed" and builds.get("r2").job == "ready")
+    .then(advanceReadJob("r2"))
+    .then(advanceReadJob("r2"))
+    .then(sealSnapshot("r2", "e3"))
+    .expect(builds.get("r2").sealEpoch == 2 and NoReadAfterRevokeEpoch)
+
+  run revokeBeforeSealTest = init
+    .then(advanceReadJob("r1"))
+    .then(advanceReadJob("r1"))
+    .then(advanceReadJob("r2"))
+    .then(advanceReadJob("r2"))
+    .then(Revoke("r1", "e1"))
+    .then(abortRevokedSnapshot("r1", "e2"))
+    .expect(builds.get("r1").state == "failed" and builds.get("r1").job == "done" and builds.get("r1").sealEpoch == 0)
+    .then(sealSnapshot("r2", "e3"))
+    .expect(builds.get("r2").jobEpoch == 1 and builds.get("r2").sealEpoch == 2 and NoReadAfterRevokeEpoch)
 
   // ---- 2 Liveness Properties (checked in TLC under weak fairness WF) ----
 

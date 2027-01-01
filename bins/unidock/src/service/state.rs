@@ -128,7 +128,17 @@ pub async fn init(settings: Settings, register: bool) -> Result<Value> {
     let space = check(&mut db).await?;
     Ok(json!({"space":space,"fresh":fresh}))
 }
-pub async fn check(db: &mut PgConnection) -> Result<String> {
+
+// Keep the journal barrier through the caller's check or terminal transition.
+// An operator may have already installed the next reader, whose registration
+// is blocked by the very snapshot being aborted.
+pub(super) struct CheckedGate {
+    space: String,
+    pub barrier: (i64, String),
+    _denials_lock: File,
+}
+
+pub(super) async fn check_gate(db: &mut PgConnection) -> Result<CheckedGate> {
     let paths = ServicePaths::default();
     install::migrations(db).await?;
     let denials_lock = File::open(paths.journal_denials()).context(Error::Journal)?;
@@ -193,10 +203,22 @@ pub async fn check(db: &mut PgConnection) -> Result<String> {
             anyhow::bail!(Error::Journal);
         }
     }
-    let manifest = unidock_cli::reader_spec(&worker_at(&paths)?).context(Error::Worker)?;
-    pg::ready(db, remote, &manifest).await?;
-    drop(denials_lock);
-    Ok(space)
+    ensure!(
+        pitr.ready && (pitr.epoch, pitr.watermark) == remote,
+        Error::Denied
+    );
+    Ok(CheckedGate {
+        space,
+        barrier: remote,
+        _denials_lock: denials_lock,
+    })
+}
+
+pub async fn check(db: &mut PgConnection) -> Result<String> {
+    let gate = check_gate(db).await?;
+    let manifest = unidock_cli::reader_spec(&worker()?).context(Error::Worker)?;
+    pg::ready(db, gate.barrier, &manifest).await?;
+    Ok(gate.space)
 }
 
 pub async fn verify_originals(db: &mut PgConnection, full: bool) -> Result<()> {
