@@ -24,7 +24,7 @@
 |---|---|
 | `./tests/verify.sh` | Полный офлайн-прогон ядра: структура, решения, схемы, Rust fmt/clippy/tests, БД и сценарии PostgreSQL 19 |
 | `python3 -B -m ops.doctor [--json] [--strict] [--env-dir PATH]` | Read-only диагностика хоста (`unidock-doctor/1`): тулчейн (`python3`, `rustc`, `cargo`, `bwrap`, `docker`, `uv`), бинарники воркеров/Tesseract/Studio, CPU ML/TSR-рантайм (`target/learning/env`: `numpy`, `scipy`, `onnxruntime`, `highspy` MILP, `lightgbm`, `openvino`, `torch`, `rapidocr_onnxruntime`, 47/47 пинов), 71 слепок, 5 000+ синтетики, fail-closed `tools.example.json` и чистота `tmp/` |
-| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, изоляция `apps/client/`, лимит `<= 500` строк на production `.rs` и shrink-only бюджет `unsafe`, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), 19 базовых схем (всего 52) и `SHA256SUMS` (вкл. `corpus/snapshots/` и `engines/*/`), ссылки |
+| `python3 -B -m tests.check_repo` | Индекс `backlog/`, гигиена `docs/` и чистота пакетов, изоляция `apps/client/`, лимит `<= 500` строк на production `.rs` и shrink-only бюджет `unsafe`, отсутствие запрещённых каталогов/файлов (вкл. `DECISIONS.md`), реестр таблиц и крейтов, базовые схемы и `SHA256SUMS` (вкл. `corpus/snapshots/` и `engines/*/`), ссылки |
 | `python3 -B -m unittest discover -s tests -p 'test_*.py'` | Все модульные Python-тесты |
 | `python3 -Bu -m tests.verify.verify_docker` | Сквозная проверка автономного и хост-режима Docker Compose |
 | `python3 -Bu -m tests.verify.verify_host_read` | Проверка `host.read` двумя независимыми клиентами |

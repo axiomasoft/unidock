@@ -12,10 +12,10 @@
 
 | Каталог | Назначение |
 |---|---|
-| `crates/`, `bins/` | Rust workspace: 9 крейтов ядра (вкл. `doc-geom`, `verifier-core`) и 3 бинарника (`unidock`, изолированные `reader-worker` и `pdf-render-worker`) |
+| `crates/`, `bins/` | Рабочее пространство Rust, [статус крейтов и таблиц](docs/reference/component-status.md), исполняемые файлы (`unidock`, изолированные `reader-worker` и `pdf-render-worker`) |
 | `apps/` | Изолированные desktop GUI-клиенты ([apps/client/README.md](apps/client/README.md) — отдельный Cargo-workspace на `cpui`, работающий строго через `/v1/review/*` и `/v1/control/*`) |
-| `migrations/` | Неизменяемые миграции PostgreSQL 19 (`pg19/001..015`), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
-| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`, `learning/v1/`) и опись `SHA256SUMS` (45 схем, 19 базовых) |
+| `migrations/` | Неизменяемые миграции PostgreSQL 19 ([опись миграций](migrations/pg19/SHA256SUMS)), скрипты установки (`install/`), базовые сиды (`seeds/`) и SQL получателя (`consumer/`) |
+| `schemas/` | Единственный источник JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`, `learning/v1/`) и [опись схем](schemas/SHA256SUMS) |
 | `adapters/` | Чистые Python-пакеты: клиент/SDK хоста (`host/`), нейтральные API `/v1/review/*` и `/v1/control/*` (`host/review/`), SDK предметных модулей D12 (`extensions/`: `BaseDomainModule`, `ExecutionContext`, `lexers`, `grounding`, `weights_store`, `linear_head`, `verification_base`), ациклический OCR-пакет (`ocr/`: `contracts` → `engines` [`ModelBundleLoader`, `ManifestOnnxRuntime`] → `geometry` → `detection` → `verification` → `verifier` → `arbitration` → `pipeline` → `assembly` → `cascade` → `service`; `layout/` удалён), пакетное чтение (`batch/`), единый конфиг-слой провайдеров (`providers/`: `AgentFacade`, `AgentRouter`, `TaskRegistry`, `codecs/`, `drivers/{agy,codex,http_vlm,local_gpu}`) |
 | `extensions/` | Автономные предметные модули D12 (`estimates/`, `tz/`, `procurement_reconcile/`) на `BaseDomainModule` со своими схемами, моделями, сидами и `ruff.toml` (`TID251`) вне ядра |
 | `engines/` | [Манифесты, lock-файлы, зависимости и скрипты подготовки движков](engines/README.md) (`tesseract/`, `ocr/`, `geometry/`, `tsr/`, `stitching/`, `paddle-ocr/`, `learning/`, `math-solver/`, `vlm-gpu/`, legacy `deepseek-ocr/`) |
@@ -26,11 +26,11 @@
 | `backlog/` | Открытые задачи развития и приёмки ([backlog/README.md](backlog/README.md)) |
 | `benchmarks/` | Обвязка локального корпуса, регрессия, SQL замеров (`sql/`) и [контрольный baseline](benchmarks/baseline/README.md) |
 | `tests/` | Автопроверки, модульные (`unit/`), живые верификаторы (`verify/`), `integration/`, `migration/`, `shadow/`, `fixtures/` |
-| `corpus/` | Регрессионный архив (`archive/`), 71 сжатый слепок `reference-snapshot/1` ([corpus/snapshots/](corpus/snapshots/README.md) + `SHA256SUMS`, все `silver`, `cohort: "validation"`); выгрузки в `corpus/runs/` вне Git |
+| `corpus/` | Регрессионный архив (`archive/`), [слепки](corpus/snapshots/README.md) `reference-snapshot/1` (`status=gold_verified` — историческая отметка, `cohort=validation`, исключены из обучения); выгрузки в `corpus/runs/` вне Git |
 
 ## Быстрый старт
 
-Из корня репозитория (Linux x86-64, Rust 1.99.1, локальный кэш Cargo, Docker с `postgres:19.0-trixie`, Python 3.11+):
+Из корня репозитория (Linux x86-64, Rust по [rust-toolchain.toml](rust-toolchain.toml), локальный кэш Cargo, Docker с `postgres:19.0-trixie`, Python 3.11+):
 
 ```bash
 ./ops/build.sh

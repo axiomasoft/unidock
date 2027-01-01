@@ -25,7 +25,7 @@
 
 | Документ | О чём |
 |---|---|
-| [Хранение в PostgreSQL 19](internals/database-storage.md) | ER-диаграмма, таблицы `001..015` (`lib_ir_*`, `pol_tenant_gate`, `pol_stratum_certificate`, `pol_derived_lineage`, индексы и `CYCLE`-защита `015`), инварианты, `address/1` и права |
+| [Хранение в PostgreSQL 19](internals/database-storage.md) | ER-диаграмма, таблицы схемы `fs` (`lib_ir_*`, `pol_tenant_gate`, `pol_stratum_certificate`, `pol_derived_lineage`, индексы и `CYCLE`-защита `015`), инварианты, `address/1` и права |
 | [Хранение сложных структур](internals/document-representation.md) | Как XLSX, XLSB, ODS, XLS, DOCX, PDF/OCR (`hayro-syntax`, `transform/2`, `tsr-grid/1`), нейтральный GSFX, TXT и архивы ложатся в БД |
 | [Процессы и механики](internals/runtime-mechanics.md) | Приём D18, очередь и песочницы `reader-worker`/`pdf-render-worker`, `reap`/`LoadShedder`, индекс/обход, `host.read`, доставка `event v1`, DR и G14–G17 |
 | [Контуры обучения](internals/learning-pipeline.md) | `eligible_amendment`, охрана когорт D15, Контур A `bwrap` (`MultiTaskCellCriticV2` FP32) + Контур B GPU (`PP-OCRv6` LoRA от `v0`), `Exact Unlearning` и D12 |
@@ -46,7 +46,8 @@
 
 | Документ | О чём |
 |---|---|
-| [Схемы и миграции](reference/schemas.md) | JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`, `learning/v1/`), миграции `001..015` и SQL получателя |
+| [Реестр таблиц и крейтов](reference/component-status.md) | Статус каждого компонента, область применения и ссылка на потребителя |
+| [Схемы и миграции](reference/schemas.md) | JSON Schema (`v1/`, `host/v1/`, `reader/v1/`, `ocr/v1/`, `ocr/v2/`, `eval/v1/`, `domain-module/v2/`, `providers/v1/`, `learning/v1/`), [опись миграций](../migrations/pg19/SHA256SUMS) и SQL получателя |
 | [Сводка готовности](reference/readiness.md) | Пред-альфа матрица профилей, проверенные пределы, закрытые функции и блокеры |
 | [Команды и временные файлы](reference/commands.md) | Основные команды эксплуатации, проверки и правила работы с `tmp/` через `ops/scratch.py` |
 
@@ -54,7 +55,7 @@
 
 - [Главная README](../README.md) — краткий обзор и быстрый старт.
 - [Desktop GUI-клиент](../apps/client/README.md) — независимый клиент `apps/client` на Rust + `cpui` для сверки эталонов и управления через `/v1/review/*` и `/v1/control/*`.
-- [Эталонные слепки корпуса](../corpus/snapshots/README.md) — 71 сжатый слепок `reference-snapshot/1` (статус `silver`, `cohort: "validation"`) и правила ручного подтверждения `gold_verified`.
+- [Эталонные слепки корпуса](../corpus/snapshots/README.md) — регрессионный набор `reference-snapshot/1` (`status=gold_verified` — историческая отметка, `cohort=validation`) и правила ручного подтверждения.
 - [Бэклог задач](../backlog/README.md) — открытые задачи развития и приёмки.
 - [Движки](../engines/README.md) — закреплённые lock-файлы, зависимости и скрипты подготовки движков.
 - [Контрольный baseline](../benchmarks/baseline/README.md) — эталонные файлы для локальной регрессии.
