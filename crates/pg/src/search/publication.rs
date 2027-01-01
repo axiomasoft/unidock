@@ -67,7 +67,8 @@ impl Plan {
             .await?;
         let gate = query(
             "SELECT space::text,catalog_epoch,active_index,incarnation_id::text,acl_epoch
-             FROM lib_gate WHERE watermark=$1 AND ready",
+             FROM lib_gate WHERE watermark=$1 AND ready
+             AND nullif(current_setting('unidock.tenant',true),'') IS NULL",
         )
         .bind(&p.watermark)
         .fetch_optional(&mut *tx)
@@ -308,7 +309,8 @@ impl Staged {
         let valid: bool = query_scalar(
             "SELECT EXISTS(SELECT FROM lib_gate WHERE ready AND active_index IS NOT DISTINCT FROM $1
              AND watermark=$2 AND space::text=$3 AND catalog_epoch >= $4
-             AND incarnation_id::text=$5 AND acl_epoch=$6)")
+             AND incarnation_id::text=$5 AND acl_epoch=$6
+             AND nullif(current_setting('unidock.tenant',true),'') IS NULL)")
             .bind(plan.previous).bind(&plan.watermark).bind(&plan.space).bind(plan.cut)
             .bind(&plan.incarnation).bind(plan.acl_epoch)
             .fetch_one(&mut *tx).await?;

@@ -300,6 +300,9 @@ struct CheckGrants<'a> {
 }
 
 impl PolicyGate for CheckGrants<'_> {
+    fn uniform_search(&self, p: &Permit) -> Result<bool> {
+        Ok(self.deny_at.is_none() && self.gate.uniform_search(p)?)
+    }
     fn require(&self, c: &HostCommand, action: &str) -> Result<Permit> {
         self.calls.set(self.calls.get() + 1);
         ensure!(
@@ -336,6 +339,14 @@ async fn page_checks_grants_including_lookahead_and_closes_old_cursor_on_revoke(
                 answer.unwrap_err().downcast_ref(),
                 Some(unidock_model::Error::Denied)
             ));
+            let mut absent = q.clone();
+            absent.term = "no-result".into();
+            policy.calls.set(0);
+            let error = api.lookup(&mut lab.db, &absent, None).await.unwrap_err();
+            assert!(matches!(
+                error.downcast_ref(),
+                Some(unidock_model::Error::Denied)
+            ));
             assert_eq!(lab.count("SELECT count(*) FROM srch_cursor").await?, 0);
             continue;
         }
@@ -368,6 +379,9 @@ async fn page_checks_grants_including_lookahead_and_closes_old_cursor_on_revoke(
 struct WriteDuringGrant<'a>(Feed<'a>);
 
 impl PolicyGate for WriteDuringGrant<'_> {
+    fn uniform_search(&self, p: &Permit) -> Result<bool> {
+        self.0.lab.borrow().gate.uniform_search(p)
+    }
     fn require(&self, c: &HostCommand, action: &str) -> Result<Permit> {
         // Add a revision between the candidate read and payload read.
         // This would hit lock_timeout if authorization retained a PG gate.
@@ -411,5 +425,24 @@ async fn page_rechecks_catalog_after_releasing_the_gate_for_grants() -> Result<(
     ));
     assert_eq!(lab.count("SELECT count(*) FROM srch_cursor").await?, 0);
     assert_eq!(lookup(&mut lab).await?["index_lag"]["heads"], 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn tenant_filtered_connections_cannot_replace_the_global_generation() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    add(&lab, 1).await?;
+    let first = stage(&mut lab.db, &lab.gate).await?;
+    let published = library!(lab).publish(&mut lab.db, first).await?;
+    let next = stage(&mut lab.db, &lab.gate).await?;
+    sqlx::query("SELECT set_config('unidock.tenant','lab',false)")
+        .execute(&mut lab.db)
+        .await?;
+    assert!(stage(&mut lab.db, &lab.gate).await.is_err());
+    assert!(library!(lab).publish(&mut lab.db, next).await.is_err());
+    assert_eq!(
+        lab.count("SELECT active_index FROM lib_gate").await?,
+        published
+    );
     Ok(())
 }

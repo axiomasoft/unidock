@@ -50,6 +50,7 @@ pub(super) async fn query_hybrid(
                 FROM fs.srch_entry_tech_ext e
                 JOIN scope_snaps s ON s.gen = e.gen AND s.snap = e.snap
                 WHERE $9 <> '' AND e.ts_ru_tech @@ websearch_to_tsquery('fs.ru_tech'::regconfig, $9)
+                ORDER BY score DESC, e.snap, e.ref, e.fragment
                 LIMIT 100
             ) f
         ),
@@ -63,6 +64,7 @@ pub(super) async fn query_hybrid(
                 JOIN scope_snaps s ON s.gen = e.gen AND s.snap = e.snap
                 WHERE $15 <> ''
                   AND $15 OPERATOR(fs.<%) e.trgm_norm
+                ORDER BY sim DESC, e.snap, e.ref, e.fragment
                 LIMIT 100
             ) g
         ),
@@ -75,17 +77,18 @@ pub(super) async fn query_hybrid(
                 JOIN scope_snaps s ON s.gen = e.gen AND s.snap = e.snap
                 WHERE cardinality($10::text[]) > 0
                   AND e.code_tokens && $10::text[]
+                ORDER BY e.snap, e.ref, e.fragment
                 LIMIT 100
             ) c
         ),
         nums AS (
-            SELECT DISTINCT snap, ref, fragment, 1 AS rk
+            SELECT snap, ref, fragment, 1 AS rk
             FROM (
                 SELECT n.snap, n.ref, n.fragment
                 FROM srch_observation_number n
                 JOIN scope_snaps s ON s.gen = n.gen AND s.snap = n.snap
                 WHERE $11::text IS NOT NULL AND n.value = $11::numeric
-                UNION ALL
+                UNION
                 SELECT si.snap, si.ref, si.fragment
                 FROM fs.srch_number_si_ext si
                 JOIN scope_snaps s ON s.gen = si.gen AND s.snap = si.snap
@@ -95,6 +98,7 @@ pub(super) async fn query_hybrid(
                   AND si.si_dimension = $12
                   AND si.si_range_low <= $14::numeric
                   AND si.si_range_high >= $13::numeric
+                ORDER BY 1,2,3
                 LIMIT 100
             ) u
         ),
@@ -118,7 +122,9 @@ pub(super) async fn query_hybrid(
         JOIN srch_entry t
           ON t.gen = s.gen AND t.snap = f.snap AND t.ref = f.ref AND t.fragment = f.fragment
         JOIN lib_anchor a ON a.snap = t.snap AND a.ref = t.ref
-        WHERE (t.snap, t.ref, t.fragment) > ($4::text COLLATE \"C\", $5::text COLLATE \"C\", $6)
+        WHERE ($6::int<0 OR (-f.rank, t.snap, t.ref, t.fragment) > (
+            SELECT -rank,snap,ref,fragment FROM fused
+            WHERE (snap,ref,fragment)=($4::text,$5::text,$6)))
           AND readable(t.snap, t.ref)
           AND (cardinality($8::text[]) = 0 OR NOT EXISTS(
               SELECT FROM jsonb_array_elements(t.mapping->'ranges') v

@@ -54,19 +54,36 @@ impl Stamp {
         ]))
     }
 
-    async fn complete(&self, db: &mut PgConnection) -> Result<bool> {
-        // Require complete current heads for the superset of revisions
-        // eligible before source and path checks. Revoked revisions may
-        // legitimately be absent from a freshly built publication.
-        Ok(query_scalar(
-            "SELECT NOT EXISTS(SELECT FROM invalid_output)
-            AND NOT EXISTS (SELECT FROM lib_revision r WHERE NOT r.revoked AND r.acl='acl'
-               AND NOT EXISTS (SELECT FROM lib_head h JOIN srch_index_member m USING(snap)
-                 WHERE m.gen=$1 AND NOT m.incomplete AND h.rev=r.rev))",
-        )
-        .bind(self.generation)
-        .fetch_one(db)
-        .await?)
+    async fn missing(&self, db: &mut PgConnection, limit: i32) -> Result<Option<Vec<String>>> {
+        // EXCEPT visits each membership once even before ANALYZE. An empty
+        // string marks a revision with no head. Its latest-version fallback
+        // needs the full inventory path.
+        let missing: Option<Vec<String>> = query_scalar(
+            "SELECT ARRAY(
+                SELECT coalesce(h.snap::text,'') FROM lib_revision r LEFT JOIN lib_head h USING(rev)
+                WHERE NOT r.revoked AND r.acl='acl'
+                EXCEPT SELECT m.snap::text FROM srch_index_member m WHERE m.gen=$1 AND NOT m.incomplete
+                LIMIT $2)
+             WHERE NOT EXISTS (SELECT FROM invalid_output)")
+             .bind(self.generation).bind(i64::from(limit)+1).fetch_optional(&mut *db).await?;
+        let Some(missing) = missing else {
+            return Ok(None);
+        };
+        if missing.len() > limit as usize || missing.iter().any(String::is_empty) {
+            return Ok(None);
+        }
+        if !missing.is_empty() {
+            let simple:bool=query_scalar(
+                "SELECT NOT EXISTS(SELECT FROM lib_snapshot s JOIN lib_revision r USING(rev)
+                  WHERE s.snap=ANY($1::text[]) AND (
+                    EXISTS(SELECT FROM lib_revision sibling WHERE sibling.doc=r.doc AND sibling.rev<>r.rev)
+                    OR EXISTS(SELECT FROM srch_index_member m WHERE m.snap=s.snap AND m.gen=$2)))")
+                .bind(&missing).bind(self.generation).fetch_one(db).await?;
+            if !simple {
+                return Ok(None);
+            }
+        }
+        Ok(Some(missing))
     }
 }
 
@@ -122,6 +139,7 @@ async fn commands(
 pub(super) struct Page {
     stamp: Stamp,
     grants: BTreeMap<String, (String, Vec<u8>)>,
+    missing: Vec<String>,
 }
 
 impl Page {
@@ -140,6 +158,9 @@ impl Page {
                 *expected == rev && *fp == c.fingerprint_for(&p.source),
                 Error::Stale
             );
+            if self.missing.contains(&snap) {
+                continue;
+            }
             current.insert(
                 snap,
                 json!({"rev":rev,"title":c.external.object_key,"unindexed_latest":false}),
@@ -152,7 +173,7 @@ impl Page {
             space: self.stamp.space,
             current,
             unknown: false,
-            unindexed: Vec::new(),
+            unindexed: self.missing,
             revisions: Vec::new(),
         })
     }
@@ -172,6 +193,7 @@ impl Library<'_> {
             || q.include_chunks
             || q.tag.is_some()
             || !p.denied_anchors.is_empty()
+            || !self.policy.uniform_search(p)?
         {
             return Ok(None);
         }
@@ -180,10 +202,10 @@ impl Library<'_> {
             tx.commit().await?;
             return Ok(None);
         };
-        if !stamp.complete(&mut tx).await? {
+        let Some(lag) = stamp.missing(&mut tx, q.limit).await? else {
             tx.commit().await?;
             return Ok(None);
-        }
+        };
         let mut last = after(&mut tx, cursor, &stamp.fingerprint(p), fp).await?;
         let statement =
             include_str!("../../sql/page_anchors.sql").replace("/*match*/", predicate(q.mode));
@@ -192,7 +214,8 @@ impl Library<'_> {
         } else {
             q.term.clone()
         };
-        let mut selected = BTreeMap::new();
+        let mut selected = commands(&mut tx, p, &lag.iter().collect::<Vec<_>>()).await?;
+        let missing = selected.keys().cloned().collect();
         let mut found = 0;
         // A cursor is issued only after authorizing a real lookahead hit.
         let batch = q.limit + 1;
@@ -237,6 +260,10 @@ impl Library<'_> {
         for (snap, (rev, c)) in selected {
             grants.insert(snap, (rev, self.authorize_command(&c)?));
         }
-        Ok(Some(Page { stamp, grants }))
+        Ok(Some(Page {
+            stamp,
+            grants,
+            missing,
+        }))
     }
 }

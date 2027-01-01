@@ -150,8 +150,8 @@ impl Library<'_> {
                  ),
                  qctx AS (
                     SELECT websearch_to_tsquery('fs.ru_unaccent'::regconfig, $2) AS ru_q
-                 )
-                 SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,
+                 ), scored AS MATERIALIZED (
+                 SELECT t.gen,t.snap,t.ref,t.fragment,
                  (coalesce(ts_rank_cd(to_tsvector('fs.ru_unaccent'::regconfig, t.body), qctx.ru_q),0)::float8
                   + coalesce(fs.word_similarity($16, fs.trgm_key(t.body)),0)::float8 * 0.5
                   + CASE WHEN $12::text IS NOT NULL AND EXISTS(
@@ -161,14 +161,22 @@ impl Library<'_> {
                  JOIN scope_snaps ss ON ss.gen=t.gen AND ss.snap=t.snap
                  JOIN lib_anchor a ON a.snap=t.snap AND a.ref=t.ref
                  CROSS JOIN qctx
-                 WHERE (t.snap,t.ref,t.fragment)>($4::text COLLATE \"C\",$5::text COLLATE \"C\",$6)
-                  AND ({match_sql})
+                 WHERE ({match_sql})
                   AND readable(t.snap,t.ref)
                   AND (cardinality($8::text[])=0 OR NOT EXISTS(
                    SELECT FROM jsonb_array_elements(t.mapping->'ranges') v
                    WHERE v->'address'->>'ref'=ANY($8::text[]) OR EXISTS(
                     SELECT FROM unnest($8::text[]) denied WHERE starts_with(denied,(v->'address'->>'ref')||'-s'))))
-                 ORDER BY rank DESC, t.snap, t.ref, t.fragment LIMIT $7"
+                 ), page AS (
+                    SELECT * FROM scored
+                    WHERE $6::int<0 OR (-rank,snap,ref,fragment)>(
+                        SELECT -rank,snap,ref,fragment FROM scored
+                        WHERE (snap,ref,fragment)=($4::text,$5::text,$6))
+                    ORDER BY rank DESC,snap,ref,fragment LIMIT $7
+                 )
+                 SELECT t.snap::text,t.ref::text,t.fragment,t.mapping,t.body,p.rank
+                 FROM page p JOIN srch_entry t USING(gen,snap,ref,fragment)
+                 ORDER BY p.rank DESC,t.snap,t.ref,t.fragment"
             );
             let rows = query(&sql)
                 .bind(scope.generation)
@@ -296,7 +304,8 @@ impl Scope {
         let (cut, heads, age): (Option<i64>, i64, Option<i64>) = sqlx::query_as(
             "WITH times AS (
                  SELECT m.snap,max(e.ts) AS promoted FROM unnest($2::text[]) m(snap)
-                 LEFT JOIN wrk_event e ON e.snap=m.snap AND e.kind='head.promoted' GROUP BY m.snap
+                 JOIN lib_snapshot s ON s.snap=m.snap
+                 LEFT JOIN wrk_event e ON e.rev=s.rev AND e.snap=m.snap AND e.kind='head.promoted' GROUP BY m.snap
              )
              SELECT (SELECT cut FROM srch_generation WHERE gen=$1),count(*),
                     CASE WHEN count(*)=0 THEN 0 WHEN count(promoted)=count(*) THEN
