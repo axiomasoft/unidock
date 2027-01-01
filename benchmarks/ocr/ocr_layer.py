@@ -87,7 +87,7 @@ def trial(folder):
                 compose(PROJECT, "-f", override, *args, stdout=subprocess.DEVNULL)
 
             stack("up", "-d", "--wait")
-            first = []
+            first: list[dict[str, object]] = []
             for turn in range(2):
                 if turn:
                     stack("restart", "app")

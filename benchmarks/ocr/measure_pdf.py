@@ -9,7 +9,7 @@ import threading
 import time
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType
 
 from adapters.ocr.engines import worker
 from adapters.ocr.service.page_prep import read as read_page
@@ -128,7 +128,11 @@ def track_workers():
         # Record before routing to capture_stats() or the bounded global history.
         record(dict(entry, cpu_s=current.cpu_s, rss_kib=current.peak_kib))
 
-    worker.subprocess = SimpleNamespace(run=measured_run)
+    class _TimedSubprocess(ModuleType):
+        # Keep instrumentation local to the worker module.
+        run = staticmethod(measured_run)
+
+    worker.subprocess = _TimedSubprocess("subprocess")
     worker._record_stat = measured_stat
 
 
