@@ -326,8 +326,11 @@ fn handle_canvas_input(
 
     if resp.clicked()
         && let Some(bx) = hit
+        && !state.block_dirty_transition()
     {
         if bx.snapshot_page >= 1 && bx.snapshot_page != state.page_no {
+            state.block_edit = None;
+            state.cell_edit = None;
             state.page_no = bx.snapshot_page;
         }
         state.viewport.selected_row = bx.row.map(|r| (bx.block_id.clone(), r));

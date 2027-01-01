@@ -380,6 +380,8 @@ impl AppState {
         };
         let target_page = sheet_idx + 1;
         if doc.snapshot.pages.iter().any(|p| p.page == target_page) {
+            self.block_edit = None;
+            self.cell_edit = None;
             self.page_no = target_page;
             self.orig_preview.sheet_scroll_y = 0.0;
             self.orig_preview.sheet_col_page = 0;
@@ -435,6 +437,7 @@ mod tests {
             assert!(!is_libreoffice_renderable(ext));
         }
         let disguised = crate::api::ReviewDocument {
+            revision: String::new(),
             schema: "review-document/1".into(),
             doc_id: "EST-DOC-LSR-001".into(),
             group: "estimates".into(),
