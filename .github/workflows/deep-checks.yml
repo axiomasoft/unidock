@@ -293,7 +293,7 @@ jobs:
           dest: local
       - name: Quint formal typecheck and invariant verification
         run: |
-          quint typecheck specs/core_safety.qnt
+          python3 -B ops/scratch.py run bash specs/check_document_progress.sh
           for inv in \
             NoDoubleExternalCharge \
             NoReadAfterRevokeEpoch \
@@ -301,7 +301,8 @@ jobs:
             NoEventLossBeforeAck \
             NoLeakageOnPartialInfluence \
             HoldAlwaysBlocksDelete \
-            FenceMonotonicity
+            FenceMonotonicity \
+            PrunedNeverHeadOrUnacked
           do
             quint verify --invariant="$inv" --max-steps=8 specs/core_safety.qnt
           done

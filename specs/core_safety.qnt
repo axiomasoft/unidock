@@ -1,5 +1,5 @@
 // -*- mode: Bluespec; -*-
-// Formal specification for unidock core safety (8 invariants) and liveness (2 properties).
+// Formal specification for unidock core safety (8 invariants) and liveness (3 properties).
 // Synchronized with migrations/pg19/001..018 via tools/security/check_spec_sync.py.
 
 module core_safety {
@@ -71,7 +71,12 @@ module core_safety {
     snapOutbox' = Set(),
   }
 
+  // The two analysis jobs are submitted at init. Unlike unfinished read
+  // jobs they never transfer to a later epoch. See fs.claim in 016.
+  pure val analysisEpoch = Map("j1" -> 1, "j2" -> 1)
+
   action Claim(j: str): bool = all {
+    analysisEpoch.get(j) == epoch,
     ready,
     jobState.get(j) == "ready",
     jobState' = jobState.set(j, "leased"),
@@ -566,7 +571,24 @@ module core_safety {
     }
   }
 
+  action progressDocument(r: str): bool = {
+    nondet ev = Events.oneOf()
+    any {
+      advanceReadJob(r), transferSnapshotEpoch(r), abortRevokedSnapshot(r, ev), sealSnapshot(r, ev)
+    }
+  }
+
+  // Finite projection for TLC. Other actions leave builds, revokedRevs and
+  // epoch unchanged. Repeated acknowledgement permits stuttering even with
+  // no runnable jobs. Both models use the same document transitions.
+  action documentStep = {
+    nondet r = Revs.oneOf()
+    nondet ev = Events.oneOf()
+    any { Revoke(r, ev), progressDocument(r), DeliverAndAck(ev) }
+  }
+
   action step = any {
+    documentStep,
     {
       nondet j = Jobs.oneOf()
       any { Claim(j), Reserve(j), Arm(j), Reap(j), Observe(j) }
@@ -574,18 +596,11 @@ module core_safety {
     {
       nondet r = Revs.oneOf()
       nondet ev = Events.oneOf()
-      any {
-        Read(r), Revoke(r, ev), Promote(r, "s_next", ev),
-        advanceReadJob(r), transferSnapshotEpoch(r), abortRevokedSnapshot(r, ev), sealSnapshot(r, ev)
-      }
+      any { Read(r), Promote(r, "s_next", ev) }
     },
     {
       nondet b = Blobs.oneOf()
       any { Hold(b), ReleaseHold(b), ArmRetirement(b) }
-    },
-    {
-      nondet ev2 = Events.oneOf()
-      DeliverAndAck(ev2)
     },
     {
       nondet s = Snaps.oneOf()
@@ -634,6 +649,11 @@ module core_safety {
       snapOutbox.forall(se => se.snap != s or acked.contains(se.ev))
     )
 
+  run staleClaimTest = init
+    .then(Claim("j1"))
+    .then(Revoke("r1", "e1"))
+    .then(Claim("j2").fail())
+
   run revokeDuringLeaseTest = init
     .then(advanceReadJob("r1"))
     .then(advanceReadJob("r2"))
@@ -657,7 +677,17 @@ module core_safety {
     .then(sealSnapshot("r2", "e3"))
     .expect(builds.get("r2").jobEpoch == 1 and builds.get("r2").sealEpoch == 2 and NoReadAfterRevokeEpoch)
 
-  // ---- 2 Liveness Properties (checked in TLC under weak fairness WF) ----
+  // ---- 3 Liveness Properties ----
+
+  // Two accepted revisions, finite revocations, a ready gate. A continuously
+  // enabled build transition for each revision eventually runs. Stale jobs
+  // with no transition are NOT assumed to progress by this fairness premise.
+  temporal EventualDocumentTermination =
+    Revs.forall(r =>
+      progressDocument(r).weakFair(Set(builds)) implies
+        always(builds.get(r).state == "building" implies
+          eventually(builds.get(r).state == "sealed" or builds.get(r).state == "failed"))
+    )
 
   temporal EventualReapPreArm =
     Jobs.forall(j =>
