@@ -174,6 +174,7 @@ where
                 db,
                 gate,
                 &mut reply_guard,
+                profile.content_summary,
                 &mut admit,
             )
             .await;

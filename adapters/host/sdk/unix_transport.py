@@ -15,7 +15,15 @@ from typing import Any
 from adapters.wire import encode
 
 from .errors import AuthorityUnavailableError, ReceiptConflictError, SchemaError, TransportLostError
-from .schemas import _DETAILS_SHA, _READ_VALIDATOR, _RESPONSE_VALIDATOR, _ROOT, ValidatedReply, validate_profile_reply
+from .schemas import (
+    _CONTENT_SHA,
+    _DETAILS_SHA,
+    _READ_VALIDATOR,
+    _RESPONSE_VALIDATOR,
+    _ROOT,
+    ValidatedReply,
+    validate_profile_reply,
+)
 
 _MAX_FRAME = 1 << 20
 _CHUNK_SIZE = 65_536
@@ -68,12 +76,14 @@ class UnixSocketTransport:
         timeout_s: float = 30.0,
         max_bytes: int = _MAX_INGEST_BYTES,
         error_details: bool = False,
+        content_summary: bool = False,
     ) -> None:
         self.socket_path = str(socket_path)
         self.source = source
         self.timeout_s = timeout_s
         self.max_bytes = max_bytes
         self.error_details = error_details
+        self.content_summary = content_summary
 
     def _connect(self) -> socket.socket:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -86,6 +96,8 @@ class UnixSocketTransport:
         return sock
 
     def _handshake(self, sock: socket.socket, hello_payload: dict[str, Any]) -> dict[str, Any]:
+        if self.content_summary and hello_payload["protocol"] == "host-read/1":
+            hello_payload = {**hello_payload, "content_summary": _CONTENT_SHA}
         if self.error_details:
             hello_payload = {**hello_payload, "error_details": _DETAILS_SHA}
         hello = {"v": 1, "id": "hello", "op": "hello", "payload": hello_payload}
@@ -210,7 +222,11 @@ class UnixSocketTransport:
                                 raise ReceiptConflictError("stream_metadata_mismatch", code="Corrupt")
                             reply["data"] = json.loads(body.decode("utf-8"))
                         validate_profile_reply(
-                            reply, reading=True, detailed=self.error_details, validator=_READ_VALIDATOR
+                            reply,
+                            reading=True,
+                            detailed=self.error_details,
+                            validator=_READ_VALIDATOR,
+                            content_summary=self.content_summary,
                         )
                         if reply.get("status") == "ok" and reply.get("id") != req_id:
                             raise SchemaError("read_correlation_mismatch", code="BadSchema")

@@ -4,6 +4,7 @@
 e0f73bd862bde39b55afd41484537d87925a6de469cfb4533c3fcb30d881ffe2  schemas/eval/v1/release-quality-passport.json
 9ea7ff965b32c14fe1d12690d9c36819c80bbf00a849d7bf811f861da964efc4  schemas/eval/v1/semantic-verdict.json
 1808b489983fa93f9723c1338671da0c5cfcfdfb7c862ddd6df794fbe0a17535  schemas/eval/v1/visual-page.json
+83c53ead3582041be52c78e86f0278a6bfb4f6a2592dd6edde55c4a100b3e29c  schemas/host/v1/content-summary.json
 ed1ae1b00b99bad629dc39c444cd4017aa7242be6284382f90685b6df9c5c5bd  schemas/host/v1/control-api.json
 2e57a608014afce69650d262e917a5fda28f791abc889db0ead9a374aedc8850  schemas/host/v1/error-details.json
 beffaf0cf0dfc1e7aeab50757814b06269172a9c2153960981ef9b5c4beec1cd  schemas/host/v1/evaluation.json
