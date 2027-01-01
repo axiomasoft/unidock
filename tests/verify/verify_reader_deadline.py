@@ -9,7 +9,7 @@ import secrets
 import subprocess
 import time
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from ops.scratch import Scratch
 from ops.volumes import compose, fresh
@@ -53,9 +53,9 @@ WHEN (new.n < 16) EXECUTE FUNCTION fs.slow_commit()
 def generate(directory: Path) -> int:
     rows = (f'<row r="{n}"><c r="A{n}"><v>{n}</v></c></row>' for n in range(1, ROWS + 1))
     path = directory / "sheet.xlsx"
-    with ZipFile(io.BytesIO(workbook(rows))) as source, ZipFile(path, "x", ZIP_DEFLATED) as out:
+    with ZipFile(io.BytesIO(workbook(rows))) as source, ZipFile(path, "x") as out:
         for name in source.namelist():
-            out.writestr(name, source.read(name))
+            out.writestr(ZipInfo(name), source.read(name), compress_type=ZIP_DEFLATED)
     path.chmod(0o444)
     directory.chmod(0o755)
     return path.stat().st_size
@@ -63,7 +63,9 @@ def generate(directory: Path) -> int:
 
 def exercise(project: str, delay: bool, overlay: Path) -> dict[str, int | str]:
     def run(*args: str) -> str:
-        result = compose(project, *args, overlays=(overlay,), timeout=TIMEOUT_S, capture_output=True, text=True)
+        result = compose(
+            project, *args, overlays=(overlay,), env_file=os.devnull, timeout=TIMEOUT_S, capture_output=True, text=True
+        )
         return result.stdout.strip()
 
     def sql(statement: str) -> str:
@@ -71,7 +73,7 @@ def exercise(project: str, delay: bool, overlay: Path) -> dict[str, int | str]:
             "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "fs", "-c", statement
         )
 
-    fresh(project, overlays=(overlay,))
+    fresh(project, overlays=(overlay,), env_file=os.devnull)
     try:
         run("up", "-d", "--wait")
         if delay:

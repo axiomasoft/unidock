@@ -1,5 +1,5 @@
 //! The coordinator owns the clock. The sandbox cannot extend a deadline by
-//! trickling partial frames. Neither can an interrupted coordinator orphan it.
+//! trickling partial frames. A separate child alarm survives coordinator loss.
 use super::{CgroupGuard, CgroupMode};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -67,14 +67,17 @@ impl Budget {
 
 // This owner always kills the tree before reaping the leader, including if
 // spawning the monitor fails. A recycled PGID must never be signalled.
-pub(super) struct Tree(pub(super) Child, pub(super) CgroupGuard);
+pub(super) struct Tree {
+    pub(super) child: Child,
+    pub(super) group: CgroupGuard,
+}
 
 impl Tree {
     fn stop(&mut self) -> std::io::Result<bool> {
-        self.1.kill_tree();
-        let _ = self.0.kill();
-        let ok = self.0.wait()?.success();
-        self.1.remove();
+        self.group.kill_tree();
+        let _ = self.child.kill();
+        let ok = self.child.wait()?.success();
+        self.group.remove();
         Ok(ok)
     }
 }
@@ -95,7 +98,7 @@ pub struct ReaderGuard {
 impl ReaderGuard {
     pub(super) fn start(mut tree: Tree, started: Instant) -> Result<Self> {
         let budget = Budget::new(started);
-        let mode = tree.1.mode().clone();
+        let mode = tree.group.mode().clone();
         let mut deadline = budget.deadline();
         let (tx, rx) = sync_channel(1);
         let handle = Builder::new()
@@ -193,7 +196,7 @@ mod tests {
     fn monitor_kills_a_stalled_child_even_without_io() -> Result<()> {
         let child = Command::new("sleep").arg("60").process_group(0).spawn()?;
         let group = CgroupGuard::attach(child.id(), Default::default());
-        let tree = Tree(child, group);
+        let tree = Tree { child, group };
         // Consume almost all the reader budget without a long real-time wait.
         let mut guard = ReaderGuard::start(tree, Instant::now() - Duration::from_millis(29_900))?;
         let latest = Instant::now() + Duration::from_secs(3);

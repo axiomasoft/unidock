@@ -6,7 +6,7 @@ pub(super) struct PendingFault {
     pub(super) reason: String,
     pub(super) id: String,
     pub(super) reader: serde_json::Value,
-    pub(super) start: Frontier,
+    pub(super) start: AttemptStart,
 }
 
 pub(super) enum Outcome {
@@ -16,32 +16,22 @@ pub(super) enum Outcome {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Frontier {
+pub(super) struct AttemptStart {
     generation: i64,
     blocks: i64,
 }
 
-impl Frontier {
+impl AttemptStart {
     pub(super) async fn capture(db: &mut PgConnection, rev: &str, generation: i64) -> Result<Self> {
         Ok(Self {
             generation,
-            blocks: committed(db, rev).await?,
+            blocks: pg::queue::committed_blocks(db, rev, generation).await?,
         })
     }
 
     pub(super) async fn advanced(&self, db: &mut PgConnection, rev: &str) -> Result<bool> {
-        Ok(committed(db, rev).await? > self.blocks)
+        Ok(pg::queue::committed_blocks(db, rev, self.generation).await? > self.blocks)
     }
-}
-
-async fn committed(db: &mut PgConnection, rev: &str) -> Result<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM fs.lib_snapshot s JOIN fs.lib_block b USING (snap)
-         WHERE s.rev = $1 AND s.state = 'building'",
-    )
-    .bind(rev)
-    .fetch_one(db)
-    .await?)
 }
 
 impl PendingFault {

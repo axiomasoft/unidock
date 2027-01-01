@@ -1,10 +1,10 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     fs::File,
     io::Seek,
     os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 use unidock_model::{RSS, hash_reader};
 
@@ -79,27 +79,15 @@ pub fn spawn_guarded(
     expected: &str,
     work: &Path,
     limits: CgroupLimits,
-) -> Result<(
-    std::process::ChildStdin,
-    std::process::ChildStdout,
-    ReaderGuard,
-)> {
+) -> Result<(ChildStdin, ChildStdout, ReaderGuard)> {
     let started = std::time::Instant::now();
     let mut child = spawn_timed(path, expected, work, HARD_SECONDS)?;
     let policy = CgroupGuard::policy_from_env();
     match CgroupGuard::attach_checked(child.id(), limits, policy) {
-        Ok(guard) => {
-            let mut tree = Tree(child, guard);
-            let input = tree
-                .0
-                .stdin
-                .take()
-                .ok_or_else(|| anyhow::anyhow!("stdin"))?;
-            let output = tree
-                .0
-                .stdout
-                .take()
-                .ok_or_else(|| anyhow::anyhow!("stdout"))?;
+        Ok(group) => {
+            let mut tree = Tree { child, group };
+            let input = tree.child.stdin.take().context("stdin")?;
+            let output = tree.child.stdout.take().context("stdout")?;
             Ok((input, output, ReaderGuard::start(tree, started)?))
         }
         Err(err) => {

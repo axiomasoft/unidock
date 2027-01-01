@@ -1,13 +1,16 @@
 mod support;
 
 use anyhow::Result;
+use serde_json::json;
 use std::time::{Duration, Instant};
 use support::{Lab, packet, synthetic, synthetic_command};
 use unidock_cli::{
     Runtime,
     queue_guard::{QueueBackoff, drain_one_with},
 };
-use unidock_model::Accepted;
+use unidock_core::PolicyGate;
+use unidock_model::{Accepted, Error};
+use unidock_pg::blocks::{claim, plan, put, start};
 use unidock_pg::{Cut, connect};
 
 #[tokio::test]
@@ -70,12 +73,7 @@ async fn delayed_commits_dont_exhaust_the_reader() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn only_committed_progress_earns_a_fresh_attempt() -> Result<()> {
-    use serde_json::json;
-    use unidock_core::PolicyGate;
-    use unidock_pg::blocks::{claim, plan, put, start};
-    let mut lab = Lab::new(false).await?;
+async fn building(lab: &mut Lab) -> Result<String> {
     let bytes = synthetic(r#"<sheetData><row r="1"/></sheetData>"#)?;
     let cmd = synthetic_command(&bytes);
     let response = lab
@@ -91,6 +89,27 @@ async fn only_committed_progress_earns_a_fresh_attempt() -> Result<()> {
     )
     .await?;
     plan(&mut lab.db, &snap, &[json!({"part":"sheet1"})], 1).await?;
+    Ok(snap)
+}
+
+async fn write_first(db: &mut sqlx::PgConnection, snap: &str) -> Result<()> {
+    let lease = claim(db, 1, &format!("{snap}-sheet1")).await?;
+    put(
+        db,
+        &lease,
+        0,
+        &json!({"row":1,"cells":{}}),
+        &json!({"row":1}),
+        Cut::None,
+    )
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_committed_progress_earns_a_fresh_attempt() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let snap = building(&mut lab).await?;
     let mut attempts = 0;
     let mut backoff = QueueBackoff::default();
     let first = drain_one_with(
@@ -101,16 +120,7 @@ async fn only_committed_progress_earns_a_fresh_attempt() -> Result<()> {
         Instant::now(),
         async |db, _| {
             attempts += 1;
-            let lease = claim(db, 1, &format!("{snap}-sheet1")).await?;
-            put(
-                db,
-                &lease,
-                0,
-                &json!({"row":1,"cells":{}}),
-                &json!({"row":1}),
-                Cut::None,
-            )
-            .await?;
+            write_first(db, &snap).await?;
             anyhow::bail!("reader interrupted after commit")
         },
     )
@@ -132,16 +142,7 @@ async fn only_committed_progress_earns_a_fresh_attempt() -> Result<()> {
         1,
         Instant::now(),
         async |db, _| {
-            let lease = claim(db, 1, &format!("{snap}-sheet1")).await?;
-            put(
-                db,
-                &lease,
-                0,
-                &json!({"row":1,"cells":{}}),
-                &json!({"row":1}),
-                Cut::None,
-            )
-            .await?;
+            write_first(db, &snap).await?;
             anyhow::bail!("reader interrupted without progress")
         },
     )
@@ -154,5 +155,117 @@ async fn only_committed_progress_earns_a_fresh_attempt() -> Result<()> {
         .await?,
         1
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn progress_survives_disconnect_before_failure_recording() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let snap = building(&mut lab).await?;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let mut backoff = QueueBackoff::default();
+    let err = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        Instant::now(),
+        async |db, _| {
+            write_first(db, &snap).await?;
+            sqlx::query("SELECT pg_terminate_backend($1, 2000)")
+                .bind(pid)
+                .execute(&mut admin)
+                .await?;
+            anyhow::bail!(Error::ReaderFailed)
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("reader_failed persist="));
+    lab.reconnect().await?;
+    assert!(
+        drain_one_with(
+            &mut lab.db,
+            &mut backoff,
+            &lab.worker,
+            1,
+            Instant::now(),
+            async |_, _| panic!("retry before yielding")
+        )
+        .await?
+    );
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_snapshot WHERE state='building'")
+            .await?,
+        1
+    );
+    assert_eq!(lab.count("SELECT count(*) FROM wrk_read_retry").await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn integrity_fault_takes_precedence_over_progress() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let snap = building(&mut lab).await?;
+    let err = drain_one_with(
+        &mut lab.db,
+        &mut QueueBackoff::default(),
+        &lab.worker,
+        3,
+        Instant::now(),
+        async |db, _| {
+            write_first(db, &snap).await?;
+            anyhow::bail!(Error::Corrupt)
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(Error::from_anyhow(&err), Some(Error::Incomplete));
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_snapshot WHERE state='failed' AND reason='Corrupt'")
+            .await?,
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn exhausted_wait_only_defers_when_no_progress() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let snap = building(&mut lab).await?;
+    let mut backoff = QueueBackoff::default();
+    for progress in [false, true] {
+        let result = drain_one_with(
+            &mut lab.db,
+            &mut backoff,
+            &lab.worker,
+            1,
+            Instant::now() + Duration::from_secs(10),
+            async |db, _| {
+                if progress {
+                    write_first(db, &snap).await?;
+                }
+                anyhow::bail!(Error::Overloaded)
+            },
+        )
+        .await;
+        if progress {
+            assert!(result?);
+        } else {
+            assert_eq!(
+                Error::from_anyhow(&result.unwrap_err()),
+                Some(Error::Overloaded)
+            );
+        }
+        assert_eq!(backoff.active_count(Instant::now()), 1);
+        assert_eq!(
+            backoff.active_count(Instant::now() + Duration::from_secs(6)),
+            0
+        );
+        assert_eq!(lab.count("SELECT count(*) FROM wrk_read_retry").await?, 0);
+    }
     Ok(())
 }

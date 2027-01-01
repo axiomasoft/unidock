@@ -13,7 +13,7 @@ const DEFAULT_MAX_ENTRIES: usize = 1024;
 const BACKOFF_SCHEDULE_S: [u64; 4] = [5, 15, 60, 300];
 
 mod progress;
-use progress::{Frontier, Outcome, PendingFault};
+use progress::{AttemptStart, Outcome, PendingFault};
 
 #[derive(Debug)]
 pub struct QueueBackoff {
@@ -74,7 +74,7 @@ impl QueueBackoff {
         reason: &str,
         worker: &unidock_io::Worker,
         now: Instant,
-        start: Frontier,
+        start: AttemptStart,
     ) -> Result<bool> {
         self.pending = Some(PendingFault {
             start,
@@ -174,6 +174,26 @@ pub fn sqlstate_tag(err: &sqlx::Error) -> Cow<'_, str> {
     }
 }
 
+fn shared_failure(cause: Option<Error>) -> bool {
+    matches!(
+        cause,
+        Some(
+            Error::Policy
+                | Error::Worker
+                | Error::Journal
+                | Error::Database
+                | Error::Writer
+                | Error::CapacityExhausted
+                | Error::Configuration
+                | Error::Migrations
+                | Error::Offline
+                | Error::Originals
+                | Error::Binding
+                | Error::UnknownCommit
+        )
+    )
+}
+
 /// Processes at most one pending revision using `run_build`.
 /// Shared between the service drain loop and PostgreSQL integration tests.
 pub async fn drain_one_with(
@@ -191,7 +211,7 @@ pub async fn drain_one_with(
     let Some((rev, generation)) = pg::queue::next_attempt(db, &skips).await? else {
         return Ok(false);
     };
-    let start = Frontier::capture(db, &rev, generation).await?;
+    let start = AttemptStart::capture(db, &rev, generation).await?;
     for attempt in 1..=reader_attempts {
         pg::queue::recover(db).await?;
         match run_build(db, &rev).await {
@@ -225,26 +245,14 @@ pub async fn drain_one_with(
                     return Err(e);
                 }
                 if cause == Some(Error::Overloaded) {
+                    if start.advanced(db, &rev).await? {
+                        backoff.schedule(rev, Instant::now(), 0);
+                        return Ok(true);
+                    }
                     backoff.record_deferred(rev, Instant::now());
                     return Err(e);
                 }
-                if matches!(
-                    cause,
-                    Some(
-                        Error::Policy
-                            | Error::Worker
-                            | Error::Journal
-                            | Error::Database
-                            | Error::Writer
-                            | Error::CapacityExhausted
-                            | Error::Configuration
-                            | Error::Migrations
-                            | Error::Offline
-                            | Error::Originals
-                            | Error::Binding
-                            | Error::UnknownCommit
-                    )
-                ) {
+                if shared_failure(cause) {
                     return Err(e);
                 }
                 let reason = match cause {
