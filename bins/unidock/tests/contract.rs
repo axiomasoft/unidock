@@ -72,11 +72,12 @@ async fn roles_and_ready() -> Result<()> {
             .is_err()
     );
     assert_eq!(
-        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('wrk_read_retry','srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','pol_tenant_gate','pol_stratum_certificate','pol_derived_artifact','pol_derived_lineage','pol_schema_cache','wrk_ocr_staging','srch_entry_stage','lib_ir_node','lib_ir_edge','lib_ir_overlay','lib_ir_raster_ref','lib_summary_blob','lib_page_summary','srch_entry_tech_ext','srch_number_si_ext') AND tablename !~ '^lib_ir_(node|edge|overlay|raster_ref)_p[0-9]{2}$'")
+        l.count("SELECT count(*) FROM pg_tables WHERE schemaname='fs' AND tablename NOT IN ('wrk_rebuild','wrk_read_retry','srch_index_member','srch_cursor','srch_contribution','rev_amendment','rev_review_action','rev_reviewer','rev_provenance','rev_training_permission','rev_training_revocation','srch_part_chunk','srch_observation_number','lib_tenant_blob','pol_extension_registration','pol_history','pol_tenant_gate','pol_stratum_certificate','pol_derived_artifact','pol_derived_lineage','pol_schema_cache','wrk_ocr_staging','srch_entry_stage','lib_ir_node','lib_ir_edge','lib_ir_overlay','lib_ir_raster_ref','lib_summary_blob','lib_page_summary','srch_entry_tech_ext','srch_number_si_ext') AND tablename !~ '^lib_ir_(node|edge|overlay|raster_ref)_p[0-9]{2}$'")
             .await?,
         48
     );
     for table in [
+        "wrk_rebuild",
         "wrk_read_retry",
         "srch_index_member",
         "srch_cursor",
