@@ -15,6 +15,7 @@ pub mod gate;
 #[cfg(feature = "lab")]
 mod lab;
 pub mod local;
+pub mod ocr;
 mod policy;
 pub mod rebuild;
 pub mod search;

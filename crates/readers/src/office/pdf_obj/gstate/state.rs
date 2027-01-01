@@ -3,7 +3,8 @@
 use super::super::*;
 
 #[derive(Clone, Debug)]
-pub(super) struct GState {
+pub(crate) struct GState {
+    pub(super) ctm_valid: bool,
     pub(super) ctm: [f64; 6],
     pub(super) clip_rect: Option<[f64; 4]>,
     pub(super) tr: i64,
@@ -21,6 +22,7 @@ pub(super) struct GState {
 impl Default for GState {
     fn default() -> Self {
         Self {
+            ctm_valid: true,
             ctm: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             clip_rect: None,
             tr: 0,
@@ -75,6 +77,8 @@ pub(crate) struct ScanState {
     pub low_contrast_text_ops: usize,
     pub clipped_text_ops: usize,
     pub image_ops: usize,
+    pub(super) image_ordinal: usize,
+    pub image_placements: Vec<Value>,
     pub form_ops: usize,
     pub vector_ops: usize,
     pub clip_ops: usize,
@@ -102,6 +106,8 @@ impl ScanState {
             low_contrast_text_ops: 0,
             clipped_text_ops: 0,
             image_ops: 0,
+            image_ordinal: 0,
+            image_placements: Vec::new(),
             form_ops: 0,
             vector_ops: 0,
             clip_ops: 0,
@@ -260,8 +266,10 @@ pub(super) fn handle_color_and_style(
     let (n, len) = nums6(ops);
     match op {
         b"cm" => {
-            if len >= 6 && n.iter().all(|v| v.is_finite()) {
+            if len == 6 && ops.len() == 6 && n.iter().all(|v| v.is_finite()) {
                 gs.ctm = mat_mul(gs.ctm, n);
+            } else {
+                gs.ctm_valid = false;
             }
         }
         b"w" => {
