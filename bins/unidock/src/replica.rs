@@ -62,12 +62,18 @@ fn valid(root: &Path, name: &str, size: i64, expected: &[u8], full: bool) -> Res
     Ok(actual == hex::encode(expected))
 }
 
-async fn metadata(db: &mut PgConnection, name: &str, state: &str) -> Result<(i64, Vec<u8>)> {
+async fn metadata(
+    db: &mut PgConnection,
+    name: &str,
+    state: &str,
+    known_sha: Option<&[u8]>,
+) -> Result<(i64, Vec<u8>)> {
     let rows = sqlx::query_as::<_, (i64, Vec<u8>, String)>(
         "SELECT bytes,sha::bytea,state FROM fs.lib_replica JOIN fs.lib_blob USING(sha)
-         WHERE object_id=$1 FOR UPDATE OF lib_replica",
+         WHERE object_id=$1 AND ($2::bytea IS NULL OR sha=$2) FOR UPDATE OF lib_replica",
     )
     .bind(name)
+    .bind(known_sha)
     .fetch_all(db)
     .await?;
     let [(size, sha, actual)] = rows.as_slice() else {
@@ -78,12 +84,22 @@ async fn metadata(db: &mut PgConnection, name: &str, state: &str) -> Result<(i64
 }
 
 pub(crate) async fn mark_lost(db: &mut PgConnection, root: &Path, name: &str) -> Result<()> {
+    mark_missing(db, root, name, None).await.map(|_| ())
+}
+
+async fn mark_missing(
+    db: &mut PgConnection,
+    root: &Path,
+    name: &str,
+    known_sha: Option<&[u8]>,
+) -> Result<bool> {
     let mut tx = db.begin().await?;
     let space = volume(&mut tx, root).await?;
-    let (size, sha) = metadata(&mut tx, name, "held").await?;
+    let (size, sha) = metadata(&mut tx, name, "held", known_sha).await?;
     // Recheck the file under the row lock. Journal I/O errors or a concurrent
     // repair must never turn a healthy replica into a lost one.
-    if !valid(root, name, size, &sha, true)? {
+    let missing = !valid(root, name, size, &sha, true)?;
+    if missing {
         check_space(&root.join("space"), &space)?;
         query(
             "UPDATE fs.lib_replica SET state='lost' WHERE state='held' AND object_id=$1 AND sha=$2",
@@ -94,7 +110,7 @@ pub(crate) async fn mark_lost(db: &mut PgConnection, root: &Path, name: &str) ->
         .await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(missing)
 }
 
 const PAGE: usize = 512;
@@ -109,6 +125,15 @@ pub struct Scan {
 /// Do not hold a transaction, PDP permit or journal lock across filesystem I/O.
 pub async fn scan(db: &mut PgConnection, root: &Path, full: bool) -> Result<Scan> {
     let space = volume(db, root).await?;
+    let end: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT store::text, object_id::text, ver::text FROM fs.lib_replica
+         ORDER BY store DESC,object_id DESC,ver DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(end) = end else {
+        return Ok(Scan::default());
+    };
     let mut cursor = (String::new(), String::new(), String::new());
     let mut result = Scan::default();
     loop {
@@ -116,19 +141,22 @@ pub async fn scan(db: &mut PgConnection, root: &Path, full: bool) -> Result<Scan
             "SELECT r.store::text,r.object_id::text,r.ver::text,b.bytes,r.sha::bytea
              FROM fs.lib_replica r JOIN fs.lib_blob b USING(sha)
              WHERE r.state='held' AND (r.store,r.object_id,r.ver)>($1,$2,$3)
+             AND (r.store,r.object_id,r.ver)<=($5,$6,$7)
              ORDER BY r.store,r.object_id,r.ver LIMIT $4",
         )
         .bind(&cursor.0)
         .bind(&cursor.1)
         .bind(&cursor.2)
         .bind(PAGE as i64)
+        .bind(&end.0)
+        .bind(&end.1)
+        .bind(&end.2)
         .fetch_all(&mut *db)
         .await?;
         let last = batch.len() < PAGE;
         for (store, name, version, size, sha) in batch {
             if !valid(root, &name, size, &sha, full)? {
-                mark_lost(db, root, &name).await?;
-                result.missing += 1;
+                result.missing += u64::from(mark_missing(db, root, &name, Some(&sha)).await?);
             }
             result.checked += 1;
             cursor = (store, name, version);
@@ -158,7 +186,7 @@ pub async fn restore(db: &mut PgConnection, root: &Path, epoch: i64, name: &str)
     let mut tx = db.begin().await?;
     unidock_pg::gate::lock_global_exclusive(&mut tx).await?;
     let space = volume(&mut tx, root).await?;
-    let (size, sha) = metadata(&mut tx, name, "lost").await?;
+    let (size, sha) = metadata(&mut tx, name, "lost", None).await?;
     ensure!(valid(root, name, size, &sha, true)?, Error::Originals);
     check_space(&root.join("space"), &space)?;
     let restored: bool = query_scalar("SELECT fs.restore_replica($1,$2::text::uuid,$3,$4,$5)")

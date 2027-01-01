@@ -3,9 +3,8 @@
 import json
 import os
 import secrets
-import subprocess
 from pathlib import Path
-from time import monotonic, monotonic_ns, sleep
+from time import monotonic, sleep
 
 from ops.scratch import Scratch
 from ops.volumes import IMAGES, compose, docker, fresh, utility
@@ -65,45 +64,83 @@ def seed(project: str, lo: int, hi: int) -> None:
     )
 
 
+def time_client(project: str, folder: Path, receipt: dict) -> list[int]:
+    """Start a fresh CLI for every request. Keep Docker startup outside the timed interval."""
+    lines = docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--pull=never",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
+        "--user=11001:33",
+        "--pids-limit=32",
+        "--memory=256m",
+        "-e",
+        "FS_LOCAL=11001:33:local",
+        "-e",
+        "FS_HOST=11002:33:host",
+        "-v",
+        project + "_ipc:/ipc:ro",
+        "-v",
+        str(folder / "unidock") + ":/unidock:ro",
+        "-v",
+        str(folder / "reader.sha") + ":/reader.sha:ro",
+        "--entrypoint",
+        "bash",
+        IMAGES[1],
+        "-ec",
+        """
+        for ((i=0;i<=$1;i++)); do
+            start=$EPOCHREALTIME
+            reply=$(/unidock status /reader.sha sample)
+            end=$EPOCHREALTIME
+            echo "$(( ${end/./} - ${start/./} )) $reply"
+        done
+        """,
+        "measure",
+        str(SAMPLES),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    ).stdout.splitlines()
+    assert len(lines) == SAMPLES + 1
+    samples = []
+    for line in lines:
+        elapsed, reply = line.split(" ", 1)
+        assert json.loads(reply)["data"] == receipt and int(elapsed) > 0
+        samples.append(int(elapsed))
+    return sorted(samples[1:])
+
+
 def measure(project: str, overlay: Path) -> None:
     compose(project, "up", "-d", "--wait", "app", timeout=180, overlays=[overlay])
     app = compose(project, "ps", "-q", "app", capture_output=True, text=True).stdout.strip()
-
-    def request(op: str) -> dict:
-        try:
-            return json.loads(
-                docker(
-                    "exec",
-                    "--user",
-                    "11001:33",
-                    app,
-                    "/unidock",
-                    op,
-                    "/reader.sha",
-                    "sample",
-                    capture_output=True,
-                    text=True,
-                    timeout=45,
-                ).stdout
-            )
-        except subprocess.CalledProcessError as e:
-            raise AssertionError(json.loads(e.stdout)["error"]) from e
-
-    receipt = request("send")
-    assert receipt["data"]["replica_alive"]
+    for name in ("unidock", "reader.sha"):
+        docker("cp", f"{app}:/{name}", str(overlay.parent / name))
+    receipt = json.loads(
+        docker(
+            "exec",
+            "--user",
+            "11001:33",
+            app,
+            "/unidock",
+            "send",
+            "/reader.sha",
+            "sample",
+            capture_output=True,
+            text=True,
+        ).stdout
+    )["data"]
+    assert receipt["replica_alive"]
     previous = 1
     for count in COUNTS:
         for start in range(previous, count, 10_000):
             seed(project, start, min(start + 9_999, count - 1))
         previous = count
-        assert request("status")["data"] == receipt["data"]
-        samples = []
-        for _ in range(SAMPLES):
-            start = monotonic_ns()
-            reply = request("status")
-            samples.append((monotonic_ns() - start) // 1_000)
-            assert reply["data"] == receipt["data"]
-        samples.sort()
+        samples = time_client(project, overlay.parent, receipt)
         print(
             json.dumps(
                 {
@@ -142,7 +179,10 @@ def measure(project: str, overlay: Path) -> None:
                 docker("exec", app, "/unidock", "metrics", capture_output=True, text=True, timeout=30).stdout
             )
             scan = report["originals_scan"]
-            assert scan["age_s"] is not None
+            if scan["missing"] != 1:
+                sleep(1)
+                continue
+            assert scan["age_s"] is not None and scan["last_attempt_ok"]
             print(json.dumps({"background_loss": True, **scan}))
             return
         sleep(1)
