@@ -263,3 +263,37 @@ async fn stale_fault_after_disconnect_cannot_abort_a_replacement() -> Result<()>
     assert_eq!(lab.count("SELECT count(*) FROM wrk_read_retry").await?, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn exhausted_document_budget_does_not_poison_a_fresh_request() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let rev = lab.accept(false).await?.rev;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let spec = reader_spec(&lab.worker)?;
+    sqlx::query("INSERT INTO fs.wrk_read_retry VALUES ($1,4,'22P05','prior',clock_timestamp())")
+        .bind(&rev)
+        .execute(&mut admin)
+        .await?;
+    assert!(!queue::defer_read(&mut lab.db, &rev, "22P05", &spec, "terminal", 0).await?);
+    let select = ["failed", "rev", &rev, "1"];
+    let preview = request(&mut lab, &select).await?;
+    let mut apply = select.to_vec();
+    apply.extend(["--apply", preview["ticket"].as_str().unwrap()]);
+    request(&mut lab, &apply).await?;
+    assert_eq!(
+        queue::next_attempt(&mut lab.db, &[]).await?,
+        Some((rev.clone(), 1))
+    );
+    assert!(queue::defer_read(&mut lab.db, &rev, "22P05", &spec, "new", 1).await?);
+    assert_eq!(
+        lab.count("SELECT count(*) FROM wrk_read_retry WHERE attempts=1")
+            .await?,
+        1
+    );
+    assert_eq!(
+        lab.count("SELECT count(*) FROM lib_snapshot WHERE state='building'")
+            .await?,
+        1
+    );
+    Ok(())
+}
