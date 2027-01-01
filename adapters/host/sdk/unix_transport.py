@@ -14,6 +14,7 @@ from typing import Any
 
 from adapters.wire import encode
 
+from .capabilities import CAPABILITIES_SHA, validate_capabilities
 from .errors import AuthorityUnavailableError, ReceiptConflictError, SchemaError, TransportLostError
 from .schemas import (
     _CONTENT_SHA,
@@ -131,7 +132,7 @@ class UnixSocketTransport:
             "socket": self.socket_path,
         }
 
-    def _ingest_or_status(
+    def _ingest_profile(
         self,
         manifest: dict[str, Any],
         data: bytes | None,
@@ -147,7 +148,7 @@ class UnixSocketTransport:
         }
         try:
             with self._connect() as sock:
-                self._handshake(sock, hello_payload)
+                ack = self._handshake(sock, hello_payload)
                 envelope = {"v": 1, "op": op, "id": req_id, "payload": manifest}
                 _send_frame(sock, 1, encode(envelope))
                 if data is not None:
@@ -165,6 +166,11 @@ class UnixSocketTransport:
         if kind != 4:
             raise SchemaError("expected_response_frame", code="BadSchema")
         reply = json.loads(raw.decode("utf-8"))
+        if op == "host.capabilities":
+            checked = validate_capabilities(reply, detailed=self.error_details)
+            if checked["epoch"] != ack.get("epoch") or checked["data"]["limits"]["read_bytes"] != self.max_bytes:
+                raise SchemaError("capabilities_handshake_mismatch", code="BadSchema")
+            return checked
         validate_profile_reply(reply, reading=False, detailed=self.error_details, validator=_RESPONSE_VALIDATOR)
         if reply.get("id") != req_id or reply.get("v") != 1:
             raise SchemaError("response_correlation_mismatch", code="BadSchema")
@@ -174,11 +180,14 @@ class UnixSocketTransport:
                 raise ReceiptConflictError("request_sha_mismatch", code="Conflict")
         return ValidatedReply(reply, schema_kind="response")
 
+    def capabilities(self) -> dict[str, Any]:
+        return self._ingest_profile({"schema": CAPABILITIES_SHA}, None, op="host.capabilities", req_id="capabilities")
+
     def ingest(self, manifest: dict[str, Any], data: bytes) -> dict[str, Any]:
-        return self._ingest_or_status(manifest, data, op="host.ingest", req_id="send")
+        return self._ingest_profile(manifest, data, op="host.ingest", req_id="send")
 
     def status(self, manifest: dict[str, Any]) -> dict[str, Any]:
-        return self._ingest_or_status(manifest, None, op="host.status", req_id="send")
+        return self._ingest_profile(manifest, None, op="host.status", req_id="send")
 
     def read(self, receipt: dict[str, Any], query: dict[str, Any]) -> dict[str, Any]:
         hello_payload = {

@@ -81,6 +81,7 @@ class HostCapabilities(unittest.TestCase):
             {"pdf": "ocr"},
             {"reader_sha": "bad"},
             {"limits": {}},
+            {"limits": {**success()["data"]["limits"], "read_bytes": 1}},
             {"extra": True},
         ):
             with self.subTest(change=change), self.assertRaises(SchemaError):
@@ -96,5 +97,15 @@ class HostCapabilities(unittest.TestCase):
         with self.assertRaises(HostClientError) as failure:
             self.exchange(denied)
         self.assertEqual(failure.exception.code, "Denied")
+        denied["error_details"] = {
+            "class": "policy_denied",
+            "stage": "authorization",
+            "owner": "policy_owner",
+            "retryable": False,
+            "reason": "Denied",
+        }
+        with self.assertRaises(HostClientError) as detailed:
+            self.exchange(denied, detailed=True)
+        self.assertEqual(detailed.exception.details.owner, "policy_owner")
         with self.assertRaises(HostClientError):
             HostClient(object()).capabilities()
