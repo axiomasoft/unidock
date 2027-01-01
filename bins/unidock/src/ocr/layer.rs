@@ -17,6 +17,29 @@ impl OcrTransport for Local {
     }
 }
 
+fn profile_method(base: String, fingerprint: &str) -> Result<String> {
+    if fingerprint.is_empty() {
+        return Ok(base);
+    }
+    ensure!(
+        fingerprint.len() == 64
+            && fingerprint
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        Error::Configuration
+    );
+    Ok(hash(format!("ocr-page-v1:{base}:{fingerprint}")))
+}
+
+fn current_method() -> Result<String> {
+    let fingerprint = match std::env::var("FS_OCR_MODEL_SHA") {
+        Ok(value) => value,
+        Err(std::env::VarError::NotPresent) => String::new(),
+        Err(_) => bail!(Error::Configuration),
+    };
+    profile_method(hash(METHOD), &fingerprint)
+}
+
 fn request(page: &Page, method: &str) -> Result<Value> {
     let v = &page.item["value"];
     let images: Vec<_> = v["image_resources"]
@@ -158,7 +181,7 @@ pub async fn command_with(
         bail!(Error::BadSchema)
     };
     let n: usize = n.parse().context(Error::BadSchema)?;
-    let current = hash(METHOD);
+    let current = current_method()?;
     let (action, method, query, start) = match (op.as_str(), rest) {
         ("run", []) => {
             ensure!(n <= max_ocr_pages_with_policy(config)?, Error::Limit);
@@ -213,4 +236,23 @@ pub async fn command_with(
     out["page"] = json!(n);
     page.check(&p)?;
     emit(&out)
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn deployed_profile_matches_the_socket_handshake() -> Result<()> {
+        let base = "a".repeat(64);
+        assert_eq!(profile_method(base.clone(), "")?, base);
+        assert_eq!(
+            profile_method(base.clone(), &"b".repeat(64))?,
+            "b75f13ea9c5eaab47a11fea76e46af09cdb4ed5abcc6c070db8e24408934f59a"
+        );
+        for bad in ["missing", " ", &"z".repeat(64), &"A".repeat(64)] {
+            assert!(profile_method(base.clone(), bad).is_err());
+        }
+        Ok(())
+    }
 }

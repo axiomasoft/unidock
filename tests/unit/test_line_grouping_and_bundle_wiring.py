@@ -118,8 +118,16 @@ class LineGroupingAndBundleWiringTests(unittest.TestCase):
             root.mkdir(parents=True, exist_ok=True)
             vdir, _ver, _w_sha = _build_temp_registry(root, admission="synthetic-shadow")
             cfg = ToolsConfig(tesseract=ToolSwitch(enabled=True), multitask_critic_v2=ToolSwitch(enabled=True))
-            # Default policy rejects synthetic-shadow admission.
-            with self.assertRaises(ModelLoadError):
+            # An interrupted stage cannot silently disable the configured local models.
+            with self.assertRaisesRegex(ModelLoadError, "empty_registry_catalog"):
+                HybridCascadeExecutor.from_tools_config(cfg, registry_root=root)
+
+            # Even an active version must pass admission and integrity checks.
+            path = root / "state.json"
+            state = json.loads(path.read_bytes())
+            state["rollouts"] = {"critic_v2": dict(stage="promoted", candidate_sha=_ver, active_sha=_ver)}
+            path.write_text(json.dumps(state), encoding="utf-8")
+            with self.assertRaisesRegex(ModelLoadError, "admission_rejected"):
                 HybridCascadeExecutor.from_tools_config(cfg, registry_root=root)
 
             # Tampering weights triggers SHA-256 mismatch even with allow_synthetic_shadow=True.
@@ -127,7 +135,7 @@ class LineGroupingAndBundleWiringTests(unittest.TestCase):
             raw = bytearray(w_path.read_bytes())
             raw[0] ^= 0xFF
             w_path.write_bytes(bytes(raw))
-            with self.assertRaises(ModelLoadError):
+            with self.assertRaisesRegex(ModelLoadError, "sha256_mismatch"):
                 HybridCascadeExecutor.from_tools_config(
                     cfg,
                     registry_root=root,
