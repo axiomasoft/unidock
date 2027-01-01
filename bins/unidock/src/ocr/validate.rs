@@ -1,19 +1,17 @@
-//! OCR observation record validation, packetization, and strict identity binding.
+//! OCR observation record validation, projection, and strict identity binding.
 
 use crate::*;
 use anyhow::bail;
+use serde_json::json;
 use unidock_core::ocr_plan::{OcrPageOutcome, OcrProfile, is_valid_observation_kind};
 
 pub(super) const FRAME: usize = 1 << 20;
 const MAX_OCR_ROWS: usize = 65_536;
 
-pub(super) fn decode_with_outcome(
-    buf: &[u8],
-    request: &Value,
-) -> Result<(Vec<Value>, OcrPageOutcome)> {
-    let mut reply: Value = serde_json::from_slice(buf)?;
+pub(super) fn validate_complete(buf: &[u8], request: &Value) -> Result<(Value, OcrPageOutcome)> {
+    let mut reply = serde_json::from_slice::<super::response::Response>(buf)?.0;
     ensure!(
-        serde_json::to_vec(&reply)? == buf && reply["request"] == *request,
+        reply.as_object().is_some_and(|v| v.len() == 2) && reply["request"] == *request,
         Error::Corrupt
     );
     let values = reply["records"].take();
@@ -45,7 +43,6 @@ pub(super) fn decode_with_outcome(
         }
         Ok(())
     };
-    let mut rows = vec![];
     for (i, data) in values.as_array().context("records")?.iter().enumerate() {
         let kind = data["kind"].as_str().context("kind")?;
         ensure!(
@@ -95,32 +92,52 @@ pub(super) fn decode_with_outcome(
                 }
             }
         }
-        if kind == "seal" {
-            for field in ["chromatic_ratio", "confidence"] {
-                let val = data[field].as_f64().context(field)?;
-                ensure!(val.is_finite() && (0.0..=1.0).contains(&val), field);
-            }
+        validate_geometry(kind, data)?;
+    }
+    Ok((values, outcome))
+}
+
+fn validate_geometry(kind: &str, data: &Value) -> Result<()> {
+    if kind == "seal" {
+        for field in ["chromatic_ratio", "confidence"] {
+            let val = data[field].as_f64().context(field)?;
+            ensure!(val.is_finite() && (0.0..=1.0).contains(&val), field);
         }
-        if kind == "word" || kind == "cell" || kind == "seal" {
-            let points = data["pdf_mpt"].as_array().context("coordinates")?;
-            ensure!(
-                points.len() == 4
-                    && points
-                        .iter()
-                        .all(|p| p.as_array().is_some_and(|v| v.len() == 2
-                            && v.iter().all(|n| n
-                                .as_i64()
-                                .is_some_and(|x| x.unsigned_abs() <= 1_000_000_000)))),
-                "coordinates"
-            );
-        }
-        // Never allow an engine to supply database keys, selectors, fragments or cells.
-        rows.push(
-            json!({"row":i+1,"cells":{},"strings":{},"v":1,"page":request["page"],
-            "source_sha":request["sha"],"method":request["method"],"observation":data}),
+    }
+    if kind == "word" || kind == "cell" || kind == "seal" {
+        let points = data["pdf_mpt"].as_array().context("coordinates")?;
+        ensure!(
+            points.len() == 4
+                && points
+                    .iter()
+                    .all(|p| p.as_array().is_some_and(|v| v.len() == 2
+                        && v.iter().all(|n| n
+                            .as_i64()
+                            .is_some_and(|x| x.unsigned_abs() <= 1_000_000_000)))),
+            "coordinates"
         );
     }
-    ensure!(!rows.is_empty(), "empty");
+    Ok(())
+}
+
+// Projection only runs on a complete, verified, committed page, never on a wire prefix.
+pub(super) fn decode_with_outcome(
+    buf: &[u8],
+    request: &Value,
+) -> Result<(Vec<Value>, OcrPageOutcome)> {
+    let (mut values, outcome) = validate_complete(buf, request)?;
+    let mut rows = Vec::new();
+    for (i, data) in values
+        .as_array_mut()
+        .context(Error::Corrupt)?
+        .iter_mut()
+        .enumerate()
+    {
+        let mut row = json!({"row":i+1,"cells":{},"strings":{},"v":1,"page":request["page"],
+            "source_sha":request["sha"],"method":request["method"]});
+        row["observation"] = data.take();
+        rows.push(row);
+    }
     Ok((rows, outcome))
 }
 
@@ -129,12 +146,19 @@ pub(super) fn decode(buf: &[u8], request: &Value) -> Result<Vec<Value>> {
     decode_with_outcome(buf, request).map(|(rows, _)| rows)
 }
 
-pub(super) fn packets(rows: Vec<Value>) -> Result<Vec<Value>> {
-    let mut result = vec![];
-    for chunk in rows.chunks(128) {
-        let value = json!({"v":1,"kind":"rows","cells":{},"strings":{},"records":chunk});
-        ensure!(json_encoded_len(&value)? <= FRAME, Error::Limit);
-        result.push(value);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accept_python_escaped_observations_and_reject_duplicate_keys() -> Result<()> {
+        let request = json!({"object":[4,0],"rotate":0});
+        let wire=br#"{"records":[{"gaps":[],"kind":"region","object":[4,0],"profiles":{"ocr":{}},"rotate":0},{"kind":"word","pdf_mpt":[[0,0],[1,0],[1,1],[0,1]],"profile":"ocr","text":"\u044f"}],"request":{"object":[4,0],"rotate":0}}"#;
+        let (values, _) = validate_complete(wire, &request)?;
+        assert_eq!(values[1]["text"], "я");
+        let duplicated =
+            String::from_utf8(wire.to_vec())?.replace("\"text\":", r#""text":"x","te\u0078t":"#);
+        assert!(validate_complete(duplicated.as_bytes(), &request).is_err());
+        Ok(())
     }
-    Ok(result)
 }

@@ -5,10 +5,10 @@ use crate::*;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use unidock_core::ocr_plan::validate_channel_path;
 
-const MAX_RESPONSE_BYTES: usize = 32 << 20;
+pub(super) const MAX_RESPONSE_BYTES: usize = 32 << 20;
 pub const DEFAULT_PAGE_TIMEOUT_S: u64 = 42;
 const MIN_PAGE_TIMEOUT_S: u64 = 5;
 const MAX_PAGE_TIMEOUT_S: u64 = 300;
@@ -64,7 +64,24 @@ impl UnixOcrTransport {
     }
 }
 
-fn read_framed_response(mut socket: UnixStream, chunked: bool) -> Result<Vec<u8>> {
+// Even a stream of tiny frames must obey one deadline for the whole page.
+struct ResponseStream {
+    socket: UnixStream,
+    deadline: Instant,
+}
+
+impl Read for ResponseStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.socket.set_read_timeout(Some(remaining))?;
+        self.socket.read(buf)
+    }
+}
+
+fn read_framed_response(mut socket: ResponseStream, chunked: bool) -> Result<Vec<u8>> {
     if chunked {
         let mut all = Vec::new();
         loop {
@@ -100,6 +117,8 @@ impl OcrTransport for UnixOcrTransport {
         bytes: &[u8],
         send_guarded: &mut GuardedSend<'_>,
     ) -> Result<Vec<u8>> {
+        let started = Instant::now();
+        let timeout = read_page_timeout_from_env()?.min(super::read_doc_budget_from_env()?);
         let mut socket = UnixStream::connect(&self.socket_path)?;
         socket.set_write_timeout(Some(Duration::from_secs(3)))?;
         let header = serde_json::to_vec(request)?;
@@ -114,14 +133,42 @@ impl OcrTransport for UnixOcrTransport {
             socket.write_all(bytes)?;
             Ok(())
         })?;
-        socket.set_read_timeout(Some(read_page_timeout_from_env()?))?;
-        read_framed_response(socket, request["chunked"] == true)
+        let stream = ResponseStream {
+            socket,
+            deadline: started + timeout,
+        };
+        read_framed_response(stream, request["chunked"] == true)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_eof_without_terminator_never_exposes_prefix() -> Result<()> {
+        for complete in [true, false] {
+            let (mut peer, socket) = UnixStream::pair()?;
+            peer.write_all(&[0, 0, 0, 2, b'{', b'}'])?;
+            if complete {
+                peer.write_all(&[0; 4])?;
+            }
+            drop(peer);
+            let result = read_framed_response(
+                ResponseStream {
+                    socket,
+                    deadline: Instant::now() + Duration::from_secs(3),
+                },
+                true,
+            );
+            if complete {
+                assert_eq!(result?, b"{}");
+            } else {
+                assert!(result.is_err());
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn page_timeout_parser_validates_bounds() {

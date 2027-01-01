@@ -5,6 +5,21 @@ use unidock_pg::search::Library;
 // This is the operator interface inside the trusted coordinator, never
 // a host-supplied SQL endpoint. Peer identity binds the policy and actor.
 pub async fn command(db: &mut PgConnection, policy: &Policy, args: &[String]) -> Result<Value> {
+    #[cfg(feature = "ocr-trial")]
+    if let [op, selection @ ..] = args
+        && op == "ocr"
+    {
+        unidock_cli::ocr::command(
+            db,
+            policy,
+            &files(),
+            Settings::load()?.ocr_policy(),
+            selection,
+            |result| Ok(writeln!(std::io::stdout().lock(), "{result}")?),
+        )
+        .await?;
+        return Ok(Value::Null);
+    }
     if let [op, selection @ ..] = args
         && op == "rebuild"
     {

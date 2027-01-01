@@ -1,13 +1,20 @@
 //! Optional local derivative. The structural reader never owns a socket or sees the database.
 
+mod layer;
+mod response;
 mod validate;
 mod wire;
 
 use crate::*;
 use anyhow::bail;
-use std::time::{Duration, Instant};
-use validate::{decode_with_outcome, packets};
-pub use wire::{OcrTransport, UnixOcrTransport};
+pub use layer::command;
+#[cfg(feature = "lab")]
+pub use layer::command_with;
+use serde_json::json;
+use std::time::Duration;
+#[cfg(test)]
+use validate::decode_with_outcome;
+pub use wire::{GuardedSend, OcrTransport, UnixOcrTransport};
 
 #[cfg(not(test))]
 use unidock_core::ocr_plan::parse_max_ocr_pages;
@@ -16,7 +23,7 @@ pub use unidock_core::ocr_plan::{DEFAULT_MAX_OCR_PAGES, OcrPageOutcome, plan_ocr
 pub use unidock_core::ocr_plan::{OcrProfile, parse_max_ocr_pages, validate_channel_path};
 
 pub(super) const METHOD: &[u8] = include_bytes!("../../../../engines/ocr/method.lock");
-const BUDGET: usize = 256 << 20;
+
 pub const DEFAULT_DOC_BUDGET_S: u64 = 480;
 const MIN_DOC_BUDGET_S: u64 = 30;
 const MAX_DOC_BUDGET_S: u64 = 3600;
@@ -45,11 +52,14 @@ fn read_doc_budget_from_env() -> Result<Duration> {
 }
 
 pub fn max_ocr_pages_with_policy(policy: OcrBuildPolicy) -> Result<usize> {
-    if policy.enabled == Some(false) && std::env::var_os("FS_OCR_SOCKET").is_none() {
+    if policy.enabled != Some(true) {
         return Ok(0);
     }
     match std::env::var("FS_OCR_MAX_PAGES") {
-        Ok(val) => parse_max_ocr_pages(Some(&val)),
+        Ok(val) => {
+            Ok(parse_max_ocr_pages(Some(&val))?
+                .min(policy.max_pages.unwrap_or(DEFAULT_MAX_OCR_PAGES)))
+        }
         Err(std::env::VarError::NotPresent) => {
             Ok(policy.max_pages.unwrap_or(DEFAULT_MAX_OCR_PAGES))
         }
@@ -64,153 +74,6 @@ fn layers(catalog: &Value, pages: &[Value]) -> Vec<Value> {
 
 pub fn layers_with_limit(catalog: &Value, pages: &[Value], max_pages: usize) -> Vec<Value> {
     plan_ocr_layers(catalog, pages, max_pages, &hash(METHOD))
-}
-
-impl Runtime<'_> {
-    fn request_page_with<T: OcrTransport>(
-        &self,
-        transport: &T,
-        c: &HostCommand,
-        epoch: i64,
-        request: &Value,
-        bytes: &[u8],
-    ) -> Result<(Vec<Value>, OcrPageOutcome)> {
-        let buf = transport.request_raw(request, bytes, &mut |send| {
-            let permit = self
-                .policy
-                .require(c, "build")
-                .map_err(|_| anyhow::anyhow!(Error::Denied))?;
-            ensure!(
-                permit.epoch == epoch && permit.denied_anchors.is_empty(),
-                Error::Denied
-            );
-            permit.check()?;
-            send()
-        })?;
-        let (rows, outcome) = decode_with_outcome(&buf, request)?;
-        Ok((packets(rows)?, outcome))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn derive(
-        &mut self,
-        c: &HostCommand,
-        snap: &str,
-        epoch: i64,
-        bytes: &[u8],
-        layers: &[Value],
-        pages: &[Value],
-        codec: BlockCodec,
-    ) -> Result<()> {
-        let mut remaining = BUDGET;
-        let doc_budget = read_doc_budget_from_env()?;
-        let start = Instant::now();
-        for (loc, page) in layers.iter().zip(pages) {
-            let part = loc["part"].as_str().context("part")?;
-            let lease = claim(self.db, epoch, &format!("{snap}-{part}")).await?;
-            let saved = prefix(self.db, &lease).await?;
-            if lease.done {
-                let (count, size): (i64, i64) = sqlx::query_as(
-                    "SELECT count(*),coalesce(sum(raw_size),0)::bigint FROM lib_block WHERE snap=$1 AND part=$2",
-                )
-                .bind(snap)
-                .bind(part)
-                .fetch_one(&mut *self.db)
-                .await?;
-                ensure!(count == saved.len() as i64, Error::Corrupt);
-                remaining = remaining
-                    .checked_sub(usize::try_from(size)?)
-                    .context(Error::Corrupt)?;
-                continue;
-            }
-            let mut request = json!({"v":1,"method":loc["method"],"sha":c.sha,"bytes":bytes.len(),
-                "page":loc["page"],"object":page["object"],"rotate":page["rotate"],"chunked":true,
-                "images":page["image_resources"].as_array().context("resources")?.iter().map(|r|&r["object"]).collect::<Vec<_>>()});
-            if let Some(ops) = page.get("operators") {
-                request["operators"] = ops.clone();
-            }
-            let (mut data, mut reason) = if start.elapsed() > doc_budget || remaining == 0 {
-                (vec![], OcrPageOutcome::Budget.reason())
-            } else {
-                match UnixOcrTransport::from_env()
-                    .and_then(|t| self.request_page_with(&t, c, epoch, &request, bytes))
-                {
-                    Ok((data, outcome)) => (data, outcome.reason()),
-                    Err(e) if Error::from_anyhow(&e) == Some(Error::Denied) => return Err(e),
-                    Err(_) => (vec![], OcrPageOutcome::Unavailable.reason()),
-                }
-            };
-            let size: usize = data
-                .iter()
-                .map(json_encoded_len)
-                .collect::<Result<Vec<_>>>()?
-                .into_iter()
-                .sum();
-            if size > remaining {
-                reason = OcrPageOutcome::Budget.reason();
-                data.clear();
-            } else {
-                remaining -= size;
-            }
-            let mut proofs = vec![];
-            ensure!(saved.len() <= data.len(), Error::CursorConflict);
-            let part_input_sha = hash(json!([snap, part, loc]).to_string());
-            for (n, row) in data.iter().enumerate() {
-                let span = bounds(row);
-                let addresses = refs(part, row, &span)?;
-                let raw = serde_json::to_vec(row)?;
-                let raw_sha_bytes = sha(&raw);
-                let raw_sha = hex::encode(&raw_sha_bytes);
-                let block_codec = codec.select_for_write(raw.len());
-                let packed = encode_block(block_codec, &raw)?;
-                let packed_sha_bytes = if block_codec == BlockCodec::Json1 {
-                    raw_sha_bytes.clone()
-                } else {
-                    sha(&packed)
-                };
-                let packed_sha = hex::encode(&packed_sha_bytes);
-                let permit = self.policy.require(c, "put")?;
-                ensure!(
-                    permit.epoch == epoch && permit.denied_anchors.is_empty(),
-                    Error::Denied
-                );
-                if let Some((old, map)) = saved.get(n) {
-                    ensure!(*old == raw_sha && *map == addresses, Error::CursorConflict);
-                } else {
-                    put_encoded_with_codec(
-                        self.db,
-                        &lease,
-                        n as i32,
-                        block_codec,
-                        raw.len(),
-                        &raw_sha_bytes,
-                        &packed,
-                        &packed_sha_bytes,
-                        &span,
-                        &span,
-                        &addresses,
-                        Cut::None,
-                    )
-                    .await?;
-                }
-                proofs.push(hash(
-                    json!([
-                        n,
-                        block_codec.as_str(),
-                        &part_input_sha,
-                        raw.len(),
-                        raw_sha,
-                        packed_sha,
-                        span,
-                        hash(addresses.to_string())
-                    ])
-                    .to_string(),
-                ));
-            }
-            finish(self.db, &lease, &proofs, loc, Some(reason)).await?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
