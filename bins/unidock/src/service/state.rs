@@ -278,8 +278,7 @@ pub async fn metrics(db: &mut PgConnection, space: &str) -> Result<Value> {
     let paths = ServicePaths::default();
     let mut out = pg::queue::metrics(db).await?;
     out["space"] = json!(space);
-    out["originals_scan"] =
-        replica::ScanReport::load(&paths.journal_dir.join(replica::SCAN_FILE)).metrics();
+    // Replays compare ready before and after readback. Live scan age belongs to metrics.
     out["opens"] = json!(fs::metadata(paths.journal_opens())?.len());
     Ok(out)
 }
