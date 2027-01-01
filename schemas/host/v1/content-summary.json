@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unidock:content-summary:1",
+  "description": "Snapshot-wide counts. Readable includes verified empty parts. Partial gap parts are a subset of gaps that also contain stored blocks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["state", "readable_parts", "gap_parts", "partial_gap_parts"],
+  "properties": {
+    "state": {"enum": ["complete", "partial", "unreadable"]},
+    "readable_parts": {"$ref": "#/$defs/count"},
+    "gap_parts": {"$ref": "#/$defs/count"},
+    "partial_gap_parts": {"$ref": "#/$defs/count"}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+  }
+}

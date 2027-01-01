@@ -1,19 +1,25 @@
-//! Optional diagnostics for strict Wire v1 peers. Only a matching schema digest
+//! Optional read summaries and diagnostics for strict Wire v1 peers. Only a matching schema digest
 //! in a canonical hello enables the extra field on this connection.
 use super::*;
 
 const SCHEMA: &[u8] = include_bytes!("../../../../schemas/host/v1/error-details.json");
 
+const CONTENT: &[u8] = include_bytes!("../../../../schemas/host/v1/content-summary.json");
+
 pub(super) struct Profile {
     pub hello: Value,
     pub reading: bool,
     pub detailed: bool,
+    pub content_summary: bool,
 }
 
 impl Profile {
     pub fn negotiate(incoming: &[u8]) -> Result<Self> {
-        for reading in [false, true] {
+        for (reading, content_summary) in [(false, false), (true, false), (true, true)] {
             let mut hello = if reading { read::hello() } else { hello() };
+            if content_summary {
+                hello["payload"]["content_summary"] = json!(hash(CONTENT));
+            }
             for detailed in [false, true] {
                 if detailed {
                     hello["payload"]["error_details"] = json!(hash(SCHEMA));
@@ -23,6 +29,7 @@ impl Profile {
                         hello,
                         reading,
                         detailed,
+                        content_summary,
                     });
                 }
             }
@@ -141,6 +148,7 @@ mod tests {
             hello: read::hello(),
             reading: true,
             detailed: true,
+            content_summary: false,
         };
         for (stored, expected) in [
             ("CursorConflict", "CursorConflict"),
@@ -154,6 +162,29 @@ mod tests {
             assert_eq!(details["owner"], "operator");
             assert_eq!(details["retryable"], false);
         }
+    }
+
+    #[test]
+    fn content_summary_is_read_only_and_requires_a_pinned_digest() -> Result<()> {
+        for detailed in [false, true] {
+            for mut hello in [hello(), read::hello()] {
+                if detailed {
+                    hello["payload"]["error_details"] = json!(hash(SCHEMA));
+                }
+                hello["payload"]["content_summary"] = json!("invalid");
+                assert!(Profile::negotiate(&serde_json::to_vec(&hello)?).is_err());
+                hello["payload"]["content_summary"] = json!(hash(CONTENT));
+                let negotiated = Profile::negotiate(&serde_json::to_vec(&hello)?);
+                if hello["payload"]["protocol"] == "host-read/1" {
+                    let profile = negotiated?;
+                    assert!(profile.reading && profile.content_summary);
+                    assert_eq!(profile.detailed, detailed);
+                } else {
+                    assert!(negotiated.is_err());
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]
