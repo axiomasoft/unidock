@@ -4,8 +4,6 @@ use crate::*;
 use anyhow::Context;
 use unidock_core::{Permit, PolicyGate};
 
-const METHOD_BUDGET: i64 = 256 << 20;
-
 pub struct Page {
     pub command: HostCommand,
     pub item: Value,
@@ -146,18 +144,13 @@ impl Page {
         let method = hex::decode(method)?;
         let mut tx = db.begin().await?;
         self.guard(&mut tx, p, true).await?;
-        let attempt: Option<i64> = query_scalar(
-            "INSERT INTO lib_ocr_page(snap,ref,method,state,attempt)
-             VALUES($1,$2,$3,'pending',1)
-             ON CONFLICT(snap,ref,method) DO UPDATE
-             SET state='pending',reason=NULL,attempt=lib_ocr_page.attempt+1
-             WHERE lib_ocr_page.state<>'done' RETURNING attempt",
-        )
-        .bind(&self.snap)
-        .bind(&self.reference)
-        .bind(&method)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let attempt: Option<i64> = query_scalar("SELECT fs.begin_ocr_page($1,$2,$3,$4)")
+            .bind(p.epoch)
+            .bind(&self.snap)
+            .bind(&self.reference)
+            .bind(&method)
+            .fetch_one(&mut *tx)
+            .await?;
         let result = if let Some(number) = attempt {
             let token: String = query_scalar(
                 "SELECT object_id::text FROM lib_replica WHERE sha=$1 AND state='held' ORDER BY object_id LIMIT 1",
@@ -187,33 +180,17 @@ impl Page {
     ) -> Result<()> {
         let mut tx = db.begin().await?;
         self.guard(&mut tx, p, true).await?;
-        let used: i64 = query_scalar(
-            "SELECT coalesce(sum(octet_length(reply)),0)::bigint FROM lib_ocr_page WHERE snap=$1 AND method=$2",
-        ).bind(&self.snap).bind(&attempt.method).fetch_one(&mut *tx).await?;
-        let (reason, reply) = if used + i64::try_from(reply.map_or(0, <[u8]>::len))? > METHOD_BUDGET
-        {
-            ("ocr_budget", None)
-        } else {
-            (reason, reply)
-        };
-        let changed = query(
-            "UPDATE lib_ocr_page SET state=$5, reason=$6, reply=$7, proof=sha256($7)
-             WHERE snap=$1 AND ref=$2 AND method=$3 AND attempt=$4 AND state='pending'",
-        )
-        .bind(&self.snap)
-        .bind(&self.reference)
-        .bind(&attempt.method)
-        .bind(attempt.number)
-        .bind(if reply.is_some() {
-            "done"
-        } else {
-            "unavailable"
-        })
-        .bind(reason)
-        .bind(reply)
-        .execute(&mut *tx)
-        .await?;
-        ensure!(changed.rows_affected() == 1, Error::Conflict);
+        let changed: bool = query_scalar("SELECT fs.finish_ocr_page($1,$2,$3,$4,$5,$6,$7)")
+            .bind(p.epoch)
+            .bind(&self.snap)
+            .bind(&self.reference)
+            .bind(&attempt.method)
+            .bind(attempt.number)
+            .bind(reason)
+            .bind(reply)
+            .fetch_one(&mut *tx)
+            .await?;
+        ensure!(changed, Error::Conflict);
         self.check(p)?;
         tx.commit().await?;
         Ok(())
