@@ -1,3 +1,11 @@
+-- The installer takes its advisory lock before the DDL. Backfill must
+-- see all prior commits after trigger installation has locked out writers.
+SELECT fs.demand(
+    current_setting('transaction_isolation') IN ('read committed', 'read uncommitted'),
+    'first read backfill requires read committed'
+);
+SELECT fs.demand(nullif(current_setting('unidock.tenant', true), '') IS NULL, 'unscoped migration required');
+
 -- Only active first reads need a marker. Receipt times and source visibility
 -- still come from the caller's RLS-filtered acquisitions.
 CREATE TABLE fs.wrk_first_read (
@@ -57,8 +65,7 @@ FOR EACH STATEMENT EXECUTE FUNCTION fs.prune_first_reads();
 CREATE TRIGGER prune_reads AFTER UPDATE OF blocked ON fs.lib_blob
 FOR EACH STATEMENT EXECUTE FUNCTION fs.prune_first_reads();
 
--- Trigger installation locks out writers during the one-time backfill.
-SELECT fs.demand(nullif(current_setting('unidock.tenant', true), '') IS NULL, 'unscoped migration required');
+-- A rebuild already has a terminal snapshot, so exclude it from the backfill.
 INSERT INTO fs.wrk_first_read (rev)
 SELECT p.rev FROM fs.pending_read AS p
 WHERE NOT EXISTS (

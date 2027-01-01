@@ -417,3 +417,53 @@ async fn queue_rejects_receipts_using_a_stale_transaction_snapshot() -> Result<(
     assert_eq!(lab.count("SELECT count(*) FROM lib_acquisition").await?, 1);
     assert_idle_queue(&mut lab).await
 }
+
+#[tokio::test]
+async fn queue_migration_requires_a_fresh_unscoped_snapshot_before_ddl() -> Result<()> {
+    use sqlx::Connection;
+
+    let lab = Lab::new(false).await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let isolation = "first read backfill requires read committed";
+    for (setting, expected) in [
+        ("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", isolation),
+        ("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", isolation),
+        (
+            "SET LOCAL unidock.tenant='lab'",
+            "unscoped migration required",
+        ),
+    ] {
+        let mut tx = admin.begin().await?;
+        query(setting).execute(&mut *tx).await?;
+        query("SET LOCAL ROLE fs_owner").execute(&mut *tx).await?;
+        // Execute the actual migration. Its preconditions must precede even
+        // the CREATE TABLE that would fail on this already migrated fixture.
+        let error = sqlx::raw_sql(include_str!(
+            "../../../migrations/pg19/024_pending_read.sql"
+        ))
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+        assert_eq!(error.as_database_error().unwrap().message(), expected);
+        tx.rollback().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn queue_allows_postgres_read_uncommitted_receipts() -> Result<()> {
+    use sqlx::Connection;
+
+    let mut lab = Lab::new(false).await?;
+    let first = lab.accept(false).await?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    let mut tx = admin.begin().await?;
+    query("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED")
+        .execute(&mut *tx)
+        .await?;
+    mirror_receipt(&mut tx, &first.rev).await?;
+    tx.commit().await?;
+    assert_eq!(lab.count("SELECT count(*) FROM lib_acquisition").await?, 2);
+    assert_eq!(lab.count("SELECT count(*) FROM pending_read").await?, 1);
+    Ok(())
+}
