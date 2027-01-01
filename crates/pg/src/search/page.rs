@@ -207,8 +207,8 @@ impl Library<'_> {
             return Ok(None);
         };
         let mut last = after(&mut tx, cursor, &stamp.fingerprint(p), fp).await?;
-        let statement =
-            include_str!("../../sql/page_anchors.sql").replace("/*match*/", predicate(q.mode));
+        let statement = include_str!("../../sql/page_anchors.sql")
+            .replace("/*match*/ FALSE", predicate(q.mode));
         let term = if q.mode == Mode::FullText {
             q.term.to_lowercase()
         } else {

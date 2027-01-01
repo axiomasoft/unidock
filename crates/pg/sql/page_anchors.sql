@@ -5,7 +5,7 @@ SELECT m.snap::text,t.ref::text,t.fragment
 FROM srch_index_member m
 JOIN LATERAL (
     SELECT ref,fragment FROM srch_entry
-    WHERE gen=m.entry_gen AND snap=m.snap AND (/*match*/)
+    WHERE gen=m.entry_gen AND snap=m.snap AND (/*match*/ FALSE)
       AND (SELECT x.source FROM lib_snapshot s JOIN host_refs x USING(rev)
            JOIN lib_revision r USING(rev,doc)
            WHERE s.snap=srch_entry.snap AND r.acl='acl' AND NOT r.revoked)=$7
