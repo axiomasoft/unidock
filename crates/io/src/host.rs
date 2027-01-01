@@ -1,3 +1,4 @@
+mod errors;
 pub mod read;
 use crate::{Files, Worker, policy_client::Policy};
 use anyhow::{Context, Result, ensure};
@@ -153,20 +154,13 @@ where
     let _stop = deadline_guard(&s)?;
     let deadline = Instant::now() + Duration::from_secs(30);
     let incoming = frame(&mut s, 1)?;
-    let h = hello();
-    let reading = incoming != serde_json::to_vec(&h)?;
-    let h = if reading {
-        let read = read::hello();
-        ensure!(incoming == serde_json::to_vec(&read)?, Error::BadSchema);
-        read
-    } else {
-        h
-    };
+    let profile = errors::Profile::negotiate(&incoming)?;
+    let reading = profile.reading;
     let (epoch, _) = gate.barrier()?;
     control(
         &mut s,
         4,
-        &answer("hello", epoch, h["payload"].clone(), None),
+        &answer("hello", epoch, profile.hello["payload"].clone(), None),
     )?;
     let mut request_id = "invalid".to_owned();
     let mut reply_guard = None;
@@ -192,7 +186,7 @@ where
         c.validate()?;
         let receipt = match req.op.as_str() {
             "host.ingest" => {
-                admit(unidock_core::hardening::Priority::P2)?;
+                admit(unidock_core::hardening::Priority::P2).map_err(errors::admission)?;
                 Some(
                     ingest(
                         db,
@@ -206,7 +200,7 @@ where
                 )
             }
             "host.status" => {
-                admit(unidock_core::hardening::Priority::P1)?;
+                admit(unidock_core::hardening::Priority::P1).map_err(errors::admission)?;
                 db.status(gate.require(&c, "status")?, &c).await?
             }
             _ => anyhow::bail!(Error::BadSchema),
@@ -229,34 +223,10 @@ where
                     .as_ref()
                     .is_some_and(|p| p.epoch == epoch && p.check().is_ok()) =>
         {
-            answer(&request_id, epoch, v, None)
+            profile.success(&request_id, epoch, v)
         }
-        Ok(_) => answer(&request_id, response_epoch, Value::Null, Some("Denied")),
-        Err(e) => {
-            let code = if e
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|err| err.raw_os_error() == Some(libc::ENOSPC))
-            {
-                "Limit"
-            } else {
-                match Error::from_anyhow(&e) {
-                    Some(
-                        err @ (Error::BadSchema
-                        | Error::Denied
-                        | Error::Limit
-                        | Error::Conflict
-                        | Error::Corrupt
-                        | Error::Encrypted
-                        | Error::Ambiguous
-                        | Error::Unsupported
-                        | Error::RequiresExpansion
-                        | Error::UnknownCommit),
-                    ) => err.code(),
-                    _ => "Unavailable",
-                }
-            };
-            answer(&request_id, epoch, Value::Null, Some(code))
-        }
+        Ok(_) => profile.failure(&request_id, response_epoch, Error::Denied),
+        Err(e) => profile.failure(&request_id, epoch, errors::classify(&e)),
     };
     if let Some(reason) = response["error"].as_str() {
         eprintln!("ingress refused reason={reason}");

@@ -5,6 +5,7 @@ from .consumers import CollectingResultConsumer, ResultConsumer
 from .docker import DockerClientTransport, HostTransport
 from .errors import (
     AuthorityUnavailableError,
+    ErrorDetails,
     HostClientError,
     PolicyDeniedError,
     ReceiptConflictError,
@@ -24,6 +25,7 @@ __all__ = [
     "AuthorityUnavailableError",
     "CollectingResultConsumer",
     "DockerClientTransport",
+    "ErrorDetails",
     "HostClient",
     "HostClientError",
     "HostTransport",

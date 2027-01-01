@@ -35,7 +35,7 @@ where
         Error::BadSchema
     );
     *id_out = req.id;
-    admit(unidock_core::hardening::Priority::P1)?;
+    admit(unidock_core::hardening::Priority::P1).map_err(errors::admission)?;
     let read = req.payload;
     read.validate()?;
     let c = db.read_binding(&read.receipt).await?;

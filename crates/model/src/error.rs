@@ -1,72 +1,89 @@
 use std::fmt;
 
-/// Typed error codes shared across unidock crates, worker protocols, and CLI surfaces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Error {
-    BadSchema,
-    Denied,
-    Limit,
-    Conflict,
-    Corrupt,
-    CursorConflict,
-    Stale,
-    UnknownCommit,
-    Configuration,
-    Binding,
-    Database,
-    Writer,
-    Policy,
-    Worker,
-    Journal,
-    Incomplete,
-    Migrations,
-    Originals,
-    Offline,
-    Unavailable,
-    Encrypted,
-    Ambiguous,
-    Unsupported,
-    RequiresExpansion,
-    MissingString,
-    FormulaConflict,
-    InvalidStyle,
-    InvalidSheet,
-    Multivolume,
+/// Non-sensitive operator guidance. This never contains exception messages or data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct ErrorDetails {
+    pub class: &'static str,
+    pub stage: &'static str,
+    pub owner: &'static str,
+    pub retryable: bool,
+    pub reason: &'static str,
+}
+
+// Generate the enum and its code and classification together. A new error
+// cannot silently inherit a retry decision or an unrelated fallback class.
+macro_rules! errors {
+    ($($name:ident => ($code:literal, $class:literal, $stage:literal, $owner:literal, $retry:literal)),+ $(,)?) => {
+        /// Typed error codes shared across crates, worker protocols and CLI surfaces.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Error { $($name),+ }
+
+        impl Error {
+            pub const ALL: &'static [Self] = &[$(Self::$name),+];
+
+            pub const fn code(self) -> &'static str {
+                match self { $(Self::$name => $code),+ }
+            }
+
+            pub const fn details(self) -> ErrorDetails {
+                match self {
+                    $(Self::$name => ErrorDetails {
+                        class: $class, stage: $stage, owner: $owner, retryable: $retry, reason: $code,
+                    }),+
+                }
+            }
+        }
+    };
+}
+
+errors! {
+    BadSchema => ("BadSchema", "invalid_input", "validation", "sender", false),
+    Denied => ("Denied", "policy_denied", "authorization", "policy_owner", false),
+    Limit => ("Limit", "document_limit", "validation", "sender", false),
+    CapacityExhausted => ("capacity_exhausted", "installation_limit", "storage", "operator", false),
+    Overloaded => ("overloaded", "temporary_infrastructure", "admission", "system", true),
+    Conflict => ("Conflict", "conflict", "binding", "sender", false),
+    Corrupt => ("Corrupt", "integrity", "verification", "operator", false),
+    CursorConflict => ("CursorConflict", "conflict", "read", "sender", false),
+    Stale => ("Stale", "conflict", "verification", "operator", false),
+    UnknownCommit => ("UnknownCommit", "unknown_outcome", "commit", "system", false),
+    Configuration => ("configuration", "configuration", "startup", "operator", false),
+    Binding => ("binding", "configuration", "binding", "operator", false),
+    Database => ("database", "infrastructure", "storage", "operator", false),
+    Writer => ("writer", "infrastructure", "startup", "operator", false),
+    Policy => ("policy", "infrastructure", "authorization", "operator", false),
+    Worker => ("worker", "infrastructure", "reader", "operator", false),
+    Journal => ("journal", "integrity", "authorization", "operator", false),
+    Incomplete => ("incomplete", "conflict", "registration", "operator", false),
+    Migrations => ("migrations", "configuration", "startup", "operator", false),
+    Originals => ("originals", "integrity", "storage", "operator", false),
+    Offline => ("offline", "configuration", "admission", "operator", false),
+    Unavailable => ("Unavailable", "unknown", "service", "operator", false),
+    Encrypted => ("encrypted", "unsupported", "probe", "sender", false),
+    Ambiguous => ("ambiguous", "invalid_input", "probe", "sender", false),
+    Unsupported => ("unsupported", "unsupported", "probe", "sender", false),
+    RequiresExpansion => ("requires_expansion", "unsupported", "probe", "sender", false),
+    MissingString => ("missing_string", "invalid_input", "reader", "sender", false),
+    FormulaConflict => ("formula_conflict", "invalid_input", "reader", "sender", false),
+    InvalidStyle => ("invalid_style", "invalid_input", "reader", "sender", false),
+    InvalidSheet => ("invalid_sheet", "invalid_input", "reader", "sender", false),
+    Multivolume => ("multivolume", "unsupported", "probe", "sender", false),
+    ReaderFailed => ("reader_failed", "internal", "reader", "developer", false),
+    Revoked => ("revoked", "policy_denied", "authorization", "policy_owner", false),
+    OperatorAbort => ("operator_abort", "cancelled", "reader", "operator", false),
 }
 
 impl Error {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::BadSchema => "BadSchema",
-            Self::Denied => "Denied",
-            Self::Limit => "Limit",
-            Self::Conflict => "Conflict",
-            Self::Corrupt => "Corrupt",
-            Self::CursorConflict => "CursorConflict",
-            Self::Stale => "Stale",
-            Self::UnknownCommit => "UnknownCommit",
-            Self::Configuration => "configuration",
-            Self::Binding => "binding",
-            Self::Database => "database",
-            Self::Writer => "writer",
-            Self::Policy => "policy",
-            Self::Worker => "worker",
-            Self::Journal => "journal",
-            Self::Incomplete => "incomplete",
-            Self::Migrations => "migrations",
-            Self::Originals => "originals",
-            Self::Offline => "offline",
-            Self::Unavailable => "Unavailable",
-            Self::Encrypted => "encrypted",
-            Self::Ambiguous => "ambiguous",
-            Self::Unsupported => "unsupported",
-            Self::RequiresExpansion => "requires_expansion",
-            Self::MissingString => "missing_string",
-            Self::FormulaConflict => "formula_conflict",
-            Self::InvalidStyle => "invalid_style",
-            Self::InvalidSheet => "invalid_sheet",
-            Self::Multivolume => "multivolume",
-        }
+    /// The persisted reason may be an arbitrary operator code. Never copy it
+    /// into a diagnostic or infer that the host should resubmit the document.
+    pub fn failed_snapshot(reason: &str) -> ErrorDetails {
+        let cause = match reason {
+            "reader_failed" => Self::ReaderFailed,
+            "revoked" => Self::Revoked,
+            "operator_abort" => Self::OperatorAbort,
+            _ => Self::Unavailable,
+        };
+        cause.details()
     }
 
     pub fn from_anyhow(err: &anyhow::Error) -> Option<Self> {

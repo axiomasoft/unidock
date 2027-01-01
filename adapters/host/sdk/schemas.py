@@ -12,7 +12,7 @@ import jsonschema
 
 from adapters.wire import encode
 
-from .errors import SchemaError
+from .errors import ErrorDetails, SchemaError
 
 _ROOT = Path(__file__).resolve().parents[3]
 _INGEST_VALIDATOR = jsonschema.Draft202012Validator(
@@ -26,6 +26,48 @@ _ADDRESS_VALIDATOR = jsonschema.Draft202012Validator(json.loads((_ROOT / "schema
 _FEEDBACK_VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_ROOT / "schemas/host/v1/feedback.json").read_bytes())
 )
+
+
+_DETAILS_SCHEMA = (_ROOT / "schemas/host/v1/error-details.json").read_bytes()
+_DETAILS_SHA = hashlib.sha256(_DETAILS_SCHEMA).hexdigest()
+_DETAILS_VALIDATOR = jsonschema.Draft202012Validator(json.loads(_DETAILS_SCHEMA))
+
+
+def parse_error_details(reply: Mapping[str, Any]) -> ErrorDetails | None:
+    raw = reply.get("error_details")
+    if raw is None:
+        return None
+    if not _DETAILS_VALIDATOR.is_valid(raw):
+        raise SchemaError("invalid_error_details", code="BadSchema")
+    reason = raw["reason"]
+    if reply.get("status") == "error":
+        expected = "Limit" if reason in {"capacity_exhausted", "overloaded"} else reason
+        retry = "lookup" if reason == "UnknownCommit" else "none"
+        if reply.get("error") != expected or reply.get("retry") != retry:
+            raise SchemaError("error_code_mismatch", code="BadSchema")
+    else:
+        data = reply.get("data")
+        if not isinstance(data, dict) or data.get("state") != "failed":
+            raise SchemaError("unexpected_error_details", code="BadSchema")
+        if reason not in (data.get("reason"), "Unavailable") or raw["retryable"]:
+            raise SchemaError("failure_reason_mismatch", code="BadSchema")
+    return ErrorDetails(raw["class"], raw["stage"], raw["owner"], raw["retryable"], reason)
+
+
+def validate_profile_reply(reply: dict[str, Any], *, reading: bool, detailed: bool) -> None:
+    """Check the closed extension and the unchanged base contract separately."""
+    if not isinstance(reply, dict):
+        raise SchemaError("expected_reply_object", code="BadSchema")
+    data = reply.get("data")
+    failure = reply.get("status") == "error" or (reading and isinstance(data, dict) and data.get("state") == "failed")
+    if detailed and failure:
+        if parse_error_details(reply) is None:
+            raise SchemaError("missing_error_details", code="BadSchema")
+        reply = {key: value for key, value in reply.items() if key != "error_details"}
+    elif "error_details" in reply:
+        raise SchemaError("unexpected_error_details", code="BadSchema")
+    validator = _READ_VALIDATOR if reading else _RESPONSE_VALIDATOR
+    validator.validate(reply)
 
 
 class ValidatedReply(dict):
