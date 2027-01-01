@@ -161,6 +161,28 @@ class WorkflowContractTests(unittest.TestCase):
         ):
             self.assertIn(required_job, effective_jobs, f"missing expected CI job: {required_job}")
 
+    def test_heavy_does_not_depend_on_hygiene_python(self) -> None:
+        jobs = self.workflows["ci"]["jobs"]
+        heavy = jobs["heavy"]
+        raw_needs = heavy.get("needs", [])
+        heavy_needs = {raw_needs} if isinstance(raw_needs, str) else set(raw_needs)
+        self.assertNotIn("hygiene-python", heavy_needs)
+        self.assertNotIn("hygiene-python", heavy.get("if", ""))
+
+        raw_ci_ok_needs = jobs["ci-ok"].get("needs", [])
+        ci_ok_needs = {raw_ci_ok_needs} if isinstance(raw_ci_ok_needs, str) else set(raw_ci_ok_needs)
+        self.assertIn("hygiene-python", ci_ok_needs)
+        self.assertIn("heavy", ci_ok_needs)
+
+    def test_supply_chain_audit_prints_report_on_failure(self) -> None:
+        steps = self.workflows["ci-ops-security"]["jobs"]["supply-chain"]["steps"]
+        audit_steps = [s for s in steps if "tools.security.audit" in s.get("run", "")]
+        self.assertEqual(len(audit_steps), 1, "expected exactly one tools.security.audit step")
+        run_body = audit_steps[0]["run"]
+        self.assertIn("target/reports/supply-chain.json", run_body)
+        self.assertIn("cat target/reports/supply-chain.json", run_body)
+        self.assertNotRegex(run_body, r"tools\.security\.audit[^\n]*>\s*/dev/null\s*$")
+
 
 if __name__ == "__main__":
     unittest.main()

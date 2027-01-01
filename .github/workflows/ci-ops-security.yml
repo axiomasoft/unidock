@@ -124,7 +124,13 @@ jobs:
             --report target/reports/sandbox-cga.json >/dev/null
       - uses: ./.github/actions/setup-rustsec-db
       - name: Fail-closed supply-chain audit (root + apps/client + Poppler + 152-FZ)
-        run: python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null
+        run: |
+          if ! python3 -B -m tools.security.audit --report target/reports/supply-chain.json >/dev/null; then
+            if [[ -f target/reports/supply-chain.json ]]; then
+              cat target/reports/supply-chain.json
+            fi
+            exit 1
+          fi
       - uses: ./.github/actions/setup-cargo-deny
       - name: cargo-deny on root workspace (enforced)
         run: cargo deny --offline --locked check bans sources licenses advisories

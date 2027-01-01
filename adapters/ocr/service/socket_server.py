@@ -201,9 +201,7 @@ def serve(
 ):
     method = verify()
     accepted_uids = allowed_peer_uids(allowed_uids)
-    eff_deadline = (
-        request_deadline_s_from_env() if request_deadline_s is None else float(request_deadline_s)
-    )
+    eff_deadline = request_deadline_s_from_env() if request_deadline_s is None else float(request_deadline_s)
     eff_bundle = _init_model_bundle(
         model_bundle=model_bundle,
         registry_root=registry_root,

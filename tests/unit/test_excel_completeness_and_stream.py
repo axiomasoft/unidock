@@ -98,7 +98,10 @@ class TestExcelCompletenessAndStream(unittest.TestCase):
         s3_blocks = [
             {
                 "part": "sheet3",
-                "data": {"cells": {"A2": _make_cell("A2", "Скрытый лист"), "D2": _make_cell("D2", "0", ctype="n")}, "strings": {"A2": "Скрытый лист"}},
+                "data": {
+                    "cells": {"A2": _make_cell("A2", "Скрытый лист"), "D2": _make_cell("D2", "0", ctype="n")},
+                    "strings": {"A2": "Скрытый лист"},
+                },
             }
         ]
         res = {

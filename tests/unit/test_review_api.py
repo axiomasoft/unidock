@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import unittest
 import urllib.error
@@ -416,11 +417,14 @@ class ReviewApiTests(unittest.TestCase):
                     '<row r="3" hidden="1"><c r="A3" t="e"><v>#N/A</v></c></row>'
                     "</sheetData></worksheet>",
                 )
-            save_snapshot(snaps_dir, _sample_snap("XLS-HR-1"), compressed=True, subdir="estimates", update_manifest=True)
+            save_snapshot(
+                snaps_dir, _sample_snap("XLS-HR-1"), compressed=True, subdir="estimates", update_manifest=True
+            )
             index_path = root / "index.json"
             index_path.write_text(json.dumps({"rows": [{"code": "XLS-HR-1", "format": "xlsx"}]}), encoding="utf-8")
             store = SnapshotArchiveReviewStore(snaps_dir, unpacked_dir, index_path=index_path)
-            srv = create_review_server(store, host="127.0.0.1", port=0, auth_token="secret-tok")
+            token = secrets.token_hex(8)
+            srv = create_review_server(store, host="127.0.0.1", port=0, auth_token=token)
             th = threading.Thread(target=srv.serve_forever, daemon=True)
             th.start()
             try:
@@ -435,7 +439,7 @@ class ReviewApiTests(unittest.TestCase):
                 # Valid request -> returns rows 1..2 (0-based)
                 req = urllib.request.Request(  # noqa: S310
                     f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2&limit=10",
-                    headers={"X-Unidock-Token": "secret-tok"},
+                    headers={"X-Unidock-Token": token},
                 )
                 with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310
                     payload = json.loads(r.read().decode("utf-8"))
@@ -449,7 +453,7 @@ class ReviewApiTests(unittest.TestCase):
                 # Pagination: offset + limit + truncated
                 pg1 = urllib.request.Request(  # noqa: S310
                     f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2&offset=0&limit=1",
-                    headers={"X-Unidock-Token": "secret-tok"},
+                    headers={"X-Unidock-Token": token},
                 )
                 with urllib.request.urlopen(pg1, timeout=5) as r:  # noqa: S310
                     p1 = json.loads(r.read().decode("utf-8"))
@@ -458,7 +462,7 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertEqual(p1["rows"][0]["row"], 1)
                 pg2 = urllib.request.Request(  # noqa: S310
                     f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=1&row_end=2&offset=1&limit=1",
-                    headers={"X-Unidock-Token": "secret-tok"},
+                    headers={"X-Unidock-Token": token},
                 )
                 with urllib.request.urlopen(pg2, timeout=5) as r:  # noqa: S310
                     p2 = json.loads(r.read().decode("utf-8"))
@@ -469,7 +473,7 @@ class ReviewApiTests(unittest.TestCase):
                 # Invalid range -> 400
                 bad = urllib.request.Request(  # noqa: S310
                     f"{base}/v1/review/documents/XLS-HR-1/hidden-rows?part=sheet1&row_start=5&row_end=2",
-                    headers={"X-Unidock-Token": "secret-tok"},
+                    headers={"X-Unidock-Token": token},
                 )
                 with self.assertRaises(urllib.error.HTTPError) as ctx2:
                     urllib.request.urlopen(bad, timeout=5)  # noqa: S310
@@ -477,6 +481,58 @@ class ReviewApiTests(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_hidden_rows_rejects_dtd_and_entity_in_utf8_and_utf16(self) -> None:
+        import zipfile
+
+        from adapters.host.review.hidden_rows import read_xlsx_hidden_rows
+
+        wb_xml = (
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="S1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        )
+        rels_xml = (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+            'Target="worksheets/sheet1.xml"/></Relationships>'
+        )
+        dtd_sheet = (
+            '<?xml version="1.0" encoding="{enc}"?>'
+            '<!DOCTYPE worksheet [<!ENTITY xxe "boom">]>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<sheetData><row r="1"><c r="A1"><v>&xxe;</v></c></row></sheetData></worksheet>'
+        )
+        with Scratch() as tmp:
+            root = Path(tmp)
+            for label, enc in (("utf8", "utf-8"), ("utf16", "utf-16")):
+                xlsx_path = root / f"dtd_{label}.xlsx"
+                with zipfile.ZipFile(xlsx_path, "w") as zf:
+                    zf.writestr("xl/workbook.xml", wb_xml)
+                    zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+                    zf.writestr("xl/worksheets/sheet1.xml", dtd_sheet.format(enc=enc).encode(enc))
+                with self.assertRaisesRegex(ValueError, "^xml_dtd_forbidden$"):
+                    read_xlsx_hidden_rows(xlsx_path, part="sheet1", row_start=0, row_end=5)
+
+            clean_path = root / "clean_ns.xlsx"
+            with zipfile.ZipFile(clean_path, "w") as zf:
+                zf.writestr("xl/workbook.xml", wb_xml)
+                zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+                zf.writestr(
+                    "xl/sharedStrings.xml",
+                    '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    "<si><r><t>Hello </t></r><r><t>NS</t></r></si></sst>",
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                    '<row r="1" hidden="1"><c r="A1" t="s"><v>0</v></c></row>'
+                    "</sheetData></worksheet>",
+                )
+            res = read_xlsx_hidden_rows(clean_path, part="sheet1", row_start=0, row_end=2)
+            self.assertEqual(res["total_rows"], 1)
+            self.assertEqual(res["rows"][0]["cells"][0]["text"], "Hello NS")
 
 
 if __name__ == "__main__":

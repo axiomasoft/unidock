@@ -17,15 +17,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-import re
 from typing import Any
 
-_PRINT_AREA_PART_RE = re.compile(
-    r"(?:'(?:[^']|'')*'|[^!,]+)!?\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6})(?::\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6}))?$"
-)
-_SIMPLE_RANGE_RE = re.compile(
-    r"^\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6})(?::\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6}))?$"
-)
 _MAX_XLSX_COLS = 16384
 
 
@@ -109,6 +102,66 @@ def extract_declared_hidden_cols(records: Sequence[Mapping[str, Any]]) -> set[in
     return hidden
 
 
+def _strip_sheet_prefix(part: str) -> str | None:
+    if "!" not in part:
+        return part
+    sheet, ref = part.rsplit("!", 1)
+    if not sheet or not ref:
+        return None
+    if sheet.startswith("'"):
+        if len(sheet) < 3 or not sheet.endswith("'"):
+            return None
+        inner = sheet[1:-1]
+        idx = 0
+        while idx < len(inner):
+            if inner[idx] == "'":
+                if idx + 1 >= len(inner) or inner[idx + 1] != "'":
+                    return None
+                idx += 2
+                continue
+            idx += 1
+    elif "'" in sheet or "!" in sheet:
+        return None
+    return ref
+
+
+def _parse_cell_ref(ref: str) -> tuple[int, int] | None:
+    if not ref:
+        return None
+    idx = 1 if ref[0] == "$" else 0
+    col_start = idx
+    while idx < len(ref) and "A" <= ref[idx] <= "Z":
+        idx += 1
+    col_letters = ref[col_start:idx]
+    if not (1 <= len(col_letters) <= 3):
+        return None
+    if idx < len(ref) and ref[idx] == "$":
+        idx += 1
+    row_digits = ref[idx:]
+    if not (1 <= len(row_digits) <= 7) or row_digits[0] == "0":
+        return None
+    if not all("0" <= ch <= "9" for ch in row_digits):
+        return None
+    return int(row_digits) - 1, _col_letters_to_zero_idx(col_letters)
+
+
+def _parse_a1_range(part: str) -> tuple[int, int, int, int] | None:
+    ref_part = _strip_sheet_prefix(part)
+    if ref_part is None:
+        return None
+    endpoints = ref_part.split(":")
+    if len(endpoints) == 1:
+        start = _parse_cell_ref(endpoints[0])
+        return None if start is None else (start[0], start[1], start[0], start[1])
+    if len(endpoints) != 2:
+        return None
+    start = _parse_cell_ref(endpoints[0])
+    end = _parse_cell_ref(endpoints[1])
+    if start is None or end is None or start[0] > end[0] or start[1] > end[1]:
+        return None
+    return start[0], start[1], end[0], end[1]
+
+
 def parse_print_area_bounds(print_area: str | None) -> tuple[int, int, int, int] | None:
     """Parse an Excel Print_Area formula into a 0-based inclusive union box (r0, c0, r1, c1)."""
     if not print_area:
@@ -122,15 +175,10 @@ def parse_print_area_bounds(print_area: str | None) -> tuple[int, int, int, int]
         part = raw_part.strip()
         if not part:
             continue
-        m = _SIMPLE_RANGE_RE.fullmatch(part) or _PRINT_AREA_PART_RE.search(part)
-        if m is None:
+        parsed = _parse_a1_range(part)
+        if parsed is None:
             continue
-        c_start = _col_letters_to_zero_idx(m.group(1))
-        r_start = int(m.group(2)) - 1
-        c_end = _col_letters_to_zero_idx(m.group(3)) if m.group(3) else c_start
-        r_end = (int(m.group(4)) - 1) if m.group(4) else r_start
-        if c_start > c_end or r_start > r_end:
-            continue
+        r_start, c_start, r_end, c_end = parsed
         if r0_min is None:
             r0_min, c0_min, r1_max, c1_max = r_start, c_start, r_end, c_end
         else:

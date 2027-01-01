@@ -55,8 +55,7 @@ class TestWaveBugfixes(unittest.TestCase):
 
         dim_map = Image.new("RGB", (400, 300), (90, 95, 85))
         strong_words = [
-            {"text": w, "confidence": 82.0}
-            for w in ("Схема", "улица", "проезд", "участок", "переулок", "Северная")
+            {"text": w, "confidence": 82.0} for w in ("Схема", "улица", "проезд", "участок", "переулок", "Северная")
         ] + [{"text": "noise", "confidence": 10.0}] * 15
         self.assertFalse(is_non_document_photo(dim_map, strong_words))
 
