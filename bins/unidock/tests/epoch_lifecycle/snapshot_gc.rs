@@ -17,6 +17,27 @@ async fn null_dry_run_is_never_an_apply() -> Result<()> {
     Ok(())
 }
 
+// Lab::new subscribes X and Y to both quality changes and head promotion.
+// Exercise real delivery and acknowledgement before expecting reclamation.
+async fn deliver_pending(lab: &mut Lab) -> Result<()> {
+    use unidock_pg::delivery::{apply, events};
+
+    let mut sink = connect(&lab.socket, &lab.sink, "consumer").await?;
+    for who in ["X", "Y"] {
+        let pending = events(&mut lab.db, who, false).await?;
+        assert!(!pending.is_empty());
+        for event in pending {
+            apply(&mut lab.db, &mut sink, who, &event, &lab.gate, false).await?;
+        }
+    }
+    assert_eq!(
+        lab.count("SELECT count(*) FROM wrk_delivery WHERE ack IS NULL")
+            .await?,
+        0
+    );
+    Ok(())
+}
+
 async fn failed(lab: &mut Lab) -> Result<(Accepted, String, PgConnection)> {
     let r = lab.accept(false).await?;
     let snap = stage(lab, &command(false), &r, Boundary::Put).await?;
@@ -25,6 +46,7 @@ async fn failed(lab: &mut Lab) -> Result<(Accepted, String, PgConnection)> {
     query("UPDATE fs.lib_snapshot SET lifecycle_updated_at=clock_timestamp()-interval '31 days'")
         .execute(&mut admin)
         .await?;
+    deliver_pending(lab).await?;
     Ok((r, snap, admin))
 }
 
@@ -197,6 +219,17 @@ async fn old_scope_preserves_head_and_resets_transaction_guard() -> Result<()> {
     args.extend(["--apply".into(), preview["ticket"].as_str().unwrap().into()]);
     unidock_pg::rebuild::command(&mut lab.db, &lab.gate, &spec, &args).await?;
     let new = lab.build(false, false).await?;
+    let preview = SnapshotGcPolicy {
+        older_than_days: 0,
+        ..Default::default()
+    };
+    assert!(
+        gc::compact_superseded(&mut lab.db, &preview)
+            .await?
+            .items
+            .is_empty()
+    );
+    deliver_pending(&mut lab).await?;
     let mut forged = lab.db.begin().await?;
     query("SET LOCAL unidock.allow_snapshot_gc='on'")
         .execute(&mut *forged)
