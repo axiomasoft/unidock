@@ -321,9 +321,14 @@ async fn queue_denial_before_build_needs_a_confirmed_revocation() -> Result<()> 
     let snap = stage(&mut lab, &command(true), &b, Boundary::Plan).await?;
     let mut backoff = QueueBackoff::default();
     let now = Instant::now();
-    let denied = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |_, _| {
-        anyhow::bail!(Error::Denied)
-    })
+    let denied = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        now,
+        async |_, _| anyhow::bail!(Error::Denied),
+    )
     .await;
     assert_eq!(
         Error::from_anyhow(&denied.unwrap_err()),
@@ -335,17 +340,24 @@ async fn queue_denial_before_build_needs_a_confirmed_revocation() -> Result<()> 
     // The path closes between next_skipping and the initial binding lookup.
     backoff.clear(&b.rev);
     let gate = lab.gate.clone();
-    let denied = drain_one_with(&mut lab.db, &mut backoff, 1, now, async |db, rev| {
-        gate.revoke(&Denial("document/17/51".into()))?;
-        query("SELECT fs.revoke_path(1,$1,'test',$2,$3)")
-            .bind(rev)
-            .bind(gate.barrier()?.1)
-            .bind(sha("deny"))
-            .execute(&mut *db)
-            .await?;
-        unidock_pg::binding(db, rev).await?;
-        Ok(())
-    })
+    let denied = drain_one_with(
+        &mut lab.db,
+        &mut backoff,
+        &lab.worker,
+        1,
+        now,
+        async |db, rev| {
+            gate.revoke(&Denial("document/17/51".into()))?;
+            query("SELECT fs.revoke_path(1,$1,'test',$2,$3)")
+                .bind(rev)
+                .bind(gate.barrier()?.1)
+                .bind(sha("deny"))
+                .execute(&mut *db)
+                .await?;
+            unidock_pg::binding(db, rev).await?;
+            Ok(())
+        },
+    )
     .await;
     assert_eq!(
         Error::from_anyhow(&denied.unwrap_err()),
@@ -423,4 +435,23 @@ async fn reconcile_when_gate_not_ready_keeps_revocations_and_plan_recovers_after
     assert!(!path_ok);
     assert_eq!(snap_state, "building");
     Ok(())
+}
+
+#[tokio::test]
+async fn exhausted_read_budget_closes_an_existing_build_and_jobs_once() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    let b = lab.accept(false).await?;
+    let snap = stage(&mut lab, &command(false), &b, Boundary::Claim).await?;
+    let spec = reader_spec(&lab.worker)?;
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("INSERT INTO fs.wrk_read_retry VALUES ($1,4,'22P05','prior',clock_timestamp())")
+        .bind(&b.rev)
+        .execute(&mut admin)
+        .await?;
+    for _ in 0..2 {
+        assert!(
+            !unidock_pg::queue::defer_read(&mut lab.db, &b.rev, "22P05", &spec, "last", 0).await?
+        );
+    }
+    assert_aborted(&mut lab.db, &snap, "document_db_error", 1).await
 }

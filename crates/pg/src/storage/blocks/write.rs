@@ -42,11 +42,26 @@ pub async fn start(
         .execute(&mut *tx)
         .await?;
     let object=query_scalar("SELECT object_id::text FROM lib_replica WHERE sha=$1 AND state='held' ORDER BY object_id LIMIT 1").bind(hex::decode(&c.sha)?).fetch_one(&mut *tx).await?;
-    let snap=query_scalar("INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory)
- SELECT uuidv7()::text,$1,spec,$3,'building','unknown' FROM lib_handler WHERE spec=$2 AND status='enabled' AND kind='reader'
- ON CONFLICT(build_key) DO UPDATE SET state='building' WHERE lib_snapshot.state='building'
- AND lib_snapshot.reader=excluded.reader AND lib_snapshot.rev=excluded.rev RETURNING snap::text")
- .bind(&r.rev).bind(digest(spec)).bind(digest(&json!([r.rev,c.sha,spec]))).fetch_one(&mut *tx).await?;
+    // A rebuild is an explicit, preallocated build. Never fall through to a
+    // normal build if the registered reader changed after the preview.
+    let requested: Option<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT s.snap::text,s.reader::bytea FROM wrk_rebuild b JOIN lib_snapshot s USING(snap,rev)
+         WHERE s.rev=$1 AND s.state='building' FOR UPDATE OF s",
+    )
+    .bind(&r.rev)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let snap = if let Some((snap, reader)) = requested {
+        ensure!(reader == digest(spec), Error::Configuration);
+        snap
+    } else {
+        query_scalar("INSERT INTO lib_snapshot(snap,rev,reader,build_key,state,inventory)
+         SELECT uuidv7()::text,$1,spec,$3,'building','unknown' FROM lib_handler WHERE spec=$2 AND status='enabled' AND kind='reader'
+         AND NOT EXISTS (SELECT FROM wrk_rebuild WHERE rev=$1)
+         ON CONFLICT(build_key) DO UPDATE SET state='building' WHERE lib_snapshot.state='building'
+         AND lib_snapshot.reader=excluded.reader AND lib_snapshot.rev=excluded.rev RETURNING snap::text")
+         .bind(&r.rev).bind(digest(spec)).bind(digest(&json!([r.rev,c.sha,spec]))).fetch_one(&mut *tx).await?
+    };
     p.check()?;
     tx.commit().await?;
     Ok((snap, object))
@@ -355,17 +370,27 @@ pub async fn seal(
         .bind(partial.then_some("unknown_tail"))
         .execute(&mut *tx)
         .await?;
-    let has_head: bool = query_scalar("SELECT EXISTS(SELECT FROM lib_head WHERE rev=$1)")
-        .bind(rev)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !partial && !has_head {
-        query("SELECT promote($1,$2,$3,NULL)")
-            .bind(epoch)
-            .bind(rev)
-            .bind(snap)
-            .execute(&mut *tx)
-            .await?;
+    if !partial {
+        let prior: Option<Option<String>> =
+            query_scalar("SELECT previous::text FROM wrk_rebuild WHERE snap=$1 AND rev=$2")
+                .bind(snap)
+                .bind(rev)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if prior.is_some()
+            || !query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM lib_head WHERE rev=$1)")
+                .bind(rev)
+                .fetch_one(&mut *tx)
+                .await?
+        {
+            query("SELECT promote($1,$2,$3,$4)")
+                .bind(epoch)
+                .bind(rev)
+                .bind(snap)
+                .bind(prior.flatten())
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     tx.commit().await?;
     Ok(())

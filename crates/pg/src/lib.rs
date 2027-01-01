@@ -16,6 +16,7 @@ pub mod gate;
 mod lab;
 pub mod local;
 mod policy;
+pub mod rebuild;
 pub mod search;
 #[path = "storage/mod.rs"]
 mod store;

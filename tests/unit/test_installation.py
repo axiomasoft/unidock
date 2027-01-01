@@ -107,23 +107,26 @@ def main():
     SET LOCAL ROLE coordinator;
     SELECT demand((SELECT count(*) FROM pending_read) = 10, 'pending');
     PREPARE take_next AS {next_read}
-    EXECUTE take_next;
-    EXPLAIN (ANALYZE, BUFFERS) EXECUTE take_next;
+    EXECUTE take_next(ARRAY[]::text[]);
+    EXECUTE take_next(ARRAY['4991']::text[]);
+    EXPLAIN (ANALYZE, BUFFERS) EXECUTE take_next(ARRAY[]::text[]);
     RESET ROLE;
     UPDATE lib_revision SET revoked=true WHERE rev='4991';
     SET LOCAL ROLE coordinator;
     SELECT demand((SELECT count(*) FROM pending_read) = 9, 'revocation');
-    EXECUTE take_next;
+    EXECUTE take_next(ARRAY[]::text[]);
     RESET ROLE;
     UPDATE lib_replica SET state='lost';
     SET LOCAL ROLE coordinator;
     SELECT demand((SELECT count(*) FROM pending_read) = 9, 'lost still counted');
     {metrics}
-    EXECUTE take_next;
+    EXECUTE take_next(ARRAY[]::text[]);
     ROLLBACK;
     """  # noqa: S608  # test SQL from trusted crates/pg/sql fixtures
     lines = sql(setup + checks).splitlines()
-    assert [s for s in lines if s.isdigit()] == ["4991", "4992"], lines
+    # First ready revision, an explicit skip, then a revocation. None has
+    # a rebuild ticket yet. A lost replica must produce no additional row.
+    assert [s for s in lines if s.partition("|")[0].isdigit()] == ["4991|0", "4992|0", "4992|0"], lines
     assert any('"queue": 9' in s and '"lost": 1' in s for s in lines), lines
     print("PASS 5000 revisions, duplicate receipt, building, failed, revoked, lost")
     print("\n".join(s for s in lines if "Execution Time" in s or "Filter: path_ok" in s))

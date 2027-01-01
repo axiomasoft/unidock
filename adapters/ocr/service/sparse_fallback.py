@@ -227,7 +227,7 @@ def supplement_sparse_page_words(
         return list(existing_words)
     try:
         boxes = sess.detect_boxes(rectified_img)
-    except Exception:
+    except (OSError, ValueError, RuntimeError):
         return list(existing_words)
     if not boxes:
         return list(existing_words)
@@ -239,8 +239,8 @@ def supplement_sparse_page_words(
         crop = rectified_img.crop((x0, y0, x1, y1))
         try:
             res = sess.recognize_crop_fast(crop, model_id="eslav_pp_ocrv5_mobile_rec")
-        except Exception as exc:
-            _LOG.debug("sparse_eslav_rec_failed: %s", exc)
+        except (OSError, ValueError, RuntimeError):
+            _LOG.debug("sparse_eslav_rec_failed")
             continue
         tx0, ty0, tx1, ty1 = _tighten_box_to_ink(rectified_img, (int(x0), int(y0), int(x1), int(y1)), policy)
         quad = [[float(tx0), float(ty0)], [float(tx1), float(ty0)], [float(tx1), float(ty1)], [float(tx0), float(ty1)]]
