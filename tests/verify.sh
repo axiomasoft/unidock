@@ -52,4 +52,5 @@ for pass in 1 2; do
 done
 cmp target/p04-{1,2}.txt
 echo "P04 normalized results match"
+tests/verify/verify_ocr_layer.sh
 python3 -B ops/scratch.py status

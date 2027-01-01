@@ -3,6 +3,26 @@
 use super::super::*;
 use super::state::{GState, ScanState, apply_ctm, is_near_white, mat_mul, nums6, point_in_clip};
 
+/// Treat unresolved optional content as hidden for this scope only.
+pub(super) fn hidden_layer<'a>(
+    xref: &'a XRef,
+    raw: Option<MaybeRef<Object<'a>>>,
+    cfg: &OcConfig,
+    gaps: &mut Vec<String>,
+) -> Result<bool> {
+    let Some(raw) = raw.filter(|v| matches!(resolve_maybe(xref, v), Some((_, Object::Dict(_)))))
+    else {
+        push_gap(gaps, "oc_property_unresolved");
+        return Ok(true);
+    };
+    let mut errors = Vec::new();
+    let hidden = oc::is_oc_hidden_obj(xref, raw, cfg, &mut errors)?;
+    for marker in &errors {
+        push_gap(gaps, marker);
+    }
+    Ok(hidden || !errors.is_empty())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn handle_oc_op(
     op: &[u8],
@@ -24,32 +44,15 @@ pub(super) fn handle_oc_op(
         b"BDC" => {
             ensure!(oc_stack.len() < dos::OC_MAX_DEPTH, Error::Limit);
             let mut entered_hidden = false;
-            if matches!(ops.first(), Some(Object::Name(n)) if n.as_ref() == b"OC")
-                && let Some(prop) = ops.get(1)
-            {
-                let hidden = match prop {
-                    Object::Name(name) => {
-                        let props_dict = res.and_then(|r| get_dict(r, b"Properties"));
-                        if let Some(pd) = props_dict {
-                            if let Some(raw_oc) = pd.get_raw::<Object<'_>>(name.as_ref()) {
-                                oc::is_oc_hidden_obj(xref, raw_oc, oc_cfg, &mut state.gaps)?
-                            } else {
-                                push_gap(&mut state.gaps, "oc_property_unresolved");
-                                false
-                            }
-                        } else {
-                            push_gap(&mut state.gaps, "oc_property_unresolved");
-                            false
-                        }
-                    }
-                    Object::Dict(d) => oc::is_oc_hidden_obj(
-                        xref,
-                        MaybeRef::NotRef(Object::Dict(d.clone())),
-                        oc_cfg,
-                        &mut state.gaps,
-                    )?,
-                    _ => false,
+            if matches!(ops.first(), Some(Object::Name(n)) if n.as_ref() == b"OC") {
+                let raw = match ops.get(1) {
+                    Some(Object::Name(name)) => res
+                        .and_then(|r| get_dict(r, b"Properties"))
+                        .and_then(|d| d.get_raw::<Object<'_>>(name.as_ref())),
+                    Some(Object::Dict(d)) => Some(MaybeRef::NotRef(Object::Dict(d.clone()))),
+                    _ => None,
                 };
+                let hidden = hidden_layer(xref, raw, oc_cfg, &mut state.gaps)?;
                 if hidden {
                     entered_hidden = true;
                     *hidden_depth += 1;

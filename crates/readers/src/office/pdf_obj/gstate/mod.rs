@@ -1,5 +1,6 @@
 //! Bounded GState interpreter and Channel A visible H/V segment extractor.
 
+mod images;
 mod path;
 mod state;
 mod text_oc;
@@ -20,21 +21,15 @@ pub(crate) fn scan_ops(
     bytes: &[u8],
     depth: usize,
     oc: &OcConfig,
-    parent_hidden: bool,
-    parent_ctm: [f64; 6],
+    mut gs: GState,
     active_forms: &mut BTreeSet<ObjId>,
     state: &mut ScanState,
 ) -> Result<()> {
     ensure!(depth <= dos::XOBJ_MAX_DEPTH, Error::Limit);
-    let mut gs = GState {
-        ctm: parent_ctm,
-        hidden_oc: parent_hidden,
-        ..GState::default()
-    };
     let mut stack: Vec<GState> = Vec::new();
     // Local OC stack guarantees unclosed BDC never leaks out of a Form XObject.
     let mut oc_stack: Vec<bool> = Vec::new();
-    let mut hidden_depth: usize = usize::from(parent_hidden);
+    let mut hidden_depth: usize = usize::from(gs.hidden_oc);
     let mut path = PathBuilder::default();
 
     let mut iter = UntypedIter::new(bytes);
@@ -92,17 +87,21 @@ fn handle_do(
     active_forms: &mut BTreeSet<ObjId>,
     state: &mut ScanState,
 ) -> Result<()> {
-    let Some(Object::Name(name)) = ops.first() else {
+    let [Object::Name(name)] = ops else {
+        push_gap(&mut state.gaps, "image_placement_unresolved");
         return Ok(());
     };
     let Some(xobjs) = res.and_then(|r| get_dict(r, b"XObject")) else {
+        push_gap(&mut state.gaps, "image_placement_unresolved");
         return Ok(());
     };
     let Some((opt_id, Object::Stream(stream))) = resolve_entry(xref, &xobjs, name.as_ref()) else {
+        push_gap(&mut state.gaps, "image_placement_unresolved");
         return Ok(());
     };
     let m = stream.dict();
-    let oc_hidden = oc::is_oc_hidden_dict(xref, m, b"OC", oc, &mut state.gaps)?;
+    let oc_hidden = m.contains_key(b"OC")
+        && text_oc::hidden_layer(xref, m.get_raw::<Object<'_>>(b"OC"), oc, &mut state.gaps)?;
     let xobj_hidden = gs.hidden_oc || oc_hidden;
     match m.get::<Name<'_>>(b"Subtype").as_deref() {
         Some(b"Form") => {
@@ -119,23 +118,15 @@ fn handle_do(
             } else {
                 state.form_ops += 1;
             }
-            let form_matrix = m
-                .get::<Array<'_>>(b"Matrix")
-                .map(|a| {
-                    let mut v = [0.0f64; 6];
-                    let mut count = 0usize;
-                    for x in a.iter::<f64>().take(6) {
-                        v[count] = x;
-                        count += 1;
-                    }
-                    if count == 6 && v.iter().all(|x| x.is_finite()) {
-                        v
-                    } else {
-                        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
-                    }
-                })
-                .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-            let next_ctm = mat_mul(gs.ctm, form_matrix);
+            let mut nested = gs.clone();
+            nested.hidden_oc = xobj_hidden;
+            if m.contains_key(b"Matrix") {
+                if let Some(matrix) = images::form_matrix(m) {
+                    nested.ctm = mat_mul(gs.ctm, matrix);
+                } else {
+                    nested.ctm_valid = false;
+                }
+            }
             let nested_res = get_dict(m, b"Resources").or_else(|| res.cloned());
             let data = dos::decode_stream_bounded(&stream, &mut state.inflate_budget, false)?;
             let res_scan = scan_ops(
@@ -144,8 +135,7 @@ fn handle_do(
                 &data,
                 depth + 1,
                 oc,
-                xobj_hidden,
-                next_ctm,
+                nested,
                 active_forms,
                 state,
             );
@@ -155,6 +145,7 @@ fn handle_do(
             res_scan?;
         }
         Some(b"Image") => {
+            images::record(state, gs, m, opt_id, xobj_hidden);
             if xobj_hidden {
                 state.hidden_oc_ops += 1;
             } else {

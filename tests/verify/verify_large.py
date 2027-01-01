@@ -12,7 +12,46 @@ from benchmarks.corpus import check, prepare
 from benchmarks.corpus.run import PROJECT, app, memory, output, sql
 from ops.scratch import Scratch
 from ops.volumes import compose, fresh
-from tests.verify.verify_batch import rows
+
+
+def check_offline_page(address, number, turn):
+    runtime = json.dumps({"synthesis": {"pdf_ocr_enabled": True}})
+
+    def layer(op, *args):
+        return json.loads(
+            output(
+                "exec",
+                "-T",
+                "-e",
+                "FS_RUNTIME=" + runtime,
+                "-e",
+                "FS_OCR_SOCKET=/run/unidock/empty.sock",
+                "app",
+                "/unidock",
+                "library",
+                "local",
+                "ocr",
+                op,
+                address["snap"],
+                str(number),
+                *args,
+            )
+        )
+
+    initial = layer("list")
+    check(initial["address"] == address and len(initial["versions"]) == turn, "offline inventory after restart")
+    status = layer("run")
+    check(
+        status["state"] == "unavailable"
+        and status["reason"] == "ocr_unavailable"
+        and status["attempt"] == turn + 1
+        and status["address"] == address
+        and status["method"] == initial["method"]
+        and status["quality"] == "silver"
+        and status["sha256"] is None,
+        "offline page status",
+    )
+    check(layer("read", status["method"]) == status and "items" not in status, "offline layer has no partial text")
 
 
 def exercise(root, filename, size, fmt):
@@ -26,7 +65,7 @@ def exercise(root, filename, size, fmt):
     try:
         output("up", "-d", "--wait")
         results = []
-        first = {}
+        first: dict[str, object] = {}
         for turn in range(2):
             if turn:
                 output("stop", "app")
@@ -47,8 +86,10 @@ def exercise(root, filename, size, fmt):
                 text=True,
                 timeout=180,
             )
-            check(proc.returncode == 2, "batch exit")
-            (row,) = rows(Path(proc.stdout.splitlines()[0]))
+            check(proc.returncode == 2 and bool(proc.stdout), f"batch exit {proc.returncode}")
+            run = Path(proc.stdout.splitlines()[0])
+            # This installation contains exactly one file, hence one JSON record.
+            row = json.loads((run / "results.jsonl").read_bytes())
             if fmt == "gsfx":
                 check(
                     row["stage"] == "read"
@@ -70,20 +111,12 @@ def exercise(root, filename, size, fmt):
                     and row["replay"] == bool(turn),
                     "scan",
                 )
-                path = Path(proc.stdout.splitlines()[0]) / row["details"]
+                path = run / row["details"]
                 offline = os.getenv("FS_OCR_TRIAL") == "1"
-                check(len(row["parts"]) == (26 if offline else 13), "inventory")
+                check(len(row["parts"]) == 13, "structural inventory")
                 with path.open() as stream:
                     for n, line in enumerate(stream, 1):
                         page = json.loads(line)
-                        if offline and n > 13:
-                            check(
-                                page["part"]["reason"] == "ocr_unavailable"
-                                and page["part"]["id"] == f"ocr{n - 13}"
-                                and not page["items"],
-                                "offline",
-                            )
-                            continue
                         check(page["part"]["reason"] == "pdf_structure_only", "gap")
                         (item,) = page["items"]
                         data = item["value"]
@@ -94,9 +127,13 @@ def exercise(root, filename, size, fmt):
                             and (image["width"], image["height"]) == (2480, 3507),
                             "resource",
                         )
+                        if offline:
+                            check_offline_page(item["address"], n, turn)
                         if n in (1, 13):
                             check(
-                                read(LOCAL, row["receipt"], {"address": item["address"]})["item"] == item, "point read"
+                                read(LOCAL, row["receipt"], {"address": item["address"]}, project=PROJECT)["item"]
+                                == item,
+                                "point read",
                             )
             if turn:
                 check(row == dict(first, seconds=row["seconds"], replay=accepted), "restart")

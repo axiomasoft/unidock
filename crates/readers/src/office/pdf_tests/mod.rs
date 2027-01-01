@@ -1,3 +1,4 @@
+mod placements;
 mod traps;
 
 use super::*;
