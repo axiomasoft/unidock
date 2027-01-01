@@ -30,6 +30,7 @@
         "generator": {"type": "string", "minLength": 1},
         "model": {"type": ["string", "null"]},
         "reviewer": {"type": ["string", "null"]},
+        "review_scope": {"enum": ["individual", "batch", "unspecified"]},
         "discrepancies": {"type": "array", "items": {"type": "object"}}
       }
     },

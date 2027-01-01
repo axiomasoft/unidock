@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import time
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-import json
 from pathlib import Path
-import time
 from typing import Any
 
 from benchmarks.corpus.audit_pack import write_visual_dump_entry, write_visual_manifest
@@ -25,9 +25,11 @@ from benchmarks.corpus.snapshot_visual import (
 )
 from tools.eval.comparator import TwoLevelComparator
 from tools.eval.snapshots import (
+    ReviewScope,
     approve_snapshot,
     load_archive,
     load_snapshot,
+    review_report,
     save_snapshot,
     validate_family_splits,
     write_sha256sums,
@@ -156,6 +158,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
     approved = approve_snapshot(
         snap,
         reviewer=args.reviewer,
+        review_scope=args.review_scope,
         notes=args.notes or "",
         allow_with_discrepancies=args.allow_with_discrepancies,
     )
@@ -176,14 +179,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     extra = sorted(set(by_id) - set(expected))
     mismatches: list[str] = []
     status_counts: Counter[str] = Counter()
-    human_approved = 0
+    reviews = review_report(snaps, recheck_per_scope=args.recheck_per_scope)
+    human_approved = sum(reviews["counts"].values())
     for code, meta in sorted(expected.items()):
         snap = by_id.get(code)
         if snap is None:
             continue
         status_counts[snap["status"]] += 1
-        if snap["status"] == "gold_verified" and (snap.get("provenance") or {}).get("human_verified") is True:
-            human_approved += 1
         if snap["source_sha"] != meta["sha"]:
             mismatches.append(f"{code}: source_sha mismatch")
         if snap["family_id"] != meta["family"]:
@@ -196,6 +198,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         f"statuses={dict(status_counts)} human_approved={human_approved} "
         f"missing={len(missing)} extra={len(extra)} mismatches={len(mismatches)}"
     )
+    print(json.dumps(reviews, sort_keys=True))
     if missing or extra or mismatches:
         if missing:
             print("Missing:", missing[:20])
@@ -387,12 +390,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_approve.add_argument("code")
     p_approve.add_argument("--out", type=Path, default=SNAPSHOTS_DIR)
     p_approve.add_argument("--reviewer", required=True)
+    p_approve.add_argument("--review-scope", choices=list(ReviewScope), default=ReviewScope.UNSPECIFIED)
     p_approve.add_argument("--notes", default="")
     p_approve.add_argument("--allow-with-discrepancies", action="store_true")
     p_approve.set_defaults(func=cmd_approve)
 
     p_verify = sub.add_parser("verify", help="Verify snapshot archive integrity and coverage")
     p_verify.add_argument("--out", type=Path, default=SNAPSHOTS_DIR)
+    p_verify.add_argument("--recheck-per-scope", type=int, default=0, help="Local sample size per approval scope")
     p_verify.set_defaults(func=cmd_verify)
 
     p_audit = sub.add_parser("audit", help="Compare live local synthesis against snapshots")
