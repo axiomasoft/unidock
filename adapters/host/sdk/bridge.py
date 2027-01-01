@@ -197,6 +197,8 @@ def _dispatch(client: HostClient, transport: UnixSocketTransport, args: argparse
     cmd = args.command
     if cmd == "health":
         return {"status": "ok", "data": transport.health_check()}
+    if cmd == "capabilities":
+        return {"status": "ok", "data": client.capabilities()}
     if cmd == "ingest-file":
         return _handle_ingest_file(client, args)
     if cmd in ("ingest", "status", "recover"):
@@ -228,6 +230,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout-s", type=float, default=float(os.environ.get("FS_BRIDGE_TIMEOUT_S", "30")))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("health")
+    sub.add_parser("capabilities")
     for name in ("ingest", "status", "recover"):
         p = sub.add_parser(name)
         p.add_argument("--manifest", required=True)
