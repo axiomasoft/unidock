@@ -5,6 +5,7 @@ pub(super) struct TextPart {
     pub path: String,
     pub records: Vec<Value>,
     pub gap: Option<&'static str>,
+    encoding_alternatives: Option<Vec<&'static str>>,
 }
 
 impl TextPart {
@@ -12,6 +13,14 @@ impl TextPart {
         Self {
             path: path.to_owned(),
             ..Default::default()
+        }
+    }
+
+    pub(super) fn encoding_gap(path: &str, alternatives: Vec<&'static str>) -> Self {
+        Self {
+            gap: Some("encoding_uncertain"),
+            encoding_alternatives: Some(alternatives),
+            ..Self::new(path)
         }
     }
 
@@ -34,7 +43,11 @@ pub(super) fn text(
     ensure!((1..=100_000).contains(&parts.len()), Error::Limit);
     let mut loc = vec![];
     for (i, p) in parts.iter().enumerate() {
-        loc.push(json!({"part":format!("part{}",i+1),"format":fmt,"path":p.path,"ordinal":i,"records":p.records.len(),"grouped":true}));
+        let mut locator = json!({"part":format!("part{}",i+1),"format":fmt,"path":p.path,"ordinal":i,"records":p.records.len(),"grouped":true});
+        if let Some(alternatives) = &p.encoding_alternatives {
+            locator["encoding_check"] = json!({"verified":false, "alternatives":alternatives});
+        }
+        loc.push(locator);
     }
     loc[0]["package"] = inventory.clone();
     deliver(
@@ -74,7 +87,23 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         #[cfg(not(feature = "pdf"))]
         bail!(Error::Unsupported);
     }
-    let decoded = encoding::decode_text(input)?;
+    let decoded = match encoding::decode_text(input)? {
+        encoding::VerificationReceipt::Verified(decoded) => decoded,
+        encoding::VerificationReceipt::Uncertain(alternatives) => {
+            let bytes = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
+            let fmt = if bytes.trim_ascii_start().starts_with(b"<") {
+                "xml"
+            } else {
+                "txt"
+            };
+            return text(
+                fmt,
+                inventory,
+                vec![TextPart::encoding_gap("/", alternatives)],
+                emit,
+            );
+        }
+    };
     let trimmed = decoded.text.trim_start_matches('\u{feff}').trim_start();
     if trimmed.starts_with('<') {
         let xml_bytes = if decoded.is_utf8_exact {
@@ -116,4 +145,69 @@ pub fn plain(input: &[u8], emit: Option<&mut Emit>) -> Result<Value> {
         src_offset += src_len;
     }
     text("txt", inventory, parts, emit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoding_uncertain_never_emits_guessed_text() -> Result<()> {
+        let mut mixed = "Привет, мир!".as_bytes().to_vec();
+        mixed.push(0xe0);
+        let mut damaged = "Привет, мир!".as_bytes().to_vec();
+        damaged[5] = 0xff;
+        let cases = [
+            // Same score for Windows-1251 and IBM866.
+            ("tie", vec![0xe0]),
+            ("latin-1", b"Pr\xfcfung der Gr\xf6\xdfe".to_vec()),
+            ("latin-1-short", b"caf\xe9".to_vec()),
+            ("latin-1-xml", b"<a>Pr\xfcfung</a>".to_vec()),
+            (
+                "shift-jis",
+                encoding_rs::SHIFT_JIS
+                    .encode("日本語の文章です")
+                    .0
+                    .into_owned(),
+            ),
+            (
+                "shift-jis-short",
+                encoding_rs::SHIFT_JIS.encode("日本語").0.into_owned(),
+            ),
+            (
+                "shift-jis-kana",
+                encoding_rs::SHIFT_JIS.encode("あいうえお").0.into_owned(),
+            ),
+            ("latin-1-long", b"Pr\xfcfung der Gr\xf6\xdfe. ".repeat(128)),
+            ("mixed-bom", [b"\xef\xbb\xbf".as_slice(), &mixed].concat()),
+            ("mixed", mixed),
+            ("damaged", damaged),
+        ];
+        for (case, input) in cases {
+            let mut gaps = vec![];
+            let mut blocks = 0;
+            let mut receipt = Value::Null;
+            plain(
+                &input,
+                Some(&mut |event| {
+                    match event["op"].as_str() {
+                        Some("Part") => receipt = event["locator"]["encoding_check"].clone(),
+                        Some("Gap") => gaps.push(event["reason"].clone()),
+                        Some("Block") => blocks += 1,
+                        _ => {}
+                    }
+                    Ok(())
+                }),
+            )?;
+            assert_eq!(gaps, ["encoding_uncertain"], "{case}");
+            assert_eq!(blocks, 0, "{case}");
+            assert_eq!(receipt["verified"], false, "{case}");
+            assert!(
+                receipt["alternatives"]
+                    .as_array()
+                    .is_some_and(|alts| !alts.is_empty())
+            );
+        }
+        Ok(())
+    }
 }
