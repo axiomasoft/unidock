@@ -172,14 +172,12 @@ class HybridCascadeExecutor:
         catalog_keys: Any = None,
     ) -> tuple[HybridCascadeExecutor, EngineRegistry, CascadePolicy]:
         """Build executor, registry, and policy from ToolsConfig via AgentFacade (zero cli_live)."""
-        eff_bundle = model_bundle
-        if eff_bundle is None and registry_root is not None:
+        if model_bundle is None and registry_root is not None:
             from adapters.ocr.engines.model_loader import ModelBundleLoader, ModelLoadError
 
-            eff_bundle = ModelBundleLoader(registry_root, policy=model_load_policy).load_bundle(
-                catalog_keys=catalog_keys
-            )
-            if not eff_bundle.loaded_versions:
+            loader = ModelBundleLoader(registry_root, policy=model_load_policy)
+            model_bundle = loader.load_bundle(catalog_keys=catalog_keys)
+            if not model_bundle.loaded_versions:
                 raise ModelLoadError("empty_registry_catalog")
         registry = config.build_registry(
             gpu_available=gpu_available,
@@ -187,16 +185,15 @@ class HybridCascadeExecutor:
             critic_scorer=critic_scorer,
             critic_model=critic_model,
             paddle_runner=paddle_runner,
-            model_bundle=eff_bundle,
+            model_bundle=model_bundle,
         )
         policy = config.build_cascade_policy(gpu_available=gpu_available, threshold=threshold)
-        doc_wallet = wallet
-        if doc_wallet is None and policy.budget_usd8 is not None:
-            doc_wallet = USD8Wallet(policy.budget_usd8)
-        facade = config.build_agent_facade(identity_monitor=identity_monitor, wallet=doc_wallet)
+        if wallet is None and policy.budget_usd8 is not None:
+            wallet = USD8Wallet(policy.budget_usd8)
+        facade = config.build_agent_facade(identity_monitor=identity_monitor, wallet=wallet)
         executor = cls(
             agents={},
-            wallet=doc_wallet,
+            wallet=wallet,
             identity_monitor=identity_monitor,
             max_agent_calls_per_page=policy.max_escalations_per_page,
             facade=facade,
