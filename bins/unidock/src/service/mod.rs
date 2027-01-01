@@ -137,12 +137,16 @@ async fn tick(
                     cut: Cut::None,
                     source: p.source.clone(),
                 };
+                let store = files();
                 let res = host::serve_with_admission(
                     stream,
                     p.uid,
-                    &mut catalog,
+                    &mut unidock_cli::replica::CheckedIngress {
+                        inner: &mut catalog,
+                        root: &store.root,
+                    },
                     &Policy::remote(&p.source),
-                    &files(),
+                    &store,
                     &worker()?,
                     |prio| shedder.admit(prio, req_pressure),
                 )
@@ -250,6 +254,7 @@ async fn serve(settings: Settings) -> Result<Value> {
     let queue_shedder = shedder.clone();
     let queue_settings = settings.clone();
     let (wake, rx) = std::sync::mpsc::sync_channel(1);
+    let scanner = Scanner::start(settings.clone())?;
     let queue = std::thread::spawn(move || drain(queue_settings, rx, queue_shedder));
     let mut last = None;
     let mut last_orphan_reconcile: Option<Instant> = None;
@@ -258,6 +263,7 @@ async fn serve(settings: Settings) -> Result<Value> {
             listener = listen(&paths.ipc_socket)?;
         }
         ensure!(!queue.is_finished(), "queue");
+        ensure!(scanner.running(), Error::Originals);
         let need_reconcile =
             last_orphan_reconcile.is_none_or(|t| t.elapsed() >= ORPHAN_RECONCILE_INTERVAL);
         let result = tick(&listener, &settings, &shedder, need_reconcile).await;

@@ -1,4 +1,6 @@
 use super::*;
+mod scanner;
+pub(super) use scanner::Scanner;
 use std::io::Write;
 use unidock_cli::replica;
 use unidock_io::nonce;
@@ -165,7 +167,6 @@ pub(super) async fn check_gate(db: &mut PgConnection) -> Result<CheckedGate> {
         record(&probe, b"").context(reason)?;
         fs::remove_file(probe).context(reason)?;
     }
-    verify_originals(db, false).await?;
     File::options()
         .append(true)
         .open(paths.journal_opens())
@@ -216,6 +217,9 @@ pub(super) async fn check_gate(db: &mut PgConnection) -> Result<CheckedGate> {
 
 pub async fn check(db: &mut PgConnection) -> Result<String> {
     let gate = check_gate(db).await?;
+    if Settings::load()?.originals_scan_on_request {
+        verify_originals(db, false).await?;
+    }
     let manifest = unidock_cli::reader_spec(&worker()?).context(Error::Worker)?;
     pg::ready(db, gate.barrier, &manifest).await?;
     Ok(gate.space)
@@ -274,6 +278,8 @@ pub async fn metrics(db: &mut PgConnection, space: &str) -> Result<Value> {
     let paths = ServicePaths::default();
     let mut out = pg::queue::metrics(db).await?;
     out["space"] = json!(space);
+    out["originals_scan"] =
+        replica::ScanReport::load(&paths.journal_dir.join(replica::SCAN_FILE)).metrics();
     out["opens"] = json!(fs::metadata(paths.journal_opens())?.len());
     Ok(out)
 }
@@ -318,6 +324,8 @@ pub async fn observability_report(db: &mut PgConnection, space: &str) -> Result<
     let paths = ServicePaths::default();
     let mut out = pg::queue::observability(db).await?;
     out["space"] = json!(space);
+    out["originals_scan"] =
+        replica::ScanReport::load(&paths.journal_dir.join(replica::SCAN_FILE)).metrics();
     out["unlinked_open_fds"] = json!(count_unlinked_open_fds());
     let du = dir_size_bytes(&paths.originals_dir);
     out["originals_du_bytes"] = json!(du);

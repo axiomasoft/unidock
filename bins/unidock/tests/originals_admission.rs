@@ -1,0 +1,102 @@
+mod support;
+
+use anyhow::Result;
+use sqlx::{query, query_scalar};
+use std::fs;
+use support::*;
+use unidock_cli::replica;
+
+#[tokio::test]
+async fn one_pass_detects_all_missing_files_and_rejects_an_unbound_volume() -> Result<()> {
+    let mut lab = Lab::new(false).await?;
+    lab.accept(false).await?;
+    let name: String = query_scalar("SELECT object_id::text FROM fs.lib_replica")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let root = lab.files.root.clone();
+    fs::remove_file(root.join(name))?;
+    let mut admin = unidock_pg::connect(&lab.socket, &lab.fs, "postgres").await?;
+    query("INSERT INTO fs.lib_replica SELECT store, 'second', ver, sha, kind, verified_at, retain_to, state FROM fs.lib_replica")
+        .execute(&mut admin).await?;
+    let count = "SELECT count(*) FROM fs.lib_replica WHERE state='lost'";
+    fs::write(root.join("space"), "foreign")?;
+    assert!(replica::verify(&mut lab.db, &root, false).await.is_err());
+    assert_eq!(lab.count(count).await?, 0);
+    fs::write(root.join("space"), &lab.space)?;
+    assert!(replica::verify(&mut lab.db, &root, false).await.is_err());
+    assert_eq!(lab.count(count).await?, 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn status_uses_only_the_bound_original_and_refuses_a_foreign_volume() -> Result<()> {
+    use unidock_core::{Catalog, PolicyGate};
+    use unidock_pg::{Cut, Ingress, connect};
+
+    let mut lab = Lab::new(false).await?;
+    let c = command(false);
+    lab.accept(false).await?;
+    let name: String = query_scalar("SELECT object_id::text FROM fs.lib_replica")
+        .fetch_one(&mut lab.db)
+        .await?;
+    let root = lab.files.root.clone();
+    let mut admin = connect(&lab.socket, &lab.fs, "postgres").await?;
+    sqlx::raw_sql(
+        "INSERT INTO fs.lib_blob(sha,bytes) VALUES(sha256('other'),5);
+         INSERT INTO fs.lib_replica VALUES('disk','other','1',sha256('other'),'managed',now(),'infinity','held')"
+    ).execute(&mut admin).await?;
+    let mut db = Ingress {
+        source: "lab".into(),
+        coordinator: connect(&lab.socket, &lab.fs, "coordinator").await?,
+        ingress: connect(&lab.socket, &lab.fs, "ingress").await?,
+        cut: Cut::None,
+    };
+    let mut catalog = replica::CheckedIngress {
+        inner: &mut db,
+        root: &root,
+    };
+    let permit = || lab.gate.require(&c, "status");
+    fs::write(root.join("space"), &lab.space)?;
+    assert!(catalog.status(permit()?, &c).await?.unwrap().replica_alive);
+    let count = "SELECT count(*) FROM fs.lib_replica WHERE state='lost'";
+    assert_eq!(
+        query_scalar::<_, i64>(count).fetch_one(&mut lab.db).await?,
+        0
+    );
+    fs::remove_file(root.join(name))?;
+    fs::write(root.join("space"), "foreign")?;
+    assert!(catalog.status(permit()?, &c).await.is_err());
+    assert_eq!(
+        query_scalar::<_, i64>(count).fetch_one(&mut lab.db).await?,
+        0
+    );
+    fs::write(root.join("space"), &lab.space)?;
+    assert!(!catalog.status(permit()?, &c).await?.unwrap().replica_alive);
+    assert_eq!(
+        query_scalar::<_, i64>(count).fetch_one(&mut lab.db).await?,
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn scan_age_is_unknown_until_a_complete_pass_and_retained_on_failure() -> Result<()> {
+    let lab = Lab::new(false).await?;
+    let path = lab.tmp.path().join(replica::SCAN_FILE);
+    let mut report = replica::ScanReport::load(&path);
+    assert!(report.metrics()["age_s"].is_null());
+    report.record(
+        &path,
+        Some(replica::Scan {
+            checked: 5,
+            missing: 1,
+        }),
+    );
+    report.record(&path, None);
+    let latest = replica::ScanReport::load(&path).metrics();
+    assert!(latest["age_s"].is_u64());
+    assert_eq!(latest["checked"], 5);
+    assert_eq!(latest["missing"], 1);
+    assert_eq!(latest["last_attempt_ok"], false);
+    Ok(())
+}

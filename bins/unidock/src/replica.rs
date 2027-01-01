@@ -1,5 +1,9 @@
 //! Operator checks share the same volume binding with the build failure path.
+mod ingress;
+mod report;
 use anyhow::{Context, Result, ensure};
+pub use ingress::CheckedIngress;
+pub use report::{SCAN_FILE, ScanReport};
 use sqlx::{Connection, PgConnection, query, query_scalar};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
@@ -93,20 +97,52 @@ pub(crate) async fn mark_lost(db: &mut PgConnection, root: &Path, name: &str) ->
     Ok(())
 }
 
-pub async fn verify(db: &mut PgConnection, root: &Path, full: bool) -> Result<()> {
-    volume(db, root).await?;
-    let replicas: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT object_id::text,bytes,sha::bytea FROM fs.lib_replica JOIN fs.lib_blob USING(sha)
-         WHERE state='held'",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    for (name, size, sha) in replicas {
-        if !valid(root, &name, size, &sha, full)? {
-            mark_lost(db, root, &name).await?;
-            anyhow::bail!(Error::Originals);
+const PAGE: usize = 512;
+
+#[derive(Default, Debug)]
+pub struct Scan {
+    pub checked: u64,
+    pub missing: u64,
+}
+
+/// A held replica inserted behind the cursor is covered by the next pass.
+/// Do not hold a transaction, PDP permit or journal lock across filesystem I/O.
+pub async fn scan(db: &mut PgConnection, root: &Path, full: bool) -> Result<Scan> {
+    let space = volume(db, root).await?;
+    let mut cursor = (String::new(), String::new(), String::new());
+    let mut result = Scan::default();
+    loop {
+        let batch: Vec<(String, String, String, i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT r.store::text,r.object_id::text,r.ver::text,b.bytes,r.sha::bytea
+             FROM fs.lib_replica r JOIN fs.lib_blob b USING(sha)
+             WHERE r.state='held' AND (r.store,r.object_id,r.ver)>($1,$2,$3)
+             ORDER BY r.store,r.object_id,r.ver LIMIT $4",
+        )
+        .bind(&cursor.0)
+        .bind(&cursor.1)
+        .bind(&cursor.2)
+        .bind(PAGE as i64)
+        .fetch_all(&mut *db)
+        .await?;
+        let last = batch.len() < PAGE;
+        for (store, name, version, size, sha) in batch {
+            if !valid(root, &name, size, &sha, full)? {
+                mark_lost(db, root, &name).await?;
+                result.missing += 1;
+            }
+            result.checked += 1;
+            cursor = (store, name, version);
+        }
+        if last {
+            break;
         }
     }
+    check_space(&root.join("space"), &space)?;
+    Ok(result)
+}
+
+pub async fn verify(db: &mut PgConnection, root: &Path, full: bool) -> Result<()> {
+    ensure!(scan(db, root, full).await?.missing == 0, Error::Originals);
     if full {
         let intact: bool =
             query_scalar("SELECT NOT EXISTS(SELECT FROM fs.lib_replica WHERE state='lost')")
