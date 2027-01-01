@@ -5,10 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import threading
@@ -117,34 +115,179 @@ def _sample_ocr_snapshot() -> tuple[list[dict], list[dict]]:
                 "gaps": [],
             },
         ),
-        _ocr_item("ocr1", 2, {"kind": "native", "layer": "visible", "number": 1, "text": "Локальный сметный расчет № 1"}),
+        _ocr_item(
+            "ocr1", 2, {"kind": "native", "layer": "visible", "number": 1, "text": "Локальный сметный расчет № 1"}
+        ),
         _ocr_item("ocr1", 3, {"kind": "word", "profile": "prepared", "text": "№", "confidence": "99", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 4, {"kind": "word", "profile": "prepared", "text": "Наименование", "confidence": "98", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 5, {"kind": "word", "profile": "prepared", "text": "Ед.изм.", "confidence": "98", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 6, {"kind": "word", "profile": "prepared", "text": "Кол-во", "confidence": "98", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 7, {"kind": "word", "profile": "prepared", "text": "Цена", "confidence": "98", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 8, {"kind": "word", "profile": "prepared", "text": "Сумма", "confidence": "98", "pdf_mpt": pt}),
+        _ocr_item(
+            "ocr1",
+            4,
+            {"kind": "word", "profile": "prepared", "text": "Наименование", "confidence": "98", "pdf_mpt": pt},
+        ),
+        _ocr_item(
+            "ocr1", 5, {"kind": "word", "profile": "prepared", "text": "Ед.изм.", "confidence": "98", "pdf_mpt": pt}
+        ),
+        _ocr_item(
+            "ocr1", 6, {"kind": "word", "profile": "prepared", "text": "Кол-во", "confidence": "98", "pdf_mpt": pt}
+        ),
+        _ocr_item(
+            "ocr1", 7, {"kind": "word", "profile": "prepared", "text": "Цена", "confidence": "98", "pdf_mpt": pt}
+        ),
+        _ocr_item(
+            "ocr1", 8, {"kind": "word", "profile": "prepared", "text": "Сумма", "confidence": "98", "pdf_mpt": pt}
+        ),
         _ocr_item("ocr1", 9, {"kind": "word", "profile": "prepared", "text": "1", "confidence": "99", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 10, {"kind": "word", "profile": "prepared", "text": "Монтаж", "confidence": "95", "pdf_mpt": pt}),
+        _ocr_item(
+            "ocr1", 10, {"kind": "word", "profile": "prepared", "text": "Монтаж", "confidence": "95", "pdf_mpt": pt}
+        ),
         _ocr_item("ocr1", 11, {"kind": "word", "profile": "prepared", "text": "шт", "confidence": "97", "pdf_mpt": pt}),
         _ocr_item("ocr1", 12, {"kind": "word", "profile": "prepared", "text": "2", "confidence": "99", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 13, {"kind": "word", "profile": "prepared", "text": "100", "confidence": "99", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 14, {"kind": "word", "profile": "prepared", "text": "200", "confidence": "99", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 15, {"kind": "word", "profile": "prepared", "text": "Примечание", "confidence": "92", "pdf_mpt": pt}),
-        _ocr_item("ocr1", 16, {"kind": "line", "profile": "prepared", "block": 0, "paragraph": 0, "line": 0, "words": [15]}),
+        _ocr_item(
+            "ocr1", 13, {"kind": "word", "profile": "prepared", "text": "100", "confidence": "99", "pdf_mpt": pt}
+        ),
+        _ocr_item(
+            "ocr1", 14, {"kind": "word", "profile": "prepared", "text": "200", "confidence": "99", "pdf_mpt": pt}
+        ),
+        _ocr_item(
+            "ocr1", 15, {"kind": "word", "profile": "prepared", "text": "Примечание", "confidence": "92", "pdf_mpt": pt}
+        ),
+        _ocr_item(
+            "ocr1", 16, {"kind": "line", "profile": "prepared", "block": 0, "paragraph": 0, "line": 0, "words": [15]}
+        ),
         _ocr_item("ocr1", 17, {"kind": "seal", "pdf_mpt": pt, "chromatic_ratio": 0.2, "confidence": 0.9}),
         _ocr_item("ocr1", 18, {"kind": "table", "table_id": 0, "x": [0, 10, 20, 30, 40, 50, 60], "y": [0, 10, 20]}),
-        _ocr_item("ocr1", 19, {"kind": "cell", "table_id": 0, "rows": [0, 1], "columns": [0, 1], "pdf_mpt": pt, "readings": {"prepared": {"words": [3], "text": "№"}}}),
-        _ocr_item("ocr1", 20, {"kind": "cell", "table_id": 0, "rows": [0, 1], "columns": [1, 2], "pdf_mpt": pt, "readings": {"prepared": {"words": [4], "text": "Наименование"}}}),
-        _ocr_item("ocr1", 21, {"kind": "cell", "table_id": 0, "rows": [0, 1], "columns": [2, 3], "pdf_mpt": pt, "readings": {"prepared": {"words": [5], "text": "Ед.изм."}}}),
-        _ocr_item("ocr1", 22, {"kind": "cell", "table_id": 0, "rows": [0, 1], "columns": [3, 4], "pdf_mpt": pt, "readings": {"prepared": {"words": [6], "text": "Кол-во"}}}),
-        _ocr_item("ocr1", 23, {"kind": "cell", "table_id": 0, "rows": [0, 1], "columns": [4, 5], "pdf_mpt": pt, "readings": {"prepared": {"words": [7], "text": "Цена"}}}),
-        _ocr_item("ocr1", 24, {"kind": "cell", "table_id": 0, "rows": [0, 1], "columns": [5, 6], "pdf_mpt": pt, "readings": {"prepared": {"words": [8], "text": "Сумма"}}}),
-        _ocr_item("ocr1", 25, {"kind": "cell", "table_id": 0, "rows": [1, 2], "columns": [0, 1], "pdf_mpt": pt, "readings": {"prepared": {"words": [9], "text": "1"}}}),
-        _ocr_item("ocr1", 26, {"kind": "cell", "table_id": 0, "rows": [1, 2], "columns": [1, 2], "pdf_mpt": pt, "readings": {"prepared": {"words": [10], "text": "Монтаж"}}}),
-        _ocr_item("ocr1", 27, {"kind": "cell", "table_id": 0, "rows": [1, 2], "columns": [2, 3], "pdf_mpt": pt, "readings": {"prepared": {"words": [11], "text": "шт"}}}),
-        _ocr_item("ocr1", 28, {"kind": "cell", "table_id": 0, "rows": [1, 2], "columns": [3, 4], "pdf_mpt": pt, "readings": {"prepared": {"words": [12], "text": "2"}}}),
-        _ocr_item("ocr1", 29, {"kind": "cell", "table_id": 0, "rows": [1, 2], "columns": [4, 5], "pdf_mpt": pt, "readings": {"prepared": {"words": [13], "text": "100"}}}),
+        _ocr_item(
+            "ocr1",
+            19,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [0, 1],
+                "columns": [0, 1],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [3], "text": "№"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            20,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [0, 1],
+                "columns": [1, 2],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [4], "text": "Наименование"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            21,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [0, 1],
+                "columns": [2, 3],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [5], "text": "Ед.изм."}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            22,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [0, 1],
+                "columns": [3, 4],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [6], "text": "Кол-во"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            23,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [0, 1],
+                "columns": [4, 5],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [7], "text": "Цена"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            24,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [0, 1],
+                "columns": [5, 6],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [8], "text": "Сумма"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            25,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [1, 2],
+                "columns": [0, 1],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [9], "text": "1"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            26,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [1, 2],
+                "columns": [1, 2],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [10], "text": "Монтаж"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            27,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [1, 2],
+                "columns": [2, 3],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [11], "text": "шт"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            28,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [1, 2],
+                "columns": [3, 4],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [12], "text": "2"}},
+            },
+        ),
+        _ocr_item(
+            "ocr1",
+            29,
+            {
+                "kind": "cell",
+                "table_id": 0,
+                "rows": [1, 2],
+                "columns": [4, 5],
+                "pdf_mpt": pt,
+                "readings": {"prepared": {"words": [13], "text": "100"}},
+            },
+        ),
         _ocr_item(
             "ocr1",
             30,
@@ -224,7 +367,9 @@ class HostReadinessE2ETests(unittest.TestCase):
                     {
                         "v": 1,
                         "catalog_epoch": 5,
-                        "catalog": {"critic_v2-a": {"engine": "multitask-critic", "task": "critic_v2", "version": c_sha}},
+                        "catalog": {
+                            "critic_v2-a": {"engine": "multitask-critic", "task": "critic_v2", "version": c_sha}
+                        },
                         "rollouts": {"critic_v2": {"active_sha": c_sha}},
                     }
                 ),
@@ -539,7 +684,9 @@ print("AUDIT_OK")
                     {
                         "v": 1,
                         "catalog_epoch": 1,
-                        "catalog": {"critic_v2-a": {"engine": "multitask-critic", "task": "critic_v2", "version": c_sha}},
+                        "catalog": {
+                            "critic_v2-a": {"engine": "multitask-critic", "task": "critic_v2", "version": c_sha}
+                        },
                         "rollouts": {"critic_v2": {"active_sha": c_sha}},
                     }
                 ),
@@ -568,10 +715,11 @@ print("AUDIT_OK")
             bad_sha = preflight.run_preflight(registry_root=ws, require_models=True)
             self.assertFalse(bad_sha["ready"])
 
-        if shutil.which("docker"):
+        docker_bin = shutil.which("docker")
+        if docker_bin:
             res = subprocess.run(  # noqa: S603
                 [
-                    "docker",
+                    docker_bin,
                     "compose",
                     "-f",
                     str(ROOT / "deploy/compose.yaml"),

@@ -376,7 +376,8 @@ class PdfVisualAssemblyTests(unittest.TestCase):
         # Padded token box slightly crosses the interior vertical line x=100.
         grazing = [Token(1, (85.0, 10.0, 115.0, 40.0), "1234")]
         cv_h = [[0.95, 0.95], [0.90, 0.90], [0.95, 0.95]]
-        cv_v = [[0.95, 0.88, 0.95], [0.95, 0.88, 0.95]]
+        # Strong CV evidence must satisfy the >= 0.93 cap threshold in milp_tiling.py.
+        cv_v = [[0.95, 0.95, 0.95], [0.95, 0.95, 0.95]]
         h_s, v_s = score_grid_edges(x_axes, y_axes, cv_h_probs=cv_h, cv_v_probs=cv_v, tokens=grazing)
         self.assertGreater(v_s[0][0], 0.0)
         res = solve_rectangular_tiling(h_s, v_s)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -80,10 +81,8 @@ def atomic_write_json(target: Path, payload: Mapping[str, Any], *, scratch_dir: 
         os.chmod(tmp_name, 0o600)
         os.replace(tmp_name, target)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
 
 

@@ -1,17 +1,18 @@
 """Lazy bounded XLSX hidden-row reader for Review Studio on-demand expansion.
 
-Stdlib-only (zipfile + ElementTree), fail-closed against DTD/ENTITY expansion,
+Stdlib-only (zipfile + expat + ElementTree), fail-closed against DTD/ENTITY expansion,
 zip bombs, and workbook relationship path traversal. Zero domain lexemes.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 import posixpath
 import re
-from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
+from typing import Any, NoReturn
+from xml.parsers import expat
 
 _MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -21,7 +22,64 @@ _MAX_XML_BYTES = 64 * 1024 * 1024
 _MAX_LIMIT = 2000
 _PART_RE = re.compile(r"^sheet([1-9][0-9]{0,4})$")
 _CELL_REF_RE = re.compile(r"^([A-Z]{1,3})([1-9][0-9]{0,6})$")
-_FORBIDDEN_XML_DECL_RE = re.compile(rb"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _forbid_dtd(*_args: object) -> NoReturn:
+    raise ValueError("xml_dtd_forbidden")
+
+
+def _qualify_expat_name(name: str) -> str:
+    if " " not in name:
+        return name
+    uri, local = name.rsplit(" ", 1)
+    return f"{{{uri}}}{local}"
+
+
+def _parse_xml_bytes(raw: bytes) -> ET.Element:
+    parser = expat.ParserCreate(namespace_separator=" ")
+    parser.buffer_text = True
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    parser.StartDoctypeDeclHandler = _forbid_dtd
+    parser.EntityDeclHandler = _forbid_dtd
+    parser.UnparsedEntityDeclHandler = _forbid_dtd
+    parser.ExternalEntityRefHandler = _forbid_dtd
+    parser.NotationDeclHandler = _forbid_dtd
+
+    stack: list[ET.Element] = []
+    root_box: list[ET.Element] = []
+
+    def _on_start(name: str, attrs: dict[str, str]) -> None:
+        qattrs = {_qualify_expat_name(k): v for k, v in attrs.items()}
+        elem = ET.Element(_qualify_expat_name(name), qattrs)
+        if stack:
+            stack[-1].append(elem)
+        else:
+            root_box.append(elem)
+        stack.append(elem)
+
+    def _on_end(_name: str) -> None:
+        stack.pop()
+
+    def _on_data(data: str) -> None:
+        if not stack:
+            return
+        parent = stack[-1]
+        if len(parent) == 0:
+            parent.text = data if parent.text is None else parent.text + data
+        else:
+            last = parent[-1]
+            last.tail = data if last.tail is None else last.tail + data
+
+    parser.StartElementHandler = _on_start
+    parser.EndElementHandler = _on_end
+    parser.CharacterDataHandler = _on_data
+    try:
+        parser.Parse(raw, True)
+    except expat.ExpatError as exc:
+        raise ValueError(f"xml_parse_error:{exc}") from exc
+    if not root_box:
+        raise ValueError("xml_parse_error:empty_document")
+    return root_box[0]
 
 
 def _read_zip_xml(zf: zipfile.ZipFile, member: str) -> ET.Element:
@@ -31,17 +89,12 @@ def _read_zip_xml(zf: zipfile.ZipFile, member: str) -> ET.Element:
     raw = zf.read(info)
     if len(raw) > _MAX_XML_BYTES:
         raise ValueError(f"xml_part_too_large:{member}")
-    if _FORBIDDEN_XML_DECL_RE.search(raw[:4096]) or _FORBIDDEN_XML_DECL_RE.search(raw):
-        raise ValueError("xml_dtd_forbidden")
-    return ET.fromstring(raw)
+    return _parse_xml_bytes(raw)
 
 
 def _normalize_xl_target(target: str) -> str:
     raw = target.replace("\\", "/").strip()
-    if not raw or ":" in raw or raw.startswith("/"):
-        joined = raw.lstrip("/")
-    else:
-        joined = f"xl/{raw}"
+    joined = raw.lstrip("/") if not raw or ":" in raw or raw.startswith("/") else f"xl/{raw}"
     norm = posixpath.normpath(joined)
     if norm.startswith("..") or norm.startswith("/") or ".." in norm.split("/"):
         raise ValueError("unsafe_workbook_target")

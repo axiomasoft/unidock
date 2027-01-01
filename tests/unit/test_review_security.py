@@ -410,14 +410,14 @@ class ReviewStudioSecurityTests(unittest.TestCase):
             # Bridge rejects oversized stdin and symlink files.
             big_stdin = io.StringIO('{"a":"' + ("x" * ((1 << 20) + 100)) + '"}')
             with patch.object(sys, "stdin", big_stdin), self.assertRaisesRegex(SchemaError, "stdin_payload_too_large"):
-                host_bridge._read_json_input(None)
+                host_bridge.read_json_input(None)
 
             real_f = Path(tmp) / "real.json"
             real_f.write_text("{}", encoding="utf-8")
             sym_f = Path(tmp) / "sym.json"
             sym_f.symlink_to(real_f)
             with self.assertRaisesRegex(SchemaError, "manifest_symlink_forbidden"):
-                host_bridge._read_regular_file(sym_f, max_bytes=1024, label="manifest")
+                host_bridge.read_regular_file(sym_f, max_bytes=1024, label="manifest")
 
 
 if __name__ == "__main__":

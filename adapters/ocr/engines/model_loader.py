@@ -200,13 +200,13 @@ def _select_catalog_keys(
 
     selected: list[str] = []
     for grp, entries in sorted(by_group.items()):
-        active_sha = active_by_group.get(grp)
-        if active_sha is None:
+        grp_active_sha = active_by_group.get(grp)
+        if grp_active_sha is None:
             selected.extend(k for k, _ in entries)
             continue
-        hits = [k for k, ver in entries if ver == active_sha]
+        hits = [k for k, ver in entries if ver == grp_active_sha]
         if not hits:
-            raise ModelLoadError(f"rollout_active_missing:{grp[1]}:{active_sha}")
+            raise ModelLoadError(f"rollout_active_missing:{grp[1]}:{grp_active_sha}")
         selected.extend(hits[:1])
     return tuple(selected)
 

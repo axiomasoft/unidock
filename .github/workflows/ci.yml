@@ -139,11 +139,10 @@ jobs:
 
   heavy:
     name: heavy verification
-    needs: [changes, hygiene-python, rust]
+    needs: [changes, rust]
     if: >-
       always() && !cancelled() &&
       needs.changes.outputs.heavy == 'true' &&
-      needs.hygiene-python.result == 'success' &&
       (needs.rust.result == 'success' || needs.rust.result == 'skipped')
     uses: ./.github/workflows/ci-heavy.yml
 

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPLEXITY_ALLOWLIST: frozenset[str] = frozenset(
     {
         "benchmarks/corpus/core.py:scan",
-            "benchmarks/corpus/snapshot_visual_provider.py:synthesize_visual_with_provider",
+        "benchmarks/corpus/snapshot_visual_provider.py:synthesize_visual_with_provider",
         "benchmarks/ocr/ocr_summary.py:run_summary",
         "benchmarks/ocr/ocr_summary_agent.py:run_agent_escalation",
         # Expanded past 100 physical lines by `ruff format` (line-length=120); all <= 12 `if` branches.
